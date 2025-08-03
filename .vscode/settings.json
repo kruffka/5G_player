@@ -1,0 +1,13 @@
+{
+    "files.associations": {
+        "log.h": "c",
+        "time.h": "c",
+        "time_stat.h": "c",
+        "string.h": "c",
+        "nr_rlc_entity.h": "c",
+        "nr_rlc_api.h": "c",
+        "ue_api.h": "c",
+        "stdlib.h": "c",
+        "rlc_config.h": "c"
+    }
+}
