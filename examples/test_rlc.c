@@ -15,7 +15,7 @@ int main(int argc, char *argv[]) {
         return -1;
     }
 
-    for (int i = 0; i < 1000; i++) {
+    for (int i = 0; i < 10000; i++) {
         nr_model_tick(model);
     }
 

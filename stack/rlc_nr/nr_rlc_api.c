@@ -983,6 +983,21 @@ static void deliver_sdu(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, 
   LOG_BUF(RLC, buf, size);
 }
 
+void sdu_successful_delivery(void *sdu_successful_delivery_data,
+                             struct nr_rlc_entity_t *entity,
+                             int sdu_id) {
+  (void)sdu_successful_delivery_data;
+  (void)entity;
+  LOG_D(RLC, "Got successful delivery from sdu id %d\n", sdu_id);
+}
+
+void max_retx_reached(void *max_retx_reached_data,
+                      struct nr_rlc_entity_t *entity) {
+  (void)max_retx_reached_data;
+  (void)entity;
+  LOG_W(RLC, "Got max retx reached\n");
+}
+
 nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
 
   nr_rlc_t *rlc = calloc(1, sizeof(nr_rlc_t));
@@ -998,8 +1013,8 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
     if (rlc_cfg->srb[i]) {
       rlc->srb[i] = new_nr_rlc_entity_am(rlc_cfg->srb[i]->rx_maxsize, rlc_cfg->srb[i]->tx_maxsize,
                                             deliver_sdu, (void *)rlc,
-                                            0, 0,
-                                            0, 0,
+                                            sdu_successful_delivery, (void *)rlc,
+                                            max_retx_reached, (void *)rlc,
                                             rlc_cfg->srb[i]->t_poll_retransmit, rlc_cfg->srb[i]->t_reassembly, rlc_cfg->srb[i]->t_status_prohibit,
                                             rlc_cfg->srb[i]->poll_pdu, rlc_cfg->srb[i]->poll_byte, rlc_cfg->srb[i]->max_retx_threshold,
                                             rlc_cfg->srb[i]->sn_field_length);
@@ -1010,9 +1025,9 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
   for (int i = 0; i < MAX_DRBS_PER_UE; i++) {
     if (rlc_cfg->drb[i]) {
       rlc->drb[i] = new_nr_rlc_entity_am(rlc_cfg->drb[i]->rx_maxsize, rlc_cfg->drb[i]->tx_maxsize,
-                                            0, 0,
-                                            0, 0,
-                                            0, 0,
+                                            deliver_sdu, (void *)rlc,
+                                            sdu_successful_delivery, (void *)rlc,
+                                            max_retx_reached, (void *)rlc,
                                             rlc_cfg->drb[i]->t_poll_retransmit, rlc_cfg->drb[i]->t_reassembly, rlc_cfg->drb[i]->t_status_prohibit,
                                             rlc_cfg->drb[i]->poll_pdu, rlc_cfg->drb[i]->poll_byte, rlc_cfg->drb[i]->max_retx_threshold,
                                             rlc_cfg->drb[i]->sn_field_length);

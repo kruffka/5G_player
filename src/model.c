@@ -95,6 +95,7 @@ void nr_model_deinit(nr_model_t *model) {
     }
 }
 
+//channel
 static void dl_tick(nr_model_t *model) {
     
     nr_model_config_t *cfg = model->cfg;
@@ -114,7 +115,7 @@ static void dl_tick(nr_model_t *model) {
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_ue_t *UE = model->UEs[j];
             if (model->comm_matrix[i][j] && UE->rx) {
-                LOG_D(MODEL, "gnb#%d to ue#%d with data size %lu\n", i, j, size[i]);
+                LOG_D(MODEL, "from gnb#%d to ue#%d with data size %lu\n", i, j, size[i]);
                 UE->rx(UE->data, data[i], size[i]);
             }
         }
@@ -124,17 +125,29 @@ static void dl_tick(nr_model_t *model) {
 static void ul_tick(nr_model_t *model) {
     
     nr_model_config_t *cfg = model->cfg;
+    size_t size[cfg->num_gNBs];
+    uint8_t data[cfg->num_gNBs][8192];
 
     // Recv from all UEs
     for (int i = 0; i < cfg->num_UEs; i++) {
         nr_ue_t *UE = model->UEs[i];
-        // UE->tx(UE);
+        if (UE->tx) {
+            size[i] = UE->tx(UE->data, data[i], sizeof(data[i]));
+        } else {
+            size[i] = 0;
+        }
+
     }
 
     // Send to gNBs
     for (int i = 0; i < cfg->num_gNBs; i++) {
         nr_gnb_t *gNB = model->gNBs[i];
-        // gNB->rx(gNB);
+        for (int j = 0; j < cfg->num_UEs; j++) {
+            if (model->comm_matrix[i][j] && gNB->rx) {
+                LOG_D(MODEL, "to gnb#%d from ue#%d with data size %lu\n", i, j, size[i]);
+                gNB->rx(gNB->data, data[i], size[i]);
+            }        
+        }
     }
 }
 

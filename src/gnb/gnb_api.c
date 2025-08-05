@@ -63,7 +63,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
     switch (channel_mode) {
         case RLC_TRX:
             LOG_D(gNB_APP, "Select RLC_TRX mode\n")
-            // gnb->rx = ;
+            gnb->rx = rlc_rx_tick;
             gnb->tx = rlc_tx_tick;
             gnb->data = (void *)gnb->stack.rlc;
         break;
