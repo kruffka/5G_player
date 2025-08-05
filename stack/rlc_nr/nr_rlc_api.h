@@ -4,6 +4,10 @@
 #include "rlc_config.h"
 #include "nr_rlc_entity.h"
 
-nr_rlc_ue_t *new_nr_rlc_ue(rlc_config_t *rlc_cfg);
+
+size_t rlc_tx_tick(void *, void *, size_t);
+void rlc_rx_tick(void *, void *, size_t);
+
+nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg);
 
 #endif // _NR_RLC_API_H_

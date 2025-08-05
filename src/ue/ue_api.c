@@ -21,15 +21,18 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         goto exit;
     }
 
+    int channel_mode = -1;
+
     // rlc
     if (ue_cfg->rlc) {
         LOG_D(UE_APP, "RLC enabled\n");
 
-        ue->stack.rlc = new_nr_rlc_ue(ue_cfg->rlc);
+        ue->stack.rlc = new_nr_rlc_entity(ue_cfg->rlc);
         if (ue->stack.rlc == NULL) {
             LOG_E(UE_APP, "Error calloc RLC vars\n");
             goto exit;
         }
+        channel_mode = RLC_TRX;
     }
 
     // mac
@@ -41,6 +44,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc MAC vars\n");
             goto exit;
         }
+        channel_mode = MAC_TRX;
     }
 
     // phy
@@ -52,7 +56,29 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc PHY vars\n");
             goto exit;
         }
+        channel_mode = PHY_TRX;
     }
+
+    // Select channel model
+    switch (channel_mode) {
+        case RLC_TRX:
+            LOG_D(UE_APP, "Select RLC_TRX mode\n")
+            ue->rx = rlc_rx_tick;
+            // ue->tx = ;
+            ue->data = (void *)ue->stack.rlc;
+        break;
+        case MAC_TRX:
+            // ue->rx = ;
+            // ue->tx = ;
+        break;
+        case PHY_TRX:
+            // ue->rx = ;
+            // ue->tx = ;
+        break;
+        default:
+            LOG_E(UE_APP, "Unknown channel mode %d\n", channel_mode);
+    }
+
 
     return ue;
 

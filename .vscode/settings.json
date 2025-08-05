@@ -8,6 +8,15 @@
         "nr_rlc_api.h": "c",
         "ue_api.h": "c",
         "stdlib.h": "c",
-        "rlc_config.h": "c"
+        "rlc_config.h": "c",
+        "config.h": "c",
+        "gnb_api.h": "c",
+        "model.h": "c",
+        "gui.h": "c",
+        "common.h": "c",
+        "stdbool.h": "c",
+        "array": "c",
+        "string": "c",
+        "string_view": "c"
     }
 }

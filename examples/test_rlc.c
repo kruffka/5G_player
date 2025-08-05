@@ -1,36 +1,26 @@
 #include <stdlib.h>
-#include "src/ue/ue_api.h"
-#include "gui/gui.h"
-#include "config.h"
+#include "model.h"
+#include "log.h"
 
 int main(int argc, char *argv[]) {
 
-    LOG_I(UE_APP, "start\n");
-    LOG_I(UE_APP, "Version: TODO\n");
-
-    // signal handler
-    // load ue configs
+    LOG_I(TEST_RLC, "start\n");
 
 #if ENABLE_GUI 
     gui();
 #endif
-
-    int num_ues = 0;
-    rlc_config_t *rlc_cfg = parse_json_file("../configs/test.json", &num_ues);
-    print_config(rlc_cfg, num_ues);
-
-    nr_ue_config_t config = { .rlc = rlc_cfg };
-
-    nr_ue_t *ue = nr_ue_app_init(&config);
-    if (ue == NULL) {
-        LOG_E(UE_APP, "ue is null\n");
+    nr_model_t *model = nr_model_init("../configs/test_rlc.json");
+    if (model == NULL) {
+        LOG_E(TEST_RLC, "Error init NR model\n");
         return -1;
     }
 
-    test_rlc(ue->stack.rlc);
+    for (int i = 0; i < 1000; i++) {
+        nr_model_tick(model);
+    }
 
-    nr_ue_app_deinit(ue);
-    LOG_I(UE_APP, "bye\n");
+    nr_model_deinit(model);
+    LOG_I(TEST_RLC, "bye\n");
 
     return 0;
 }

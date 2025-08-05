@@ -192,12 +192,13 @@ void nr_rlc_entity_am_reconfigure(nr_rlc_entity_t *_entity,
 
 typedef void (*rlf_handler_t)(int rnti);
 
-typedef struct nr_rlc_ue_t {
-  int ue_id;
-  nr_rlc_entity_t *srb[4];
+typedef struct nr_rlc_t {
+  nr_rlc_entity_t *srb[MAX_SRBS_PER_UE];
   nr_rlc_entity_t *drb[MAX_DRBS_PER_UE];
   nr_lcid_rb_t lcid2rb[32];
   rlf_handler_t rlf_handler;
-} nr_rlc_ue_t;
+  uint64_t nr_rlc_current_time;
+
+} nr_rlc_t;
 
 #endif /* _NR_RLC_ENTITY_H_ */

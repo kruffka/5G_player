@@ -1,10 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 project(nr_model)
 
-include_directories(${CMAKE_CURRENT_SOURCE_DIR})
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/utils)
-include_directories(${APP_SOURCE_DIR})
-
 # third-party
 include(FetchContent)
 option(ENABLE_GUI "GUI to I/O params and plots" ON)
@@ -24,22 +20,20 @@ FetchContent_Declare(
   GIT_TAG        master 
 )
 FetchContent_MakeAvailable(cJSON)
+
 include_directories(${cJSON_SOURCE_DIR})
+include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/utils)
 
-
-set(APP_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
-
-# UTILS
-
+# common utils
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/utils)
 
-# stack
+# 5G stack
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/stack)
 
-
-# api
-# add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/gnb)
-add_subdirectory(${APP_SOURCE_DIR}/ue)
+# nr model api
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 # examples
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/examples)

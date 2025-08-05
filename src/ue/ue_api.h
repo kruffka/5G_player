@@ -3,24 +3,32 @@
 
 #include "utils/log.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
+#include "common.h"
 
 typedef struct nr_ue_mac_s {} nr_ue_mac_t;
 typedef struct nr_ue_phy_s {} nr_ue_phy_t;
 
 typedef struct nr_ue_config_s {
+    uint32_t ue_id;
+    uint32_t cell_id;
     rlc_config_t *rlc;
     void *mac;
     void *phy;
 } nr_ue_config_t;
 
 typedef struct nr_ue_stack_s {
-    nr_rlc_ue_t *rlc;
+    nr_rlc_t *rlc;
     nr_ue_mac_t *mac;
     nr_ue_phy_t *phy;
 } nr_ue_stack_t;
 
 typedef struct nr_ue_s {
+    uint32_t ue_id;
+    uint32_t cell_id;
     nr_ue_stack_t stack;
+    rx_func rx;
+    tx_func tx;
+    void *data;
 } nr_ue_t;
 
 void nr_ue_app_deinit(nr_ue_t *ue);
