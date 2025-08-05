@@ -26,13 +26,6 @@
 #include "utils/log.h"
 #include "nr_rlc_api.h"
 
-//-----------------------------------------------------------------------------
-// RLC TYPES
-//-----------------------------------------------------------------------------
-typedef int32_t sdu_size_t;
-
-typedef enum rlc_mode_e { RLC_MODE_NONE = 0, RLC_MODE_AM = 1, RLC_MODE_UM = 2, RLC_MODE_TM = 4 } rlc_mode_t;
-
 // #include "NR_RLC-BearerConfig.h"
 // #include "NR_DRB-ToAddMod.h"
 // #include "NR_DRB-ToAddModList.h"
@@ -1010,30 +1003,63 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
 
   // SRBS
   for (int i = 0; i < MAX_SRBS_PER_UE; i++) {
-    if (rlc_cfg->srb[i]) {
-      rlc->srb[i] = new_nr_rlc_entity_am(rlc_cfg->srb[i]->rx_maxsize, rlc_cfg->srb[i]->tx_maxsize,
-                                            deliver_sdu, (void *)rlc,
-                                            sdu_successful_delivery, (void *)rlc,
-                                            max_retx_reached, (void *)rlc,
-                                            rlc_cfg->srb[i]->t_poll_retransmit, rlc_cfg->srb[i]->t_reassembly, rlc_cfg->srb[i]->t_status_prohibit,
-                                            rlc_cfg->srb[i]->poll_pdu, rlc_cfg->srb[i]->poll_byte, rlc_cfg->srb[i]->max_retx_threshold,
-                                            rlc_cfg->srb[i]->sn_field_length);
-    } 
+    if (rlc_cfg->srb[i] == NULL) {
+      continue;
+    }
+    switch (rlc_cfg->srb[i]->mode) {
+      case RLC_MODE_AM:
+        rlc->srb[i] = new_nr_rlc_entity_am(rlc_cfg->srb[i]->rx_maxsize, rlc_cfg->srb[i]->tx_maxsize,
+                                                deliver_sdu, (void *)rlc,
+                                                sdu_successful_delivery, (void *)rlc,
+                                                max_retx_reached, (void *)rlc,
+                                                rlc_cfg->srb[i]->t_poll_retransmit, rlc_cfg->srb[i]->t_reassembly, rlc_cfg->srb[i]->t_status_prohibit,
+                                                rlc_cfg->srb[i]->poll_pdu, rlc_cfg->srb[i]->poll_byte, rlc_cfg->srb[i]->max_retx_threshold,
+                                                rlc_cfg->srb[i]->sn_field_length);        
+      break;
+      case RLC_MODE_UM:
+         rlc->srb[i] = new_nr_rlc_entity_um(rlc_cfg->srb[i]->rx_maxsize, rlc_cfg->srb[i]->tx_maxsize,
+                                                deliver_sdu, (void *)rlc,
+                                                rlc_cfg->srb[i]->t_reassembly,
+                                                rlc_cfg->srb[i]->sn_field_length);
+      break;        
+      case RLC_MODE_TM:
+        rlc->srb[i] = new_nr_rlc_entity_tm(rlc_cfg->srb[i]->rx_maxsize,
+                                                deliver_sdu, (void *)rlc);  
+      break;
+      default:
+        rlc->srb[i] = NULL;
+    }
   }
 
   // DRBS
   for (int i = 0; i < MAX_DRBS_PER_UE; i++) {
-    if (rlc_cfg->drb[i]) {
-      rlc->drb[i] = new_nr_rlc_entity_am(rlc_cfg->drb[i]->rx_maxsize, rlc_cfg->drb[i]->tx_maxsize,
-                                            deliver_sdu, (void *)rlc,
-                                            sdu_successful_delivery, (void *)rlc,
-                                            max_retx_reached, (void *)rlc,
-                                            rlc_cfg->drb[i]->t_poll_retransmit, rlc_cfg->drb[i]->t_reassembly, rlc_cfg->drb[i]->t_status_prohibit,
-                                            rlc_cfg->drb[i]->poll_pdu, rlc_cfg->drb[i]->poll_byte, rlc_cfg->drb[i]->max_retx_threshold,
-                                            rlc_cfg->drb[i]->sn_field_length);
+    if (rlc_cfg->drb[i] == NULL) {
+      continue;
+    }
+    switch (rlc_cfg->drb[i]->mode) {
+      case RLC_MODE_AM:
+        rlc->drb[i] = new_nr_rlc_entity_am(rlc_cfg->drb[i]->rx_maxsize, rlc_cfg->drb[i]->tx_maxsize,
+                                                deliver_sdu, (void *)rlc,
+                                                sdu_successful_delivery, (void *)rlc,
+                                                max_retx_reached, (void *)rlc,
+                                                rlc_cfg->drb[i]->t_poll_retransmit, rlc_cfg->drb[i]->t_reassembly, rlc_cfg->drb[i]->t_status_prohibit,
+                                                rlc_cfg->drb[i]->poll_pdu, rlc_cfg->drb[i]->poll_byte, rlc_cfg->drb[i]->max_retx_threshold,
+                                                rlc_cfg->drb[i]->sn_field_length);        
+      break;
+      case RLC_MODE_UM:
+         rlc->drb[i] = new_nr_rlc_entity_um(rlc_cfg->drb[i]->rx_maxsize, rlc_cfg->drb[i]->tx_maxsize,
+                                                deliver_sdu, (void *)rlc,
+                                                rlc_cfg->drb[i]->t_reassembly,
+                                                rlc_cfg->drb[i]->sn_field_length);
+      break;        
+      case RLC_MODE_TM:
+        rlc->drb[i] = new_nr_rlc_entity_tm(rlc_cfg->drb[i]->rx_maxsize,
+                                                deliver_sdu, (void *)rlc);  
+      break;
+      default:
+        rlc->drb[i] = NULL;
     }
   }
-
 
   return rlc;
 }
@@ -1049,7 +1075,7 @@ size_t rlc_tx_tick(void *arg, void *data_out, size_t size_out) {
   }
   nr_rlc_t *rlc = (nr_rlc_t *)arg;
 
-  int rb_id = 0;
+  int rb_id = 1;
   nr_rlc_entity_t *rb = NULL;
   int mui = 0;
   bool srb_flag = true;
@@ -1068,7 +1094,7 @@ size_t rlc_tx_tick(void *arg, void *data_out, size_t size_out) {
 
   rb->recv_sdu(rb, (char *)message, sizeof(message), mui);
 
-  nr_rlc_entity_buffer_status_t buffer_status = rb->buffer_status(rb, 80);
+  nr_rlc_entity_buffer_status_t buffer_status = rb->buffer_status(rb, 1000 * 1000);
   LOG_D(RLC, "buffer_status: status_size %d tx_size %d retx_size %d\n",
               buffer_status.status_size,
               buffer_status.tx_size,
@@ -1094,7 +1120,7 @@ void rlc_rx_tick(void *arg, void *data_in, size_t size_in) {
 
   nr_rlc_t *rlc = (nr_rlc_t *)arg;
 
-  int rb_id = 0;
+  int rb_id = 1;
   nr_rlc_entity_t *rb = NULL;
   int mui = 0;
   bool srb_flag = true;

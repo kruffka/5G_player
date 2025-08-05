@@ -8,6 +8,7 @@
                                        * defined for NGAP in TS 38.413 - maxnoofDRBs */
 
 typedef enum nr_lcid_rb_type { NR_LCID_NONE = 0, NR_LCID_SRB = 1, NR_LCID_DRB = 2 } nr_lcid_rb_type;
+typedef enum { RLC_MODE_NONE = 0, RLC_MODE_AM = 1, RLC_MODE_UM = 2, RLC_MODE_TM = 4 } rlc_mode_e;
 
 typedef struct nr_lcid_rb_t {
   nr_lcid_rb_type type;
@@ -18,6 +19,8 @@ typedef struct nr_lcid_rb_t {
 } nr_lcid_rb_t;
 
 typedef struct rlc_entity_conf_s {
+    rlc_mode_e mode;
+
     /* AM */
     int t_poll_retransmit;
     int t_status_prohibit;

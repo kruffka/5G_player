@@ -14,20 +14,49 @@ void free_rlc_config(rlc_config_t *config, int num_UEs) {
     }
 }
 
+rlc_mode_e parse_rlc_mode(const cJSON *mode_item) {
+    if (mode_item == NULL || !cJSON_IsString(mode_item)) {
+        return RLC_MODE_NONE;
+    }
+    const char *mode_str = mode_item->valuestring;
+    
+    if (strcmp(mode_str, "AM") == 0) {
+        return RLC_MODE_AM;
+    } else if (strcmp(mode_str, "UM") == 0) {
+        return RLC_MODE_UM;
+    } else if (strcmp(mode_str, "TM") == 0) {
+        return RLC_MODE_TM;
+    } else {
+        LOG_E(CONFIG, "Unknown RLC mode: %s\n", mode_str);
+        return RLC_MODE_NONE;
+    }
+}
+
 rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     rlc_entity_conf_t *entity = (rlc_entity_conf_t*)malloc(sizeof(rlc_entity_conf_t));
     if (!entity) return NULL;
 
-    entity->t_poll_retransmit = cJSON_GetObjectItem(entity_json, "t_poll_retransmit")->valueint;
-    entity->t_status_prohibit = cJSON_GetObjectItem(entity_json, "t_status_prohibit")->valueint;
-    entity->poll_pdu = cJSON_GetObjectItem(entity_json, "poll_pdu")->valueint;
-    entity->poll_byte = cJSON_GetObjectItem(entity_json, "poll_byte")->valueint;
-    entity->max_retx_threshold = cJSON_GetObjectItem(entity_json, "max_retx_threshold")->valueint;
-    entity->t_reassembly = cJSON_GetObjectItem(entity_json, "t_reassembly")->valueint;
-    entity->sn_field_length = cJSON_GetObjectItem(entity_json, "sn_field_length")->valueint;
-    entity->rx_maxsize = cJSON_GetObjectItem(entity_json, "rx_maxsize")->valueint;
-    entity->tx_maxsize = cJSON_GetObjectItem(entity_json, "tx_maxsize")->valueint;
+    entity->mode = parse_rlc_mode(cJSON_GetObjectItem(entity_json, "mode"));
 
+    switch (entity->mode) {
+        case RLC_MODE_AM:
+            entity->t_poll_retransmit = cJSON_GetObjectItem(entity_json, "t_poll_retransmit")->valueint;
+            entity->t_status_prohibit = cJSON_GetObjectItem(entity_json, "t_status_prohibit")->valueint;
+            entity->poll_pdu = cJSON_GetObjectItem(entity_json, "poll_pdu")->valueint;
+            entity->poll_byte = cJSON_GetObjectItem(entity_json, "poll_byte")->valueint;
+            entity->max_retx_threshold = cJSON_GetObjectItem(entity_json, "max_retx_threshold")->valueint;
+            // fallthrough
+        case RLC_MODE_UM:
+            entity->t_reassembly = cJSON_GetObjectItem(entity_json, "t_reassembly")->valueint;
+            entity->sn_field_length = cJSON_GetObjectItem(entity_json, "sn_field_length")->valueint;
+            entity->rx_maxsize = cJSON_GetObjectItem(entity_json, "rx_maxsize")->valueint;
+            // fallthrough
+        case RLC_MODE_TM:
+            entity->tx_maxsize = cJSON_GetObjectItem(entity_json, "tx_maxsize")->valueint;
+            break;
+        default:
+            break;
+    }
     return entity;
 }
 

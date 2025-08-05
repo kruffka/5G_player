@@ -6,6 +6,7 @@
         "rlc_config": {
             "srb": {
                 "0": {
+                    "mode": "AM",
                     "t_poll_retransmit": 45,
                     "t_status_prohibit": 0,
                     "poll_pdu": -1,
@@ -14,6 +15,17 @@
                     "t_reassembly": 35,
                     "sn_field_length": 12,
                     "rx_maxsize": 100000,
+                    "tx_maxsize": 100000
+                },
+                "1": {
+                    "mode": "UM",
+                    "t_reassembly": 35,
+                    "sn_field_length": 12,
+                    "rx_maxsize": 100000,
+                    "tx_maxsize": 100000
+                },
+                "2": {
+                    "mode": "TM",
                     "tx_maxsize": 100000
                 }
             }
@@ -30,15 +42,40 @@
         "rlc_config": {
             "srb": {
                 "0": {
-                "t_poll_retransmit": 45,
-                "t_status_prohibit": 0,
-                "poll_pdu": -1,
-                "poll_byte": -1,
-                "max_retx_threshold": 8,
-                "t_reassembly": 35,
-                "sn_field_length": 12,
-                "rx_maxsize": 100000,
-                "tx_maxsize": 100000
+                    "mode": "AM",
+                    "t_poll_retransmit": 45,
+                    "t_status_prohibit": 0,
+                    "poll_pdu": -1,
+                    "poll_byte": -1,
+                    "max_retx_threshold": 8,
+                    "t_reassembly": 35,
+                    "sn_field_length": 12,
+                    "rx_maxsize": 100000,
+                    "tx_maxsize": 100000
+                },
+                "1": {
+                    "mode": "UM",
+                    "t_poll_retransmit": 45,
+                    "t_status_prohibit": 0,
+                    "poll_pdu": -1,
+                    "poll_byte": -1,
+                    "max_retx_threshold": 8,
+                    "t_reassembly": 35,
+                    "sn_field_length": 12,
+                    "rx_maxsize": 100000,
+                    "tx_maxsize": 100000
+                },
+                "2": {
+                    "mode": "TM",
+                    "t_poll_retransmit": 45,
+                    "t_status_prohibit": 0,
+                    "poll_pdu": -1,
+                    "poll_byte": -1,
+                    "max_retx_threshold": 8,
+                    "t_reassembly": 35,
+                    "sn_field_length": 12,
+                    "rx_maxsize": 100000,
+                    "tx_maxsize": 100000
                 }
             }
         },
