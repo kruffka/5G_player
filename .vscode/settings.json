@@ -68,6 +68,8 @@
         "streambuf": "cpp",
         "thread": "cpp",
         "cinttypes": "cpp",
-        "typeinfo": "cpp"
+        "typeinfo": "cpp",
+        "nr_mac.h": "c",
+        "mac_proto.h": "c"
     }
 }

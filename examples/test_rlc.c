@@ -14,7 +14,9 @@ int main(int argc, char *argv[]) {
 #if ENABLE_GUI 
     main_gui();
 #endif
-return 0;
+
+    return 0;
+
     nr_model_t *model = nr_model_init(config_path);
     if (model == NULL) {
         LOG_E(TEST_RLC, "Error init NR model\n");
@@ -24,6 +26,8 @@ return 0;
     for (int i = 0; i < 10000; i++) {
         nr_model_tick(model);
     }
+    print_nr_rlc_entity_stats("UE SRB1", &model->UEs[0]->stack.rlc->srb[1]->stats);
+    print_nr_rlc_entity_stats("gNB SRB1", &model->gNBs[0]->stack.rlc->srb[1]->stats);
 
     nr_model_deinit(model);
     LOG_I(TEST_RLC, "bye\n");

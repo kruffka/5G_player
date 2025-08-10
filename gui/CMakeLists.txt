@@ -13,4 +13,4 @@ include_directories(${imgui_SOURCE_DIR}/backends)
 add_library(gui STATIC gui.cc)
 
 # Подключаем ImGui и его бэкенды (GLFW + OpenGL3)
-target_link_libraries(gui PRIVATE imgui glfw OpenGL::GL)
+target_link_libraries(gui PRIVATE imgui glfw OpenGL::GL dl)

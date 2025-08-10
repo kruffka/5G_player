@@ -36,8 +36,8 @@
 // #include "common/ran_context.h"
 // #include "NR_UL-CCCH-Message.h"
 
-// #include "openair2/F1AP/f1ap_du_rrc_message_transfer.h"
-// #include "openair2/F1AP/f1ap_ids.h"
+// #include "F1AP/f1ap_du_rrc_message_transfer.h"
+// #include "F1AP/f1ap_ids.h"
 // #include "openair3/ocp-gtpu/gtp_itf.h"
 // #include <stdint.h>
 
@@ -989,6 +989,64 @@ void max_retx_reached(void *max_retx_reached_data,
   (void)max_retx_reached_data;
   (void)entity;
   LOG_W(RLC, "Got max retx reached\n");
+}
+
+void print_nr_rlc_entity_stats(const char* title, const nr_rlc_statistics_t* stats) {
+
+  printf("\n=== %s RLC Statistics ===\n", title);
+    
+    // Режим работы
+    const char* mode_str = "Unknown";
+    switch(stats->mode) {
+        case RLC_MODE_TM: mode_str = "TM"; break;
+        case RLC_MODE_UM: mode_str = "UM"; break;
+        case RLC_MODE_AM: mode_str = "AM"; break;
+    }
+    printf("Mode: %s\n\n", mode_str);
+    
+    // TX PDU статистика
+    printf("TX PDU Stats:\n");
+    printf("  PDUs transmitted:       %10u packets\n", stats->txpdu_pkts);
+    printf("  Bytes transmitted:      %10u bytes\n", stats->txpdu_bytes);
+    printf("  Avg wait time:          %10u ms\n", stats->txpdu_wt_ms);
+    printf("  PDUs dropped:           %10u packets\n", stats->txpdu_dd_pkts);
+    printf("  Bytes dropped:          %10u bytes\n", stats->txpdu_dd_bytes);
+    printf("  PDUs retransmitted:     %10u packets\n", stats->txpdu_retx_pkts);
+    printf("  Bytes retransmitted:    %10u bytes\n", stats->txpdu_retx_bytes);
+    printf("  PDUs segmented:         %10u\n", stats->txpdu_segmented);
+    printf("  Status PDUs sent:       %10u packets\n", stats->txpdu_status_pkts);
+    printf("  Status bytes sent:      %10u bytes\n", stats->txpdu_status_bytes);
+    printf("  TX buffer occupancy:    %10u bytes\n", stats->txbuf_occ_bytes);
+    printf("  TX buffer packets:      %10u packets\n\n", stats->txbuf_occ_pkts);
+    
+    // RX PDU статистика
+    printf("RX PDU Stats:\n");
+    printf("  PDUs received:          %10u packets\n", stats->rxpdu_pkts);
+    printf("  Bytes received:         %10u bytes\n", stats->rxpdu_bytes);
+    printf("  Duplicate PDUs:         %10u packets\n", stats->rxpdu_dup_pkts);
+    printf("  Duplicate bytes:        %10u bytes\n", stats->rxpdu_dup_bytes);
+    printf("  PDUs dropped:           %10u packets\n", stats->rxpdu_dd_pkts);
+    printf("  Bytes dropped:          %10u bytes\n", stats->rxpdu_dd_bytes);
+    printf("  Out-of-window PDUs:     %10u packets\n", stats->rxpdu_ow_pkts);
+    printf("  Out-of-window bytes:    %10u bytes\n", stats->rxpdu_ow_bytes);
+    printf("  Status PDUs received:   %10u packets\n", stats->rxpdu_status_pkts);
+    printf("  Status bytes received:  %10u bytes\n", stats->rxpdu_status_bytes);
+    printf("  RX buffer occupancy:    %10u bytes\n", stats->rxbuf_occ_bytes);
+    printf("  RX buffer packets:      %10u packets\n\n", stats->rxbuf_occ_pkts);
+    
+    // TX SDU статистика
+    printf("TX SDU Stats:\n");
+    printf("  SDUs delivered:         %10u packets\n", stats->txsdu_pkts);
+    printf("  SDU bytes delivered:    %10lu bytes\n", stats->txsdu_bytes);
+    printf("  Avg time to TX:         %10.2f μs\n", stats->txsdu_avg_time_to_tx);
+    printf("  Current HOL delay:      %10u μs\n\n", stats->txsdu_wt_us);
+    
+    // RX SDU статистика
+    printf("RX SDU Stats:\n");
+    printf("  SDUs received:          %10u packets\n", stats->rxsdu_pkts);
+    printf("  SDU bytes received:     %10lu bytes\n", stats->rxsdu_bytes);
+    printf("  SDUs dropped:           %10u packets\n", stats->rxsdu_dd_pkts);
+    printf("  SDU bytes dropped:      %10u bytes\n", stats->rxsdu_dd_bytes);
 }
 
 nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {

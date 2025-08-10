@@ -275,14 +275,29 @@ int main_gui() {
     if (!glfwInit()) return 1;
     
     GLFWwindow* window = glfwCreateWindow(1280, 720, "NR Model UI", NULL, NULL);
+    if (window == NULL) {
+        return -1;
+    }
     glfwMakeContextCurrent(window);
     
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     
-    ImGui_ImplGlfw_InitForOpenGL(window, true);
-    ImGui_ImplOpenGL3_Init("#version 130");
+    // Инициализация ImGui для GLFW
+    if (!ImGui_ImplGlfw_InitForOpenGL(window, true)) {
+        LOG_E(GUI, "Error init ImGui for GLFW\n");
+        glfwTerminate();
+        return -1;
+    }
+
+    // Инициализация ImGui для OpenGL 3
+    if (!ImGui_ImplOpenGL3_Init("#version 130")) {
+        LOG_E(GUI, "Error init ImGui for OpenGL 3\n");
+        ImGui_ImplGlfw_Shutdown();
+        glfwTerminate();
+        return -1;
+    }
     
     // Основной цикл
     while (!glfwWindowShouldClose(window)) {
