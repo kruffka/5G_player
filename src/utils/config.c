@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "config.h"
+#include "utils/config.h"
 #include "cJSON.h"
 #include <stdbool.h>
 #include <sys/stat.h>

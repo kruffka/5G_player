@@ -1,6 +1,6 @@
 #include <stdlib.h>
 #include "model.h"
-#include "log.h"
+#include "utils/log.h"
 
 #if ENABLE_GUI 
 #include "gui/gui.h"

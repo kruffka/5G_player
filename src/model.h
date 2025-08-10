@@ -1,7 +1,7 @@
 #ifndef _NR_MODEL_H_
 #define _NR_MODEL_H_
 
-#include "config.h"
+#include "utils/config.h"
 #include "ue/ue_api.h"
 #include "gnb/gnb_api.h"
 

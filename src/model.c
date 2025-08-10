@@ -1,6 +1,6 @@
 #include <stdlib.h>
 #include "gui/gui.h"
-#include "config.h"
+#include "utils/config.h"
 #include "model.h"
 
 nr_model_t *nr_model_init(const char *cfg_filepath) {

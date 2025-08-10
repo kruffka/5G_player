@@ -27,7 +27,7 @@
 #include "nr_rlc_entity_um.h"
 #include "nr_rlc_entity_tm.h"
 
-#include "log.h"
+#include "utils/log.h"
 
 #include "utils/time_stat.h"
 #include "utils/assertions.h"

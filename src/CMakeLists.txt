@@ -1,3 +1,6 @@
+# common utils
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/utils)
+
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/ue)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/gnb)
 

@@ -11,7 +11,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#include "config.h"
+#include "utils/config.h"
 
 nr_model_config_t *model_cfg = NULL;
 

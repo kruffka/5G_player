@@ -72,12 +72,8 @@ if (${ENABLE_GUI})
 
   message(STATUS "GUI is enabled")
   add_definitions(-DENABLE_GUI=1)
-  add_subdirectory(gui)
+  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src/gui)
 endif(${ENABLE_GUI})
-
-
-# common utils
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/utils)
 
 # 5G stack
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/stack)
