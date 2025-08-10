@@ -28,6 +28,15 @@
                     "mode": "TM",
                     "tx_maxsize": 100000
                 }
+            },
+            "drb": {
+                "0": {
+                    "mode": "UM",
+                    "t_reassembly": 35,
+                    "sn_field_length": 12,
+                    "rx_maxsize": 100000,
+                    "tx_maxsize": 100000
+                }
             }
         },
         "mac_config": {},

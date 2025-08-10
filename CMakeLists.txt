@@ -5,14 +5,6 @@ project(nr_model)
 include(FetchContent)
 option(ENABLE_GUI "GUI to I/O params and plots" ON)
 
-# IMGUI
-if (${ENABLE_GUI})
-    message(STATUS "GUI is enabled")
-    add_definitions(-DENABLE_GUI=1)
-    add_subdirectory(gui)
-
-endif(${ENABLE_GUI})
-
 # cJSON for config
 FetchContent_Declare(
   cJSON
@@ -20,11 +12,31 @@ FetchContent_Declare(
   GIT_TAG        master 
 )
 FetchContent_MakeAvailable(cJSON)
-
 include_directories(${cJSON_SOURCE_DIR})
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/utils)
+
+# IMGUI
+if (${ENABLE_GUI})
+  # Дополнительные зависимости (GLFW и OpenGL)
+  find_package(glfw3 REQUIRED)
+  find_package(OpenGL REQUIRED)
+
+  FetchContent_Declare(
+      imgui
+      GIT_REPOSITORY https://github.com/ocornut/imgui.git
+      GIT_TAG        docking  # Ветка "docking" для продвинутых возможностей (опционально)
+  )
+  FetchContent_MakeAvailable(imgui)
+
+  message(STATUS "GUI is enabled")
+  add_definitions(-DENABLE_GUI=1)
+  add_subdirectory(gui)
+endif(${ENABLE_GUI})
+
+
+
 
 # common utils
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/utils)

@@ -2,14 +2,20 @@
 #include "model.h"
 #include "log.h"
 
+#if ENABLE_GUI 
+#include "gui/gui.h"
+#endif
+
 int main(int argc, char *argv[]) {
 
     LOG_I(TEST_RLC, "start\n");
 
+    char config_path[256] = "../configs/test_rlc.json";
 #if ENABLE_GUI 
-    gui();
+    main_gui();
 #endif
-    nr_model_t *model = nr_model_init("../configs/test_rlc.json");
+return 0;
+    nr_model_t *model = nr_model_init(config_path);
     if (model == NULL) {
         LOG_E(TEST_RLC, "Error init NR model\n");
         return -1;

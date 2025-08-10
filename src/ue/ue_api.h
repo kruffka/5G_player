@@ -10,7 +10,7 @@ typedef struct nr_ue_phy_s {} nr_ue_phy_t;
 
 typedef struct nr_ue_config_s {
     uint32_t ue_id;
-    uint32_t cell_id;
+    int32_t cell_id;
     rlc_config_t *rlc;
     void *mac;
     void *phy;
