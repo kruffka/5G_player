@@ -70,6 +70,19 @@
         "cinttypes": "cpp",
         "typeinfo": "cpp",
         "nr_mac.h": "c",
-        "mac_proto.h": "c"
+        "mac_proto.h": "c",
+        "nr_sl-resourcepool-r16.h": "c",
+        "assertions.h": "c",
+        "nr_common.h": "c",
+        "pthread.h": "c",
+        "defs_enb.h": "c",
+        "nr_if_module.h": "c",
+        "fapi_nr_ue_interface.h": "c",
+        "queue_t.h": "c",
+        "nr_packet_drop.h": "c",
+        "nfapi_nr_interface_scf.h": "c",
+        "platform_types.h": "c",
+        "nr_schedulingrequestconfig.h": "c",
+        "nr_cellgroupconfig.h": "c"
     }
 }

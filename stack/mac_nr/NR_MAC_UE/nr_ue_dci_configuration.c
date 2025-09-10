@@ -34,7 +34,7 @@
 #include "mac_defs.h"
 #include "assertions.h"
 #include "mac_defs.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include "executables/softmodem-common.h"
 #include <stdio.h>
 

@@ -21,7 +21,7 @@
 
 
 #include "nr_mac_common.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface_scf.h"
 
 int get_slots_per_frame_from_scs(int scs)

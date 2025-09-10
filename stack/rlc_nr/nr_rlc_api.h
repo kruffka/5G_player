@@ -1,9 +1,8 @@
 #ifndef _NR_RLC_API_H_
 #define _NR_RLC_API_H_
 
-#include "rlc_config.h"
 #include "nr_rlc_entity.h"
-
+#include "rlc_config.h"
 
 size_t rlc_tx_tick(void *, void *, size_t);
 void rlc_rx_tick(void *, void *, size_t);

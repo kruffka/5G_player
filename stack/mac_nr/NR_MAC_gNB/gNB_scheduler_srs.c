@@ -30,7 +30,7 @@
 #include "NR_MAC_gNB/mac_proto.h"
 #include "common/ran_context.h"
 #include "nfapi/oai_integration/vendor_ext.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>

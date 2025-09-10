@@ -25,7 +25,7 @@
 */
 #define INDEX_MAX_TBS_TABLE (93)
 
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include "utils/log.h"
 #include <math.h>
 

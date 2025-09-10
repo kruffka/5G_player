@@ -29,7 +29,7 @@
 
  */
 
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 /*MAC*/
 #include "nr_mac.h"
 #include "NR_MAC_gNB/nr_mac_gNB.h"

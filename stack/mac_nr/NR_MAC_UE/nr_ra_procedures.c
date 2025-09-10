@@ -36,7 +36,10 @@
 /* MAC */
 #include "nr_mac.h"
 #include "mac_proto.h"
-#include "nr_rlc/nr_rlc_oai_api.h"
+#include "stack/rlc_nr/nr_rlc_api.h"
+
+#include <math.h>
+
 
 int16_t get_prach_tx_power(NR_UE_MAC_INST_t *mac)
 {
@@ -279,13 +282,13 @@ static void config_preamble_index(NR_UE_MAC_INST_t *mac)
   RA_config_t *ra = &mac->ra;
   // Random seed generation
   unsigned int seed;
-  if (IS_SOFTMODEM_IQPLAYER || IS_SOFTMODEM_IQRECORDER) {
-    // Overwrite seed with non-random seed for IQ player/recorder
+  // if (IS_SOFTMODEM_IQPLAYER || IS_SOFTMODEM_IQRECORDER) {
+  //   // Overwrite seed with non-random seed for IQ player/recorder
     seed = 1;
-  } else {
-    // & to truncate the int64_t and keep only the LSB bits, up to sizeof(int)
-    seed = (unsigned int)(rdtsc_oai() & ~0);
-  }
+  // } else {
+  //   // & to truncate the int64_t and keep only the LSB bits, up to sizeof(int)
+  //   seed = (unsigned int)(rdtsc_oai() & ~0);
+  // }
 
   NR_RACH_ConfigCommon_t *nr_rach_ConfigCommon = mac->current_UL_BWP->rach_ConfigCommon;
   int nb_of_preambles = 64;
@@ -441,13 +444,13 @@ static void select_prach_occasion(RA_config_t *ra,
                                   int num_ra_occasions_period)
 {
   unsigned int seed;
-  if (IS_SOFTMODEM_IQPLAYER || IS_SOFTMODEM_IQRECORDER) {
+  // if (IS_SOFTMODEM_IQPLAYER || IS_SOFTMODEM_IQRECORDER) {
     // Overwrite seed with non-random seed for IQ player/recorder
     seed = 1;
-  } else {
+  // } else {
     // & to truncate the int64_t and keep only the LSB bits, up to sizeof(int)
-    seed = (unsigned int)(rdtsc_oai() & ~0);
-  }
+    // seed = (unsigned int)(rdtsc_oai() & ~0);
+  // }
 
   int num_ros_per_ssb = 0;
   int idx_ssb = 0;
@@ -839,30 +842,8 @@ bool init_RA(NR_UE_MAC_INST_t *mac, int frame)
   // Concerning the C-RNTI MAC CE,
   // it has to be included if the UL transmission (Msg3) is not being made for the CCCH logical channel.
   // Therefore it has been assumed that this event only occurs only when RA is done and it is not SA mode.
-  if (get_softmodem_params()->nsa) {
-
-    uint8_t mac_sdus[34 * 1056];
-    uint16_t sdu_lengths[NB_RB_MAX] = {0};
-    int TBS_bytes = 848;
-    int mac_ce_len = 0;
-    unsigned short post_padding = 1;
-
-    // fill ulsch_buffer with random data
-    for (int i = 0; i < TBS_bytes; i++) {
-      mac_sdus[i] = (unsigned char)(rand()&0xff);
-    }
-    // Sending SDUs with size 1
-    // Initialize elements of sdu_lengths
-    sdu_lengths[0] = TBS_bytes - 3 - post_padding - mac_ce_len;
-    size_sdu += sdu_lengths[0];
-
-    if (size_sdu > 0) {
-      memcpy(ra->cont_res_id, mac_sdus, sizeof(uint8_t) * 6);
-      ra->Msg3_size = size_sdu + sizeof(NR_MAC_SUBHEADER_SHORT) + sizeof(NR_MAC_SUBHEADER_SHORT);
-    }
-
-  } else if (!IS_SA_MODE(get_softmodem_params()))
-    ra->Msg3_size = sizeof(uint16_t) + sizeof(NR_MAC_SUBHEADER_FIXED);
+//  if (!IS_SA_MODE(get_softmodem_params()))
+//     ra->Msg3_size = sizeof(uint16_t) + sizeof(NR_MAC_SUBHEADER_FIXED);
 
   // Random acces procedure initialization
   mac->state = UE_PERFORMING_RA;
@@ -1155,7 +1136,7 @@ void nr_ra_succeeded(NR_UE_MAC_INST_t *mac, const uint8_t gNB_index, const frame
   if (ra->cfra) {
     LOG_I(MAC, "[UE %d][%d.%d][RAPROC] RA procedure succeeded. CFRA: RAR successfully received.\n", mac->ue_id, frame, slot);
   } else {
-    LOG_A(MAC,
+    LOG_I(MAC,
           "[UE %d][%d.%d][RAPROC] %d-Step RA procedure succeeded. CBRA: Contention Resolution is successful.\n",
           mac->ue_id,
           frame,
@@ -1215,15 +1196,15 @@ void nr_rar_not_successful(NR_UE_MAC_INST_t *mac)
   if (prach_resources->preamble_tx_counter == ra->preambleTransMax + 1) {
     // if the Random Access Preamble is transmitted on the SpCell
     // TODO to be verified, this means SA if I'm not mistaken
-    if (IS_SA_MODE(get_softmodem_params())) {
+    // if (IS_SA_MODE(get_softmodem_params())) {
       // indicate a Random Access problem to upper layers
       nr_mac_rrc_ra_ind(mac->ue_id, false);
-    } else {
-      // if the Random Access Preamble is transmitted on an SCell:
-      // consider the Random Access procedure unsuccessfully completed.
-      ra_completed = true;
-      ra->ra_state = nrRA_UE_IDLE;
-    }
+    // } else {
+    //   // if the Random Access Preamble is transmitted on an SCell:
+    //   // consider the Random Access procedure unsuccessfully completed.
+    //   ra_completed = true;
+    //   ra->ra_state = nrRA_UE_IDLE;
+    // }
   }
   if (!ra_completed) {
     nr_ra_backoff_setting(ra);
@@ -1257,11 +1238,11 @@ void prepare_msg4_msgb_feedback(NR_UE_MAC_INST_t *mac, int pid, int ack_nack)
                          .n_harq = 1};
   current_harq->active = false;
   current_harq->ack_received = false;
-  if (get_softmodem_params()->emulate_l1) {
-    mac->nr_ue_emul_l1.harq[pid].active = true;
-    mac->nr_ue_emul_l1.harq[pid].active_dl_harq_sfn = sched_frame;
-    mac->nr_ue_emul_l1.harq[pid].active_dl_harq_slot = sched_slot;
-  }
+  // if (get_softmodem_params()->emulate_l1) {
+  //   mac->nr_ue_emul_l1.harq[pid].active = true;
+  //   mac->nr_ue_emul_l1.harq[pid].active_dl_harq_sfn = sched_frame;
+  //   mac->nr_ue_emul_l1.harq[pid].active_dl_harq_slot = sched_slot;
+  // }
   fapi_nr_ul_config_request_pdu_t *pdu = lockGet_ul_config(mac, sched_frame, sched_slot, FAPI_NR_UL_CONFIG_TYPE_PUCCH);
   if (!pdu)
     return;

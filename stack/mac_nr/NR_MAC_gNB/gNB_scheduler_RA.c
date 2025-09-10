@@ -27,7 +27,7 @@
  * \version
  */
 
-#include "common/platform_types.h"
+#include "platform_types.h"
 #include "uper_decoder.h"
 
 /* MAC */
@@ -38,7 +38,7 @@
 /* Utils */
 #include "utils/log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include "UTIL/OPT/opt.h"
 
 /* rlc */

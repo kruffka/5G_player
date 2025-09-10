@@ -31,7 +31,7 @@
 
 #include "NR_MAC_gNB/mac_proto.h"
 #include "executables/softmodem-common.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include "utils.h"
 #include <UTIL/OPT/opt.h>
 #include "nr_rlc/nr_rlc_oai_api.h"

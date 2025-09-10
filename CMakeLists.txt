@@ -4,6 +4,8 @@ project(nr_model)
 include("cmake/macros.cmake")
 include(FetchContent)
 
+set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+
 # third-party
 option(ENABLE_GUI "GUI to I/O params and plots" ON)
 option(INSTALL_ASN1C "Download and install ASN1C" OFF)
@@ -17,16 +19,17 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(cJSON)
 
 include_directories(${cJSON_SOURCE_DIR})
-include_directories(${CMAKE_CURRENT_SOURCE_DIR})
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/utils)
+include_directories(${APP_DIR})
+include_directories(${APP_DIR}/src)
+include_directories(${APP_DIR}/src/utils)
 
 set(NR_RRC_FULL_DIR ${CMAKE_CURRENT_BINARY_DIR}/NR_RRC_MESSAGES)
 include_directories(${NR_RRC_FULL_DIR})
 
 
 # ASN1C
-if (${INSTALL_ASN1C})
+if (INSTALL_ASN1C)
+  message(STATUS "Downloading and installing ans1c from source")
   FetchContent_Declare(
     asn1c
     GIT_REPOSITORY https://github.com/mouse07410/asn1c
@@ -34,11 +37,13 @@ if (${INSTALL_ASN1C})
   )
   FetchContent_MakeAvailable(asn1c)
 
+  # autoconf needed: 
+  # sudo apt install autoconf libtool bison byacc flex -y
   execute_process(WORKING_DIRECTORY ${asn1c_SOURCE_DIR} COMMAND autoreconf -iv)
   execute_process(WORKING_DIRECTORY ${asn1c_SOURCE_DIR} COMMAND ./configure)
   execute_process(WORKING_DIRECTORY ${asn1c_SOURCE_DIR} COMMAND make -j8)
   execute_process(WORKING_DIRECTORY ${asn1c_SOURCE_DIR} COMMAND sudo make install)
-endif(${INSTALL_ASN1C})
+endif()
 
 find_program(ASN1C_EXEC_PATH asn1c HINTS /opt/asn1c/bin)
 set(ASN1C_EXEC ${ASN1C_EXEC_PATH} CACHE FILEPATH "path to asn1c executable")
@@ -72,14 +77,86 @@ if (${ENABLE_GUI})
 
   message(STATUS "GUI is enabled")
   add_definitions(-DENABLE_GUI=1)
-  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src/gui)
+  add_subdirectory(${APP_DIR}/src/gui)
 endif(${ENABLE_GUI})
 
+# FAPI
+#################################
+set (NFAPI_DIR       ${APP_DIR}/nfapi/open-nFAPI)
+set (NFAPI_USER_DIR  ${APP_DIR}/nfapi/oai_integration)
+
+add_definitions(-DMAX_NUM_CCs=1) # no carrier aggregation
+include_directories("${NFAPI_DIR}/nfapi/public_inc")
+include_directories("${NFAPI_DIR}/common/public_inc")
+include_directories("${NFAPI_DIR}/pnf/public_inc")
+include_directories("${NFAPI_DIR}/nfapi/inc")
+include_directories("${NFAPI_DIR}/sim_common/inc")
+include_directories("${NFAPI_DIR}/pnf_sim/inc")
+
+# set(NFAPI_SRC
+#   ${NFAPI_DIR}/nfapi/src/nfapi_p4.c
+#   ${NFAPI_DIR}/nfapi/src/nfapi_p5.c
+#   ${NFAPI_DIR}/nfapi/src/nfapi_p7.c
+# )
+# add_library(NFAPI_LIB ${NFAPI_SRC})
+
+# target_link_libraries(NFAPI_LIB PUBLIC nfapi_common)
+# target_link_libraries(NFAPI_LIB PUBLIC nr_fapi_p5 nr_fapi_p7)
+
+include_directories(${NFAPI_DIR}/nfapi/public_inc)
+include_directories(${NFAPI_DIR}/nfapi/inc)
+
+# set(NFAPI_PNF_SRC
+#   ${NFAPI_DIR}/pnf/src/pnf.c
+#   ${NFAPI_DIR}/pnf/src/pnf_interface.c
+#   ${NFAPI_DIR}/pnf/src/pnf_p7.c
+#   ${NFAPI_DIR}/pnf/src/pnf_p7_interface.c
+# )
+# add_library(NFAPI_PNF_LIB ${NFAPI_PNF_SRC})
+# target_link_libraries(NFAPI_PNF_LIB PRIVATE asn1_lte_rrc_hdrs ASN1_LIB_hdrs)
+# target_link_libraries(NFAPI_PNF_LIB PUBLIC nr_fapi_p7)
+
+# include_directories(${NFAPI_DIR}/pnf/public_inc)
+# include_directories(${NFAPI_DIR}/pnf/inc)
+
+# set(NFAPI_VNF_SRC
+#   ${NFAPI_DIR}/vnf/src/vnf.c
+#   ${NFAPI_DIR}/vnf/src/vnf_interface.c
+#   ${NFAPI_DIR}/vnf/src/vnf_p7.c
+#   ${NFAPI_DIR}/vnf/src/vnf_p7_interface.c
+# )
+# add_library(NFAPI_VNF_LIB ${NFAPI_VNF_SRC})
+# target_link_libraries(NFAPI_VNF_LIB PRIVATE asn1_lte_rrc_hdrs ASN1_LIB_hdrs)
+# target_link_libraries(NFAPI_VNF_LIB PRIVATE nr_fapi_p5 nr_fapi_p7)
+
+# include_directories(${NFAPI_DIR}/vnf/public_inc)
+# include_directories(${NFAPI_DIR}/vnf/inc)
+
+# nFAPI user defined code
+#############################
+# set(NFAPI_USER_SRC
+#   ${NFAPI_USER_DIR}/nfapi.c
+#   ${NFAPI_USER_DIR}/nfapi_pnf.c
+#   ${NFAPI_USER_DIR}/nfapi_vnf.c
+#   ${NFAPI_USER_DIR}/gnb_ind_vars.c
+# )
+# add_library(NFAPI_USER_LIB ${NFAPI_USER_SRC})
+# target_link_libraries(NFAPI_USER_LIB PRIVATE asn1_lte_rrc_hdrs ASN1_LIB_hdrs UTIL)
+# target_link_libraries(NFAPI_USER_LIB PRIVATE nr_fapi_p7)
+include_directories(${NFAPI_USER_DIR})
+
+# add_subdirectory(nfapi)
+
+
 # 5G stack
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/stack)
+include_directories(${APP_DIR}/stack/phy_nr)
+include_directories(${APP_DIR}/stack/phy_nr/PHY)
+
+
+add_subdirectory(${APP_DIR}/stack)
 
 # nr model api
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src)
+add_subdirectory(${APP_DIR}/src)
 
 # examples
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/examples)
+add_subdirectory(${APP_DIR}/examples)

@@ -50,7 +50,7 @@
 #include "assertions.h"
 #include "common/ran_context.h"
 #include "common/utils/T/T.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include "executables/softmodem-common.h"
 #include "f1ap_messages_types.h"
 #include "nfapi/oai_integration/vendor_ext.h"

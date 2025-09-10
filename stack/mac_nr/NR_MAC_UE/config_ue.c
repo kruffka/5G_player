@@ -37,7 +37,7 @@
 #include "mac_proto.h"
 #include "NR_MAC-CellGroupConfig.h"
 #include "nr_mac_common.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include "executables/softmodem-common.h"
 #include "SCHED_NR/phy_frame_config_nr.h"
 #include "oai_asn1.h"

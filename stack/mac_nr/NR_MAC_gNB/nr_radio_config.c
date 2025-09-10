@@ -33,7 +33,7 @@
 #include "assertions.h"
 #include "common/openairinterface5g_limits.h"
 #include "common/utils/T/T.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include "constr_TYPE.h"
 #include "executables/softmodem-common.h"
 #include "oai_asn1.h"

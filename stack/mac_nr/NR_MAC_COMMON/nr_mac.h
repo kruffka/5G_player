@@ -37,12 +37,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#include <netinet/in.h>
 #include "utils/log.h"
 #include "NR_CellGroupConfig.h"
 
 #define MAX_FRAME_NUMBER 0x400
 #define NR_SHORT_BSR_TABLE_SIZE 32
 #define NR_LONG_BSR_TABLE_SIZE 256
+
+#define NR_MAX_HARQ_PROCESSES 32
 
 #define TABLE_38213_13_1_NUM_INDEXES 15
 #define TABLE_38213_13_2_NUM_INDEXES 14

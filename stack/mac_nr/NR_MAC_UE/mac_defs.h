@@ -36,15 +36,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 /* IF */
-// #include "NR_IF_Module.h"
-// #include "fapi_nr_ue_interface.h"
+#include "stack/mac_nr/NR_UE_PHY_INTERFACE/NR_IF_Module.h"
+#include "fapi_nr_ue_interface.h"
 
 /* MAC */
 #include "nr_mac.h"
 #include "nr_mac_common.h"
 #include "mac_defs_sl.h"
+
+/* RLC */
+#include "stack/rlc_nr/rlc_config.h"
 
 /* RRC */
 #include "NR_DRX-Config.h"

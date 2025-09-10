@@ -35,7 +35,7 @@
 #include "nr_mac.h"
 #include "nr_rlc/nr_rlc_oai_api.h"
 #include "executables/softmodem-common.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 
 // #define UL_HARQ_PRINT
 // #define ENABLE_MAC_PAYLOAD_DEBUG 1

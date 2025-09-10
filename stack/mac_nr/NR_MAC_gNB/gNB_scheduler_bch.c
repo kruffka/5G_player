@@ -36,7 +36,7 @@
 #include "utils/log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "UTIL/OPT/opt.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 
 #define ENABLE_MAC_PAYLOAD_DEBUG
 

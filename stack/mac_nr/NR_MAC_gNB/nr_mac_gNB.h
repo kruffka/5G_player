@@ -42,9 +42,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
-#include "common/utils/ds/seq_arr.h"
-#include "common/utils/nr/nr_common.h"
-#include "common/utils/ds/byte_array.h"
+#include "seq_arr.h"
+#include "nr_common.h"
+#include "byte_array.h"
 #include "nr_rlc/nr_rlc_configuration.h"
 
 #define NR_SCHED_LOCK(lock)                                        \
@@ -67,7 +67,7 @@
 
 /* Commmon */
 #include "radio/COMMON/common_lib.h"
-#include "common/platform_constants.h"
+#include "platform_constants.h"
 #include "common/ran_context.h"
 #include "collection/linear_alloc.h"
 

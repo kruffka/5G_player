@@ -34,9 +34,11 @@
 #define __LAYER2_MAC_UE_PROTO_H__
 
 #include "mac_defs.h"
+#include "platform_types.h"
+#include "stack/mac_nr/NR_UE_PHY_INTERFACE/NR_IF_Module.h"
 #include "oai_asn1.h"
-#include "RRC/NR_UE/rrc_defs.h"
-#include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
+// #include "RRC/NR_UE/rrc_defs.h"
+// #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
 
 #define NR_DL_MAX_DAI                            (4)                      /* TS 38.213 table 9.1.3-1 Value of counter DAI for DCI format 1_0 and 1_1 */
 #define NR_DL_MAX_NB_CW                          (2)                      /* number of downlink code word */
@@ -87,10 +89,8 @@ void nr_rrc_mac_config_req_cg(module_id_t module_id,
 
 void nr_rrc_mac_config_req_mib(module_id_t module_id, int cc_idP, NR_MIB_t *mibP, int sched_sib1, bool barred);
 
-void nr_rrc_mac_config_req_sib1(module_id_t module_id, int cc_idP, NR_SIB1_t *sib1, bool can_start_ra);
 
 struct position; /* forward declaration */
-void nr_rrc_mac_config_other_sib(module_id_t module_id, NR_SIB19_r17_t *sib19_r17, bool can_start_ra);
 void nr_rrc_mac_resume_rb(module_id_t module_id, bool is_srb, int rb_id);
 void nr_rrc_mac_config_req_reset(module_id_t module_id, NR_UE_MAC_reset_cause_t cause);
 
@@ -327,9 +327,6 @@ int nr_config_pusch_pdu(NR_UE_MAC_INST_t *mac,
                         int ss_type,
                         const nr_dci_format_t dci_format);
 
-int nr_rrc_mac_config_req_sl_preconfig(module_id_t module_id,
-                                       NR_SL_PreconfigurationNR_r16_t *sl_preconfiguration,
-                                       uint8_t sync_source);
 
 void nr_rrc_mac_transmit_slss_req(module_id_t module_id,
                                   uint8_t *sl_mib_payload,

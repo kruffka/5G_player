@@ -43,7 +43,7 @@
 /* MAC */
 #include "nr_mac.h"
 #include "mac_proto.h"
-#include "common/utils/nr/nr_common.h"
+#include "nr_common.h"
 #include "NR_UE_PHY_INTERFACE/NR_Packet_Drop.h"
 
 /* PHY */
