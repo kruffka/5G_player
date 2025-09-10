@@ -403,7 +403,7 @@ static uint64_t get_nr_rlc_current_time(nr_rlc_t *rlc)
 //   }
 
 //   /* maybe DRB? */
-//   for (i = 0; i < MAX_DRBS_PER_UE; i++) {
+//   for (i = 0; i < MAX_DRBS_PER_INST; i++) {
 //     if (entity == ue->drb[i]) {
 //       is_srb = 0;
 //       rb_id = i+1;
@@ -456,7 +456,7 @@ static uint64_t get_nr_rlc_current_time(nr_rlc_t *rlc)
 //   }
 
 //   /* maybe DRB? */
-//   for (i = 0; i < MAX_DRBS_PER_UE; i++) {
+//   for (i = 0; i < MAX_DRBS_PER_INST; i++) {
 //     if (entity == ue->drb[i]) {
 //       is_srb = 0;
 //       rb_id = i+1;
@@ -661,7 +661,7 @@ static uint64_t get_nr_rlc_current_time(nr_rlc_t *rlc)
 //   int t_reassembly;
 //   int sn_field_length;
 
-//   AssertFatal(drb_id > 0 && drb_id <= MAX_DRBS_PER_UE,
+//   AssertFatal(drb_id > 0 && drb_id <= MAX_DRBS_PER_INST,
 //               "Invalid DRB ID %d\n", drb_id);
 
 //   switch (r->present) {
@@ -721,7 +721,7 @@ static uint64_t get_nr_rlc_current_time(nr_rlc_t *rlc)
 //   int sn_field_length;
 //   int t_reassembly;
 
-//   AssertFatal(drb_id > 0 && drb_id <= MAX_DRBS_PER_UE,
+//   AssertFatal(drb_id > 0 && drb_id <= MAX_DRBS_PER_INST,
 //               "Invalid DRB ID %d\n", drb_id);
 
 //   switch (r->present) {
@@ -1060,7 +1060,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
   rlc->nr_rlc_current_time = 0;
 
   // SRBS
-  for (int i = 0; i < MAX_SRBS_PER_UE; i++) {
+  for (int i = 0; i < MAX_SRBS_PER_INST; i++) {
     if (rlc_cfg->srb[i] == NULL) {
       continue;
     }
@@ -1090,7 +1090,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
   }
 
   // DRBS
-  for (int i = 0; i < MAX_DRBS_PER_UE; i++) {
+  for (int i = 0; i < MAX_DRBS_PER_INST; i++) {
     if (rlc_cfg->drb[i] == NULL) {
       continue;
     }
@@ -1138,10 +1138,10 @@ size_t rlc_tx_tick(void *arg, void *data_out, size_t size_out) {
   int mui = 0;
   bool srb_flag = true;
   if (srb_flag) {
-    if (rb_id >= 0 && rb_id < MAX_SRBS_PER_UE)
+    if (rb_id >= 0 && rb_id < MAX_SRBS_PER_INST)
       rb = rlc->srb[rb_id];
   } else {
-    if (rb_id >= 0 && rb_id < MAX_DRBS_PER_UE)
+    if (rb_id >= 0 && rb_id < MAX_DRBS_PER_INST)
       rb = rlc->drb[rb_id];
   }
 
@@ -1183,10 +1183,10 @@ void rlc_rx_tick(void *arg, void *data_in, size_t size_in) {
   int mui = 0;
   bool srb_flag = true;
   if (srb_flag) {
-    if (rb_id >= 0 && rb_id < MAX_SRBS_PER_UE)
+    if (rb_id >= 0 && rb_id < MAX_SRBS_PER_INST)
       rb = rlc->srb[rb_id];
   } else {
-    if (rb_id >= 0 && rb_id < MAX_DRBS_PER_UE)
+    if (rb_id >= 0 && rb_id < MAX_DRBS_PER_INST)
       rb = rlc->drb[rb_id];
   }
 

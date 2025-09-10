@@ -28,10 +28,10 @@ bool is_valid_file_path(const char *path) {
 
 void free_rlc_config(rlc_config_t *config, int num_UEs) {
     for (int i = 0; i < num_UEs; i++) {
-        for (int j = 0; j < MAX_SRBS_PER_UE; j++) {
+        for (int j = 0; j < MAX_SRBS_PER_INST; j++) {
             if (config[i].srb[j]) free(config[i].srb[j]);
         }
-        for (int j = 0; j < MAX_DRBS_PER_UE; j++) {
+        for (int j = 0; j < MAX_DRBS_PER_INST; j++) {
             if (config[i].drb[j]) free(config[i].drb[j]);
         }
     }
@@ -39,7 +39,7 @@ void free_rlc_config(rlc_config_t *config, int num_UEs) {
 
 rlc_mode_e parse_rlc_mode(const cJSON *mode_item) {
     if (mode_item == NULL || !cJSON_IsString(mode_item)) {
-        return RLC_MODE_NONE;
+        return RLC_MODE_UM;
     }
     const char *mode_str = mode_item->valuestring;
     
@@ -51,7 +51,7 @@ rlc_mode_e parse_rlc_mode(const cJSON *mode_item) {
         return RLC_MODE_TM;
     } else {
         LOG_E(CONFIG, "Unknown RLC mode: %s\n", mode_str);
-        return RLC_MODE_NONE;
+        return RLC_MODE_UM;
     }
 }
 
@@ -110,7 +110,7 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
         if (ue_id) {
             config->UEs[i].ue_id = ue_id->valueint;
         } else {
-            config->UEs[i].ue_id = config->num_UEs;
+            config->UEs[i].ue_id = -1;
         }
         if (cell_id) {
             config->UEs[i].cell_id = cell_id->valueint;
@@ -126,7 +126,7 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
                 return -1;
             }
             cJSON *srb = cJSON_GetObjectItem(rlc_config, "srb");
-            for (int s = 0; srb && s < MAX_SRBS_PER_UE; s++) {
+            for (int s = 0; srb && s < MAX_SRBS_PER_INST; s++) {
                 char buf[8];
                 snprintf(buf, sizeof(buf), "%d", s);
                 cJSON *srbx = cJSON_GetObjectItem(srb, buf);
@@ -135,7 +135,7 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
                 }
             }
             cJSON *drb = cJSON_GetObjectItem(rlc_config, "drb");
-            for (int d = 0; drb && d < MAX_DRBS_PER_UE; d++) {
+            for (int d = 0; drb && d < MAX_DRBS_PER_INST; d++) {
                 char buf[8];
                 snprintf(buf, sizeof(buf), "%d", d);
                 cJSON *drbx = cJSON_GetObjectItem(drb, buf);
@@ -177,7 +177,7 @@ static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
         if (gNB_id) {
             config->gNBs[i].gNB_id = gNB_id->valueint;
         } else {
-            config->gNBs[i].gNB_id = config->num_gNBs + 1;
+            config->gNBs[i].gNB_id = -1;
         }
 
         if (cell_id) {
@@ -194,7 +194,7 @@ static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
                 return -1;
             }
             cJSON *srb = cJSON_GetObjectItem(rlc_config, "srb");
-            for (int s = 0; srb && s < MAX_SRBS_PER_UE; s++) {
+            for (int s = 0; srb && s < MAX_SRBS_PER_INST; s++) {
                 char buf[8];
                 snprintf(buf, sizeof(buf), "%d", s);
                 cJSON *srbx = cJSON_GetObjectItem(srb, buf);
@@ -203,7 +203,7 @@ static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
                 }
             }
             cJSON *drb = cJSON_GetObjectItem(rlc_config, "drb");
-            for (int d = 0; drb && d < MAX_DRBS_PER_UE; d++) {
+            for (int d = 0; drb && d < MAX_DRBS_PER_INST; d++) {
                 char buf[8];
                 snprintf(buf, sizeof(buf), "%d", d);
                 cJSON *drbx = cJSON_GetObjectItem(drb, buf);
@@ -259,7 +259,7 @@ void write_rlc_cfg(rlc_config_t *rlc_config, cJSON *root) {
     cJSON *srb = cJSON_AddObjectToObject(rlc, "srb");
 
     char buf[8];
-    for (int s = 0; s < MAX_SRBS_PER_UE; s++) {
+    for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
         if (rlc_config->srb[s]) {
             snprintf(buf, sizeof(buf), "%d", s);
             cJSON *srbx = cJSON_AddObjectToObject(srb, buf);
@@ -268,7 +268,7 @@ void write_rlc_cfg(rlc_config_t *rlc_config, cJSON *root) {
     }
 
     cJSON *drb =  cJSON_AddObjectToObject(rlc, "drb");
-    for (int d = 0; d < MAX_DRBS_PER_UE; d++) {
+    for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
         if (rlc_config->drb[d]) {
             snprintf(buf, sizeof(buf), "%d", d);
             cJSON *drbx = cJSON_AddObjectToObject(drb, buf);
@@ -400,7 +400,7 @@ void print_config(const nr_model_config_t *config) {
     for (int i = 0; i < config->num_UEs; i++) {
         printf("UE ID: %d\n", config->UEs[i].ue_id);
         if (config->UEs[i].rlc) {
-            for (int s = 0; s < MAX_SRBS_PER_UE; s++) {
+            for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
                 if (config->UEs[i].rlc->srb[s]) {
                     printf("  SRB%d Configuration:\n", s);
                     printf("    t_poll_retransmit: %d\n", config->UEs[i].rlc->srb[s]->t_poll_retransmit);
@@ -415,7 +415,7 @@ void print_config(const nr_model_config_t *config) {
                     printf("\n");
                 }
             }
-            for (int d = 0; d < MAX_DRBS_PER_UE; d++) {
+            for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
                 if (config->UEs[i].rlc->drb[d]) {
                     printf("  DRB%d Configuration:\n", d);
                     printf("    t_poll_retransmit: %d\n", config->UEs[i].rlc->drb[d]->t_poll_retransmit);
@@ -438,7 +438,7 @@ void print_config(const nr_model_config_t *config) {
     for (int i = 0; i < config->num_gNBs; i++) {
         printf("gNB ID: %d\n", config->gNBs[i].gNB_id);
         if (config->gNBs[i].rlc) {
-            for (int s = 0; s < MAX_SRBS_PER_UE; s++) {
+            for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
                 if (config->gNBs[i].rlc->srb[s]) {
                     printf("  SRB%d Configuration:\n", s);
                     printf("    t_poll_retransmit: %d\n", config->gNBs[i].rlc->srb[s]->t_poll_retransmit);
@@ -453,7 +453,7 @@ void print_config(const nr_model_config_t *config) {
                     printf("\n");
                 }
             }
-            for (int d = 0; d < MAX_DRBS_PER_UE; d++) {
+            for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
                 if (config->gNBs[i].rlc->drb[d]) {
                     printf("  DRB%d Configuration:\n", d);
                     printf("    t_poll_retransmit: %d\n", config->gNBs[i].rlc->drb[d]->t_poll_retransmit);

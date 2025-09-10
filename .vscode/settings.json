@@ -83,6 +83,11 @@
         "nfapi_nr_interface_scf.h": "c",
         "platform_types.h": "c",
         "nr_schedulingrequestconfig.h": "c",
-        "nr_cellgroupconfig.h": "c"
+        "nr_cellgroupconfig.h": "c",
+        "complex": "cpp",
+        "list": "cpp",
+        "map": "cpp",
+        "fstream": "cpp",
+        "sstream": "cpp"
     }
 }

@@ -30,19 +30,18 @@ std::vector<Icon> icons = {
 
 
 // Функции ImGui
-void show_rlc_entity_editor(const char* label, rlc_entity_conf_t* entity) {
+void show_rlc_entity_editor(rlc_entity_conf_t* entity) {
     
     if (!entity) {
         return;
     }
 
-    ImGui::Text("%s Configuration", label);
     ImGui::Separator();
     
     // Выбор режима
-    const char* modes[] = { "Transparent Mode", "Unacknowledged Mode", "Acknowledged Mode" };
+    const char* modes[] = {"Acknowledged Mode", "Unacknowledged Mode", "Transparent Mode"};
     ImGui::Combo("Mode", (int*)&entity->mode, modes, IM_ARRAYSIZE(modes));
-    
+
     // Общие параметры
     ImGui::InputInt("TX Max Size", &entity->tx_maxsize);
     
@@ -61,18 +60,23 @@ void show_rlc_entity_editor(const char* label, rlc_entity_conf_t* entity) {
         ImGui::InputInt("Poll Byte", &entity->poll_byte);
         ImGui::InputInt("Max Retx Threshold", &entity->max_retx_threshold);
     }
-    
 }
 
 void show_rlc_config_editor(rlc_config_t *rlc) {
     char buf[32];
-    for (int i = 0; i < MAX_SRBS_PER_UE; i++) {
+    for (int i = 0; i < MAX_SRBS_PER_INST; i++) {
         snprintf(buf, sizeof(buf), "SRB%u", i);
-        show_rlc_entity_editor(buf, rlc->srb[i]);
+        ImGui::PushID(buf);
+        ImGui::Text("%s Configuration", buf);
+        show_rlc_entity_editor(rlc->srb[i]);
+        ImGui::PopID();
     }
-    for (int i = 0; i < MAX_DRBS_PER_UE; i++) {
+    for (int i = 0; i < MAX_DRBS_PER_INST; i++) {
         snprintf(buf, sizeof(buf), "DRB%u", i);
-        show_rlc_entity_editor(buf, rlc->drb[i]);
+        ImGui::PushID(buf);
+        ImGui::Text("%s Configuration", buf);
+        show_rlc_entity_editor(rlc->drb[i]);
+        ImGui::PopID();
     }
 }
 
@@ -80,28 +84,34 @@ void show_gnb_config_editor(nr_gNB_config_t *gNBs) {
     if (!gNBs) {
         return;
     }
+
+    std::string id = "RLC Configuration##gnb" + std::to_string(gNBs->gNB_id);
+    ImGui::PushID(id.c_str());
     ImGui::Separator();
     ImGui::Text("gNB ID: %u", gNBs->gNB_id);
     ImGui::InputScalar("gNB ID", ImGuiDataType_U32, &gNBs->gNB_id);
     
-    std::string id = "RLC Configuration##gnb" + std::to_string(gNBs->gNB_id);
     if (ImGui::CollapsingHeader(id.c_str())) {
         show_rlc_config_editor(gNBs->rlc);
     }
+    ImGui::PopID();
 }
 
 void show_ue_config_editor(nr_ue_config_t *UEs) {
     if (!UEs) {
         return;
     }
+    std::string id = "RLC Configuration##ue" + std::to_string(UEs->ue_id);
+    ImGui::PushID(id.c_str());
+
     ImGui::Separator();
     ImGui::Text("UE ID: %u", UEs->ue_id);
     ImGui::InputScalar("UE ID", ImGuiDataType_U32, &UEs->ue_id);
     
-    std::string id = "RLC Configuration##ue" + std::to_string(UEs->ue_id);
     if (ImGui::CollapsingHeader(id.c_str())) {
         show_rlc_config_editor(UEs->rlc);
     }
+    ImGui::PopID();
 
 }
 
@@ -171,6 +181,7 @@ typedef enum {
     ERROR_CONFIG,
     MAX_NUM_CONFIG_STATUS
 } cfg_status_e;
+
 static char config_file_path[256] = "../configs/test_rlc.json";
 static char cfg_stat[MAX_NUM_CONFIG_STATUS][256] = {"No config loaded", "New config loaded", "Create new config", "New config not saved", "Config saved", "Error config"};
 
@@ -224,11 +235,13 @@ void show_config_window(ImVec2 model_panel_pos, ImVec2 model_panel_size) {
     if (ImGui::Button("Load Config")) {
         cfg_cur_status = LOAD_CONFIG;
         model_cfg = parse_json_file(config_file_path);
+
         if (model_cfg == NULL) {
             LOG_E(GUI, "Error loading config from file\n");
             cfg_cur_status = ERROR_CONFIG;
         } else {
             LOG_D(GUI, "Successfully loaded config from file\n");
+            print_config(model_cfg);
         }
     }
     
@@ -252,18 +265,18 @@ void show_config_window(ImVec2 model_panel_pos, ImVec2 model_panel_size) {
 
     }
 
-    int label_id = 0;
-
-    // for (int i = 0; i < model_cfg->num_gNBs; i++) {
-        ImGui::PushID(label_id++);
+    for (int i = 0; i < model_cfg->num_gNBs; i++) {
+        std::string id = "config##gnb" + std::to_string(i);
+        ImGui::PushID(id.c_str());
         show_gnb_config_editor(model_cfg->gNBs);
         ImGui::PopID();
-    // }
-    // for (int i = 0; i < model_cfg->num_UEs; i++) {
-        ImGui::PushID(label_id++);
+    }
+    for (int i = 0; i < model_cfg->num_UEs; i++) {
+        std::string id = "config##ue" + std::to_string(i);
+        ImGui::PushID(id.c_str());
         show_ue_config_editor(model_cfg->UEs);
         ImGui::PopID();
-    // }
+    }
 
 
 
