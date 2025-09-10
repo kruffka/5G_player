@@ -3,6 +3,7 @@
 
 #include "utils/log.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
+#include "stack/mac_nr/mac_config.h"
 #include "common.h"
 
 typedef struct nr_gNB_mac_s {} nr_gNB_mac_t;
@@ -12,7 +13,7 @@ typedef struct nr_gNB_config_s {
     uint32_t cell_id;
     uint32_t gNB_id;
     rlc_config_t *rlc;
-    void *mac;
+    mac_config_t *mac;
     void *phy;
 } nr_gNB_config_t;
 

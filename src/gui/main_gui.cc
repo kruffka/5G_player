@@ -12,6 +12,7 @@
 extern "C" {
 #endif
 #include "utils/config.h"
+#include "gui_stack.h"
 
 nr_model_config_t *model_cfg = NULL;
 
@@ -28,64 +29,12 @@ std::vector<Icon> icons = {
     {ImVec2(150, 200), ImVec2(50, 50), IM_COL32(0, 0, 255, 255), "Icon 3"}
 };
 
-
-// Функции ImGui
-void show_rlc_entity_editor(rlc_entity_conf_t* entity) {
-    
-    if (!entity) {
-        return;
-    }
-
-    ImGui::Separator();
-    
-    // Выбор режима
-    const char* modes[] = {"Acknowledged Mode", "Unacknowledged Mode", "Transparent Mode"};
-    ImGui::Combo("Mode", (int*)&entity->mode, modes, IM_ARRAYSIZE(modes));
-
-    // Общие параметры
-    ImGui::InputInt("TX Max Size", &entity->tx_maxsize);
-    
-    // Параметры для UM/AM
-    if (entity->mode != RLC_MODE_TM) {
-        ImGui::InputInt("RX Max Size", &entity->rx_maxsize);
-        ImGui::InputInt("T-Reassembly (ms)", &entity->t_reassembly);
-        ImGui::InputInt("SN Field Length", &entity->sn_field_length);
-    }
-    
-    // Параметры только для AM
-    if (entity->mode == RLC_MODE_AM) {
-        ImGui::InputInt("T-PollRetransmit (ms)", &entity->t_poll_retransmit);
-        ImGui::InputInt("T-StatusProhibit (ms)", &entity->t_status_prohibit);
-        ImGui::InputInt("Poll PDU", &entity->poll_pdu);
-        ImGui::InputInt("Poll Byte", &entity->poll_byte);
-        ImGui::InputInt("Max Retx Threshold", &entity->max_retx_threshold);
-    }
-}
-
-void show_rlc_config_editor(rlc_config_t *rlc) {
-    char buf[32];
-    for (int i = 0; i < MAX_SRBS_PER_INST; i++) {
-        snprintf(buf, sizeof(buf), "SRB%u", i);
-        ImGui::PushID(buf);
-        ImGui::Text("%s Configuration", buf);
-        show_rlc_entity_editor(rlc->srb[i]);
-        ImGui::PopID();
-    }
-    for (int i = 0; i < MAX_DRBS_PER_INST; i++) {
-        snprintf(buf, sizeof(buf), "DRB%u", i);
-        ImGui::PushID(buf);
-        ImGui::Text("%s Configuration", buf);
-        show_rlc_entity_editor(rlc->drb[i]);
-        ImGui::PopID();
-    }
-}
-
 void show_gnb_config_editor(nr_gNB_config_t *gNBs) {
     if (!gNBs) {
         return;
     }
 
-    std::string id = "RLC Configuration##gnb" + std::to_string(gNBs->gNB_id);
+    std::string id = "Configuration##gnb" + std::to_string(gNBs->gNB_id);
     ImGui::PushID(id.c_str());
     ImGui::Separator();
     ImGui::Text("gNB ID: %u", gNBs->gNB_id);
@@ -93,15 +42,17 @@ void show_gnb_config_editor(nr_gNB_config_t *gNBs) {
     
     if (ImGui::CollapsingHeader(id.c_str())) {
         show_rlc_config_editor(gNBs->rlc);
+        show_mac_config_editor(gNBs->mac);
     }
     ImGui::PopID();
+
 }
 
 void show_ue_config_editor(nr_ue_config_t *UEs) {
     if (!UEs) {
         return;
     }
-    std::string id = "RLC Configuration##ue" + std::to_string(UEs->ue_id);
+    std::string id = "Configuration##ue" + std::to_string(UEs->ue_id);
     ImGui::PushID(id.c_str());
 
     ImGui::Separator();
@@ -182,13 +133,12 @@ typedef enum {
     MAX_NUM_CONFIG_STATUS
 } cfg_status_e;
 
-static char config_file_path[256] = "../configs/test_rlc.json";
 static char cfg_stat[MAX_NUM_CONFIG_STATUS][256] = {"No config loaded", "New config loaded", "Create new config", "New config not saved", "Config saved", "Error config"};
 
 static cfg_status_e cfg_cur_status = NO_CONFIG;
 static cfg_status_e cfg_prev_status = cfg_cur_status;
 
-void show_config_window(ImVec2 model_panel_pos, ImVec2 model_panel_size) {
+void show_config_window(char *config_file_path, ImVec2 model_panel_pos, ImVec2 model_panel_size) {
     
     ImGui::SetNextWindowPos(model_panel_pos);
     ImGui::SetNextWindowSize(model_panel_size);
@@ -283,7 +233,7 @@ void show_config_window(ImVec2 model_panel_pos, ImVec2 model_panel_size) {
 
 }
 
-int main_gui() {
+int main_gui(char *config_file_path) {
     // Инициализация GLFW и ImGui
     if (!glfwInit()) return 1;
     
@@ -328,7 +278,7 @@ int main_gui() {
             ImVec2 window_pos = ImGui::GetCursorPos();
             ImVec2 window_size = ImGui::GetWindowViewport()->Size;
             if (ImGui::BeginTabItem("NR Model configuration")) {
-                show_config_window(window_pos, window_size);
+                show_config_window(config_file_path, window_pos, window_size);
                 ImGui::EndTabItem();
             }
             

@@ -39,7 +39,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
     if (ue_cfg->mac) {
         LOG_I(UE_APP, "MAC enabled\n");
 
-        ue->stack.mac = calloc(1, sizeof(nr_ue_mac_t));
+        ue->stack.mac = new_nr_mac_entity(ue_cfg->rlc);
         if (ue->stack.mac == NULL) {
             LOG_E(UE_APP, "Error calloc MAC vars\n");
             goto exit;

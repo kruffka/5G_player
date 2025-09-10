@@ -10,7 +10,7 @@ add_library(imgui OBJECT
 include_directories(${imgui_SOURCE_DIR}/)
 include_directories(${imgui_SOURCE_DIR}/backends)
 
-add_library(gui STATIC gui.cc)
+add_library(gui STATIC main_gui.cc rlc_gui.cc mac_gui.cc)
 
 # Подключаем ImGui и его бэкенды (GLFW + OpenGL3)
 target_link_libraries(gui PRIVATE imgui glfw OpenGL::GL dl)

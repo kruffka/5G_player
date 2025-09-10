@@ -12,7 +12,7 @@ int main(int argc, char *argv[]) {
 
     char config_path[256] = "../configs/test_rlc.json";
 #if ENABLE_GUI 
-    main_gui();
+    main_gui(config_path);
 #endif
 
     return 0;

@@ -1,0 +1,20 @@
+{
+    "UEs": [
+    {
+        "ue_id": 1,
+        "cell_id": 123,
+        "rlc_config": {},
+        "mac_config": {},
+        "phy_config": {}
+    }
+    ],
+    "gNBs": [
+    {
+        "gNB_id": 1,
+        "cell_id": 123,
+        "rlc_config": {},
+        "mac_config": {},
+        "phy_config": {}
+    }
+    ]
+}

@@ -146,7 +146,12 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
         }
         cJSON *mac_config = cJSON_GetObjectItem(ue_item, "mac_config");
         if (mac_config) {
-
+            config->UEs[i].mac = calloc(1, sizeof(mac_config_t));
+            if (config->UEs[i].mac == NULL) {
+                free(config);
+                LOG_E(CONFIG, "Error calloc UE%d MAC config\n", i);
+                return -1;
+            }
         }
 
         cJSON *phy_config = cJSON_GetObjectItem(ue_item, "phy_config");
@@ -396,6 +401,8 @@ void print_config(const nr_model_config_t *config) {
     if (config == NULL) {
         return;
     }
+
+    printf("Config params\n{\n");
     printf("UEs: %d\n", config->num_UEs);
     for (int i = 0; i < config->num_UEs; i++) {
         printf("UE ID: %d\n", config->UEs[i].ue_id);
@@ -470,4 +477,6 @@ void print_config(const nr_model_config_t *config) {
             }
         }
     }
+
+    printf("}\n");
 }

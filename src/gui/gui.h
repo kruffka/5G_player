@@ -4,7 +4,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-    int main_gui();
+    int main_gui(char *config_file_path);
 #ifdef __cplusplus
 }
 #endif

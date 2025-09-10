@@ -88,6 +88,9 @@
         "list": "cpp",
         "map": "cpp",
         "fstream": "cpp",
-        "sstream": "cpp"
+        "sstream": "cpp",
+        "mac_config.h": "c",
+        "nr_mac_api.h": "c",
+        "nr_mac_entity.h": "c"
     }
 }
