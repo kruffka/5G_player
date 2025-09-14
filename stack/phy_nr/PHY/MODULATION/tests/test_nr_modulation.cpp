@@ -31,11 +31,11 @@
 extern "C" {
 #endif
 
-#include "openair1/PHY/TOOLS/tools_defs.h" // c16_t
+#include "stack/phy_nr/PHY/TOOLS/tools_defs.h" // c16_t
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface_scf.h" // nfapi_nr_pm_pdu_t
 #include "nfapi/open-nFAPI/nfapi/public_inc/fapi_nr_ue_interface.h" // fapi_nr_dl_config_dci_dl_pdu_rel15_t
 
-//#include "openair1/PHY/MODULATION/nr_modulation.h" // nr_layer_precoder_simd_[cm, simd]
+//#include "stack/phy_nr/PHY/MODULATION/nr_modulation.h" // nr_layer_precoder_simd_[cm, simd]
 
 // Forward declare the function but hide the Variable-Length Array (VLA) feature from C not available in C++
 c16_t nr_layer_precoder_cm(int n_layers,

@@ -33,9 +33,9 @@ void sl_ue_mac_free(NR_UE_MAC_INST_t *mac)
 
   //Allocated by MAC only in case of SYNC_REF_UE
   //else it is freed as part of RRC pre-config structure
-  if (syncsource == SL_SYNC_SOURCE_SYNC_REF_UE) {
-    ASN_STRUCT_FREE (asn_DEF_NR_TDD_UL_DL_Pattern, mac->SL_MAC_PARAMS->sl_TDD_config);
-  }
+  // if (syncsource == SL_SYNC_SOURCE_SYNC_REF_UE) {
+  //   ASN_STRUCT_FREE (asn_DEF_NR_TDD_UL_DL_Pattern, mac->SL_MAC_PARAMS->sl_TDD_config);
+  // }
 
   fapi_nr_max_tdd_periodicity_t *tdd_list =
                             sl_config->tdd_table.max_tdd_periodicity_list;
@@ -191,9 +191,9 @@ static void  sl_prepare_phy_config(int module_id,
                                                   *bwp_generic->sl_StartSymbol_r16 : 0;
 
   //0-EXTENDED, 1-NORMAL CP
-  phycfg->sl_bwp_config.sl_cyclic_prefix = (sl_bwp->cyclicPrefix) ? EXTENDED : NORMAL;
+  phycfg->sl_bwp_config.sl_cyclic_prefix = (sl_bwp->cyclicPrefix) ? 0 : 1;
 
-  AssertFatal(phycfg->sl_bwp_config.sl_cyclic_prefix == NORMAL, "Only NORMAL-CP Supported. Ext CP not yet supported\n");
+  AssertFatal(phycfg->sl_bwp_config.sl_cyclic_prefix == 1, "Only NORMAL-CP Supported. Ext CP not yet supported\n");
 
 
   AssertFatal(phycfg->sl_bwp_config.sl_start_symbol >= 0 && phycfg->sl_bwp_config.sl_start_symbol <=7,

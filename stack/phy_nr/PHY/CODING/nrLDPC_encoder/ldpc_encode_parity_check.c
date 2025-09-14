@@ -34,7 +34,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "assertions.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 
 
 #ifdef __AVX512F__

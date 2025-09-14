@@ -46,9 +46,9 @@
 #include "SIMULATION/TOOLS/sim.h" // for taus
 #include "utils.h"
 
-#include <executables/softmodem-common.h>
-#include "nr_rlc/nr_rlc_oai_api.h"
-#include "RRC/NR_UE/L2_interface_ue.h"
+#include "stack/rlc_nr/nr_rlc_api.h"
+#include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_common.h"
+#include "NR_asn_constant.h"
 
 //#define SRS_DEBUG
 #define verifyMutex(a)                                                \
@@ -219,11 +219,11 @@ void update_mac_dl_timers(NR_UE_MAC_INST_t *mac)
 
 void update_mac_ul_timers(NR_UE_MAC_INST_t *mac)
 {
-  if (mac->data_inactivity_timer) {
-    bool inactivity_timer_expired = nr_timer_tick(mac->data_inactivity_timer);
-    if (inactivity_timer_expired)
-      nr_mac_rrc_inactivity_timer_ind(mac->ue_id);
-  }
+  // if (mac->data_inactivity_timer) {
+    // bool inactivity_timer_expired = nr_timer_tick(mac->data_inactivity_timer);
+    // if (inactivity_timer_expired)
+      // nr_mac_rrc_inactivity_timer_ind(mac->ue_id);
+  // }
   bool contention_resolution_expired = nr_timer_tick(&mac->ra.contention_resolution_timer);
   if (contention_resolution_expired)
     nr_ra_contention_resolution_failed(mac);
@@ -1191,8 +1191,6 @@ static bool check_pucchres_for_pending_SR(NR_PUCCH_Config_t *pucch_Config, int t
 
 void schedule_RA_after_SR_failure(NR_UE_MAC_INST_t *mac)
 {
-  if (get_softmodem_params()->phy_test)
-    return; // cannot trigger RA in phytest mode
   trigger_MAC_UE_RA(mac, NULL);
   // release PUCCH for all Serving Cells;
   // release SRS for all Serving Cells;
@@ -1260,9 +1258,9 @@ static void nr_update_sr(NR_UE_MAC_INST_t *mac, bool BSRsent)
       || pucch_Config->schedulingRequestResourceToAddModList->list.count == 0)
     return; // cannot schedule SR if there is no schedulingRequestResource configured
 
-  if (lc_info->sr_id < 0 || lc_info->sr_id >= NR_MAX_SR_ID)
+  if (lc_info->sr_id < 0 || lc_info->sr_id >= NR_MAX_SR_ID) {
     LOG_E(NR_MAC, "No SR corresponding to this LCID\n"); // TODO not sure what to do here
-  else {
+  } else {
     nr_sr_info_t *sr = &sched_info->sr_info[lc_info->sr_id];
     if (!sr->pending) {
       if (check_pucchres_for_pending_SR(pucch_Config, lc_info->sr_id)) {
@@ -1401,12 +1399,10 @@ void nr_ue_ul_scheduler(NR_UE_MAC_INST_t *mac, nr_uplink_indication_t *ul_info)
         pdu->tx_request_body.fapiTxPdu = ulsch_input_buffer;
         pdu->tx_request_body.pdu_length = TBS_bytes;
         number_of_pdus++;
-        T(T_NRUE_MAC_UL_PDU_WITH_DATA, T_INT(mac->crnti), T_INT(frame_tx), T_INT(slot_tx),
-          T_INT(ulcfg_pdu->pusch_config_pdu.pusch_data.harq_process_id), T_BUFFER(ulsch_input_buffer, TBS_bytes));
       } else {
         if (ulcfg_pdu->pusch_config_pdu.pusch_data.new_data_indicator
             && (mac->state == UE_CONNECTED || (ra->ra_state == nrRA_WAIT_RAR && ra->cfra))) {
-          if (!nr_timer_is_active(&mac->time_alignment_timer) && mac->state == UE_CONNECTED && !get_softmodem_params()->phy_test) {
+          if (!nr_timer_is_active(&mac->time_alignment_timer) && mac->state == UE_CONNECTED) {
             // UL data arrival during RRC_CONNECTED when UL synchronisation status is "non-synchronised"
             trigger_MAC_UE_RA(mac, NULL);
             return;
@@ -1430,8 +1426,7 @@ void nr_ue_ul_scheduler(NR_UE_MAC_INST_t *mac, nr_uplink_indication_t *ul_info)
           pdu->tx_request_body.fapiTxPdu = ulsch_input_buffer;
           pdu->tx_request_body.pdu_length = TBS_bytes;
           number_of_pdus++;
-          T(T_NRUE_MAC_UL_PDU_WITH_DATA, T_INT(mac->crnti), T_INT(frame_tx), T_INT(slot_tx),
-            T_INT(ulcfg_pdu->pusch_config_pdu.pusch_data.harq_process_id), T_BUFFER(ulsch_input_buffer, TBS_bytes));
+        
           // start or restart dataInactivityTimer  if any MAC entity transmits a MAC SDU for DTCH logical channel,
           // or DCCH logical channel
           if (mac->data_inactivity_timer)
@@ -1446,11 +1441,11 @@ void nr_ue_ul_scheduler(NR_UE_MAC_INST_t *mac, nr_uplink_indication_t *ul_info)
         nr_Msg3_transmitted(mac, cc_id, frame_tx, slot_tx, gNB_index);
       }
       if (ra->ra_state == nrRA_WAIT_RAR && !ra->cfra) {
-        LOG_A(NR_MAC, "[RAPROC][%d.%d] RA-Msg3 transmitted\n", frame_tx, slot_tx);
+        LOG_D(NR_MAC, "[RAPROC][%d.%d] RA-Msg3 transmitted\n", frame_tx, slot_tx);
         nr_Msg3_transmitted(mac, cc_id, frame_tx, slot_tx, gNB_index);
       }
       if (ra->ra_state == nrRA_WAIT_MSGB && !ra->cfra) {
-        LOG_A(NR_MAC, "[RAPROC][%d.%d] RA-MsgA-PUSCH transmitted\n", frame_tx, slot_tx);
+        LOG_D(NR_MAC, "[RAPROC][%d.%d] RA-MsgA-PUSCH transmitted\n", frame_tx, slot_tx);
       }
     }
     ulcfg_pdu++;
@@ -1527,7 +1522,7 @@ static uint8_t nr_locate_BsrIndexByBufferSize(int size, int value)
       ju = jm;    //replace the upper limit
     }
 
-    LOG_T(NR_MAC,
+    LOG_D(NR_MAC,
           "[UE] searching BSR index %d for (BSR TABLE %d < value %d)\n",
           jm,
           (*get_bsr_value)(jm),
@@ -2189,9 +2184,6 @@ static void nr_ue_prach_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, slot_t 
       if(mac->if_module != NULL && mac->if_module->scheduled_response != NULL)
         mac->if_module->scheduled_response(&scheduled_response);
 
-      T(T_UE_PHY_INITIATE_RA_PROCEDURE, T_INT(frameP), T_INT(pdu->prach_config_pdu.prach_slot),
-        T_INT(pdu->prach_config_pdu.ra_PreambleIndex), T_INT(pdu->prach_config_pdu.prach_tx_power));
-
       const int n_slots_frame = mac->frame_structure.numb_slots_frame;
       if (ra->ra_type == RA_4_STEP) {
         ra->ra_state = nrRA_WAIT_RAR;
@@ -2822,20 +2814,20 @@ static uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
     LOG_D(NR_MAC, "Filling remainder %d bytes to the UL PDU \n", remain);
     *(NR_MAC_SUBHEADER_FIXED *)mac_ce_info.cur_ptr = (NR_MAC_SUBHEADER_FIXED){.R = 0, .LCID = UL_SCH_LCID_PADDING};
     mac_ce_info.cur_ptr++;
-    if (get_softmodem_params()->phy_test || get_softmodem_params()->do_ra) {
-      uint8_t *buf = mac_ce_info.cur_ptr;
-      uint8_t *end = mac_ce_info.pdu_end;
-      for (; buf < end && ((intptr_t)buf) % 4; buf++)
-        *buf = lrand48() & 0xff;
-      for (; buf < end - 3; buf += 4) {
-        uint32_t *buf32 = (uint32_t *)buf;
-        *buf32 = lrand48();
-      }
-      for (; buf < end; buf++)
-        *buf = lrand48() & 0xff;
-    } else {
+    // if (get_softmodem_params()->phy_test || get_softmodem_params()->do_ra) {
+    //   uint8_t *buf = mac_ce_info.cur_ptr;
+    //   uint8_t *end = mac_ce_info.pdu_end;
+    //   for (; buf < end && ((intptr_t)buf) % 4; buf++)
+    //     *buf = lrand48() & 0xff;
+    //   for (; buf < end - 3; buf += 4) {
+    //     uint32_t *buf32 = (uint32_t *)buf;
+    //     *buf32 = lrand48();
+    //   }
+    //   for (; buf < end; buf++)
+    //     *buf = lrand48() & 0xff;
+    // } else {
       memset(mac_ce_info.cur_ptr, 0, mac_ce_info.pdu_end - mac_ce_info.cur_ptr);
-    }
+    // }
   }
 #ifdef ENABLE_MAC_PAYLOAD_DEBUG
   LOG_I(NR_MAC, "MAC PDU %ld bytes\n", mac_ce_info.cur_ptr - ulsch_buffer);

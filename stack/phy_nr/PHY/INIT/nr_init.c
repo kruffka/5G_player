@@ -31,9 +31,9 @@
 #include "PHY/NR_TRANSPORT/nr_transport_proto.h"
 #include "PHY/NR_TRANSPORT/nr_transport_common_proto.h"
 #include "PHY/NR_ESTIMATION/nr_ul_estimation.h"
-#include "openair1/PHY/MODULATION/nr_modulation.h"
-#include "openair1/PHY/defs_RU.h"
-#include "openair1/PHY/CODING/nrLDPC_extern.h"
+#include "stack/phy_nr/PHY/MODULATION/nr_modulation.h"
+#include "stack/phy_nr/PHY/defs_RU.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_extern.h"
 #include "assertions.h"
 #include <math.h>
 #include <complex.h>

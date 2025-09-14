@@ -62,7 +62,7 @@
 #include "time_meas.h"
 #include "PHY/CODING/coding_defs.h"
 #include "PHY/TOOLS/tools_defs.h"
-#include "platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "PHY/LTE_UE_TRANSPORT/transport_ue.h"
 #include "PHY/LTE_TRANSPORT/transport_eNB.h" // for SIC
 #include <pthread.h>
@@ -81,7 +81,7 @@
 #include "COMMON/ral_messages_types.h"
 #include "UTIL/queue.h"
 #endif
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #define msg(aRGS...) LOG_D(PHY, ##aRGS)
 
 /// Context data structure for RX/TX portion of subframe processing

@@ -27,7 +27,7 @@
  * \version
  */
 
-#include "platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "uper_decoder.h"
 
 /* MAC */
@@ -42,7 +42,7 @@
 #include "UTIL/OPT/opt.h"
 
 /* rlc */
-#include "nr_rlc/nr_rlc_oai_api.h"
+#include "nr_rlc_api.h"
 
 #include <executables/softmodem-common.h>
 
@@ -750,7 +750,7 @@ void nr_initiate_ra_proc(module_id_t module_idP,
     ra->ra_state = nrRA_Msg2;
   }
 
-  LOG_A(NR_MAC, "%d.%d UE RA-RNTI %04x TC-RNTI %04x: initiating RA procedure\n", frame, slot, ra->RA_rnti, UE->rnti);
+  LOG_D(NR_MAC, "%d.%d UE RA-RNTI %04x TC-RNTI %04x: initiating RA procedure\n", frame, slot, ra->RA_rnti, UE->rnti);
 
   // Configure RA BWP
   configure_UE_BWP(nr_mac, scc, UE, true, NR_SearchSpace__searchSpaceType_PR_common, -1, -1);
@@ -1540,7 +1540,7 @@ static void nr_generate_Msg2(module_id_t module_idP,
   float rtt_ns = T_c_ns * 16 * 64 / (1 << numerology) * ra->timing_offset;
   float speed_of_light_in_meters_per_second = 299792458.0f;
   float distance_in_meters = speed_of_light_in_meters_per_second * rtt_ns / 1000 / 1000 / 1000 / 2;
-  LOG_A(NR_MAC,
+  LOG_D(NR_MAC,
         "UE %04x: %d.%d Generating RA-Msg2 DCI, RA RNTI 0x%x, state %d, preamble_index(RAPID) %d, "
         "timing_offset = %d (estimated distance %.1f [m])\n",
         UE->rnti,
@@ -1630,7 +1630,7 @@ static void nr_generate_Msg2(module_id_t module_idP,
         ra->Msg3_frame,
         ra->Msg3_slot);
 
-  LOG_A(NR_MAC, "%d.%d Send RAR to RA-RNTI %04x\n", frameP, slotP, ra->RA_rnti);
+  LOG_D(NR_MAC, "%d.%d Send RAR to RA-RNTI %04x\n", frameP, slotP, ra->RA_rnti);
 
   tx_req->PDU_index = pduindex;
   tx_req->num_TLV = 1;
@@ -1964,7 +1964,7 @@ bool nr_check_Msg4_MsgB_Ack(module_id_t module_id, frame_t frame, slot_t slot, N
     if (success) {
       gNB_MAC_INST *nr_mac = RC.nrmac[module_id];
       NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels[0].ServingCellConfigCommon;
-      LOG_A(NR_MAC,
+      LOG_D(NR_MAC,
             "%4d.%2d UE %04x: Received Ack of %s. CBRA procedure succeeded (%s)\n",
             frame,
             slot,

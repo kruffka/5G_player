@@ -20,7 +20,7 @@
  */
 
 #include "nr_refsig.h"
-#include "openair1/PHY/LTE_TRANSPORT/transport_proto.h" // for lte_gold_generic()
+#include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_proto.h" // for lte_gold_generic()
 
 #define REFRESH_RATE (1000 * 100)
 

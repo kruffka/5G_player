@@ -35,7 +35,6 @@
 #include "nr_mac_common.h"
 #include "nr_common.h"
 #include <limits.h>
-#include <executables/softmodem-common.h>
 
 #define reserved 0xffff
 
@@ -2466,11 +2465,11 @@ uint8_t get_pusch_nb_antenna_ports(NR_PUSCH_Config_t *pusch_Config,
                                    dci_field_t srs_resource_indicator)
 {
   uint8_t n_antenna_port = 1;
-  if (get_softmodem_params()->phy_test == 1) {
-    // temporary hack to allow UL-MIMO in phy-test mode without SRS
-    n_antenna_port = *pusch_Config->maxRank;
-  }
-  else {
+  // if (get_softmodem_params()->phy_test == 1) {
+  //   // temporary hack to allow UL-MIMO in phy-test mode without SRS
+  //   n_antenna_port = *pusch_Config->maxRank;
+  // }
+  // else {
     uint8_t sri = srs_resource_indicator.nbits > 0 ? srs_resource_indicator.val : 0;
     if(srs_config != NULL) {
       for(int rs = 0; rs < srs_config->srs_ResourceSetToAddModList->list.count; rs++) {
@@ -2486,7 +2485,7 @@ uint8_t get_pusch_nb_antenna_ports(NR_PUSCH_Config_t *pusch_Config,
         }
       }
     }
-  }
+  // }
   return n_antenna_port;
 }
 

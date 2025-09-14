@@ -39,13 +39,13 @@ void exit_function(const char *file, const char *function, const int line, const
     exit(EXIT_SUCCESS);
   }
 }
-#include "openair1/PHY/TOOLS/tools_defs.h"
+#include "stack/phy_nr/PHY/TOOLS/tools_defs.h"
 }
 #include <cstdio>
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include <cstdlib>
 #include <memory>
-#include "openair1/PHY/TOOLS/phy_test_tools.hpp"
+#include "stack/phy_nr/PHY/TOOLS/phy_test_tools.hpp"
 #include <random>
 
 int16_t saturating_sub(int a, int b)

@@ -45,7 +45,7 @@
 #include "SCHED/sched_eNB.h"
 #include "LAYER2/MAC/mac_vars.h"
 
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "UTIL/LISTS/list.h"
 
 #include "unitary_defs.h"
@@ -76,7 +76,7 @@ void feptx_prec(RU_t *ru);
 double cpuf;
 #define inMicroS(a) (((double)(a))/(cpu_freq_GHz*1000.0))
 //#define MCS_COUNT 23//added for PHY abstraction
-#include <openair1/SIMULATION/LTE_PHY/common_sim.h>
+#include <stack/phy_nr/SIMULATION/LTE_PHY/common_sim.h>
 
 int otg_enabled=0;
 /*the following parameters are used to control the processing times calculations*/

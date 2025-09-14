@@ -50,7 +50,7 @@
 
 #include "LAYER2/MAC/mac.h"
 #include "rrc_proto.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "UTIL/OPT/opt.h"
@@ -1593,9 +1593,9 @@ void ue_ulsch_uespec_procedures(PHY_VARS_UE *ue,
           LOG_D(PHY,"[UE] Frame %d, subframe %d : ULSCH SDU (TX harq_pid %d)  (%d bytes) : \n",frame_tx,subframe_tx,harq_pid, ue->ulsch[eNB_id]->harq_processes[harq_pid]->TBS>>3);
 
           for (i=0; i<ue->ulsch[eNB_id]->harq_processes[harq_pid]->TBS>>3; i++)
-            LOG_T(PHY,"%x.",ulsch_input_buffer[i]);
+            LOG_D(PHY,"%x.",ulsch_input_buffer[i]);
 
-          LOG_T(PHY,"\n");
+          LOG_D(PHY,"\n");
         }
       } else {
         unsigned int taus(void);
@@ -2943,10 +2943,10 @@ void ue_pmch_procedures(PHY_VARS_UE *ue,
 
         if (LOG_DEBUGFLAG(DEBUG_UE_PHYPROC)) {
           for (int i=0; i<ue->dlsch_MCH[0]->harq_processes[0]->TBS>>3; i++) {
-            LOG_T(PHY,"%02x.",ue->dlsch_MCH[0]->harq_processes[0]->c[0][i]);
+            LOG_D(PHY,"%02x.",ue->dlsch_MCH[0]->harq_processes[0]->c[0][i]);
           }
 
-          LOG_T(PHY,"\n");
+          LOG_D(PHY,"\n");
         }
 
         //  if (subframe_rx==9)
@@ -3443,9 +3443,9 @@ void ue_dlsch_procedures(PHY_VARS_UE *ue,
         LOG_D(PHY,"dlsch harq_pid %d (rx): \n",dlsch0->current_harq_pid);
 
         for (j=0; j<dlsch0->harq_processes[dlsch0->current_harq_pid]->TBS>>3; j++)
-          LOG_T(PHY,"%x.",dlsch0->harq_processes[dlsch0->current_harq_pid]->b[j]);
+          LOG_D(PHY,"%x.",dlsch0->harq_processes[dlsch0->current_harq_pid]->b[j]);
 
-        LOG_T(PHY,"\n");
+        LOG_D(PHY,"\n");
       }
 
       if (ue->mac_enabled == 1) {

@@ -37,7 +37,7 @@
 #include "PHY/LTE_ESTIMATION/lte_estimation.h"
 #include "nfapi/oai_integration/vendor_ext.h"
 #include "fapi_l1.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include <common/utils/system.h>
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include <nfapi/oai_integration/nfapi_pnf.h>

@@ -27,7 +27,7 @@
 #include <string.h>
 #include "assertions.h"
 #include "executables/softmodem-common.h"
-#include "platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "openair2/LAYER2/NR_MAC_COMMON/nr_mac_common.h"
 #include "NR_PHY_INTERFACE/NR_IF_Module.h"
 #include "common/config/config_userapi.h"
@@ -54,7 +54,7 @@
 #include "assertions.h"
 #include "common/config/config_load_configmodule.h"
 #include "common/ran_context.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/T/T.h"
 #include "common/utils/load_module_shlib.h"
 #include "common_lib.h"

@@ -31,7 +31,7 @@
  */
 #include "PHY/defs_UE.h"
 #include "PHY/phy_extern.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 
 static const unsigned short msrsb_6_40[8][4] =
     {{36, 12, 4, 4}, {32, 16, 8, 4}, {24, 4, 4, 4}, {20, 4, 4, 4}, {16, 4, 4, 4}, {12, 4, 4, 4}, {8, 4, 4, 4}, {4, 4, 4, 4}};

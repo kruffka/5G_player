@@ -34,7 +34,7 @@
 #include <stdlib.h>
 #include <malloc.h>
 #include "assertions.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #define OAIDFTS_LOADER
 #include "tools_defs.h"
 #include "common/config/config_userapi.h" 

@@ -1,8 +1,8 @@
 #include <stdint.h>
-#include <openair1/PHY/impl_defs_top.h>
+#include <stack/phy_nr/PHY/impl_defs_top.h>
 #include <radio/COMMON/common_lib.h>
 #include <executables/softmodem-common.h>
-#include <openair1/PHY/TOOLS/calibration_scope.h>
+#include <stack/phy_nr/PHY/TOOLS/calibration_scope.h>
 #include "nfapi/oai_integration/vendor_ext.h"
 
 

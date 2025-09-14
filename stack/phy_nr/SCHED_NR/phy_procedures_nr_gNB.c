@@ -28,7 +28,7 @@
 #include "PHY/NR_ESTIMATION/nr_ul_estimation.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_interface.h"
 #include "fapi_nr_l1.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "PHY/INIT/nr_phy_init.h"
 #include "PHY/MODULATION/nr_modulation.h"
@@ -41,7 +41,7 @@
 #include <time.h>
 #include <sys/time.h>
 #include <stdint.h>
-#include <openair1/PHY/TOOLS/phy_scope_interface.h>
+#include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
 #include "PHY/log_tools.h"
 
 //#define DEBUG_RXDATA
@@ -109,7 +109,7 @@ void nr_common_signal_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_n
   if (fp->print_ue_help_cmdline_log && IS_SA_MODE(get_softmodem_params())) {
     fp->print_ue_help_cmdline_log = false;
     if (fp->dl_CarrierFreq != fp->ul_CarrierFreq)
-      LOG_A(PHY,
+      LOG_D(PHY,
             "Command line parameters for OAI UE: -C %lu --CO %ld -r %d --numerology %d --ssb %d %s\n",
             fp->dl_CarrierFreq,
             fp->ul_CarrierFreq - fp->dl_CarrierFreq,
@@ -118,7 +118,7 @@ void nr_common_signal_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_n
             fp->ssb_start_subcarrier,
             fp->threequarter_fs ? "-E" : "");
     else
-      LOG_A(PHY,
+      LOG_D(PHY,
             "Command line parameters for OAI UE: -C %lu -r %d --numerology %d --ssb %d %s\n",
             fp->dl_CarrierFreq,
             fp->N_RB_DL,

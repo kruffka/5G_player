@@ -39,19 +39,13 @@
 #include "NR_MAC_UE/mac_proto.h"
 #include "assertions.h"
 #include "SCHED_NR_UE/fapi_nr_ue_l1.h"
-#include "executables/softmodem-common.h"
-#include "openair2/RRC/NR_UE/L2_interface_ue.h"
-#include "openair2/GNB_APP/L1_nr_paramdef.h"
-#include "openair2/GNB_APP/gnb_paramdef.h"
-#include "radio/ETHERNET/if_defs.h"
 #include <stdio.h>
-#include "openair2/GNB_APP/MACRLC_nr_paramdef.h"
 
 #define MAX_IF_MODULES 100
 
-UL_IND_t *UL_INFO = NULL;
+// UL_IND_t *UL_INFO = NULL;
 
-static eth_params_t         stub_eth_params;
+// static eth_params_t         stub_eth_params;
 static nr_ue_if_module_t *nr_ue_if_module_inst[MAX_IF_MODULES];
 static int ue_tx_sock_descriptor = -1;
 static int ue_rx_sock_descriptor = -1;
@@ -141,13 +135,13 @@ void nrue_init_standalone_socket(int tx_port, int rx_port)
       LOG_E(NR_MAC, "Socket creation error standalone PNF\n");
       return;
     }
-
-    if (inet_pton(server_address.sin_family, stub_eth_params.remote_addr, &server_address.sin_addr) <= 0)
-    {
-      LOG_E(NR_MAC, "Invalid standalone PNF Address\n");
-      close(sd);
-      return;
-    }
+abort();
+    // if (inet_pton(server_address.sin_family, stub_eth_params.remote_addr, &server_address.sin_addr) <= 0)
+    // {
+    //   LOG_E(NR_MAC, "Invalid standalone PNF Address\n");
+    //   close(sd);
+    //   return;
+    // }
 
     // Using connect to use send() instead of sendto()
     if (connect(sd, (struct sockaddr *)&server_address, addr_len) < 0)
@@ -158,7 +152,7 @@ void nrue_init_standalone_socket(int tx_port, int rx_port)
     }
     assert(ue_tx_sock_descriptor == -1);
     ue_tx_sock_descriptor = sd;
-    LOG_T(NR_RRC, "Successfully set up tx_socket in %s.\n", __FUNCTION__);
+    LOG_D(NR_RRC, "Successfully set up tx_socket in %s.\n", __FUNCTION__);
   }
 
   {
@@ -184,102 +178,12 @@ void nrue_init_standalone_socket(int tx_port, int rx_port)
     }
     assert(ue_rx_sock_descriptor == -1);
     ue_rx_sock_descriptor = sd;
-    LOG_T(NR_RRC, "Successfully set up rx_socket in %s.\n", __FUNCTION__);
+    LOG_D(NR_RRC, "Successfully set up rx_socket in %s.\n", __FUNCTION__);
   }
-  LOG_D(NR_RRC, "NRUE standalone socket info: tx_port %d  rx_port %d on %s.\n",
-        tx_port, rx_port, stub_eth_params.remote_addr);
+  // LOG_D(NR_RRC, "NRUE standalone socket info: tx_port %d  rx_port %d on %s.\n",
+  //       tx_port, rx_port, stub_eth_params.remote_addr);
 }
 
-void send_nsa_standalone_msg(NR_UL_IND_t *UL_INFO, uint16_t msg_id)
-{
-  switch(msg_id)
-  {
-    case NFAPI_NR_PHY_MSG_TYPE_RACH_INDICATION:
-    {
-        char buffer[NFAPI_MAX_PACKED_MESSAGE_SIZE];
-        LOG_T(NR_MAC, "RACH header id :%d\n", UL_INFO->rach_ind.header.message_id);
-        int encoded_size = nfapi_nr_p7_message_pack(&UL_INFO->rach_ind, buffer, sizeof(buffer), NULL);
-        if (encoded_size <= 0)
-        {
-                LOG_E(NR_MAC, "nfapi_nr_p7_message_pack has failed. Encoded size = %d\n", encoded_size);
-                return;
-        }
-
-        LOG_D(NR_MAC, "NR_RACH_IND sent to Proxy, Size: %d Frame %d Slot %d Num PDUS %d\n", encoded_size,
-                UL_INFO->rach_ind.sfn, UL_INFO->rach_ind.slot, UL_INFO->rach_ind.number_of_pdus);
-        if (send(ue_tx_sock_descriptor, buffer, encoded_size, 0) < 0)
-        {
-                LOG_E(NR_MAC, "Send Proxy NR_UE failed\n");
-                return;
-        }
-        break;
-    }
-    case NFAPI_NR_PHY_MSG_TYPE_RX_DATA_INDICATION:
-    {
-        char buffer[NFAPI_MAX_PACKED_MESSAGE_SIZE];
-        LOG_T(NR_MAC, "RX header id :%d\n", UL_INFO->rx_ind.header.message_id);
-        int encoded_size = nfapi_nr_p7_message_pack(&UL_INFO->rx_ind, buffer, sizeof(buffer), NULL);
-        if (encoded_size <= 0)
-        {
-                LOG_E(NR_MAC, "nfapi_nr_p7_message_pack has failed. Encoded size = %d\n", encoded_size);
-                return;
-        }
-
-        LOG_D(NR_MAC, "NR_RX_IND sent to Proxy, Size: %d Frame %d Slot %d Num PDUS %d\n", encoded_size,
-                UL_INFO->rx_ind.sfn, UL_INFO->rx_ind.slot, UL_INFO->rx_ind.number_of_pdus);
-        if (send(ue_tx_sock_descriptor, buffer, encoded_size, 0) < 0)
-        {
-                LOG_E(NR_MAC, "Send Proxy NR_UE failed\n");
-                return;
-        }
-        break;
-    }
-    case NFAPI_NR_PHY_MSG_TYPE_CRC_INDICATION:
-    {
-        char buffer[NFAPI_MAX_PACKED_MESSAGE_SIZE];
-        LOG_T(NR_MAC, "CRC header id :%d\n", UL_INFO->crc_ind.header.message_id);
-        int encoded_size = nfapi_nr_p7_message_pack(&UL_INFO->crc_ind, buffer, sizeof(buffer), NULL);
-        if (encoded_size <= 0)
-        {
-                LOG_E(NR_MAC, "nfapi_nr_p7_message_pack has failed. Encoded size = %d\n", encoded_size);
-                return;
-        }
-
-        LOG_D(NR_MAC, "NR_CRC_IND sent to Proxy, Size: %d Frame %d Slot %d Num PDUS %d\n", encoded_size,
-                UL_INFO->crc_ind.sfn, UL_INFO->crc_ind.slot, UL_INFO->crc_ind.number_crcs);
-        if (send(ue_tx_sock_descriptor, buffer, encoded_size, 0) < 0)
-        {
-                LOG_E(NR_MAC, "Send Proxy NR_UE failed\n");
-                return;
-        }
-        break;
-    }
-    case NFAPI_NR_PHY_MSG_TYPE_UCI_INDICATION:
-    {
-        char buffer[NFAPI_MAX_PACKED_MESSAGE_SIZE];
-        LOG_D(NR_MAC, "UCI header id :%d\n", UL_INFO->uci_ind.header.message_id);
-        int encoded_size = nfapi_nr_p7_message_pack(&UL_INFO->uci_ind, buffer, sizeof(buffer), NULL);
-        if (encoded_size <= 0)
-        {
-                LOG_E(NR_MAC, "nfapi_nr_p7_message_pack has failed. Encoded size = %d\n", encoded_size);
-                return;
-        }
-
-        LOG_D(NR_MAC, "NR_UCI_IND sent to Proxy, Size: %d Frame %d Slot %d Num PDUS %d\n", encoded_size,
-                UL_INFO->uci_ind.sfn, UL_INFO->uci_ind.slot, UL_INFO->uci_ind.num_ucis);
-        if (send(ue_tx_sock_descriptor, buffer, encoded_size, 0) < 0)
-        {
-                LOG_E(NR_MAC, "Send Proxy NR_UE failed\n");
-                return;
-        }
-        break;
-    }
-    case NFAPI_NR_PHY_MSG_TYPE_SRS_INDICATION:
-    break;
-    default:
-    break;
-  }
-}
 
 bool sfn_slot_matcher(void *sfn_slot_s, void *candidate)
 {
@@ -367,7 +271,7 @@ static void fill_mib_in_rx_ind(nfapi_nr_dl_tti_request_pdu_t *pdu_list, fapi_nr_
               "pdu_index (%d) is greater than rx_indication_body size!\n", pdu_idx);
   AssertFatal(pdu_idx == rx_ind->number_pdus,  "Invalid pdu_idx %d!\n", pdu_idx);
 
-  LOG_T(NR_MAC, "Recevied an SSB and are filling rx_ind with the MIB!\n");
+  LOG_D(NR_MAC, "Recevied an SSB and are filling rx_ind with the MIB!\n");
 
   nfapi_nr_dl_tti_ssb_pdu_rel15_t *ssb_pdu = &pdu_list->ssb_pdu.ssb_pdu_rel15;
   rx_ind->rx_indication_body[pdu_idx].ssb_pdu.cell_id = ssb_pdu->PhysCellId;
@@ -396,11 +300,7 @@ static bool is_my_dci(NR_UE_MAC_INST_t *mac, nfapi_nr_dl_dci_pdu_t *received_pdu
      CRNTI doesnt match the received RNTI in SA mode if Msg3 has been processed
      already. Only once the RA procedure succeeds is the CRNTI value updated
      to the TC_RNTI. */
-  if (get_softmodem_params()->nsa) {
-    if (received_pdu->RNTI != mac->crnti && (received_pdu->RNTI != mac->ra.ra_rnti))
-      return false;
-  }
-  if (IS_SA_MODE(get_softmodem_params())) {
+
     if (mac->state == UE_NOT_SYNC)
       return false;
     if (received_pdu->RNTI == 0xFFFF)
@@ -413,7 +313,7 @@ static bool is_my_dci(NR_UE_MAC_INST_t *mac, nfapi_nr_dl_dci_pdu_t *received_pdu
       return false;
     if (received_pdu->RNTI != 0xFFFF && mac->ra.ra_state <= nrRA_GENERATE_PREAMBLE)
       return false;
-  }
+  
   return true;
 }
 
@@ -467,19 +367,19 @@ static void copy_dl_tti_req_to_dl_info(nr_downlink_indication_t *dl_info, nfapi_
                     {
                         mac->nr_ue_emul_l1.expected_sib = true;
                         mac->nr_ue_emul_l1.index_has_sib[j] = true;
-                        LOG_T(NR_MAC, "Setting index_has_sib[%d] = true\n", j);
+                        LOG_D(NR_MAC, "Setting index_has_sib[%d] = true\n", j);
                     }
                     else if (dci_pdu_list->RNTI == mac->ra.ra_rnti)
                     {
                         mac->nr_ue_emul_l1.expected_rar = true;
                         mac->nr_ue_emul_l1.index_has_rar[j] = true;
-                        LOG_T(NR_MAC, "Setting index_has_rar[%d] = true\n", j);
+                        LOG_D(NR_MAC, "Setting index_has_rar[%d] = true\n", j);
                     }
                     else
                     {
                         mac->nr_ue_emul_l1.expected_dci = true;
                         mac->nr_ue_emul_l1.index_has_dci[j] = true;
-                        LOG_T(NR_MAC, "Setting index_has_dci[%d] = true\n", j);
+                        LOG_D(NR_MAC, "Setting index_has_dci[%d] = true\n", j);
                     }
                     pdu_idx++;
                 }
@@ -566,8 +466,6 @@ static void copy_tx_data_req_to_dl_info(nr_downlink_indication_t *dl_info, nfapi
         nfapi_nr_pdu_t *pdu_list = &tx_data_request->pdu_list[i];
         if (mac->nr_ue_emul_l1.index_has_sib[i])
         {
-            AssertFatal(!get_softmodem_params()->nsa,
-                        "Should not be processing SIB in NSA mode, something bad happened\n");
             fill_rx_ind(pdu_list, rx_ind, pdu_idx, FAPI_NR_RX_PDU_TYPE_SIB);
             pdu_idx++;
         }
@@ -583,7 +481,7 @@ static void copy_tx_data_req_to_dl_info(nr_downlink_indication_t *dl_info, nfapi
         }
         else
         {
-            LOG_T(NR_MAC, "mac->nr_ue_emul_l1.index_has_dci[%d] = 0, so this index contained a DCI for a different UE\n", i);
+            LOG_D(NR_MAC, "mac->nr_ue_emul_l1.index_has_dci[%d] = 0, so this index contained a DCI for a different UE\n", i);
         }
 
     }
@@ -623,7 +521,7 @@ static void copy_ul_dci_data_req_to_dl_info(nr_downlink_indication_t *dl_info, n
                 nfapi_nr_dl_dci_pdu_t *dci_pdu_list = &pdu_list->pdcch_pdu.pdcch_pdu_rel15.dci_pdu[j];
                 if (dci_pdu_list->RNTI != mac->crnti)
                 {
-                  LOG_T(NR_MAC, "dci_pdu_list->RNTI (%x) != mac->crnti (%x)\n", dci_pdu_list->RNTI, mac->crnti);
+                  LOG_D(NR_MAC, "dci_pdu_list->RNTI (%x) != mac->crnti (%x)\n", dci_pdu_list->RNTI, mac->crnti);
                   continue;
                 }
                 fill_dl_info_with_pdcch(dl_info->dci_ind, dci_pdu_list, pdu_idx);
@@ -635,45 +533,45 @@ static void copy_ul_dci_data_req_to_dl_info(nr_downlink_indication_t *dl_info, n
     dl_info->slot = ul_dci_req->Slot;
 }
 
-static bool send_crc_ind_and_rx_ind(int sfn, int slot)
-{
-  bool sent_crc_rx = true;
+// static bool send_crc_ind_and_rx_ind(int sfn, int slot)
+// {
+//   bool sent_crc_rx = true;
 
-  struct sfn_slot_s sfn_slot = {.sfn = sfn, .slot = slot};
-  nfapi_nr_rx_data_indication_t *rx_ind = unqueue_matching(&nr_rx_ind_queue, MAX_QUEUE_SIZE, sfn_slot_matcher, &sfn_slot);
-  nfapi_nr_crc_indication_t *crc_ind = unqueue_matching(&nr_crc_ind_queue, MAX_QUEUE_SIZE, sfn_slot_matcher, &sfn_slot);
+//   struct sfn_slot_s sfn_slot = {.sfn = sfn, .slot = slot};
+//   nfapi_nr_rx_data_indication_t *rx_ind = unqueue_matching(&nr_rx_ind_queue, MAX_QUEUE_SIZE, sfn_slot_matcher, &sfn_slot);
+//   nfapi_nr_crc_indication_t *crc_ind = unqueue_matching(&nr_crc_ind_queue, MAX_QUEUE_SIZE, sfn_slot_matcher, &sfn_slot);
 
-  if (crc_ind && crc_ind->number_crcs > 0)
-  {
-    NR_UE_MAC_INST_t *mac = get_mac_inst(0);
-    for (int i = 0; i < crc_ind->number_crcs; i++) {
-        int harq_pid = crc_ind->crc_list[i].harq_id;
-        LOG_T(NR_MAC, "Resetting harq_pid %d active_ul_harq_sfn/slot\n", harq_pid);
-        mac->nr_ue_emul_l1.harq[harq_pid].active_ul_harq_sfn = -1;
-        mac->nr_ue_emul_l1.harq[harq_pid].active_ul_harq_slot = -1;
-    }
-    NR_UL_IND_t UL_INFO = {
-      .crc_ind = *crc_ind,
-    };
-    send_nsa_standalone_msg(&UL_INFO, crc_ind->header.message_id);
-    free(crc_ind->crc_list);
-    free(crc_ind);
-  }
-  if (rx_ind && rx_ind->number_of_pdus > 0)
-  {
-    NR_UL_IND_t UL_INFO = {
-      .rx_ind = *rx_ind,
-    };
-    send_nsa_standalone_msg(&UL_INFO, rx_ind->header.message_id);
-    free(rx_ind->pdu_list);
-    free(rx_ind);
-  }
-  else
-  {
-    sent_crc_rx = false;
-  }
-  return sent_crc_rx;
-}
+//   if (crc_ind && crc_ind->number_crcs > 0)
+//   {
+//     NR_UE_MAC_INST_t *mac = get_mac_inst(0);
+//     for (int i = 0; i < crc_ind->number_crcs; i++) {
+//         int harq_pid = crc_ind->crc_list[i].harq_id;
+//         LOG_D(NR_MAC, "Resetting harq_pid %d active_ul_harq_sfn/slot\n", harq_pid);
+//         mac->nr_ue_emul_l1.harq[harq_pid].active_ul_harq_sfn = -1;
+//         mac->nr_ue_emul_l1.harq[harq_pid].active_ul_harq_slot = -1;
+//     }
+//     NR_UL_IND_t UL_INFO = {
+//       .crc_ind = *crc_ind,
+//     };
+//     // send_nsa_standalone_msg(&UL_INFO, crc_ind->header.message_id);
+//     free(crc_ind->crc_list);
+//     free(crc_ind);
+//   }
+//   if (rx_ind && rx_ind->number_of_pdus > 0)
+//   {
+//     NR_UL_IND_t UL_INFO = {
+//       .rx_ind = *rx_ind,
+//     };
+//     // send_nsa_standalone_msg(&UL_INFO, rx_ind->header.message_id);
+//     free(rx_ind->pdu_list);
+//     free(rx_ind);
+//   }
+//   else
+//   {
+//     sent_crc_rx = false;
+//   }
+//   return sent_crc_rx;
+// }
 
 static void copy_ul_tti_data_req_to_dl_info(nr_downlink_indication_t *dl_info, nfapi_nr_ul_tti_request_t *ul_tti_req)
 {
@@ -682,15 +580,15 @@ static void copy_ul_tti_data_req_to_dl_info(nr_downlink_indication_t *dl_info, n
     AssertFatal(num_pdus <= sizeof(ul_tti_req->pdus_list) / sizeof(ul_tti_req->pdus_list[0]),
                 "Too many pdus %d in ul_tti_req\n", num_pdus);
 
-    if (!send_crc_ind_and_rx_ind(ul_tti_req->SFN, ul_tti_req->Slot))
-    {
-        LOG_T(NR_MAC, "CRC_RX ind not sent\n");
-        if (!put_queue(&nr_ul_tti_req_queue, ul_tti_req))
-        {
-            LOG_E(NR_PHY, "put_queue failed for ul_tti_req.\n");
-        }
-        return;
-    }
+    // if (!send_crc_ind_and_rx_ind(ul_tti_req->SFN, ul_tti_req->Slot))
+    // {
+    //     LOG_D(NR_MAC, "CRC_RX ind not sent\n");
+    //     if (!put_queue(&nr_ul_tti_req_queue, ul_tti_req))
+    //     {
+    //         LOG_E(NR_PHY, "put_queue failed for ul_tti_req.\n");
+    //     }
+    //     return;
+    // }
 }
 
 static void fill_dci_from_dl_config(nr_downlink_indication_t*dl_ind, fapi_nr_dl_config_request_t *dl_config)
@@ -718,7 +616,7 @@ static void fill_dci_from_dl_config(nr_downlink_indication_t*dl_ind, fapi_nr_dl_
       AssertFatal(num_dcis <= sizeof(dl_ind->dci_ind->dci_list) / sizeof(dl_ind->dci_ind->dci_list[0]),
                   "dl_config->number_pdus %d > dci_ind->dci_list array\n", num_dcis);
       for (int k = 0; k < num_dcis; k++) {
-        LOG_T(NR_PHY, "Received len %d, length options[%d] %d, format assigned %d, format options[%d] %d\n",
+        LOG_D(NR_PHY, "Received len %d, length options[%d] %d, format assigned %d, format options[%d] %d\n",
               dl_ind->dci_ind->dci_list[k].payloadSize, j, rel15_dci->dci_length_options[j],
               dl_ind->dci_ind->dci_list[k].dci_format, j, rel15_dci->dci_format_options[j]);
         if (rel15_dci->dci_length_options[j] == dl_ind->dci_ind->dci_list[k].payloadSize) {
@@ -778,12 +676,12 @@ void check_and_process_dci(nfapi_nr_dl_tti_request_t *dl_tti_request,
     else if (ul_tti_request) {
         frame = ul_tti_request->SFN;
         slot = ul_tti_request->Slot;
-        LOG_T(NR_PHY, "[%d, %d] ul_tti_request\n", frame, slot);
+        LOG_D(NR_PHY, "[%d, %d] ul_tti_request\n", frame, slot);
         copy_ul_tti_data_req_to_dl_info(&mac->dl_info, ul_tti_request);
     }
     else {
         if (pthread_mutex_unlock(&mac->mutex_dl_info)) abort();
-        LOG_T(NR_MAC, "All indications were NULL in %s\n", __FUNCTION__);
+        LOG_D(NR_MAC, "All indications were NULL in %s\n", __FUNCTION__);
         return;
     }
 
@@ -817,140 +715,140 @@ void save_nr_measurement_info(nfapi_nr_dl_tti_request_t *dl_tti_request)
         LOG_E(NR_PHY, "%s: dl_tti_request number of PDUS <= 0\n", __FUNCTION__);
         abort();
     }
-    LOG_T(NR_PHY, "%s: dl_tti_request number of PDUS: %d\n", __FUNCTION__, num_pdus);
+    LOG_D(NR_PHY, "%s: dl_tti_request number of PDUS: %d\n", __FUNCTION__, num_pdus);
     for (int i = 0; i < num_pdus; i++)
     {
         nfapi_nr_dl_tti_request_pdu_t *pdu_list = &dl_tti_request->dl_tti_request_body.dl_tti_pdu_list[i];
         if (pdu_list->PDUType == NFAPI_NR_DL_TTI_SSB_PDU_TYPE)
         {
-            LOG_T(NR_PHY, "Cell_id: %d, the ssb_block_idx %d, sc_offset: %d and payload %d\n",
+            LOG_D(NR_PHY, "Cell_id: %d, the ssb_block_idx %d, sc_offset: %d and payload %d\n",
                 pdu_list->ssb_pdu.ssb_pdu_rel15.PhysCellId,
                 pdu_list->ssb_pdu.ssb_pdu_rel15.SsbBlockIndex,
                 pdu_list->ssb_pdu.ssb_pdu_rel15.SsbSubcarrierOffset,
                 pdu_list->ssb_pdu.ssb_pdu_rel15.bchPayload);
             pdu_list->ssb_pdu.ssb_pdu_rel15.ssbRsrp = 60;
-            LOG_T(NR_RRC, "Setting pdulist[%d].ssbRsrp to %d\n", i, pdu_list->ssb_pdu.ssb_pdu_rel15.ssbRsrp);
+            LOG_D(NR_RRC, "Setting pdulist[%d].ssbRsrp to %d\n", i, pdu_list->ssb_pdu.ssb_pdu_rel15.ssbRsrp);
         }
     }
 
-    size_t pack_len = nfapi_nr_p7_message_pack((void *)dl_tti_request,
-                                    buffer,
-                                    sizeof(buffer),
-                                    NULL);
-    if (pack_len < 0)
-    {
-        LOG_E(NR_PHY, "%s: Error packing nr p7 message.\n", __FUNCTION__);
-    }
-    nsa_sendmsg_to_lte_ue(buffer, pack_len, NR_UE_RRC_MEASUREMENT);
-    LOG_A(NR_RRC, "Populated NR_UE_RRC_MEASUREMENT information and sent to LTE UE\n");
+    // size_t pack_len = nfapi_nr_p7_message_pack((void *)dl_tti_request,
+    //                                 buffer,
+    //                                 sizeof(buffer),
+    //                                 NULL);
+    // if (pack_len < 0)
+    // {
+    //     LOG_E(NR_PHY, "%s: Error packing nr p7 message.\n", __FUNCTION__);
+    // }
+    // nsa_sendmsg_to_lte_ue(buffer, pack_len, NR_UE_RRC_MEASUREMENT);
+    LOG_D(NR_RRC, "Populated NR_UE_RRC_MEASUREMENT information and sent to LTE UE\n");
 }
 
-static void enqueue_nr_nfapi_msg(void *buffer, ssize_t len, nfapi_p7_message_header_t header)
-{
-    NR_UE_MAC_INST_t *mac = get_mac_inst(0);
-    switch (header.message_id)
-    {
-        case NFAPI_NR_PHY_MSG_TYPE_DL_TTI_REQUEST:
-        {
-            nfapi_nr_dl_tti_request_t *dl_tti_request = malloc16(sizeof(*dl_tti_request));
-          const bool result = nfapi_nr_p7_message_unpack(buffer, len, dl_tti_request, sizeof(*dl_tti_request), NULL);
-          if (!result) {
-            LOG_E(NR_PHY, "Message dl_tti_request failed to unpack\n");
-            break;
-          }
-            LOG_D(NR_PHY, "Received an NFAPI_NR_PHY_MSG_TYPE_DL_TTI_REQUEST message in sfn/slot %d %d. \n",
-                    dl_tti_request->SFN, dl_tti_request->Slot);
+// static void enqueue_nr_nfapi_msg(void *buffer, ssize_t len, nfapi_p7_message_header_t header)
+// {
+//     NR_UE_MAC_INST_t *mac = get_mac_inst(0);
+//     switch (header.message_id)
+//     {
+//         case NFAPI_NR_PHY_MSG_TYPE_DL_TTI_REQUEST:
+//         {
+//             nfapi_nr_dl_tti_request_t *dl_tti_request = malloc16(sizeof(*dl_tti_request));
+//           const bool result = nfapi_nr_p7_message_unpack(buffer, len, dl_tti_request, sizeof(*dl_tti_request), NULL);
+//           if (!result) {
+//             LOG_E(NR_PHY, "Message dl_tti_request failed to unpack\n");
+//             break;
+//           }
+//             LOG_D(NR_PHY, "Received an NFAPI_NR_PHY_MSG_TYPE_DL_TTI_REQUEST message in sfn/slot %d %d. \n",
+//                     dl_tti_request->SFN, dl_tti_request->Slot);
 
-            if (is_channel_modeling())
-                save_pdsch_pdu_for_crnti(dl_tti_request);
+//             if (is_channel_modeling())
+//                 save_pdsch_pdu_for_crnti(dl_tti_request);
 
-            if (!put_queue(&nr_dl_tti_req_queue, dl_tti_request))
-            {
-                LOG_E(NR_PHY, "put_queue failed for dl_tti_request.\n");
-                free(dl_tti_request);
-                dl_tti_request = NULL;
-            }
-            break;
-        }
+//             if (!put_queue(&nr_dl_tti_req_queue, dl_tti_request))
+//             {
+//                 LOG_E(NR_PHY, "put_queue failed for dl_tti_request.\n");
+//                 free(dl_tti_request);
+//                 dl_tti_request = NULL;
+//             }
+//             break;
+//         }
 
-        case NFAPI_NR_PHY_MSG_TYPE_TX_DATA_REQUEST:
-        {
-            nfapi_nr_tx_data_request_t *tx_data_request = malloc16(sizeof(*tx_data_request));
-          const bool result = nfapi_nr_p7_message_unpack(buffer, len, tx_data_request, sizeof(*tx_data_request), NULL);
-          if (!result) {
-            LOG_E(NR_PHY, "Message tx_data_request failed to unpack\n");
-            break;
-          }
-            LOG_D(NR_PHY, "Received an NFAPI_NR_PHY_MSG_TYPE_TX_DATA_REQUEST message in SFN/slot %d %d. \n",
-                    tx_data_request->SFN, tx_data_request->Slot);
-            if (!put_queue(&nr_tx_req_queue, tx_data_request))
-            {
-                LOG_E(NR_PHY, "put_queue failed for tx_request.\n");
-                free(tx_data_request);
-                tx_data_request = NULL;
-            }
-            break;
-        }
+//         case NFAPI_NR_PHY_MSG_TYPE_TX_DATA_REQUEST:
+//         {
+//             nfapi_nr_tx_data_request_t *tx_data_request = malloc16(sizeof(*tx_data_request));
+//           const bool result = nfapi_nr_p7_message_unpack(buffer, len, tx_data_request, sizeof(*tx_data_request), NULL);
+//           if (!result) {
+//             LOG_E(NR_PHY, "Message tx_data_request failed to unpack\n");
+//             break;
+//           }
+//             LOG_D(NR_PHY, "Received an NFAPI_NR_PHY_MSG_TYPE_TX_DATA_REQUEST message in SFN/slot %d %d. \n",
+//                     tx_data_request->SFN, tx_data_request->Slot);
+//             if (!put_queue(&nr_tx_req_queue, tx_data_request))
+//             {
+//                 LOG_E(NR_PHY, "put_queue failed for tx_request.\n");
+//                 free(tx_data_request);
+//                 tx_data_request = NULL;
+//             }
+//             break;
+//         }
 
-        case NFAPI_NR_PHY_MSG_TYPE_UL_DCI_REQUEST:
-        {
-            nfapi_nr_ul_dci_request_t *ul_dci_request = malloc16(sizeof(*ul_dci_request));
-          const bool result = nfapi_nr_p7_message_unpack(buffer, len, ul_dci_request, sizeof(*ul_dci_request), NULL);
-          if (!result) {
-            LOG_E(NR_PHY, "Message ul_dci_request failed to unpack\n");
-            break;
-          }
-            LOG_D(NR_PHY, "Received an NFAPI_NR_PHY_MSG_TYPE_UL_DCI_REQUEST message in SFN/slot %d %d. \n",
-                    ul_dci_request->SFN, ul_dci_request->Slot);
-            if (!put_queue(&nr_ul_dci_req_queue, ul_dci_request))
-            {
-                LOG_E(NR_PHY, "put_queue failed for ul_dci_request.\n");
-                free(ul_dci_request);
-                ul_dci_request = NULL;
-            }
-            break;
-        }
+//         case NFAPI_NR_PHY_MSG_TYPE_UL_DCI_REQUEST:
+//         {
+//             nfapi_nr_ul_dci_request_t *ul_dci_request = malloc16(sizeof(*ul_dci_request));
+//           const bool result = nfapi_nr_p7_message_unpack(buffer, len, ul_dci_request, sizeof(*ul_dci_request), NULL);
+//           if (!result) {
+//             LOG_E(NR_PHY, "Message ul_dci_request failed to unpack\n");
+//             break;
+//           }
+//             LOG_D(NR_PHY, "Received an NFAPI_NR_PHY_MSG_TYPE_UL_DCI_REQUEST message in SFN/slot %d %d. \n",
+//                     ul_dci_request->SFN, ul_dci_request->Slot);
+//             if (!put_queue(&nr_ul_dci_req_queue, ul_dci_request))
+//             {
+//                 LOG_E(NR_PHY, "put_queue failed for ul_dci_request.\n");
+//                 free(ul_dci_request);
+//                 ul_dci_request = NULL;
+//             }
+//             break;
+//         }
 
-        case NFAPI_NR_PHY_MSG_TYPE_UL_TTI_REQUEST:
-        {
-            nfapi_nr_ul_tti_request_t *ul_tti_request = malloc16(sizeof(*ul_tti_request));
-          const bool result = nfapi_nr_p7_message_unpack(buffer, len, ul_tti_request, sizeof(*ul_tti_request), NULL);
-          if (!result) {
-            LOG_E(NR_PHY, "Message ul_tti_request failed to unpack\n");
-            break;
-          }
-            /* We are filtering UL_TTI_REQs below. We only care about UL_TTI_REQs that
-               will trigger sending a ul_harq (CRC/RX pair). This UL_TTI_REQ will have
-               NFAPI_NR_UL_CONFIG_PUSCH_PDU_TYPE. If we have not yet completed the CBRA/
-               CFRA procedure, we need to queue all UL_TTI_REQs. */
-            for (int i = 0; i < ul_tti_request->n_pdus; i++) {
-              if (ul_tti_request->pdus_list[i].pdu_type == NFAPI_NR_UL_CONFIG_PUSCH_PDU_TYPE
-                  && mac->ra.ra_state >= nrRA_SUCCEEDED) {
-                if (!put_queue(&nr_ul_tti_req_queue, ul_tti_request)) {
-                  LOG_D(NR_PHY, "put_queue failed for ul_tti_request, calling put_queue_replace.\n");
-                  nfapi_nr_ul_tti_request_t *evicted_ul_tti_req = put_queue_replace(&nr_ul_tti_req_queue, ul_tti_request);
-                  free(evicted_ul_tti_req);
-                }
-                break;
-              } else if (mac->ra.ra_state < nrRA_SUCCEEDED) {
-                if (!put_queue(&nr_ul_tti_req_queue, ul_tti_request)) {
-                  LOG_D(NR_PHY, "put_queue failed for ul_tti_request, calling put_queue_replace.\n");
-                  nfapi_nr_ul_tti_request_t *evicted_ul_tti_req = put_queue_replace(&nr_ul_tti_req_queue, ul_tti_request);
-                  free(evicted_ul_tti_req);
-                }
-                break;
-              }
-            }
-            break;
-        }
+//         case NFAPI_NR_PHY_MSG_TYPE_UL_TTI_REQUEST:
+//         {
+//             nfapi_nr_ul_tti_request_t *ul_tti_request = malloc16(sizeof(*ul_tti_request));
+//           const bool result = nfapi_nr_p7_message_unpack(buffer, len, ul_tti_request, sizeof(*ul_tti_request), NULL);
+//           if (!result) {
+//             LOG_E(NR_PHY, "Message ul_tti_request failed to unpack\n");
+//             break;
+//           }
+//             /* We are filtering UL_TTI_REQs below. We only care about UL_TTI_REQs that
+//                will trigger sending a ul_harq (CRC/RX pair). This UL_TTI_REQ will have
+//                NFAPI_NR_UL_CONFIG_PUSCH_PDU_TYPE. If we have not yet completed the CBRA/
+//                CFRA procedure, we need to queue all UL_TTI_REQs. */
+//             for (int i = 0; i < ul_tti_request->n_pdus; i++) {
+//               if (ul_tti_request->pdus_list[i].pdu_type == NFAPI_NR_UL_CONFIG_PUSCH_PDU_TYPE
+//                   && mac->ra.ra_state >= nrRA_SUCCEEDED) {
+//                 if (!put_queue(&nr_ul_tti_req_queue, ul_tti_request)) {
+//                   LOG_D(NR_PHY, "put_queue failed for ul_tti_request, calling put_queue_replace.\n");
+//                   nfapi_nr_ul_tti_request_t *evicted_ul_tti_req = put_queue_replace(&nr_ul_tti_req_queue, ul_tti_request);
+//                   free(evicted_ul_tti_req);
+//                 }
+//                 break;
+//               } else if (mac->ra.ra_state < nrRA_SUCCEEDED) {
+//                 if (!put_queue(&nr_ul_tti_req_queue, ul_tti_request)) {
+//                   LOG_D(NR_PHY, "put_queue failed for ul_tti_request, calling put_queue_replace.\n");
+//                   nfapi_nr_ul_tti_request_t *evicted_ul_tti_req = put_queue_replace(&nr_ul_tti_req_queue, ul_tti_request);
+//                   free(evicted_ul_tti_req);
+//                 }
+//                 break;
+//               }
+//             }
+//             break;
+//         }
 
-        default:
-            LOG_E(NR_PHY, "Invalid nFAPI message. Header ID %d\n",
-                  header.message_id);
-            break;
-    }
-    return;
-}
+//         default:
+//             LOG_E(NR_PHY, "Invalid nFAPI message. Header ID %d\n",
+//                   header.message_id);
+//             break;
+//     }
+//     return;
+// }
 
 static void save_pdsch_pdu_for_crnti(nfapi_nr_dl_tti_request_t *dl_tti_request)
 {
@@ -973,7 +871,7 @@ static void save_pdsch_pdu_for_crnti(nfapi_nr_dl_tti_request_t *dl_tti_request)
       if (pdsch_pdu->rnti == mac->crnti && mac->ra.ra_state == nrRA_SUCCEEDED) {
         read_channel_param(pdsch_pdu, dl_tti_request->Slot, count_sent);
         count_sent++;
-        LOG_T(NR_MAC, "pdsch_pdu->rnti %x  mac->crnti %x mac->ra.ra_state %d count_sent %d\n",
+        LOG_D(NR_MAC, "pdsch_pdu->rnti %x  mac->crnti %x mac->ra.ra_state %d count_sent %d\n",
                       pdsch_pdu->rnti, mac->crnti, mac->ra.ra_state, count_sent);
       }
     }
@@ -1022,10 +920,10 @@ void *nrue_standalone_pnf_task(void *context)
 
       LOG_D(NR_PHY, "Received from proxy sfn_slot %x\n", *sfn_slot);
 
-      if (!put_queue(&nr_sfn_slot_queue, sfn_slot))
-      {
-        LOG_E(NR_PHY, "put_queue failed for sfn slot.\n");
-      }
+      // if (!put_queue(&nr_sfn_slot_queue, sfn_slot))
+      // {
+      //   LOG_E(NR_PHY, "put_queue failed for sfn slot.\n");
+      // }
 
       if (sem_post(&sfn_slot_semaphore) != 0)
       {
@@ -1053,10 +951,10 @@ void *nrue_standalone_pnf_task(void *context)
         LOG_D(NR_PHY, "Received_SINR[%d] = %f, sfn:slot %d:%d\n", i, ch_info->csi[i].sinr, frame, slot);
       }
 
-      if (!put_queue(&nr_chan_param_queue, ch_info))
-      {
-        LOG_E(NR_PHY, "put_queue failed for sfn slot.\n");
-      }
+      // if (!put_queue(&nr_chan_param_queue, ch_info))
+      // {
+      //   LOG_E(NR_PHY, "put_queue failed for sfn slot.\n");
+      // }
 
       if (sem_post(&sfn_slot_semaphore) != 0)
       {
@@ -1066,13 +964,13 @@ void *nrue_standalone_pnf_task(void *context)
     }
     else
     {
-      nfapi_p7_message_header_t header;
-      if (nfapi_p7_message_header_unpack(buffer, len, &header, sizeof(header), NULL) < 0)
-      {
-        LOG_E(NR_PHY, "Header unpack failed for nrue_standalone pnf\n");
-        continue;
-      }
-      enqueue_nr_nfapi_msg(buffer, len, header);
+      // nfapi_p7_message_header_t header;
+      // if (nfapi_p7_message_header_unpack(buffer, len, &header, sizeof(header), NULL) < 0)
+      // {
+      //   LOG_E(NR_PHY, "Header unpack failed for nrue_standalone pnf\n");
+      //   continue;
+      // }
+      // enqueue_nr_nfapi_msg(buffer, len, header);
     }
   } //while(true)
 }
@@ -1099,7 +997,7 @@ static int handle_bcch_bch(NR_UE_MAC_INST_t *mac,
   else
     mac->frequency_range = FR1;
   //  fixed 3 bytes MIB PDU
-  nr_mac_rrc_data_ind_ue(mac->ue_id, cc_id, gNB_index, 0, 0, 0, cell_id, ssb_arfcn, NR_BCCH_BCH, (uint8_t *) pduP, 3);
+  // nr_mac_rrc_data_ind_ue(mac->ue_id, cc_id, gNB_index, 0, 0, 0, cell_id, ssb_arfcn, NR_BCCH_BCH, (uint8_t *) pduP, 3);
   return 0;
 }
 
@@ -1153,8 +1051,8 @@ static int8_t handle_dlsch(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_i
      the harq_pid based on the saved global g_harq_pid. Because we are
      emulating L1, no antenna measurements are conducted to calculate
      a harq_pid, therefore we must set it here. */
-  if (get_softmodem_params()->emulate_l1)
-    dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.harq_pid = g_harq_pid;
+  // if (get_softmodem_params()->emulate_l1)
+    // dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.harq_pid = g_harq_pid;
 
   if (mac->ra.ra_state != nrRA_WAIT_RAR) // no HARQ for MSG2
     update_harq_status(mac,
@@ -1171,7 +1069,7 @@ static void handle_rlm(rlm_t rlm_result, int frame, NR_UE_MAC_INST_t *mac)
   if (rlm_result == RLM_no_monitoring)
     return;
   bool is_sync = rlm_result == RLM_in_sync ? true : false;
-  nr_mac_rrc_sync_ind(mac->ue_id, frame, is_sync);
+  // nr_mac_rrc_sync_ind(mac->ue_id, frame, is_sync);
 }
 
 static int8_t handle_csirs_measurements(NR_UE_MAC_INST_t *mac,
@@ -1211,7 +1109,7 @@ int nr_ue_ul_indication(nr_uplink_indication_t *ul_info)
   AssertFatal(!ret, "mutex failed %d\n", ret);
   LOG_D(PHY, "Locked in ul, slot %d\n", ul_info->slot);
 
-  LOG_T(NR_MAC, "Not calling scheduler mac->ra.ra_state = %d\n", mac->ra.ra_state);
+  LOG_D(NR_MAC, "Not calling scheduler mac->ra.ra_state = %d\n", mac->ra.ra_state);
 
   if (is_ul_slot(ul_info->slot, &mac->frame_structure))
     nr_ue_ul_scheduler(mac, ul_info);
@@ -1227,9 +1125,9 @@ static uint32_t nr_ue_dl_processing(NR_UE_MAC_INST_t *mac, nr_downlink_indicatio
 
   // DL indication after reception of DCI or DL PDU
   if (dl_info->dci_ind && dl_info->dci_ind->number_of_dcis) {
-    LOG_T(MAC, "[L2][IF MODULE][DL INDICATION][DCI_IND]\n");
+    LOG_D(MAC, "[L2][IF MODULE][DL INDICATION][DCI_IND]\n");
     for (int i = 0; i < dl_info->dci_ind->number_of_dcis; i++) {
-      LOG_T(MAC, ">>>NR_IF_Module i=%d, dl_info->dci_ind->number_of_dcis=%d\n", i, dl_info->dci_ind->number_of_dcis);
+      LOG_D(MAC, ">>>NR_IF_Module i=%d, dl_info->dci_ind->number_of_dcis=%d\n", i, dl_info->dci_ind->number_of_dcis);
       nr_dci_format_t dci_format = handle_dci(mac,
                                               dl_info->gNB_index,
                                               dl_info->frame,
@@ -1243,7 +1141,7 @@ static uint32_t nr_ue_dl_processing(NR_UE_MAC_INST_t *mac, nr_downlink_indicatio
       }
       dci_pdu_rel15_t *def_dci_pdu_rel15 = &mac->def_dci_pdu_rel15[dl_info->slot][dci_format];
       g_harq_pid = def_dci_pdu_rel15->harq_pid.val;
-      LOG_T(NR_MAC, "Setting harq_pid = %d and dci_index = %d (based on format)\n", g_harq_pid, dci_format);
+      LOG_D(NR_MAC, "Setting harq_pid = %d and dci_index = %d (based on format)\n", g_harq_pid, dci_format);
 
       ret_mask |= (1 << FAPI_NR_DCI_IND);
       AssertFatal(nr_ue_if_module_inst[dl_info->module_id] != NULL, "IF module is NULL!\n");
@@ -1370,50 +1268,50 @@ nr_ue_if_module_t *nr_ue_if_module_init(uint32_t module_id)
     nr_ue_if_module_inst[module_id]->cc_mask=0;
     nr_ue_if_module_inst[module_id]->current_frame = 0;
     nr_ue_if_module_inst[module_id]->current_slot = 0;
-    nr_ue_if_module_inst[module_id]->phy_config_request = nr_ue_phy_config_request;
-    nr_ue_if_module_inst[module_id]->synch_request = nr_ue_synch_request;
-    if (get_softmodem_params()->sl_mode) {
-      nr_ue_if_module_inst[module_id]->sl_phy_config_request = nr_ue_sl_phy_config_request;
-      nr_ue_if_module_inst[module_id]->sl_indication = nr_ue_sl_indication;
-    }
-    if (get_softmodem_params()->emulate_l1)
-      nr_ue_if_module_inst[module_id]->scheduled_response = nr_ue_scheduled_response_stub;
-    else
-      nr_ue_if_module_inst[module_id]->scheduled_response = nr_ue_scheduled_response;
-    nr_ue_if_module_inst[module_id]->dl_indication = nr_ue_dl_indication;
-    nr_ue_if_module_inst[module_id]->ul_indication = nr_ue_ul_indication;
-    nr_ue_if_module_inst[module_id]->slot_indication = nr_ue_slot_indication;
+    // nr_ue_if_module_inst[module_id]->phy_config_request = nr_ue_phy_config_request;
+    // nr_ue_if_module_inst[module_id]->synch_request = nr_ue_synch_request;
+    // if (get_softmodem_params()->sl_mode) {
+      // nr_ue_if_module_inst[module_id]->sl_phy_config_request = nr_ue_sl_phy_config_request;
+      // nr_ue_if_module_inst[module_id]->sl_indication = nr_ue_sl_indication;
+    // }
+    // if (get_softmodem_params()->emulate_l1)
+    //   nr_ue_if_module_inst[module_id]->scheduled_response = nr_ue_scheduled_response_stub;
+    // else
+    //   nr_ue_if_module_inst[module_id]->scheduled_response = nr_ue_scheduled_response;
+    // nr_ue_if_module_inst[module_id]->dl_indication = nr_ue_dl_indication;
+    // nr_ue_if_module_inst[module_id]->ul_indication = nr_ue_ul_indication;
+    // nr_ue_if_module_inst[module_id]->slot_indication = nr_ue_slot_indication;
   }
 
   return nr_ue_if_module_inst[module_id];
 }
 
-void RCconfig_nr_ue_macrlc(void) {
-  int j;
-  paramdef_t MACRLC_Params[] = MACRLCPARAMS_DESC;
-  paramlist_def_t MACRLC_ParamList = {CONFIG_STRING_MACRLC_LIST, NULL, 0};
+// void RCconfig_nr_ue_macrlc(void) {
+//   int j;
+//   paramdef_t MACRLC_Params[] = MACRLCPARAMS_DESC;
+//   paramlist_def_t MACRLC_ParamList = {CONFIG_STRING_MACRLC_LIST, NULL, 0};
 
-  config_getlist(config_get_if(), &MACRLC_ParamList, MACRLC_Params, sizeofArray(MACRLC_Params), NULL);
-  if (MACRLC_ParamList.numelt > 0) {
-    for (j = 0; j < MACRLC_ParamList.numelt; j++) {
-      if (strcmp(*(MACRLC_ParamList.paramarray[j][MACRLC_TRANSPORT_N_PREFERENCE_IDX].strptr), "nfapi") == 0) {
-        stub_eth_params.my_addr = strdup(
-            *(MACRLC_ParamList.paramarray[j][MACRLC_LOCAL_N_ADDRESS_IDX].strptr));
-        stub_eth_params.remote_addr = strdup(
-            *(MACRLC_ParamList.paramarray[j][MACRLC_REMOTE_N_ADDRESS_IDX].strptr));
-        stub_eth_params.my_portc =
-            *(MACRLC_ParamList.paramarray[j][MACRLC_LOCAL_N_PORTC_IDX].iptr);
-        stub_eth_params.remote_portc =
-            *(MACRLC_ParamList.paramarray[j][MACRLC_REMOTE_N_PORTC_IDX].iptr);
-        stub_eth_params.my_portd =
-            *(MACRLC_ParamList.paramarray[j][MACRLC_LOCAL_N_PORTD_IDX].iptr);
-        stub_eth_params.remote_portd =
-            *(MACRLC_ParamList.paramarray[j][MACRLC_REMOTE_N_PORTD_IDX].iptr);
-        stub_eth_params.transp_preference = ETH_UDP_MODE;
-      }
-    }
-  }
-}
+//   config_getlist(config_get_if(), &MACRLC_ParamList, MACRLC_Params, sizeofArray(MACRLC_Params), NULL);
+//   if (MACRLC_ParamList.numelt > 0) {
+//     for (j = 0; j < MACRLC_ParamList.numelt; j++) {
+//       if (strcmp(*(MACRLC_ParamList.paramarray[j][MACRLC_TRANSPORT_N_PREFERENCE_IDX].strptr), "nfapi") == 0) {
+//         stub_eth_params.my_addr = strdup(
+//             *(MACRLC_ParamList.paramarray[j][MACRLC_LOCAL_N_ADDRESS_IDX].strptr));
+//         stub_eth_params.remote_addr = strdup(
+//             *(MACRLC_ParamList.paramarray[j][MACRLC_REMOTE_N_ADDRESS_IDX].strptr));
+//         stub_eth_params.my_portc =
+//             *(MACRLC_ParamList.paramarray[j][MACRLC_LOCAL_N_PORTC_IDX].iptr);
+//         stub_eth_params.remote_portc =
+//             *(MACRLC_ParamList.paramarray[j][MACRLC_REMOTE_N_PORTC_IDX].iptr);
+//         stub_eth_params.my_portd =
+//             *(MACRLC_ParamList.paramarray[j][MACRLC_LOCAL_N_PORTD_IDX].iptr);
+//         stub_eth_params.remote_portd =
+//             *(MACRLC_ParamList.paramarray[j][MACRLC_REMOTE_N_PORTD_IDX].iptr);
+//         stub_eth_params.transp_preference = ETH_UDP_MODE;
+//       }
+//     }
+//   }
+// }
 
 static void handle_sl_bch(int ue_id,
                           sl_nr_ue_mac_params_t *sl_mac,
@@ -1451,7 +1349,7 @@ static void handle_sl_bch(int ue_id,
   sl_mac->decoded_DFN = frame;
   sl_mac->decoded_slot = slot;
 
-  nr_mac_rrc_data_ind_ue(ue_id, 0, 0, frame_rx, slot_rx, 0, rx_slss_id, 0, NR_SBCCH_SL_BCH, (uint8_t *)sl_mib, len);
+  // nr_mac_rrc_data_ind_ue(ue_id, 0, 0, frame_rx, slot_rx, 0, rx_slss_id, 0, NR_SBCCH_SL_BCH, (uint8_t *)sl_mib, len);
 
   return;
 }

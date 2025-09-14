@@ -30,9 +30,9 @@
 #include <GLFW/glfw3.h> // Will drag system OpenGL headers
 
 #include "implot.h"
-#include "openair1/PHY/defs_nr_UE.h"
+#include "stack/phy_nr/PHY/defs_nr_UE.h"
 extern "C" {
-#include "openair1/PHY/TOOLS/phy_scope_interface.h"
+#include "stack/phy_nr/PHY/TOOLS/phy_scope_interface.h"
 #include "executables/softmodem-common.h"
 }
 #include <iostream>

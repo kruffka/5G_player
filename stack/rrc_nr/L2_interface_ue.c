@@ -65,7 +65,7 @@ void nr_mac_rrc_data_ind_ue(const module_id_t module_id,
       message_p = itti_alloc_new_message(TASK_MAC_UE, 0, NR_RRC_MAC_BCCH_DATA_IND);
       memset(NR_RRC_MAC_BCCH_DATA_IND (message_p).sdu, 0, BCCH_SDU_SIZE);
       if (pdu_len > 0) {
-        LOG_T(NR_RRC,
+        LOG_D(NR_RRC,
               "[UE %d] Received SDU for NR-BCCH-DL-SCH on SRB %u from gNB %d\n",
               module_id,
               channel & RAB_OFFSET,
@@ -96,7 +96,7 @@ void nr_mac_rrc_data_ind_ue(const module_id_t module_id,
       break;
     case NR_SBCCH_SL_BCH:
       if (pdu_len > 0) {
-        LOG_T(NR_RRC, "[UE %d] Received SL-MIB for NR_SBCCH_SL_BCH.\n", module_id);
+        LOG_D(NR_RRC, "[UE %d] Received SL-MIB for NR_SBCCH_SL_BCH.\n", module_id);
         int msg_sdu_size = BCCH_SDU_SIZE;
 
         if (pdu_len > msg_sdu_size) {

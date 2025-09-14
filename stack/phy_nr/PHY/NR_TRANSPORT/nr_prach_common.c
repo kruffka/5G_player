@@ -35,7 +35,7 @@
 #include "PHY/defs_nr_UE.h"
 #include "PHY/NR_TRANSPORT/nr_prach.h"
 #include "PHY/NR_TRANSPORT/nr_transport_common_proto.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "T.h"
 

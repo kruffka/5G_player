@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <math.h>
-#include "openair1/PHY/TOOLS/tools_defs.h"
-#include "openair1/SIMULATION/TOOLS/sim.h"
+#include "stack/phy_nr/PHY/TOOLS/tools_defs.h"
+#include "stack/phy_nr/SIMULATION/TOOLS/sim.h"
 #include "utils.h"
 
 // should be FOREACH_DFTSZ but we restrict to tested DFT sizes

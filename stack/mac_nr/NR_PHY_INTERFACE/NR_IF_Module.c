@@ -459,10 +459,10 @@ void NR_UL_indication(NR_UL_IND_t *UL_info) {
             gnb_rx_ind_queue.num_items, gnb_crc_ind_queue.num_items);
       rx_ind = get_queue(&gnb_rx_ind_queue);
       struct sfn_slot sfn_slot = {.sfn = rx_ind->sfn, .slot = rx_ind->slot};
-      crc_ind = unqueue_matching(&gnb_crc_ind_queue,
-                                 MAX_QUEUE_SIZE,
-                                 crc_sfn_slot_matcher,
-                                 &sfn_slot);
+      // crc_ind = unqueue_matching(&gnb_crc_ind_queue,
+      //                            MAX_QUEUE_SIZE,
+      //                            crc_sfn_slot_matcher,
+      //                            &sfn_slot);
       if (!crc_ind) {
         LOG_I(NR_PHY, "No crc indication with the same SFN SLOT of rx indication %u %u\n", rx_ind->sfn, rx_ind->slot);
         requeue(&gnb_rx_ind_queue, rx_ind);

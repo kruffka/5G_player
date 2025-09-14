@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 extern "C" {
-#include "openair1/PHY/TOOLS/tools_defs.h"
+#include "stack/phy_nr/PHY/TOOLS/tools_defs.h"
 extern uint32_t signal_energy_nodc(const c16_t *input, uint32_t length);
 }
 #include <vector>

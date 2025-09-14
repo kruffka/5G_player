@@ -22,7 +22,7 @@
 #include "openair2/LAYER2/MAC/mac_extern.h"
 #include "openair2/LAYER2/MAC/mac.h"
 #include "openair2/LAYER2/MAC/mac_proto.h"
-#include "openair1/SCHED_UE/sched_UE.h"
+#include "stack/phy_nr/SCHED_UE/sched_UE.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_interface.h"
 #include "openair2/PHY_INTERFACE/phy_stub_UE.h"
 #include "openair2/ENB_APP/L1_paramdef.h"
@@ -34,9 +34,9 @@
 #include <string.h>
 #include <errno.h>
 #include "stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.h"
-#include "openair1/PHY/defs_gNB.h"
+#include "stack/phy_nr/PHY/defs_gNB.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface_scf.h"
-#include "openair1/PHY/LTE_TRANSPORT/transport_common.h"
+#include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_common.h"
 #include "softmodem-common.h"
 
 extern int oai_nfapi_rach_ind(nfapi_rach_indication_t *rach_ind);
@@ -1653,7 +1653,7 @@ static void print_rx_ind(nfapi_rx_indication_t *p)
     {
     case NFAPI_RACH_INDICATION:
       encoded_size = nfapi_p7_message_pack(&UL->rach_ind, buffer, sizeof(buffer), NULL);
-      LOG_A(MAC, "RACH_IND sent to Proxy, Size: %d Frame %d Subframe %d\n", encoded_size,
+      LOG_D(MAC, "RACH_IND sent to Proxy, Size: %d Frame %d Subframe %d\n", encoded_size,
             NFAPI_SFNSF2SFN(UL->rach_ind.sfn_sf), NFAPI_SFNSF2SF(UL->rach_ind.sfn_sf));
       break;
     case NFAPI_CRC_INDICATION:

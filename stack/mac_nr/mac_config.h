@@ -7,6 +7,7 @@
 typedef struct mac_config_s {
     uint32_t id;
     bool is_gNB;
+    int numerology; // scs
     // union {
 
     // };

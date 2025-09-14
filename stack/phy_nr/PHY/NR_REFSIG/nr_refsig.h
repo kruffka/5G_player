@@ -25,7 +25,7 @@
 #define __NR_REFSIG__H__
 
 #include "PHY/defs_gNB.h"
-#include "openair1/PHY/NR_REFSIG/nr_refsig_common.h"
+#include "stack/phy_nr/PHY/NR_REFSIG/nr_refsig_common.h"
 #include "PHY/nr_phy_common/inc/nr_phy_common.h"
 
 int nr_pusch_dmrs_rx(PHY_VARS_gNB *gNB,

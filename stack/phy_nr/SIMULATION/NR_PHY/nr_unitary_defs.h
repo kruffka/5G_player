@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-/*!\file openair1/SIMULATION/NR_PHY/nr_unitary_defs.h
+/*!\file stack/phy_nr/SIMULATION/NR_PHY/nr_unitary_defs.h
  * \brief
  * \author Turker Yilmaz
  * \date 2019

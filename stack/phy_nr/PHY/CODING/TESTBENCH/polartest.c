@@ -12,7 +12,7 @@
 #include "PHY/CODING/coding_defs.h"
 #include "SIMULATION/TOOLS/sim.h"
 #include "common/config/config_userapi.h"
-// #include "common/utils/LOG/log.h"
+// #include "log.h"
 #include "coding_unitary_defs.h"
 // #define DEBUG_DCI_POLAR_PARAMS
 // #define DEBUG_POLAR_TIMING

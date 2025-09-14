@@ -20,7 +20,7 @@
  */
 
 #include "imscope_internal.h"
-#include "openair1/PHY/TOOLS/phy_scope_interface.h"
+#include "stack/phy_nr/PHY/TOOLS/phy_scope_interface.h"
 #include <sys/stat.h>
 #include <errno.h>
 #include <atomic>
@@ -54,7 +54,7 @@ extern "C" void imscope_record_autoinit(void *dataptr)
 {
   AssertFatal(IS_SOFTMODEM_5GUE ||  IS_SOFTMODEM_GNB,
               "Scope cannot find NRUE or GNB context");
-  LOG_A(PHY, "Imscope recording started\n");
+  LOG_D(PHY, "Imscope recording started\n");
 
   for (auto i = 0U; i < EXTRA_SCOPE_TYPES; i++) {
     scope_array[i].is_data_ready = false;
@@ -101,9 +101,9 @@ void *imscope_record_thread(void *data_void_ptr)
     }
   }
   if (has_dir) {
-    LOG_A(PHY, "ImScope recorder thread starts, recording data to %s\n", path);
+    LOG_D(PHY, "ImScope recorder thread starts, recording data to %s\n", path);
   } else {
-    LOG_A(PHY, "ImScope recorder thread starts, recording data to cwd\n");
+    LOG_D(PHY, "ImScope recorder thread starts, recording data to cwd\n");
   }
 
   std::string program_name(program_invocation_name);

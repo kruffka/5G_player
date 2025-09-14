@@ -33,9 +33,9 @@
 #ifndef __PHY_DEFS_NR_COMMON__H__
 #define __PHY_DEFS_NR_COMMON__H__
 
-#include "PHY/impl_defs_top.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 #include "nfapi_nr_interface_scf.h"
-#include "impl_defs_nr.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_nr.h"
 #include "PHY/CODING/nrPolar_tools/nr_polar_defs.h"
 
 #define MAX_NUM_SUBCARRIER_SPACING 5
@@ -117,7 +117,7 @@ typedef struct {
 typedef struct NR_DL_FRAME_PARMS NR_DL_FRAME_PARMS;
 
 typedef uint32_t (*get_samples_per_slot_t)(int slot, const NR_DL_FRAME_PARMS *fp);
-typedef uint32_t (*get_slot_from_timestamp_t)(openair0_timestamp timestamp_rx, const NR_DL_FRAME_PARMS *fp);
+// typedef uint32_t (*get_slot_from_timestamp_t)(openair0_timestamp timestamp_rx, const NR_DL_FRAME_PARMS *fp);
 
 typedef uint32_t (*get_samples_slot_timestamp_t)(int slot, const NR_DL_FRAME_PARMS *fp, unsigned int sl_ahead);
 
@@ -177,11 +177,11 @@ struct NR_DL_FRAME_PARMS {
   /// Number of samples in a subframe
   uint32_t samples_per_subframe;
   /// Number of samples in current slot
-  get_samples_per_slot_t get_samples_per_slot;
+  // get_samples_per_slot_t get_samples_per_slot;
   /// slot calculation from timestamp
-  get_slot_from_timestamp_t get_slot_from_timestamp;
+  // get_slot_from_timestamp_t get_slot_from_timestamp;
   /// Number of samples before slot
-  get_samples_slot_timestamp_t get_samples_slot_timestamp;
+  // get_samples_slot_timestamp_t get_samples_slot_timestamp;
   /// Number of samples in 0th and center slot of a subframe
   uint32_t samples_per_slot0;
   /// Number of samples in other slots of the subframe

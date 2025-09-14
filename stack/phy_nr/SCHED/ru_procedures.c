@@ -63,14 +63,14 @@
 #include "PHY/LTE_ESTIMATION/lte_estimation.h"
 
 #include "LAYER2/MAC/mac.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 
 #include "assertions.h"
 #include "common/utils/system.h"
 
 #include <time.h>
-#include "openair1/SCHED/sched_common_extern.h"
+#include "stack/phy_nr/SCHED/sched_common_extern.h"
 #include "executables/lte-softmodem.h"
 #include "common/ran_context.h"
 

@@ -39,7 +39,7 @@
 #include "nr_common.h"
 #include "UTIL/OPT/opt.h"
 
-#include "nr_rlc/nr_rlc_oai_api.h"
+#include "nr_rlc_api.h"
 #include "F1AP_CauseRadioNetwork.h"
 
 #include "intertask_interface.h"
@@ -2049,12 +2049,12 @@ int extract_length(int startSymbolAndLength) {
 }
 
 /*
- * Dump the UL or DL UE_info into LOG_T(MAC)
+ * Dump the UL or DL UE_info into LOG_D(MAC)
  */
 void dump_nr_list(NR_UE_info_t **list)
 {
   UE_iterator(list, UE) {
-    LOG_T(NR_MAC, "NR list UEs rntis %04x\n", (*list)->rnti);
+    LOG_D(NR_MAC, "NR list UEs rntis %04x\n", (*list)->rnti);
   }
 }
 

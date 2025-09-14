@@ -20,7 +20,7 @@
  */
 #ifndef _NRLDPC_EXTERN_H__
 #define _NRLDPC_EXTERN_H__
-#include "openair1/PHY/CODING/nrLDPC_defs.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_defs.h"
 /* LDPC maximum code block size - maximum E */
 #define LDPC_MAX_CB_SIZE 32768
 /* ldpc coder/decoder API*/
@@ -31,7 +31,7 @@ typedef struct ldpc_interface_s {
   LDPC_encoderfunc_t *LDPCencoder;
 } ldpc_interface_t;
 
-/* functions to load the LDPC shared lib, implemented in openair1/PHY/CODING/nrLDPC_load.c */
+/* functions to load the LDPC shared lib, implemented in stack/phy_nr/PHY/CODING/nrLDPC_load.c */
 int load_LDPClib(char *version, ldpc_interface_t *);
 int free_LDPClib(ldpc_interface_t *ldpc_interface);
 

@@ -34,10 +34,10 @@
 #include "PHY/phy_extern_nr_ue.h"
 #include "PHY/sse_intrin.h"
 #include "PHY/INIT/nr_phy_init.h"
-#include "openair1/SCHED_NR_UE/defs.h"
-#include <openair1/PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h>
-#include <openair1/PHY/TOOLS/phy_scope_interface.h>
-#include "openair1/PHY/NR_REFSIG/nr_refsig_common.h"
+#include "stack/phy_nr/SCHED_NR_UE/defs.h"
+#include <stack/phy_nr/PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h>
+#include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
+#include "stack/phy_nr/PHY/NR_REFSIG/nr_refsig_common.h"
 #include "instrumentation.h"
 //#define DEBUG_PBCH
 //#define DEBUG_PBCH_ENCODING

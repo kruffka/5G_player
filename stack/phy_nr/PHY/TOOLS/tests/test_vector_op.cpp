@@ -24,7 +24,7 @@
 #include <algorithm>
 #include <numeric>
 extern "C" {
-#include "openair1/PHY/TOOLS/tools_defs.h"
+#include "stack/phy_nr/PHY/TOOLS/tools_defs.h"
 struct configmodule_interface_s;
 struct configmodule_interface_s *uniqCfg = NULL;
 void exit_function(const char *file, const char *function, const int line, const char *s, const int assert)
@@ -37,8 +37,8 @@ void exit_function(const char *file, const char *function, const int line, const
 }
 }
 #include <cstdio>
-#include "common/utils/LOG/log.h"
-#include "openair1/PHY/TOOLS/phy_test_tools.hpp"
+#include "log.h"
+#include "stack/phy_nr/PHY/TOOLS/phy_test_tools.hpp"
 
 int main()
 {

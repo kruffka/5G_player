@@ -35,7 +35,7 @@ TESTBENCH                      : Testbench for channel coding/decoding
 Use of unitary tests
 --------------------
 
-Three tests can be compiled with "make".  They are standalone and do not require the rest of openair1.
+Three tests can be compiled with "make".  They are standalone and do not require the rest of stack/phy_nr.
 They only test the following files:
 
 crc_byte.c
@@ -48,6 +48,6 @@ viterbi_lte.c
 
 After "make", you should have three executables, turbo_test, rate13cc_test and rate12cc_test which should 
 all have executed and printed proof of correct execution (at least for the default block lengths).  Further 
-tests should be performed with the performance tests in TESTBENCH, which require the rest of openair1. 
+tests should be performed with the performance tests in TESTBENCH, which require the rest of stack/phy_nr. 
 
 

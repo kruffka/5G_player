@@ -16,9 +16,9 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include "nfapi/oai_integration/vendor_ext.h"
-//#include "openair1/PHY/LTE_TRANSPORT/defs.h"
-//#include "openair1/PHY/defs.h"
-//#include "openair1/PHY/LTE_TRANSPORT/defs.h"
+//#include "stack/phy_nr/PHY/LTE_TRANSPORT/defs.h"
+//#include "stack/phy_nr/PHY/defs.h"
+//#include "stack/phy_nr/PHY/LTE_TRANSPORT/defs.h"
 #include "queue_t.h"
 
 #define NUM_MCS 29

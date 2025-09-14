@@ -8,7 +8,7 @@
 #include "PHY/NR_ESTIMATION/nr_ul_estimation.h"
 #include "PHY/defs_nr_common.h"
 #include "nr_common.h"
-#include <openair1/PHY/TOOLS/phy_scope_interface.h>
+#include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
 #include "PHY/sse_intrin.h"
 #include "T.h"
 #include <sys/time.h>
@@ -32,7 +32,7 @@ void nr_idft(int32_t *z, uint32_t Msc_PUSCH)
 
   int i, ip;
 
-  LOG_T(PHY,"Doing lte_idft for Msc_PUSCH %d\n",Msc_PUSCH);
+  LOG_D(PHY,"Doing lte_idft for Msc_PUSCH %d\n",Msc_PUSCH);
 
   if ((Msc_PUSCH % 1536) > 0) {
     // conjugate input

@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-/*! \file openair1/PHY/log_tools.h
+/*! \file stack/phy_nr/PHY/log_tools.h
  * \brief log tools used by data recording application (to be merged to existing OAI log tools)
  * \author Abdo Gaber
  * \date 2024

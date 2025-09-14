@@ -9,9 +9,9 @@ if(abs_mode==1)
 SINR_eff= 10*log10(-1*beta1*log((1/p)*sum(exp((-10.^(SINR_p'./10))./beta2))));
 else
     
-    eval(['load ' '/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/siso_MI_abs_' num2str(modu) 'Qam.mat'])
+    eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/siso_MI_abs_' num2str(modu) 'Qam.mat'])
     if(tx_mode==5)
-       eval(['load ' '/homes/latif/devel/trunk/openair1/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_4_' num2str(modu) '_new.mat']) 
+       eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_4_' num2str(modu) '_new.mat']) 
     end
     [x y]= size(SINR_p);
     RBIR = [];

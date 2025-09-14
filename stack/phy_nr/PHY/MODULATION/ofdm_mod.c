@@ -34,7 +34,7 @@ This section deals with basic functions for OFDM Modulation.
 #include "PHY/defs_gNB.h"
 #include "PHY/impl_defs_top.h"
 #include "PHY/impl_defs_nr.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "modulation_common.h"
 #include "PHY/LTE_TRANSPORT/transport_common_proto.h"

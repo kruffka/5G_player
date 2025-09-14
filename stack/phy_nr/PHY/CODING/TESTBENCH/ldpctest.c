@@ -29,11 +29,11 @@
 #include "common/config/config_userapi.h"
 #include "common/utils/load_module_shlib.h"
 #include "PHY/CODING/nrLDPC_extern.h"
-// #include "openair1/SIMULATION/NR_PHY/nr_unitary_defs.h"
-#include "openair1/PHY/CODING/nrLDPC_decoder_LYC/nrLDPC_decoder_LYC.h"
-#include "openair1/PHY/defs_nr_common.h"
+// #include "stack/phy_nr/SIMULATION/NR_PHY/nr_unitary_defs.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_decoder_LYC/nrLDPC_decoder_LYC.h"
+#include "stack/phy_nr/PHY/defs_nr_common.h"
 #include "coding_unitary_defs.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 
 #define MAX_BLOCK_LENGTH 8448
 

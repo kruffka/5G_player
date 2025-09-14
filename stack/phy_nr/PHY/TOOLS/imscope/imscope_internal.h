@@ -26,7 +26,7 @@
 #include <fstream>
 #include <vector>
 #include <fstream>
-#include "openair1/PHY/defs_nr_UE.h"
+#include "stack/phy_nr/PHY/defs_nr_UE.h"
 extern "C" {
 #include "../phy_scope_interface.h"
 }

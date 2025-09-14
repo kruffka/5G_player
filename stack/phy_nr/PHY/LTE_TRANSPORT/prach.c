@@ -38,7 +38,7 @@
 #include "SCHED/sched_eNB.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "prach_extern.h"
-#include <openair1/PHY/LTE_TRANSPORT/transport_proto.h>
+#include <stack/phy_nr/PHY/LTE_TRANSPORT/transport_proto.h>
 #include "common/utils/lte/prach_utils.h"
 
 void rx_prach0(PHY_VARS_eNB *eNB,

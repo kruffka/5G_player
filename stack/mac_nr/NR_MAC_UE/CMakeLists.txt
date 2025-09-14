@@ -1,4 +1,0 @@
-add_library(nr_ue_power_procedures nr_ue_power_procedures.c)
-target_link_libraries(nr_ue_power_procedures PUBLIC ASN1_LIB) #  MAC_NR_COMMON nr_common
-add_library(nr_ue_ra_procedures nr_ra_procedures.c)
-target_link_libraries(nr_ue_ra_procedures PUBLIC ASN1_LIB) #MAC_NR_COMMON nr_common

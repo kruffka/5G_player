@@ -35,13 +35,13 @@
 #include "fapi_nr_ue_interface.h"
 #include "fapi_nr_ue_l1.h"
 #include "harq_nr.h"
-#include "openair2/NR_UE_PHY_INTERFACE/NR_IF_Module.h"
+#include "stack/mac_nr/NR_UE_PHY_INTERFACE/NR_IF_Module.h"
 #include "PHY/defs_nr_UE.h"
-#include "PHY/impl_defs_nr.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_nr.h"
 #include "utils.h"
-#include "openair2/PHY_INTERFACE/queue_t.h"
+#include "stack/mac_nr/PHY_INTERFACE/queue_t.h"
 #include "SCHED_NR_UE/phy_sch_processing_time.h"
-#include "openair1/PHY/phy_extern_nr_ue.h"
+#include "stack/phy_nr/PHY/phy_extern_nr_ue.h"
 
 const char *const dl_pdu_type[] = {"DCI", "DLSCH", "RA_DLSCH", "SI_DLSCH", "P_DLSCH", "CSI_RS", "CSI_IM", "TA"};
 const char *const ul_pdu_type[] = {"PRACH", "PUCCH", "PUSCH", "SRS"};
@@ -265,7 +265,7 @@ int8_t nr_ue_scheduled_response_stub(nr_scheduled_response_t *scheduled_response
           NR_UL_IND_t ul_info = {
               .uci_ind = *uci_ind,
           };
-          send_nsa_standalone_msg(&ul_info, uci_ind->header.message_id);
+          // send_nsa_standalone_msg(&ul_info, uci_ind->header.message_id);
           free_uci_inds(uci_ind);
           break;
         }

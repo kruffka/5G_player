@@ -21,7 +21,7 @@
 
 #include "PHY/sse_intrin.h"
 #include "nr_rate_matching.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 
 // #define RM_DEBUG 1
 

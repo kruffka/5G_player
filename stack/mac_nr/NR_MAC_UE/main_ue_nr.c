@@ -30,25 +30,23 @@
  * \warning
  */
 
-//#include "defs.h"
+#include "mac_defs.h"
+#include "NR_SRS-CarrierSwitching.h"
 #include "mac_proto.h"
-#include "radio/COMMON/common_lib.h"
 #include "assertions.h"
-#include "executables/nr-uesoftmodem.h"
-#include "nr_rlc/nr_rlc_oai_api.h"
-#include "RRC/NR_UE/rrc_proto.h"
 #include <pthread.h>
+
 static NR_UE_MAC_INST_t *nr_ue_mac_inst; 
 
 void send_srb0_rrc(int ue_id, const uint8_t *sdu, sdu_size_t sdu_len, void *data)
 {
-  AssertFatal(sdu_len > 0 && sdu_len < CCCH_SDU_SIZE, "invalid CCCH SDU size %d\n", sdu_len);
+  // AssertFatal(sdu_len > 0 && sdu_len < CCCH_SDU_SIZE, "invalid CCCH SDU size %d\n", sdu_len);
 
-  MessageDef *message_p = itti_alloc_new_message(TASK_MAC_UE, 0, NR_RRC_MAC_CCCH_DATA_IND);
-  memset(NR_RRC_MAC_CCCH_DATA_IND(message_p).sdu, 0, sdu_len);
-  memcpy(NR_RRC_MAC_CCCH_DATA_IND(message_p).sdu, sdu, sdu_len);
-  NR_RRC_MAC_CCCH_DATA_IND(message_p).sdu_size = sdu_len;
-  itti_send_msg_to_task(TASK_RRC_NRUE, ue_id, message_p);
+  // MessageDef *message_p = itti_alloc_new_message(TASK_MAC_UE, 0, NR_RRC_MAC_CCCH_DATA_IND);
+  // memset(NR_RRC_MAC_CCCH_DATA_IND(message_p).sdu, 0, sdu_len);
+  // memcpy(NR_RRC_MAC_CCCH_DATA_IND(message_p).sdu, sdu, sdu_len);
+  // NR_RRC_MAC_CCCH_DATA_IND(message_p).sdu_size = sdu_len;
+  // itti_send_msg_to_task(TASK_RRC_NRUE, ue_id, message_p);
 }
 
 void nr_ue_init_mac(NR_UE_MAC_INST_t *mac)
@@ -91,7 +89,7 @@ void nr_ue_mac_default_configs(NR_UE_MAC_INST_t *mac)
   // default values as defined in 38.331 sec 9.2.2
 
   // sf80 default for retxBSR_Timer sf10 for periodicBSR_Timer
-  int mu = mac->current_UL_BWP ? mac->current_UL_BWP->scs : get_softmodem_params()->numerology;
+  int mu = mac->current_UL_BWP ? mac->current_UL_BWP->scs : mac->numerology;
   int subframes_per_slot = get_slots_per_frame_from_scs(mu) / 10;
   nr_timer_setup(&mac->scheduling_info.retxBSR_Timer, 80 * subframes_per_slot, 1); // 1 slot update rate
   nr_timer_setup(&mac->scheduling_info.periodicBSR_Timer, 10 * subframes_per_slot, 1); // 1 slot update rate
@@ -137,12 +135,11 @@ NR_UE_MAC_INST_t *nr_l2_init_ue(int nb_inst)
     int ret = pthread_mutex_init(&mac->if_mutex, NULL);
     AssertFatal(ret == 0, "Mutex init failed\n");
     nr_ue_mac_default_configs(mac);
-    if (IS_SA_MODE(get_softmodem_params()))
-      ue_init_config_request(mac, get_slots_per_frame_from_scs(get_softmodem_params()->numerology));
+    ue_init_config_request(mac, get_slots_per_frame_from_scs(mac->numerology));
   }
 
-  int rc = nr_rlc_module_init(NR_RLC_OP_MODE_UE);
-  AssertFatal(rc == 0, "Could not initialize RLC layer\n");
+  // int rc = nr_rlc_module_init(NR_RLC_OP_MODE_UE);
+  // AssertFatal(rc == 0, "Could not initialize RLC layer\n");
 
   for (int j = 0; j < nb_inst; j++) {
     nr_rlc_activate_srb0(j, NULL, send_srb0_rrc);
@@ -238,24 +235,24 @@ void release_mac_configuration(NR_UE_MAC_INST_t *mac, NR_UE_MAC_reset_cause_t ca
   NR_UE_ServingCell_Info_t *sc = &mac->sc_info;
   // if cause is Re-establishment, release spCellConfig only
   if (cause == GO_TO_IDLE) {
-    asn1cFreeStruc(asn_DEF_NR_MIB, mac->mib);
-    asn1cFreeStruc(asn_DEF_NR_SearchSpace, mac->search_space_zero);
-    asn1cFreeStruc(asn_DEF_NR_ControlResourceSet, mac->coreset0);
+    // asn1cFreeStruc(asn_DEF_NR_MIB, mac->mib);
+    // asn1cFreeStruc(asn_DEF_NR_SearchSpace, mac->search_space_zero);
+    // asn1cFreeStruc(asn_DEF_NR_ControlResourceSet, mac->coreset0);
     asn_sequence_empty(&mac->si_SchedInfo.si_SchedInfo_list);
-    asn1cFreeStruc(asn_DEF_NR_TDD_UL_DL_ConfigCommon, mac->tdd_UL_DL_ConfigurationCommon);
-    for (int i = mac->lc_ordered_list.count; i > 0 ; i--)
-      asn_sequence_del(&mac->lc_ordered_list, i - 1, 1);
+    // asn1cFreeStruc(asn_DEF_NR_TDD_UL_DL_ConfigCommon, mac->tdd_UL_DL_ConfigurationCommon);
+    // for (int i = mac->lc_ordered_list.count; i > 0 ; i--)
+    //   asn_sequence_del(&mac->lc_ordered_list, i - 1, 1);
   }
 
-  asn1cFreeStruc(asn_DEF_NR_CrossCarrierSchedulingConfig, sc->crossCarrierSchedulingConfig);
-  asn1cFreeStruc(asn_DEF_NR_SRS_CarrierSwitching, sc->carrierSwitching);
-  asn1cFreeStruc(asn_DEF_NR_UplinkConfig, sc->supplementaryUplink);
-  asn1cFreeStruc(asn_DEF_NR_PDSCH_CodeBlockGroupTransmission, sc->pdsch_CGB_Transmission);
-  asn1cFreeStruc(asn_DEF_NR_PUSCH_CodeBlockGroupTransmission, sc->pusch_CGB_Transmission);
-  asn1cFreeStruc(asn_DEF_NR_CSI_MeasConfig, sc->csi_MeasConfig);
-  asn1cFreeStruc(asn_DEF_NR_CSI_AperiodicTriggerStateList, sc->aperiodicTriggerStateList);
-  asn1cFreeStruc(asn_DEF_NR_NTN_Config_r17, sc->ntn_Config_r17);
-  asn1cFreeStruc(asn_DEF_NR_DownlinkHARQ_FeedbackDisabled_r17, sc->downlinkHARQ_FeedbackDisabled_r17);
+  // asn1cFreeStruc(asn_DEF_NR_CrossCarrierSchedulingConfig, sc->crossCarrierSchedulingConfig);
+  // asn1cFreeStruc(asn_DEF_NR_SRS_CarrierSwitching, sc->carrierSwitching);
+  // asn1cFreeStruc(asn_DEF_NR_UplinkConfig, sc->supplementaryUplink);
+  // asn1cFreeStruc(asn_DEF_NR_PDSCH_CodeBlockGroupTransmission, sc->pdsch_CGB_Transmission);
+  // asn1cFreeStruc(asn_DEF_NR_PUSCH_CodeBlockGroupTransmission, sc->pusch_CGB_Transmission);
+  // asn1cFreeStruc(asn_DEF_NR_CSI_MeasConfig, sc->csi_MeasConfig);
+  // asn1cFreeStruc(asn_DEF_NR_CSI_AperiodicTriggerStateList, sc->aperiodicTriggerStateList);
+  // asn1cFreeStruc(asn_DEF_NR_NTN_Config_r17, sc->ntn_Config_r17);
+  // asn1cFreeStruc(asn_DEF_NR_DownlinkHARQ_FeedbackDisabled_r17, sc->downlinkHARQ_FeedbackDisabled_r17);
   free(sc->xOverhead_PDSCH);
   free(sc->nrofHARQ_ProcessesForPDSCH);
   free(sc->nrofHARQ_ProcessesForPDSCH_v1700);
@@ -276,15 +273,15 @@ void release_mac_configuration(NR_UE_MAC_INST_t *mac, NR_UE_MAC_reset_cause_t ca
     // release dedicated BWP0 config
     NR_UE_DL_BWP_t *bwp = mac->dl_BWPs.array[0];
     NR_BWP_PDCCH_t *pdcch = &mac->config_BWP_PDCCH[0];
-    for (int i = pdcch->list_Coreset.count; i > 0 ; i--)
-      asn_sequence_del(&pdcch->list_Coreset, i - 1, 1);
-    for (int i = pdcch->list_SS.count; i > 0 ; i--)
-      asn_sequence_del(&pdcch->list_SS, i - 1, 1);
-    asn1cFreeStruc(asn_DEF_NR_PDSCH_Config, bwp->pdsch_Config);
+    // for (int i = pdcch->list_Coreset.count; i > 0 ; i--)
+    //   asn_sequence_del(&pdcch->list_Coreset, i - 1, 1);
+    // for (int i = pdcch->list_SS.count; i > 0 ; i--)
+    //   asn_sequence_del(&pdcch->list_SS, i - 1, 1);
+    // asn1cFreeStruc(asn_DEF_NR_PDSCH_Config, bwp->pdsch_Config);
     NR_UE_UL_BWP_t *ubwp = mac->ul_BWPs.array[0];
-    asn1cFreeStruc(asn_DEF_NR_PUCCH_Config, ubwp->pucch_Config);
-    asn1cFreeStruc(asn_DEF_NR_SRS_Config, ubwp->srs_Config);
-    asn1cFreeStruc(asn_DEF_NR_PUSCH_Config, ubwp->pusch_Config);
+    // asn1cFreeStruc(asn_DEF_NR_PUCCH_Config, ubwp->pucch_Config);
+    // asn1cFreeStruc(asn_DEF_NR_SRS_Config, ubwp->srs_Config);
+    // asn1cFreeStruc(asn_DEF_NR_PUSCH_Config, ubwp->pusch_Config);
     mac->current_DL_BWP = bwp;
     mac->current_UL_BWP = ubwp;
     mac->sc_info.initial_dl_BWPSize = bwp->BWPSize;
@@ -293,14 +290,14 @@ void release_mac_configuration(NR_UE_MAC_INST_t *mac, NR_UE_MAC_reset_cause_t ca
     mac->sc_info.initial_ul_BWPStart = ubwp->BWPStart;
   }
 
-  for (int i = first_bwp_rel; i < mac->dl_BWPs.count; i++)
-    release_dl_BWP(mac, i);
-  for (int i = first_bwp_rel; i < mac->ul_BWPs.count; i++)
-    release_ul_BWP(mac, i);
+  // for (int i = first_bwp_rel; i < mac->dl_BWPs.count; i++)
+  //   release_dl_BWP(mac, i);
+  // for (int i = first_bwp_rel; i < mac->ul_BWPs.count; i++)
+  //   release_ul_BWP(mac, i);
 
   memset(&mac->ssb_measurements, 0, sizeof(mac->ssb_measurements));
   memset(&mac->csirs_measurements, 0, sizeof(mac->csirs_measurements));
   memset(&mac->ul_time_alignment, 0, sizeof(mac->ul_time_alignment));
-  for (int i = mac->TAG_list.count; i > 0 ; i--)
-    asn_sequence_del(&mac->TAG_list, i - 1, 1);
+  // for (int i = mac->TAG_list.count; i > 0 ; i--)
+  //   asn_sequence_del(&mac->TAG_list, i - 1, 1);
 }

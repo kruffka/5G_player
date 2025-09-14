@@ -43,8 +43,8 @@
 #include "fapi_nr_ue_interface.h"
 
 /* MAC */
-#include "nr_mac.h"
-#include "nr_mac_common.h"
+#include "stack/mac_nr/NR_MAC_COMMON/nr_mac.h"
+#include "stack/mac_nr/NR_MAC_COMMON/nr_mac_common.h"
 #include "mac_defs_sl.h"
 
 /* RLC */
@@ -64,7 +64,7 @@
 #include "NR_ServingCellConfig.h"
 #include "NR_MeasConfig.h"
 #include "NR_ServingCellConfigCommonSIB.h"
-
+#include "NR_SRS-CarrierSwitching.h"
 
 // ==========
 // NR UE defs
@@ -583,6 +583,7 @@ typedef struct NR_UE_MAC_INST_s {
   NR_TDD_UL_DL_ConfigCommon_t *tdd_UL_DL_ConfigurationCommon;
   frame_structure_t frame_structure;
 
+  int numerology;
   /* Random Access */
   /// CRNTI
   uint16_t crnti;
@@ -655,6 +656,9 @@ typedef struct NR_UE_MAC_INST_s {
   bool msg3_C_RNTI;
   pthread_mutex_t if_mutex;
   ue_mac_stats_t stats;
+
+  uint64_t downlink_frequency[1][1];
+  uint64_t uplink_frequency_offset[1][1];
 } NR_UE_MAC_INST_t;
 
 static inline int GET_NTN_UE_K_OFFSET(const ntn_timing_advance_componets_t *ntn_ta, int scs)

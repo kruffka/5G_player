@@ -38,7 +38,7 @@
 #include "SCHED_NR/fapi_nr_l1.h"
 #include "defs.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include <syscall.h>
 // #define DEBUG_ULSCH_DECODING
 // #define gNB_DEBUG_TRACE

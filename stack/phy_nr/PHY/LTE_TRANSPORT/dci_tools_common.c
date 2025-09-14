@@ -40,7 +40,7 @@
 #include "transport_common_proto.h"
 #include "SCHED/sched_common.h"
 //#define DEBUG_HARQ
-#include "openair1/PHY/LTE_TRANSPORT/dci_tools_common_extern.h"
+#include "stack/phy_nr/PHY/LTE_TRANSPORT/dci_tools_common_extern.h"
 
 //#define DEBUG_DCI
 

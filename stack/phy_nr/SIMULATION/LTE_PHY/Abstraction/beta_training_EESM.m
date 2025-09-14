@@ -26,7 +26,7 @@ plot_style = {'b*';'r*';'g*';'y*';'k*';...
     'b+';'r+';'g+';'y+';'k+'};
 
 echo off;
-%pathname = '/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/results/SCMC/results_TX5_M1_MIESM';
+%pathname = '/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/results/SCMC/results_TX5_M1_MIESM';
 %root_path = '/homes/latif/OpenAirPlatform/test_devel/openair1_multi_eNb_UE/SIMULATION/LTE_PHY/BLER_SIMULATIONS/awgn_bler_new/';
 %%
 %***************************************************************************************
@@ -175,7 +175,7 @@ for m=1:1:length(mcs)
     
     if(abs_mode==0) %MIESM Mapping
         
-        eval(['load ' '/root/DEVEL/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
+        eval(['load ' '/root/DEVEL/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
         
         [xize y]= size(SINR_p);
         RBIR = [];
@@ -192,17 +192,17 @@ for m=1:1:length(mcs)
         
     elseif(abs_mode==2)
         
-        eval(['load ' '/root/DEVEL/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
+        eval(['load ' '/root/DEVEL/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
         
         if(tx_mode~=5)
             error('IA-MIESM only for LTE TM5!!!')
         end
         
         if(modu==4)
-            eval(['load ' '/root/DEVEL/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/data_mode5_4_' num2str(modu) '_morerealizations.mat'])
+            eval(['load ' '/root/DEVEL/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/data_mode5_4_' num2str(modu) '_morerealizations.mat'])
         else
             if(modu==16)
-                eval(['load ' '/root/DEVEL/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/data_mode5_16_16.mat'])
+                eval(['load ' '/root/DEVEL/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/data_mode5_16_16.mat'])
             end
         end
         

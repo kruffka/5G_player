@@ -34,7 +34,7 @@
 #include "nr_common.h"
 #include "utils.h"
 #include <UTIL/OPT/opt.h>
-#include "nr_rlc/nr_rlc_oai_api.h"
+#include "nr_rlc_api.h"
 
 //#define SRS_IND_DEBUG
 
@@ -269,7 +269,7 @@ static rnti_t lcid_crnti_lookahead(uint8_t *pdu, uint32_t pdu_len)
     if (lcid == UL_SCH_LCID_C_RNTI) {
       // Extract C-RNTI value
       rnti_t crnti = ((pdu[1] & 0xFF) << 8) | (pdu[2] & 0xFF);
-      LOG_A(NR_MAC, "Received a MAC CE for C-RNTI with %04x\n", crnti);
+      LOG_D(NR_MAC, "Received a MAC CE for C-RNTI with %04x\n", crnti);
       return crnti;
     } else if (lcid == UL_SCH_LCID_PADDING) {
       // End of MAC PDU, can ignore the remaining bytes
@@ -722,7 +722,7 @@ static void nr_rx_ra_sdu(const module_id_t mod_id,
   // re-initialize ta update variables after RA procedure completion
   UE->UE_sched_ctrl.ta_frame = frame;
 
-  LOG_A(NR_MAC, "%4d.%2d PUSCH with TC_RNTI 0x%04x received correctly\n", frame, slot, rnti);
+  LOG_D(NR_MAC, "%4d.%2d PUSCH with TC_RNTI 0x%04x received correctly\n", frame, slot, rnti);
 
   NR_UE_sched_ctrl_t *UE_scheduling_control = &UE->UE_sched_ctrl;
   if (ul_cqi != 0xff) {
@@ -735,7 +735,7 @@ static void nr_rx_ra_sdu(const module_id_t mod_id,
   LOG_D(NR_MAC, "[UE %04x] PUSCH TPC %d and TA %d\n", UE->rnti, UE_scheduling_control->tpc0, UE_scheduling_control->ta_update);
   NR_ServingCellConfigCommon_t *scc = mac->common_channels[0].ServingCellConfigCommon;
   if (ra->cfra) {
-    LOG_A(NR_MAC, "(rnti 0x%04x) CFRA procedure succeeded!\n", UE->rnti);
+    LOG_D(NR_MAC, "(rnti 0x%04x) CFRA procedure succeeded!\n", UE->rnti);
     nr_mac_reset_ul_failure(UE_scheduling_control);
     reset_dl_harq_list(UE_scheduling_control);
     reset_ul_harq_list(UE_scheduling_control);
@@ -794,7 +794,7 @@ static void nr_rx_ra_sdu(const module_id_t mod_id,
         configure_UE_BWP(mac, scc, old_UE, false, NR_SearchSpace__searchSpaceType_PR_common, -1, -1);
       }
       nr_release_ra_UE(mac, rnti);
-      LOG_A(NR_MAC, "%4d.%2d RA with C-RNTI %04x complete\n", frame, slot, crnti);
+      LOG_D(NR_MAC, "%4d.%2d RA with C-RNTI %04x complete\n", frame, slot, crnti);
 
       // Decode the entire MAC PDU
       // It may have multiple MAC subPDUs, for example, a MAC subPDU with LCID 1 caring a RRCReestablishmentComplete

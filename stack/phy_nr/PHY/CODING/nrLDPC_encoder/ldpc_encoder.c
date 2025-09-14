@@ -37,8 +37,8 @@
 #include <string.h>
 #include "defs.h"
 #include "assertions.h"
-#include "openair1/PHY/CODING/nrLDPC_defs.h"
-#include "openair1/PHY/CODING/nrLDPC_extern.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_defs.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_extern.h"
 #include "ldpc_generate_coefficient.c"
 
 int LDPCencoder(unsigned char **inputArray, unsigned char *outputArray, encoder_implemparams_t *impp)

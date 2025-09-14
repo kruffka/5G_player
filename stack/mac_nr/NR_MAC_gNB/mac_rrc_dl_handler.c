@@ -25,7 +25,7 @@
 #include "nr_radio_config.h"
 #include "F1AP/f1ap_ids.h"
 #include "F1AP/f1ap_common.h"
-#include "nr_rlc/nr_rlc_oai_api.h"
+#include "nr_rlc_api.h"
 #include "F1AP_CauseRadioNetwork.h"
 #include "NR_HandoverPreparationInformation.h"
 #include "NR_CG-ConfigInfo.h"
@@ -403,7 +403,7 @@ static int handle_ue_context_drbs_release(NR_UE_info_t *UE,
       nr_rlc_release_entity(UE->rnti, lcid);
       if (f1inst >= 0)
         newGtpuDeleteOneTunnel(f1inst, UE->rnti, drb->id);
-      asn_sequence_del(&cellGroupConfig->rlc_BearerToAddModList->list, idx, 1);
+      // asn_sequence_del(&cellGroupConfig->rlc_BearerToAddModList->list, idx, 1);
       long *plcid = malloc(sizeof(*plcid));
       AssertFatal(plcid, "out of memory\n");
       *plcid = lcid;

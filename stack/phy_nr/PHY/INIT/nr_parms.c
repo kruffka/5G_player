@@ -21,7 +21,7 @@
 
 #include "nr_phy_init.h"
 #include "nr_common.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "executables/softmodem-common.h"
 #include "PHY/MODULATION/nr_modulation.h"
 

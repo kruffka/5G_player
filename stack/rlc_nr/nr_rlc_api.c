@@ -167,67 +167,63 @@ static uint64_t get_nr_rlc_current_time(nr_rlc_t *rlc)
 //   nr_rlc_manager_unlock(nr_rlc_ue_manager);
 // }
 
-// tbs_size_t nr_mac_rlc_data_req(const module_id_t  module_idP,
-//                                const uint16_t ue_id,
-//                                const logical_chan_id_t channel_idP,
-//                                const tb_size_t tb_sizeP,
-//                                char *buffer_pP)
-// {
-//   int ret;
-//   int maxsize;
+int nr_mac_rlc_data_req(const int  module_idP,
+                               const uint16_t ue_id,
+                               const int channel_idP,
+                               const int tb_sizeP,
+                               char *buffer_pP)
+{
+  int ret;
+  // int maxsize;
 
-//   nr_rlc_manager_lock(nr_rlc_ue_manager);
-//   nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
-//   nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(ue, channel_idP);
+  // nr_rlc_manager_lock(nr_rlc_ue_manager);
+  // nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
+  // nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(ue, channel_idP);
 
-//   if (rb != NULL) {
-//     LOG_D(RLC, "MAC PDU to get created for channel_idP:%d \n", channel_idP);
-//     rb->set_time(rb, get_nr_rlc_current_time());
-//     maxsize = tb_sizeP;
-//     ret = rb->generate_pdu(rb, buffer_pP, maxsize);
-//   } else {
-//     LOG_D(RLC, "MAC PDU failed to get created for channel_idP:%d \n", channel_idP);
-//     ret = 0;
-//   }
+  // if (rb != NULL) {
+  //   LOG_D(RLC, "MAC PDU to get created for channel_idP:%d \n", channel_idP);
+  //   rb->set_time(rb, get_nr_rlc_current_time());
+  //   maxsize = tb_sizeP;
+  //   ret = rb->generate_pdu(rb, buffer_pP, maxsize);
+  // } else {
+  //   LOG_D(RLC, "MAC PDU failed to get created for channel_idP:%d \n", channel_idP);
+  //   ret = 0;
+  // }
 
-//   nr_rlc_manager_unlock(nr_rlc_ue_manager);
+  // nr_rlc_manager_unlock(nr_rlc_ue_manager);
 
-//   return ret;
-// }
+  return ret;
+}
 
-// mac_rlc_status_resp_t nr_mac_rlc_status_ind(const uint16_t ue_id, const frame_t frame, const logical_chan_id_t channel_idP)
-// {
-//   mac_rlc_status_resp_t ret;
+mac_rlc_status_resp_t nr_mac_rlc_status_ind(nr_rlc_t *ue, const uint32_t frame, const unsigned int channel_idP)
+{
+  mac_rlc_status_resp_t ret;
+abort();
+  // nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(ue, channel_idP);
 
-//   nr_rlc_manager_lock(nr_rlc_ue_manager);
-//   nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
-//   nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(ue, channel_idP);
+  // if (rb != NULL) {
+  //   nr_rlc_entity_buffer_status_t buf_stat;
+  //   rb->set_time(rb, get_nr_rlc_current_time(ue));
+  //   /* 38.321 deals with BSR values up to 81338368 bytes, after what it
+  //    * reports '> 81338368' (table 6.1.3.1-2). Passing 100000000 is thus
+  //    * more than enough.
+  //    */
+  //   // Fix me: temproary reduction meanwhile cpu cost of this computation is optimized
+  //   buf_stat = rb->buffer_status(rb, 1000 * 1000);
+  //   ret.bytes_in_buffer = buf_stat.status_size + buf_stat.retx_size + buf_stat.tx_size;
+  // } else {
+  //   if (!(frame % 128) || channel_idP == 0) //to suppress this warning message
+  //     LOG_W(RLC, "Radio Bearer (channel ID %d) is NULL for UE %d\n", channel_idP, 0);
+  //   ret.bytes_in_buffer = 0;
+  // }
 
-//   if (rb != NULL) {
-//     nr_rlc_entity_buffer_status_t buf_stat;
-//     rb->set_time(rb, get_nr_rlc_current_time());
-//     /* 38.321 deals with BSR values up to 81338368 bytes, after what it
-//      * reports '> 81338368' (table 6.1.3.1-2). Passing 100000000 is thus
-//      * more than enough.
-//      */
-//     // Fix me: temproary reduction meanwhile cpu cost of this computation is optimized
-//     buf_stat = rb->buffer_status(rb, 1000 * 1000);
-//     ret.bytes_in_buffer = buf_stat.status_size + buf_stat.retx_size + buf_stat.tx_size;
-//   } else {
-//     if (!(frame % 128) || channel_idP == 0) //to suppress this warning message
-//       LOG_W(RLC, "Radio Bearer (channel ID %d) is NULL for UE %d\n", channel_idP, ue_id);
-//     ret.bytes_in_buffer = 0;
-//   }
-
-//   nr_rlc_manager_unlock(nr_rlc_ue_manager);
-
-//   ret.pdus_in_buffer = 0;
-//   /* TODO: creation time may be important (unit: frame, as it seems) */
-//   ret.head_sdu_creation_time = 0;
-//   ret.head_sdu_remaining_size_to_send = 0;
-//   ret.head_sdu_is_segmented = 0;
-//   return ret;
-// }
+  // ret.pdus_in_buffer = 0;
+  // /* TODO: creation time may be important (unit: frame, as it seems) */
+  // ret.head_sdu_creation_time = 0;
+  // ret.head_sdu_remaining_size_to_send = 0;
+  // ret.head_sdu_is_segmented = 0;
+  return ret;
+}
 
 
 // int nr_rlc_get_available_tx_space(const int ue_id, const logical_chan_id_t channel_idP)
@@ -794,32 +790,33 @@ static uint64_t get_nr_rlc_current_time(nr_rlc_t *rlc)
 //   s0->send_initial_ul_rrc_message(s0->ue_id, (unsigned char *)buf, size, s0->data);
 // }
 
-// bool nr_rlc_activate_srb0(int ue_id,
-//                           void *data,
-//                           void (*send_initial_ul_rrc_message)(int ue_id, const uint8_t *sdu, sdu_size_t sdu_len, void *data))
-// {
-//   nr_rlc_manager_lock(nr_rlc_ue_manager);
-//   nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
-//   if (ue->srb0 != NULL) {
-//     LOG_W(RLC, "SRB0 already exists for UE %x, do nothing\n", ue_id);
-//     nr_rlc_manager_unlock(nr_rlc_ue_manager);
-//     return false;
-//   }
-//   struct srb0_data *srb0_data = calloc(1, sizeof(struct srb0_data));
-//   AssertFatal(srb0_data, "out of memory\n");
+bool nr_rlc_activate_srb0(int ue_id,
+                          void *data,
+                          void (*send_initial_ul_rrc_message)(int ue_id, const uint8_t *sdu, int32_t sdu_len, void *data))
+{
+  abort();
+  // nr_rlc_manager_lock(nr_rlc_ue_manager);
+  // nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
+  // if (ue->srb0 != NULL) {
+  //   LOG_W(RLC, "SRB0 already exists for UE %x, do nothing\n", ue_id);
+  //   nr_rlc_manager_unlock(nr_rlc_ue_manager);
+  //   return false;
+  // }
+  // struct srb0_data *srb0_data = calloc(1, sizeof(struct srb0_data));
+  // AssertFatal(srb0_data, "out of memory\n");
 
-//   srb0_data->ue_id = ue_id;
-//   srb0_data->data = data;
-//   srb0_data->send_initial_ul_rrc_message = send_initial_ul_rrc_message;
+  // srb0_data->ue_id = ue_id;
+  // srb0_data->data = data;
+  // srb0_data->send_initial_ul_rrc_message = send_initial_ul_rrc_message;
 
-//   nr_rlc_entity_t *nr_rlc_tm = new_nr_rlc_entity_tm(10000,
-//                                   deliver_sdu_srb0, srb0_data);
-//   nr_rlc_ue_add_srb_rlc_entity(ue, 0, nr_rlc_tm);
+  // nr_rlc_entity_t *nr_rlc_tm = new_nr_rlc_entity_tm(10000,
+  //                                 deliver_sdu_srb0, srb0_data);
+  // nr_rlc_ue_add_srb_rlc_entity(ue, 0, nr_rlc_tm);
 
-//   LOG_I(RLC, "Activated srb0 for UE %d\n", ue_id);
-//   nr_rlc_manager_unlock(nr_rlc_ue_manager);
-//   return true;
-// }
+  // LOG_I(RLC, "Activated srb0 for UE %d\n", ue_id);
+  // nr_rlc_manager_unlock(nr_rlc_ue_manager);
+  return true;
+}
 
 // void nr_rlc_remove_ue(int ue_id)
 // {

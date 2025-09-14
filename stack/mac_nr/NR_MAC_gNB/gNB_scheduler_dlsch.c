@@ -34,7 +34,7 @@
 #include "nr_mac.h"
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
-#include "nr_rlc/nr_rlc_oai_api.h"
+#include "nr_rlc_api.h"
 
 /*TAG*/
 #include "NR_TAG-Id.h"

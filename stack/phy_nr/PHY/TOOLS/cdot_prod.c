@@ -84,7 +84,7 @@ c32_t dot_product(const c16_t *x, const c16_t *y, const uint32_t N, const int ou
 }
 
 #ifdef MAIN
-//gcc -DMAIN openair1/PHY/TOOLS/cdot_prod.c -Iopenair1 -I. -Iopenair2/COMMON -march=native -lm
+//gcc -DMAIN stack/phy_nr/PHY/TOOLS/cdot_prod.c -Iopenair1 -I. -Iopenair2/COMMON -march=native -lm
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>

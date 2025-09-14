@@ -38,7 +38,7 @@
 #include "PHY/defs_nr_UE.h"
 //#include "PHY/extern.h"
 
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 
 #include "T.h"

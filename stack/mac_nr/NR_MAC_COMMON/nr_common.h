@@ -36,6 +36,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "assertions.h"
+#include "platform_types.h"
+#include "utils.h"
 
 #define MAX_SI_GROUPS 3
 #define NR_MAX_PDSCH_TBS 3824

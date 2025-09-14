@@ -34,7 +34,7 @@
 #include "PHY/NR_TRANSPORT/nr_dlsch.h"
 #include "SCHED_NR/sched_nr.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "nr_common.h"
 #include <syscall.h>
 #include <openair2/UTIL/OPT/opt.h>

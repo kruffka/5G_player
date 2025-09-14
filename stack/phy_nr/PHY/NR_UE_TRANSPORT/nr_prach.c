@@ -37,13 +37,13 @@
 #include "PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h"
 #include "PHY/NR_TRANSPORT/nr_transport_common_proto.h"
 
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 
 #include "T.h"
 
 //#define NR_PRACH_DEBUG 1
-#include "openair1/PHY/NR_TRANSPORT/nr_prach.h"
+#include "stack/phy_nr/PHY/NR_TRANSPORT/nr_prach.h"
 
 // Note:
 // - prach_fmt_id is an ID used to map to the corresponding PRACH format value in prachfmt

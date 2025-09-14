@@ -42,7 +42,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include "NR_PHY_INTERFACE/NR_IF_Module.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/assertions.h"
 
 #define N_RESP 3

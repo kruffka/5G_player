@@ -19,8 +19,8 @@
  *      contact@openairinterface.org
  */
 #include <stdio.h>
-#include "openair2/NR_UE_PHY_INTERFACE/NR_Packet_Drop.h"
-#include "executables/softmodem-common.h"
+#include <errno.h>
+#include "NR_UE_PHY_INTERFACE/NR_Packet_Drop.h"
 #include "NR_MAC_UE/mac_proto.h"
 
 
@@ -110,7 +110,8 @@ bool is_channel_modeling(void)
      mode. It does not crash for LTE mode. We have not implemented channel
      modeling for NSA mode yet. For now, we ensure only do do channel modeling
      in LTE/NR mode. */
-  return get_softmodem_params()->node_number == 0 && !get_softmodem_params()->nsa;
+  // return get_softmodem_params()->node_number == 0 && !get_softmodem_params()->nsa;
+  return false;
 }
 
 bool should_drop_transport_block(int slot, uint16_t rnti)
@@ -167,7 +168,7 @@ bool should_drop_transport_block(int slot, uint16_t rnti)
       if (drop_cutoff <= bler_val)
       {
         slot_rnti_mcs[slot].drop_flag[n] = true;
-        LOG_T(NR_MAC, "We are dropping this packet. Bler_val = %f, MCS = %"PRIu8", slot = %d\n", bler_val, slot_rnti_mcs[slot].mcs[n], slot);
+        LOG_D(NR_MAC, "We are dropping this packet. Bler_val = %f, MCS = %"PRIu8", slot = %d\n", bler_val, slot_rnti_mcs[slot].mcs[n], slot);
         return slot_rnti_mcs[slot].drop_flag[n];
       }
     }

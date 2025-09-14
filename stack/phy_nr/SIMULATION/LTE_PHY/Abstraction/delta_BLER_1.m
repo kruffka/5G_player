@@ -28,17 +28,17 @@ if(abs_mode==0) %MIESM Mapping
 
 elseif(abs_mode==2)
     
-    eval(['load ' '/root/DEVEL/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
+    eval(['load ' '/root/DEVEL/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
     
     if(tx_mode~=5)
         error('IA-MIESM only for LTE TM5!!!')
     end
     
     if(modu==4)
-        eval(['load ' '/root/DEVEL/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/data_mode5_4_' num2str(modu) '_morerealizations.mat'])
+        eval(['load ' '/root/DEVEL/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/data_mode5_4_' num2str(modu) '_morerealizations.mat'])
     else
         if(modu==16)
-            eval(['load ' '/root/DEVEL/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/data_mode5_16_16.mat'])
+            eval(['load ' '/root/DEVEL/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/data_mode5_16_16.mat'])
         end
     end
     

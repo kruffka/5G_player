@@ -23,7 +23,7 @@
 #include "PHY/sse_intrin.h"
 #include "PHY/NR_ESTIMATION/nr_ul_estimation.h"
 
-// Reference of openair1/PHY/LTE_ESTIMATION/freq_equalization.c
+// Reference of stack/phy_nr/PHY/LTE_ESTIMATION/freq_equalization.c
 
 // This is 4096/(1:4096) in simde__m128i format
 static simde__m128i nr_inv_ch[4096]; /* = {0, 4096/1, 4096/2, 4096/3, 4096/4...}*/

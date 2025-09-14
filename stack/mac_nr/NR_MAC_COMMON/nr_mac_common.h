@@ -31,11 +31,13 @@
 #ifndef __LAYER2_NR_MAC_COMMON_H__
 #define __LAYER2_NR_MAC_COMMON_H__
 
+#include <stdbool.h>
 #include "NR_MIB.h"
 #include "NR_CellGroupConfig.h"
 #include "NR_UE-NR-Capability.h"
 #include "nr_mac.h"
 #include "nr_prach_config.h"
+#include "nr_common.h"
 
 #define NB_SRS_PERIOD         (18)
 static const uint16_t srs_period[NB_SRS_PERIOD] = { 0, 1, 2, 4, 5, 8, 10, 16, 20, 32, 40, 64, 80, 160, 320, 640, 1280, 2560};
@@ -284,9 +286,9 @@ uint16_t nr_get_csi_bitlen(nr_csi_report_t *csi_report);
 
 uint32_t compute_PDU_length(uint32_t num_TLV, uint32_t total_length);
 
-rnti_t nr_get_ra_rnti(uint8_t s_id, uint8_t t_id, uint8_t f_id, uint8_t ul_carrier_id);
+uint16_t nr_get_ra_rnti(uint8_t s_id, uint8_t t_id, uint8_t f_id, uint8_t ul_carrier_id);
 
-rnti_t nr_get_MsgB_rnti(uint8_t s_id, uint8_t t_id, uint8_t f_id, uint8_t ul_carrier_id);
+uint16_t nr_get_MsgB_rnti(uint8_t s_id, uint8_t t_id, uint8_t f_id, uint8_t ul_carrier_id);
 
 bool supported_bw_comparison(int bw_mhz, NR_SupportedBandwidth_t *supported_BW, long *support_90mhz);
 

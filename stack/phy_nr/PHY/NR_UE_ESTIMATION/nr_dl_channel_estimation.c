@@ -31,7 +31,7 @@
 #include "nr_phy_common.h"
 #include "filt16a_32.h"
 #include "T.h"
-#include <openair1/PHY/TOOLS/phy_scope_interface.h>
+#include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
 #include "instrumentation.h"
 #include "executables/nr-softmodem-common.h"

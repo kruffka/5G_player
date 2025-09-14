@@ -32,11 +32,12 @@
 #ifndef __NR_TRANSPORT_UE__H__
 #define __NR_TRANSPORT_UE__H__
 #include <limits.h>
-#include "PHY/impl_defs_top.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 
 #include "PHY/CODING/nrLDPC_decoder/nrLDPC_types.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/fapi_nr_ue_interface.h"
 #include "../NR_TRANSPORT/nr_transport_common_proto.h"
+#include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_common.h"
 
 typedef enum {
  NEW_TRANSMISSION_HARQ,

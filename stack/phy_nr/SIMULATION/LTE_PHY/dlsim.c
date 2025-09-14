@@ -36,7 +36,7 @@
 #include <execinfo.h>
 #include <signal.h>
 #include "common/config/config_load_configmodule.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/var_array.h"
 #include "nfapi/oai_integration/vendor_ext.h"
 #include "PHY/types.h"
@@ -70,7 +70,7 @@ const char *__asan_default_options()
 double cpuf;
 #define inMicroS(a) (((double)(a))/(get_cpu_freq_GHz()*1000.0))
 //#define MCS_COUNT 23//added for PHY abstraction
-#include <openair1/SIMULATION/LTE_PHY/common_sim.h>
+#include <stack/phy_nr/SIMULATION/LTE_PHY/common_sim.h>
 
 int otg_enabled=0;
 THREAD_STRUCT thread_struct;

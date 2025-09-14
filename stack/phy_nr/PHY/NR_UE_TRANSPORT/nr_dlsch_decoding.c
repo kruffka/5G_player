@@ -35,7 +35,7 @@
 #include "executables/nr-uesoftmodem.h"
 #include "PHY/CODING/nrLDPC_extern.h"
 #include "nr_common.h"
-#include "openair1/PHY/TOOLS/phy_scope_interface.h"
+#include "stack/phy_nr/PHY/TOOLS/phy_scope_interface.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
 
 static extended_kpi_ue kpiStructure = {0};

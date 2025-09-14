@@ -53,7 +53,7 @@
 #include "openair2/LAYER2/MAC/mac.h"
 #include "openair2/LAYER2/NR_MAC_gNB/nr_mac_gNB.h"
 #include "executables/lte-softmodem.h"
-#include "openair1/PHY/defs_gNB.h"
+#include "stack/phy_nr/PHY/defs_gNB.h"
 
 #include "common/ran_context.h"
 #include "openair2/PHY_INTERFACE/queue_t.h"

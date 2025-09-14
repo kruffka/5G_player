@@ -29,7 +29,7 @@
 
 #include "common/ran_context.h"
 
-#include "openair1/PHY/defs_gNB.h"
+#include "stack/phy_nr/PHY/defs_gNB.h"
 
 
 extern RAN_CONTEXT_t RC;

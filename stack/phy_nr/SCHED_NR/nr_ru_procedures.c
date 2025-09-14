@@ -35,7 +35,7 @@
 #include "PHY/MODULATION/modulation_common.h"
 #include "PHY/MODULATION/nr_modulation.h"
 
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/system.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 

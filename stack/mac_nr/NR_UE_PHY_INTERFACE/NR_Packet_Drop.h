@@ -21,7 +21,7 @@
 #ifndef __NR_CHAN_MODEL_H__
 #define __NR_CHAN_MODEL_H__
 
-#include "platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.h"
 
 #define NR_NUM_MCS 29

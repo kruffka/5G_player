@@ -29,6 +29,7 @@
 * \note The PRACH configuration tables are used in the MAC layer for scheduling and beyond.
 *       For example the PRACH duration is requested in the O-RAN 7.2 FrontHaul Interface
 */
+#include "nr_common.h"
 
 /**
  * @brief Fetch PRACH format (format only) from PRACH configuration tables

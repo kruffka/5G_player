@@ -1,9 +1,9 @@
 #include <stdlib.h>
-#include <openair1/PHY/impl_defs_top.h>
+#include <stack/phy_nr/PHY/impl_defs_top.h>
 #include "executables/softmodem-common.h"
 #include "executables/nr-softmodem-common.h"
 #include <forms.h>
-#include <openair1/PHY/TOOLS/calibration_scope.h>
+#include <stack/phy_nr/PHY/TOOLS/calibration_scope.h>
 
 #define TPUT_WINDOW_LENGTH 100
 #define ScaleZone 4

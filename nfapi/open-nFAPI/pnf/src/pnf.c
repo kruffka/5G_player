@@ -35,7 +35,7 @@
 #include "nfapi/open-nFAPI/fapi/inc/nr_fapi.h"
 
 # if 1 // for hard-code (remove later)
-#include "platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "platform_constants.h"
 #include "common/ran_context.h"
 

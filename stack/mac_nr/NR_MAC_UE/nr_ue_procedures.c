@@ -34,27 +34,17 @@
 #include <stdio.h>
 #include <math.h>
 
-/* exe */
-#include "executables/nr-softmodem.h"
-
-/* RRC*/
-#include "RRC/NR_UE/L2_interface_ue.h"
-
 /* MAC */
 #include "nr_mac.h"
 #include "mac_proto.h"
 #include "nr_common.h"
 #include "NR_UE_PHY_INTERFACE/NR_Packet_Drop.h"
 
-/* PHY */
-#include "executables/softmodem-common.h"
-
 /* utils */
 #include "assertions.h"
 #include "oai_asn1.h"
 #include "utils/log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
-#include "nr_rlc/nr_rlc_oai_api.h"
+#include "stack/rlc_nr/nr_rlc_api.h"
 
 // #define DEBUG_MIB
 // #define ENABLE_MAC_PAYLOAD_DEBUG 1
@@ -341,7 +331,7 @@ void nr_ue_decode_BCCH_DL_SCH(NR_UE_MAC_INST_t *mac,
 {
   if(ack_nack) {
     LOG_D(NR_MAC, "Decoding NR-BCCH-DL-SCH-Message (SIB1 or SI)\n");
-    nr_mac_rrc_data_ind_ue(mac->ue_id, cc_id, gNB_index, frame, slot, 0, mac->physCellId, 0, NR_BCCH_DL_SCH, (uint8_t *) pduP, pdu_len);
+    // nr_mac_rrc_data_ind_ue(mac->ue_id, cc_id, gNB_index, frame, slot, 0, mac->physCellId, 0, NR_BCCH_DL_SCH, (uint8_t *) pduP, pdu_len);
     if (mac->get_sib1)
       mac->get_sib1 = false;
     for (int i = 0; i < MAX_SI_GROUPS; i++) {
@@ -349,16 +339,16 @@ void nr_ue_decode_BCCH_DL_SCH(NR_UE_MAC_INST_t *mac,
         mac->get_otherSI[i] = false;
     }
     mac->si_SchedInfo.si_window_start = -1;
-    T(T_NRUE_MAC_DL_PDU_WITH_DATA,
-      T_INT(SI_RNTI),
-      T_INT(-1 /* frame, unavailable here */),
-      T_INT(-1 /* slot, unavailable here */),
-      T_INT(0 /* harq_pid */),
-      T_BUFFER(pduP, pdu_len));
+    // T(T_NRUE_MAC_DL_PDU_WITH_DATA,
+    //   T_INT(SI_RNTI),
+    //   T_INT(-1 /* frame, unavailable here */),
+    //   T_INT(-1 /* slot, unavailable here */),
+    //   T_INT(0 /* harq_pid */),
+    //   T_BUFFER(pduP, pdu_len));
   }
   else {
     LOG_E(NR_MAC, "Got NACK on NR-BCCH-DL-SCH-Message (%s)\n", mac->get_sib1 ? "SIB1" : "other SI");
-    nr_mac_rrc_data_ind_ue(mac->ue_id, cc_id, gNB_index, frame, slot, 0, mac->physCellId, 0, NR_BCCH_DL_SCH, NULL, 0);
+    // nr_mac_rrc_data_ind_ue(mac->ue_id, cc_id, gNB_index, frame, slot, 0, mac->physCellId, 0, NR_BCCH_DL_SCH, NULL, 0);
   }
 }
 
@@ -2365,17 +2355,17 @@ bool get_downlink_ack(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, PUCCH_sche
               dl_harq_pid, current_harq->ul_frame, current_harq->ul_slot);
         /* check if current tx slot should transmit downlink acknowlegment */
         if (current_harq->ul_frame == frame && current_harq->ul_slot == slot) {
-          if (get_softmodem_params()->emulate_l1) {
-            mac->nr_ue_emul_l1.harq[dl_harq_pid].active = true;
-            mac->nr_ue_emul_l1.harq[dl_harq_pid].active_dl_harq_sfn = frame;
-            mac->nr_ue_emul_l1.harq[dl_harq_pid].active_dl_harq_slot = slot;
-          }
-          if (res_ind != -1 && res_ind != current_harq->pucch_resource_indicator)
+          // if (get_softmodem_params()->emulate_l1) {
+          //   mac->nr_ue_emul_l1.harq[dl_harq_pid].active = true;
+          //   mac->nr_ue_emul_l1.harq[dl_harq_pid].active_dl_harq_sfn = frame;
+          //   mac->nr_ue_emul_l1.harq[dl_harq_pid].active_dl_harq_slot = slot;
+          // }
+          if (res_ind != -1 && res_ind != current_harq->pucch_resource_indicator) {
             LOG_E(NR_MAC,
                   "Value of pucch_resource_indicator %d not matching with what set before %d (Possibly due to a false DCI) \n",
                   current_harq->pucch_resource_indicator,
                   res_ind);
-          else {
+          }  else {
             if (!current_harq->ack_received)
               LOG_E(NR_MAC, "DLSCH ACK/NACK reporting initiated for harq pid %d before DLSCH decoding completed\n", dl_harq_pid);
 
@@ -2957,16 +2947,16 @@ static csi_payload_t get_csirs_RI_PMI_CQI_payload(NR_UE_MAC_INST_t *mac,
           int pmi_x2_bitlen = csi_report->csi_meas_bitlen.pmi_x2_bitlen[mac->csirs_measurements.rank_indicator];
           int cqi_bitlen = csi_report->csi_meas_bitlen.cqi_bitlen[mac->csirs_measurements.rank_indicator];
 
-          if (get_softmodem_params()->emulate_l1) {
-            static const uint8_t mcs_to_cqi[] = {0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9,
-                                                 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15};
-            CHECK_INDEX(nr_bler_data, NR_NUM_MCS - 1);
-            int mcs = get_mcs_from_sinr(nr_bler_data, (mac->nr_ue_emul_l1.cqi - 640) * 0.1);
-            CHECK_INDEX(mcs_to_cqi, mcs);
-            mac->csirs_measurements.rank_indicator = mac->nr_ue_emul_l1.ri;
-            mac->csirs_measurements.i1 = mac->nr_ue_emul_l1.pmi;
-            mac->csirs_measurements.cqi = mcs_to_cqi[mcs];
-          }
+          // if (get_softmodem_params()->emulate_l1) {
+          //   static const uint8_t mcs_to_cqi[] = {0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9,
+          //                                        10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15};
+          //   CHECK_INDEX(nr_bler_data, NR_NUM_MCS - 1);
+          //   int mcs = get_mcs_from_sinr(nr_bler_data, (mac->nr_ue_emul_l1.cqi - 640) * 0.1);
+          //   CHECK_INDEX(mcs_to_cqi, mcs);
+          //   mac->csirs_measurements.rank_indicator = mac->nr_ue_emul_l1.ri;
+          //   mac->csirs_measurements.i1 = mac->nr_ue_emul_l1.pmi;
+          //   mac->csirs_measurements.cqi = mcs_to_cqi[mcs];
+          // }
 
           int padding_bitlen = 0;
           // TODO: Improvements will be needed to cri_bitlen>0 and pmi_x1_bitlen>0
@@ -3101,7 +3091,7 @@ static uint8_t get_rsrp_diff_index(int best_rsrp, int current_rsrp)
 
 void nr_ue_send_sdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
 {
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_SEND_SDU, VCD_FUNCTION_IN);
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_SEND_SDU, VCD_FUNCTION_IN);
 
   LOG_D(NR_MAC,
         "In [%d.%d] Handling DLSCH PDU type %d\n",
@@ -3118,7 +3108,7 @@ void nr_ue_send_sdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, in
       if (mac->data_inactivity_timer)
         nr_timer_start(mac->data_inactivity_timer);
       // DL data arrival during RRC_CONNECTED when UL synchronisation status is "non-synchronised"
-      if (!nr_timer_is_active(&mac->time_alignment_timer) && mac->state == UE_CONNECTED && !get_softmodem_params()->phy_test) {
+      if (!nr_timer_is_active(&mac->time_alignment_timer) && mac->state == UE_CONNECTED ) { // && !get_softmodem_params()->phy_test
         trigger_MAC_UE_RA(mac, NULL);
         break;
       }
@@ -3130,7 +3120,7 @@ void nr_ue_send_sdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, in
     default :
       AssertFatal(false, "Invalid DLSCH PDU type\n");
   }
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_SEND_SDU, VCD_FUNCTION_OUT);
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_SEND_SDU, VCD_FUNCTION_OUT);
 }
 
 // #define EXTRACT_DCI_ITEM(val,size) val= readBits(dci_pdu, &pos, size);
@@ -3597,8 +3587,8 @@ static void set_time_alignment(NR_UE_MAC_INST_t *mac, int ta, ta_type_t type, in
 
 static bool check_ra_contention_resolution(const uint8_t *pdu, const uint8_t *cont_res)
 {
-  if (IS_SOFTMODEM_IQPLAYER) // Control is bypassed when replaying IQs (BMC)
-    return true;
+  // if (IS_SOFTMODEM_IQPLAYER) // Control is bypassed when replaying IQs (BMC)
+  //   return true;
   for (int i = 0; i < 6; i++) {
     if (pdu[i] != cont_res[i]) {
       return false;
@@ -3741,8 +3731,6 @@ static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_
     return;
   }
 
-  T(T_NRUE_MAC_DL_PDU_WITH_DATA, T_INT(mac->crnti), T_INT(frameP), T_INT(slot), T_INT(pdsch_pdu->harq_pid), T_BUFFER(pduP, pdu_len));
-
   LOG_D(MAC,
         "[%d.%d]: processing PDU %d (with length %d) of %d total number of PDUs...\n",
         frameP,
@@ -3786,8 +3774,8 @@ static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_
         }
 
         if (mac_len > 0) {
-          LOG_DDUMP(NR_MAC, (void *)pduP, mac_subheader_len + mac_len, LOG_DUMP_CHAR, "DL_SCH_LCID_CCCH (e.g. RRCSetup) payload: ");
-          nr_mac_rlc_data_ind(mac->ue_id, mac->ue_id, false, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
+          // LOG_DDUMP(NR_MAC, (void *)pduP, mac_subheader_len + mac_len, LOG_DUMP_CHAR, "DL_SCH_LCID_CCCH (e.g. RRCSetup) payload: ");
+          // nr_mac_rlc_data_ind(mac->ue_id, mac->ue_id, false, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
         }
         break;
       case DL_SCH_LCID_TCI_STATE_ACT_UE_SPEC_PDSCH:
@@ -3857,10 +3845,11 @@ static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_
 
         set_time_alignment(mac, ta, adjustment_ta, frameP, slot);
 
-        if (ta == 31)
+        if (ta == 31) {
           LOG_D(NR_MAC, "[%d.%d] Received TA_COMMAND %u TAGID %u CC_id %d \n", frameP, slot, ta, tag, CC_id);
-        else
+        }else{
           LOG_I(NR_MAC, "[%d.%d] Received TA_COMMAND %u TAGID %u CC_id %d \n", frameP, slot, ta, tag, CC_id);
+        }
         break;
       case DL_SCH_LCID_CON_RES_ID:
         //  Clause 5.1.5 and 6.1.3.3 of 3GPP TS 38.321 version 16.2.1 Release 16
@@ -3907,7 +3896,7 @@ static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_
           break;
         }
         LOG_D(NR_MAC, "%4d.%2d : DLSCH -> LCID %d %d bytes\n", frameP, slot, rx_lcid, mac_len);
-        nr_mac_rlc_data_ind(mac->ue_id, mac->ue_id, false, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
+        // nr_mac_rlc_data_ind(mac->ue_id, mac->ue_id, false, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
         break;
       default:
         LOG_W(MAC, "unknown lcid %02x\n", rx_lcid);
@@ -4112,8 +4101,8 @@ static void handle_rar_reception(NR_UE_MAC_INST_t *mac, NR_MAC_RAR *rar, frame_t
     if (!ra->cfra) {
       ra->t_crnti = rar->TCRNTI_2 + (rar->TCRNTI_1 << 8);
       rnti = ra->t_crnti;
-      if (!mac->msg3_C_RNTI)
-        nr_mac_rrc_msg3_ind(mac->ue_id, rnti, false);
+      // if (!mac->msg3_C_RNTI)
+        // nr_mac_rrc_msg3_ind(mac->ue_id, rnti, false);
     }
     fapi_nr_ul_config_request_pdu_t *pdu = lockGet_ul_config(mac, frame_tx, slot_tx, FAPI_NR_UL_CONFIG_TYPE_PUSCH);
     if (!pdu)
@@ -4187,9 +4176,6 @@ static void nr_ue_process_rar(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *d
   uint8_t preamble_index = ra->ra_PreambleIndex;
   uint16_t rnti = mac->ra.ra_rnti;
 
-  T(T_NRUE_MAC_DL_RAR_PDU_WITH_DATA, T_INT(rnti), T_INT(frame), T_INT(slot),
-    T_BUFFER(dlsch_buffer, dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.pdu_length));
-
   ra->RA_backoff_limit = 0;
   LOG_D(NR_MAC, "[%d.%d]: [UE %d][RAPROC] MAC received RAR (current preamble %d)\n", frame, slot, mac->ue_id, preamble_index);
 
@@ -4215,26 +4201,26 @@ static void nr_ue_process_rar(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *d
       // successful reception of a Random Access Response containing Random Access Preamble identifiers
       // that matches the transmitted PREAMBLE_INDEX.
       nr_timer_stop(&ra->response_window_timer);
-      LOG_A(NR_MAC, "[UE %d][RAPROC][%d.%d] Found RAR with the intended RAPID %d\n", mac->ue_id, frame, slot, rarh->RAPID);
+      LOG_D(NR_MAC, "[UE %d][RAPROC][%d.%d] Found RAR with the intended RAPID %d\n", mac->ue_id, frame, slot, rarh->RAPID);
       rar = (NR_MAC_RAR *) (dlsch_buffer + n_subheaders + (n_subPDUs - 1) * sizeof(NR_MAC_RAR));
       handle_rar_reception(mac, rar, frame, slot);
       if (ra->cfra)
         nr_ra_succeeded(mac, dl_info->gNB_index, frame, slot);
-      if (get_softmodem_params()->emulate_l1) {
-        /* When we are emulating L1 with multiple UEs, the rx_indication will have
-           multiple RAR PDUs. The code would previously handle each of these PDUs,
-           but it should only be handling the single RAR that matches the current
-           UE. */
-        LOG_I(NR_MAC, "RAR PDU found for our UE with PDU index %d\n", pdu_id);
-        dl_info->rx_ind->number_pdus = 1;
-        if (pdu_id != 0) {
-          memcpy(&dl_info->rx_ind->rx_indication_body[0],
-                &dl_info->rx_ind->rx_indication_body[pdu_id],
-                sizeof(fapi_nr_rx_indication_body_t));
-        }
-        mac->nr_ue_emul_l1.expected_rar = false;
-        memset(mac->nr_ue_emul_l1.index_has_rar, 0, sizeof(mac->nr_ue_emul_l1.index_has_rar));
-      }
+      // if (get_softmodem_params()->emulate_l1) {
+      //   /* When we are emulating L1 with multiple UEs, the rx_indication will have
+      //      multiple RAR PDUs. The code would previously handle each of these PDUs,
+      //      but it should only be handling the single RAR that matches the current
+      //      UE. */
+      //   LOG_I(NR_MAC, "RAR PDU found for our UE with PDU index %d\n", pdu_id);
+      //   dl_info->rx_ind->number_pdus = 1;
+      //   if (pdu_id != 0) {
+      //     memcpy(&dl_info->rx_ind->rx_indication_body[0],
+      //           &dl_info->rx_ind->rx_indication_body[pdu_id],
+      //           sizeof(fapi_nr_rx_indication_body_t));
+      //   }
+      //   mac->nr_ue_emul_l1.expected_rar = false;
+      //   memset(mac->nr_ue_emul_l1.index_has_rar, 0, sizeof(mac->nr_ue_emul_l1.index_has_rar));
+      // }
       break;
     }
     if (rarh->E == 0) {

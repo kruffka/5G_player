@@ -47,9 +47,9 @@ typedef struct{
 #include <unistd.h>
 #include <sys/stat.h>
 #include <CL/opencl.h>
-#include "openair1/PHY/CODING/nrLDPC_extern.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_extern.h"
 #include "assertions.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 
 #define CLSETKERNELARG(A,B,C,D) \
 rt=clSetKernelArg(A,B,C,D) ;\

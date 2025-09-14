@@ -35,7 +35,7 @@ loading `libldpc_t2.so` instead of `libldpc.so`:
 This command creates the `libldpc_t2.so` shared library.
 
 ```
-Building C object CMakeFiles/ldpc_t2.dir/openair1/PHY/CODING/nrLDPC_coding/nrLDPC_coding_t2/nrLDPC_coding_t2.c.o
+Building C object CMakeFiles/ldpc_t2.dir/stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_t2/nrLDPC_coding_t2.c.o
 Linking C shared module libldpc_t2.so
 ```
 
@@ -144,15 +144,15 @@ This command creates the `libldpc_cl.so` shared library. To perform this build s
 Scanning dependencies of target nrLDPC_decoder_kernels_CL
 Built target nrLDPC_decoder_kernels_CL
 Scanning dependencies of target ldpc_cl
-Building C object CMakeFiles/ldpc_cl.dir/usr/local/oai/oai-develop/openairinterface5g/openair1/PHY/CODING/nrLDPC_decoder/nrLDPC_decoder_CL.c.o
+Building C object CMakeFiles/ldpc_cl.dir/usr/local/oai/oai-develop/openairinterface5g/stack/phy_nr/PHY/CODING/nrLDPC_decoder/nrLDPC_decoder_CL.c.o
 In file included from /usr/include/CL/cl.h:32,
                  from /usr/include/CL/opencl.h:38,
-                 from /usr/local/oai/oai-develop/openairinterface5g/openair1/PHY/CODING/nrLDPC_decoder/nrLDPC_decoder_CL.c:49:
+                 from /usr/local/oai/oai-develop/openairinterface5g/stack/phy_nr/PHY/CODING/nrLDPC_decoder/nrLDPC_decoder_CL.c:49:
 /usr/include/CL/cl_version.h:34:9: note: #pragma message: cl_version.h: CL_TARGET_OPENCL_VERSION is not defined. Defaulting to 220 (OpenCL 2.2)
  #pragma message("cl_version.h: CL_TARGET_OPENCL_VERSION is not defined. Defaulting to 220 (OpenCL 2.2)")
          ^~~~~~~
 
-Building C object CMakeFiles/ldpc_cl.dir/usr/local/oai/oai-develop/openairinterface5g/openair1/PHY/CODING/nrLDPC_encoder/ldpc_encoder_optim8segmulti.c.o
+Building C object CMakeFiles/ldpc_cl.dir/usr/local/oai/oai-develop/openairinterface5g/stack/phy_nr/PHY/CODING/nrLDPC_encoder/ldpc_encoder_optim8segmulti.c.o
 Linking C shared module libldpc_cl.so
 Built target ldpc_cl
 

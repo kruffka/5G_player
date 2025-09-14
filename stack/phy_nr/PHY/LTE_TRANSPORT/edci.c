@@ -43,7 +43,7 @@
 
 #include "assertions.h"
 #include "T.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 
 //#define DEBUG_DCI_ENCODING 1
 //#define DEBUG_DCI_DECODING 1

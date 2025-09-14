@@ -314,22 +314,7 @@ typedef enum {
 }
 // clang-format on
 
-#include "platform_constants.h"
 
-typedef struct {
-  channel_desc_t *RU2UE[NUMBER_OF_RU_MAX][NUMBER_OF_UE_MAX][MAX_NUM_CCs];
-  channel_desc_t *UE2RU[NUMBER_OF_UE_MAX][NUMBER_OF_RU_MAX][MAX_NUM_CCs];
-  double r_re_DL[NUMBER_OF_UE_MAX][2][30720];
-  double r_im_DL[NUMBER_OF_UE_MAX][2][30720];
-  double r_re_UL[NUMBER_OF_eNB_MAX][2][30720];
-  double r_im_UL[NUMBER_OF_eNB_MAX][2][30720];
-  int RU_output_mask[NUMBER_OF_UE_MAX];
-  pthread_mutex_t RU_output_mutex[NUMBER_OF_UE_MAX];
-  pthread_mutex_t UE_output_mutex[NUMBER_OF_RU_MAX];
-  openair0_timestamp current_ru_rx_timestamp[NUMBER_OF_RU_MAX][MAX_NUM_CCs];
-  openair0_timestamp current_UE_rx_timestamp[MAX_MOBILES_PER_ENB][MAX_NUM_CCs];
-  double ru_amp[NUMBER_OF_RU_MAX];
-} sim_t;
 
 channel_desc_t *new_channel_desc_scm(uint8_t nb_tx,
                                      uint8_t nb_rx,
@@ -409,14 +394,6 @@ int random_channel(channel_desc_t *desc, uint8_t abstraction_flag);
 @param log_channel=1 make channel coefficients come out for first sample of input
 */
 
-void multipath_channel(channel_desc_t *desc,
-                       double *tx_sig_re[NB_ANTENNAS_TX],
-                       double *tx_sig_im[NB_ANTENNAS_TX],
-                       double *rx_sig_re[NB_ANTENNAS_RX],
-                       double *rx_sig_im[NB_ANTENNAS_RX],
-                       uint32_t length,
-                       uint8_t keep_channel,
-		       int log_channel);
 /*
 \fn double compute_pbch_sinr(channel_desc_t *desc,
                              channel_desc_t *desc_i1,
@@ -587,16 +564,6 @@ void add_noise(c16_t **rxdata,
                const uint16_t ptrs_bit_map,
                const uint8_t nb_antennas_rx);
 
-void do_DL_sig(sim_t *sim,
-               uint16_t subframe,
-               uint32_t offset,
-               uint32_t length,
-               uint8_t abstraction_flag,
-               LTE_DL_FRAME_PARMS *ue_frame_parms,
-               uint8_t UE_id,
-               int CC_id);
-
-void do_UL_sig(sim_t *sim, uint16_t subframe, uint8_t abstraction_flag, LTE_DL_FRAME_PARMS *frame_parms, uint32_t frame, int ru_id, uint8_t CC_id, int NB_UEs);
 int get_noise_power_dBFS(void);
 
 #endif

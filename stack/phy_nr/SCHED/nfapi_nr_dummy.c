@@ -3,7 +3,7 @@
 #include "PHY/defs_gNB.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface_scf.h"
 #include "stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.h"
-#include "openair1/PHY/LTE_TRANSPORT/transport_common.h"
+#include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_common.h"
 
 void handle_nfapi_nr_pdcch_pdu(PHY_VARS_gNB *gNB,
 			       int frame, int slot,

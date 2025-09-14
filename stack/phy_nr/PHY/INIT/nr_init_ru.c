@@ -25,7 +25,7 @@
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "assertions.h"
 #include <math.h>
-#include "openair1/PHY/defs_RU.h"
+#include "stack/phy_nr/PHY/defs_RU.h"
 
 void init_prach_ru_list(RU_t *ru);
 

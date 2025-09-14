@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 extern "C" {
-#include "openair1/PHY/TOOLS/tools_defs.h"
-#include "common/utils/LOG/log.h"
+#include "stack/phy_nr/PHY/TOOLS/tools_defs.h"
+#include "log.h"
 }
 #include <cmath>
 

@@ -1,6 +1,6 @@
-#include "openair1/PHY/defs_eNB.h"
+#include "stack/phy_nr/PHY/defs_eNB.h"
 #include "openair2/PHY_INTERFACE/IF_Module.h"
-#include "openair1/PHY/phy_extern.h"
+#include "stack/phy_nr/PHY/phy_extern.h"
 #include "LAYER2/MAC/mac_extern.h"
 #include "LAYER2/MAC/mac_proto.h"
 #include "common/ran_context.h"

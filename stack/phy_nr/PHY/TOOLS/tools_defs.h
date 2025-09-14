@@ -37,7 +37,7 @@
 
 #include "assertions.h"
 #include "utils.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 
 #define simd_q15_t simde__m128i
 #define shiftright_int16(a,shift) simde_mm_srai_epi16(a,shift)

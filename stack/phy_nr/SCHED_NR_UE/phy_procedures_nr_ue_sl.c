@@ -22,8 +22,8 @@
 #define _GNU_SOURCE
 
 #include "PHY/defs_nr_UE.h"
-#include <openair1/PHY/TOOLS/phy_scope_interface.h>
-#include "common/utils/LOG/log.h"
+#include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
+#include "log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "UTIL/OPT/opt.h"
 #include "intertask_interface.h"

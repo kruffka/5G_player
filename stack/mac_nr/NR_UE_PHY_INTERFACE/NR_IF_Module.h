@@ -33,9 +33,8 @@
 #ifndef __NR_IF_MODULE_H__
 #define __NR_IF_MODULE_H__
 
-#include "platform_types.h"
 #include <semaphore.h>
-#include "fapi_nr_ue_interface.h"
+#include "nfapi/open-nFAPI/nfapi/public_inc/fapi_nr_ue_interface.h"
 #include "stack/mac_nr/PHY_INTERFACE/queue_t.h"
 #include "stack/mac_nr/NR_UE_PHY_INTERFACE/NR_IF_Module.h"
 #include "NR_Packet_Drop.h"

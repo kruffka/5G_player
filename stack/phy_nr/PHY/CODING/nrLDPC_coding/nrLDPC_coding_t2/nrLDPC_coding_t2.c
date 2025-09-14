@@ -10,7 +10,7 @@
 #include "PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface.h"
 #include "PHY/CODING/nrLDPC_coding/nrLDPC_coding_t2/nrLDPC_coding_t2.h"
 #include "PHY/sse_intrin.h"
-#include <common/utils/LOG/log.h>
+#include <log.h>
 #define NR_LDPC_ENABLE_PARITY_CHECK
 
 #include <stdint.h>

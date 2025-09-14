@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-/*! \file openair1/PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface_load.c
+/*! \file stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface_load.c
  * \brief load library implementing coding/decoding algorithms
  */
 
@@ -28,7 +28,7 @@
 #include <stdlib.h>
 #include <malloc.h>
 #include "assertions.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface.h"
 #include "PHY/CODING/nrLDPC_extern.h"
 #include "common/config/config_userapi.h"

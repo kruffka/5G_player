@@ -4,7 +4,7 @@ global SINR_p BLER_meas   abs_mode modu Pm tx_mode alpha seta
 p = 50;
 if(abs_mode==0) %MIESM Mapping
     
-    eval(['load ' '/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
+    eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
     
     [x y]= size(SINR_p);
     RBIR = [];
@@ -22,17 +22,17 @@ if(abs_mode==0) %MIESM Mapping
 
 elseif(abs_mode==2)
     
-    eval(['load ' '/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
+    eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
     
     if(tx_mode~=5)
         error('IA-MIESM only for LTE TM5!!!')
     end
     
     if(modu==4)
-        eval(['load ' '/homes/latif/devel/trunk/openair1/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_4_' num2str(modu) '_morerealizations.mat'])
+        eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_4_' num2str(modu) '_morerealizations.mat'])
     else
         if(modu==16)
-            eval(['load ' '/homes/latif/devel/trunk/openair1/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_16_16.mat'])
+            eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_16_16.mat'])
         end
     end
     

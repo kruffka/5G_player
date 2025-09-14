@@ -6,7 +6,7 @@
 #include <stdio.h>
 #define LOG_ERROR(MSG) printf(MSG "\n")
 #else
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #define LOG_ERROR(MSG) LOG_E(PHY, MSG "\n")
 #endif
 

@@ -26,7 +26,7 @@ plot_style = {'b*';'r*';'g*';'y*';'k*';...
     'b+';'r+';'g+';'y+';'k+'};
 
 echo off;
-pathname = '/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/TM5_ideal_CE/MIESM/M1/Polyfit';
+pathname = '/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/TM5_ideal_CE/MIESM/M1/Polyfit';
 %root_path = '/homes/latif/OpenAirPlatform/test_devel/openair1_multi_eNb_UE/SIMULATION/LTE_PHY/BLER_SIMULATIONS/awgn_bler_new/';
 %%
 %***************************************************************************************
@@ -95,7 +95,7 @@ for m=1:1:length(mcs)
     % %***************************************************************************************
     % %Reference AWGN Curves
     % %***************************************************************************************
-    %     data = dlmread(sprintf('/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/awgn_bler_tx1_mcs%d.csv',mcs(m)),';',1,0);
+    %     data = dlmread(sprintf('/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/awgn_bler_tx1_mcs%d.csv',mcs(m)),';',1,0);
     %     snr = data(:,1);
     %     ble = data(:,5)./data(:,6); % round 1
     %
@@ -197,7 +197,7 @@ for m=1:1:length(mcs)
     
     if(abs_mode==0) %MIESM Mapping
         
-        eval(['load ' '/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
+        eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
         
         [xize y]= size(SINR_p);
         RBIR = [];
@@ -215,7 +215,7 @@ for m=1:1:length(mcs)
         
     elseif(abs_mode==2)
             
-            eval(['load ' '/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
+            eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/Abstraction/siso_MI_abs_' num2str(modu) 'Qam.mat'])
             
             
             if(tx_mode~=5)
@@ -223,10 +223,10 @@ for m=1:1:length(mcs)
             end
             
             if(modu==4)
-                eval(['load ' '/homes/latif/devel/trunk/openair1/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_4_' num2str(modu) '_morerealizations.mat'])
+                eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_4_' num2str(modu) '_morerealizations.mat'])
             else
                 if(modu==16)
-                    eval(['load ' '/homes/latif/devel/trunk/openair1/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_16_16.mat'])
+                    eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/EMOS/LTE/POST_PROCESSING/Mode_5/mat_Files/data_mode5_16_16.mat'])
                 end
             end
             

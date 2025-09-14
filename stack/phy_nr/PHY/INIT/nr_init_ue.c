@@ -21,8 +21,8 @@
 
 #include "nr_phy_init.h"
 #include "PHY/phy_extern_nr_ue.h"
-#include "openair1/PHY/defs_RU.h"
-#include "openair1/PHY/impl_defs_nr.h"
+#include "stack/phy_nr/PHY/defs_RU.h"
+#include "stack/phy_nr/PHY/impl_defs_nr.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "assertions.h"
 #include "PHY/MODULATION/nr_modulation.h"

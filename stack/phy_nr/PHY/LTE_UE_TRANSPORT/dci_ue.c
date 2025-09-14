@@ -43,7 +43,7 @@
 #include "SCHED/sched_common.h"
 
 #include "assertions.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 
 //#define DEBUG_DCI_ENCODING 1

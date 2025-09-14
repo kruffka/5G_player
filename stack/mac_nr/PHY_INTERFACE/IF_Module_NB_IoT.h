@@ -9,11 +9,11 @@
 #define __IF_MODULE_NB_IoT__H__
 
 #include "nfapi_interface.h"
-//#include "openair1/PHY/LTE_TRANSPORT/defs_NB_IoT.h"
+//#include "stack/phy_nr/PHY/LTE_TRANSPORT/defs_NB_IoT.h"
 #include "LTE_PhysicalConfigDedicated-NB-r13.h"
 //#include "openair2/PHY_INTERFACE/IF_Module_NB_IoT.h"
-#include "platform_types.h"
-//#include "openair1/SCHED/IF_Module_L1_primitives_NB_IoT.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
+//#include "stack/phy_nr/SCHED/IF_Module_L1_primitives_NB_IoT.h"
 
 //#define SCH_PAYLOAD_SIZE_MAX 4096
 #define BCCH_PAYLOAD_SIZE_MAX_NB_IoT 128

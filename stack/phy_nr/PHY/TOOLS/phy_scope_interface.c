@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-/*! \file openair1/PHY/TOOLS/phy_scope_interface.c
+/*! \file stack/phy_nr/PHY/TOOLS/phy_scope_interface.c
  * \brief soft scope API interface implementation
  * \author Nokia BellLabs France, francois Taburet
  * \date 2019

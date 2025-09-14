@@ -17,7 +17,7 @@ set(0, 'DefaultTextFontName', 'Helvetica');
 %     'b+';'r+';'g+';'y+';'k+'};
 
 echo off;
- load '/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/ideal_dataout_tx1.mat'
+ load '/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/ideal_dataout_tx1.mat'
 % load '/extras/kaltenbe/L2S_map_results/Perfect_CE_MIESM/Mat_Files/siso_MI_16Qam.mat'
 % load '/extras/kaltenbe/L2S_map_results/Perfect_CE_MIESM/Mat_Files/siso_MI_64Qam.mat'
 %load '/extras/kaltenbe/L2S_map_results/Real_CE_EESM/matfiles/mcs_channel.mat';
@@ -46,7 +46,7 @@ for m=1:1:length(mcs)
      data_all = data_all(data_all(:,end)>0.01,:);
     %
     SINR_p = data_all(:,2:51);
-    data = dlmread(sprintf('/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/BLER_SIMULATIONS/AWGN_SISO_IDEAL_03082011/ideal_ce_bler_tx1_mcs%d.csv',mcs(m)),';',1,0);
+    data = dlmread(sprintf('/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/BLER_SIMULATIONS/AWGN_SISO_IDEAL_03082011/ideal_ce_bler_tx1_mcs%d.csv',mcs(m)),';',1,0);
     snr = data(:,1);
     bler = data(:,5)./data(:,6); % round 1
     BLER_meas = data_all(:,end);
@@ -79,7 +79,7 @@ for m=1:1:length(mcs)
 %   %data = dlmread(fullfile(root_path,sprintf('bler_tx1_mcs%d.csv',mcs(m))),';',1,0);
 if(abs_mode==0)
     
-    eval(['load ' '/homes/latif/devel/trunk/openair1/SIMULATION/LTE_PHY/siso_MI_abs_' num2str(modu) 'Qam.mat'])
+    eval(['load ' '/homes/latif/devel/trunk/stack/phy_nr/SIMULATION/LTE_PHY/siso_MI_abs_' num2str(modu) 'Qam.mat'])
     [x y]= size(SINR_p);
     RBIR = [];
     for t=1:1:x

@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-/*!\file openair1/SIMULATION/NR_PHY/nr_unitary_common.c
+/*!\file stack/phy_nr/SIMULATION/NR_PHY/nr_unitary_common.c
  * \brief common functions to NR PHY unitary tests
  * \company EURECOM
  */
@@ -27,7 +27,7 @@
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface_scf.h"
 #include "stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.h"
 #include "openair2/NR_UE_PHY_INTERFACE/NR_IF_Module.h"
-#include "openair1/PHY/defs_nr_UE.h"
+#include "stack/phy_nr/PHY/defs_nr_UE.h"
 #include "position_interface.h"
 
 // Define signal handler to attempt graceful termination

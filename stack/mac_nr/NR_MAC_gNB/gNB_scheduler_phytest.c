@@ -33,7 +33,7 @@
 #include "nr_mac_common.h"
 #include "executables/nr-softmodem.h"
 #include "nr_mac.h"
-#include "nr_rlc/nr_rlc_oai_api.h"
+#include "nr_rlc_api.h"
 #include "executables/softmodem-common.h"
 #include "nr_common.h"
 

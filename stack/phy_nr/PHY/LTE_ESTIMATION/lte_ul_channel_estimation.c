@@ -23,11 +23,11 @@
 #include "PHY/phy_extern.h"
 #include "PHY/sse_intrin.h"
 //#define DEBUG_CH
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "PHY/LTE_TRANSPORT/transport_common_proto.h"
 #include "lte_estimation.h"
-#include "openair1/PHY/LTE_TRANSPORT/transport_vars.h"
-#include "openair1/PHY/LTE_TRANSPORT/pucch_extern.h"
+#include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_vars.h"
+#include "stack/phy_nr/PHY/LTE_TRANSPORT/pucch_extern.h"
 
 // round(exp(sqrt(-1)*(pi/2)*[0:1:N-1]/N)*pow2(15))
 static const int16_t ru_90[2 * 128] = {

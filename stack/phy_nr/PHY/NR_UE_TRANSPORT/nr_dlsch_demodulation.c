@@ -36,13 +36,13 @@
 #include "nr_transport_proto_ue.h"
 #include "PHY/sse_intrin.h"
 #include "T.h"
-#include "openair1/PHY/NR_UE_ESTIMATION/nr_estimation.h"
-#include "openair1/PHY/NR_TRANSPORT/nr_dlsch.h"
+#include "stack/phy_nr/PHY/NR_UE_ESTIMATION/nr_estimation.h"
+#include "stack/phy_nr/PHY/NR_TRANSPORT/nr_dlsch.h"
 #include "PHY/NR_REFSIG/nr_refsig.h"
 #include "PHY/NR_REFSIG/dmrs_nr.h"
 #include "nr_common.h"
 #include <complex.h>
-#include "openair1/PHY/TOOLS/phy_scope_interface.h"
+#include "stack/phy_nr/PHY/TOOLS/phy_scope_interface.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
 
 // #define DEBUG_HARQ(a...) printf(a)

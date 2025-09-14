@@ -20,7 +20,7 @@
  */
 
 /*
-                                 platform_types.h
+                                 stack/mac_nr/NR_MAC_COMMON/platform_types.h
                              -------------------
   AUTHOR  : Lionel GAUTHIER
   COMPANY : EURECOM
@@ -109,17 +109,6 @@ typedef uint16_t rlc_usn_t;
 typedef int32_t rlc_buffer_occupancy_t;
 typedef signed int rlc_op_status_t;
 
-/*! \struct  mac_rlc_status_resp_t
- * \brief Primitive exchanged between RLC and MAC informing about the buffer occupancy of the RLC protocol instance.
- */
-typedef struct {
-  rlc_buffer_occupancy_t bytes_in_buffer; /*!< \brief Bytes buffered in RLC protocol instance. */
-  rlc_buffer_occupancy_t pdus_in_buffer; /*!< \brief Number of PDUs buffered in RLC protocol instance (OBSOLETE). */
-  frame_t head_sdu_creation_time; /*!< \brief Head SDU creation time. */
-  sdu_size_t head_sdu_remaining_size_to_send; /*!< \brief remaining size of sdu: could be the total size or the remaining size of
-                                                 already segmented sdu */
-  bool head_sdu_is_segmented; /*!< \brief 0 if head SDU has not been segmented, 1 if already segmented */
-} mac_rlc_status_resp_t;
 
 #define SDU_CONFIRM_NO false
 #define SDU_CONFIRM_YES true
@@ -308,7 +297,7 @@ static inline int ceil_mod(const unsigned int v, const unsigned int mod)
   return ((v + mod - 1) / mod) * mod;
 }
 
-#define exit_fun(msg) exit_function(__FILE__, __FUNCTION__, __LINE__, "exit_fun", OAI_EXIT_NORMAL)
+#define exit_fun(msg) exit_function(__FILE__, __FUNCTION__, __LINE__, "exit_fun", 0)
 #ifdef __cplusplus
 extern "C" {
 #endif

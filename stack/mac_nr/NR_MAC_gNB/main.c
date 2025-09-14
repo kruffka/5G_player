@@ -61,7 +61,7 @@
 #include "linear_alloc.h"
 #include "nr_pdcp/nr_pdcp_entity.h"
 #include "nr_pdcp/nr_pdcp_oai_api.h"
-#include "nr_rlc/nr_rlc_oai_api.h"
+#include "nr_rlc_api.h"
 #include "F1AP/f1ap_ids.h"
 #include "F1AP/lib/f1ap_interface_management.h"
 #include "seq_arr.h"

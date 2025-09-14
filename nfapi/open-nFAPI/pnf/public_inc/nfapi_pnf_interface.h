@@ -29,7 +29,7 @@ extern "C" {
 #include "nfapi_nr_interface_scf.h"
 
 #include <sys/types.h>
-// #include "openair1/PHY/defs_gNB.h"
+// #include "stack/phy_nr/PHY/defs_gNB.h"
 
 typedef struct pnf_t pnf_t;
 typedef struct pnf_p7_t pnf_p7_t;

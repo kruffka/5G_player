@@ -33,7 +33,7 @@
 #include "PHY/phy_extern.h" 
 
 #include "common/utils/LOG/vcd_signal_dumper.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 
 

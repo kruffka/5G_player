@@ -39,8 +39,8 @@
 #endif
 #endif
 
-#include <openair1/PHY/defs_gNB.h>
-#include <openair1/PHY/defs_nr_UE.h>
+#include <stack/phy_nr/PHY/defs_gNB.h>
+#include <stack/phy_nr/PHY/defs_nr_UE.h>
 
 typedef struct {
   _Atomic(uint32_t) nb_total;

@@ -55,11 +55,11 @@
 #include "PHY/INIT/phy_init.h"
 #include "PHY/INIT/nr_phy_init.h"
 #include "PHY/LTE_TRANSPORT/transport_proto.h"
-#include "openair1/SCHED_NR/fapi_nr_l1.h"
-#include "openair1/PHY/NR_TRANSPORT/nr_dlsch.h"
-#include "openair1/PHY/defs_gNB.h"
-#include <openair1/SCHED/fapi_l1.h>
-#include <openair1/PHY/NR_TRANSPORT/nr_transport_proto.h>
+#include "stack/phy_nr/SCHED_NR/fapi_nr_l1.h"
+#include "stack/phy_nr/PHY/NR_TRANSPORT/nr_dlsch.h"
+#include "stack/phy_nr/PHY/defs_gNB.h"
+#include <stack/phy_nr/SCHED/fapi_l1.h>
+#include <stack/phy_nr/PHY/NR_TRANSPORT/nr_transport_proto.h>
 #include "executables/lte-softmodem.h"
 #include "nfapi/open-nFAPI/pnf/inc/pnf_p7.h"
 

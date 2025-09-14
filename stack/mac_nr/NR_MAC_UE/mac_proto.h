@@ -34,7 +34,7 @@
 #define __LAYER2_MAC_UE_PROTO_H__
 
 #include "mac_defs.h"
-#include "platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "stack/mac_nr/NR_UE_PHY_INTERFACE/NR_IF_Module.h"
 #include "oai_asn1.h"
 // #include "RRC/NR_UE/rrc_defs.h"

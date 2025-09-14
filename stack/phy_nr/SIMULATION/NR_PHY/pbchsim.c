@@ -26,7 +26,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include "common/config/config_userapi.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "common/utils/load_module_shlib.h"
 #include "common/ran_context.h" 
 #include "nr_common.h"
@@ -44,10 +44,10 @@
 #include "PHY/NR_UE_ESTIMATION/nr_estimation.h"
 #include "PHY/phy_vars.h"
 #include "SCHED_NR/sched_nr.h"
-#include "openair1/SIMULATION/TOOLS/sim.h"
-#include "openair1/SIMULATION/RF/rf.h"
-#include "openair1/SIMULATION/NR_PHY/nr_unitary_defs.h"
-#include "openair1/PHY/MODULATION/nr_modulation.h"
+#include "stack/phy_nr/SIMULATION/TOOLS/sim.h"
+#include "stack/phy_nr/SIMULATION/RF/rf.h"
+#include "stack/phy_nr/SIMULATION/NR_PHY/nr_unitary_defs.h"
+#include "stack/phy_nr/PHY/MODULATION/nr_modulation.h"
 #include <executables/softmodem-common.h>
 #include <executables/nr-uesoftmodem.h>
 #include "nfapi/oai_integration/vendor_ext.h"

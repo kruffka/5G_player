@@ -7,7 +7,7 @@
 if [! -d "/homes/sorby/Devel/simDataOutput/"];then
     mkdir /homes/sorby/Devel/simDataOutput/
 fi
-OPENAIR1_DIR=/homes/sorby/Devel/openair1/
+OPENAIR1_DIR=/homes/sorby/Devel/stack/phy_nr/
 cd $OPENAIR1_DIR
 cd SIMULATION/LTE_PHY
 make physim_secsys MeNBMUE=1 PBS_SIM=1

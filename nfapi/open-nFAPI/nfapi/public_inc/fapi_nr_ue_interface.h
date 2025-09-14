@@ -19,11 +19,10 @@
 #include <pthread.h>
 
 #include "stddef.h"
-#include "platform_types.h"
 #include "fapi_nr_ue_constants.h"
-#include "PHY/impl_defs_top.h"
-#include "PHY/impl_defs_nr.h"
-#include "nr_common.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_nr.h"
+#include "stack/mac_nr/NR_MAC_COMMON/nr_common.h"
 
 #define NFAPI_UE_MAX_NUM_CB 8
 #define NFAPI_MAX_NUM_UL_PDU 255

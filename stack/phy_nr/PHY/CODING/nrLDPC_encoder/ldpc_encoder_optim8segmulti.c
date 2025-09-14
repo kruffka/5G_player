@@ -34,11 +34,11 @@
 #include <stdio.h>
 #include <string.h>
 #include "assertions.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "time_meas.h"
-#include "openair1/PHY/CODING/nrLDPC_defs.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_defs.h"
 #include "PHY/sse_intrin.h"
-#include "openair1/PHY/CODING/nrLDPC_extern.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_extern.h"
 
 #include "ldpc_encode_parity_check.c"
 #include "ldpc_generate_coefficient.c"

@@ -34,7 +34,7 @@
 #include "SCHED_NR/sched_nr.h"
 #include "PHY/NR_TRANSPORT/nr_transport_proto.h"
 #include "PHY/NR_TRANSPORT/nr_transport_common_proto.h"
-#include "openair1/PHY/NR_TRANSPORT/nr_prach.h"
+#include "stack/phy_nr/PHY/NR_TRANSPORT/nr_prach.h"
 
 void init_prach_list(PHY_VARS_gNB *gNB)
 {

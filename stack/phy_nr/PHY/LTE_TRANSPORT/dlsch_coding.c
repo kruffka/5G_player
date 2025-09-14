@@ -39,7 +39,7 @@
 #include "PHY/LTE_TRANSPORT/transport_proto.h"
 #include "SCHED/sched_eNB.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #include "executables/lte-softmodem.h"
 #include <syscall.h>
 

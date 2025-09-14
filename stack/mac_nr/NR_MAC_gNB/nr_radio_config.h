@@ -32,7 +32,7 @@
 #include "NR_MeasurementTimingConfiguration.h"
 #include "NR_UL-CCCH-Message.h"
 #include "f1ap_messages_types.h"
-#include "platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "nr_rlc/nr_rlc_configuration.h"
 struct NR_MeasurementTimingConfiguration;
 struct NR_PDSCH_TimeDomainResourceAllocationList;

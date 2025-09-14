@@ -34,9 +34,9 @@
 
 #include <stdint.h>
 #include <sched.h>
-//#include "openair1/PHY/LTE_TRANSPORT/transport_eNB.h"
+//#include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_eNB.h"
 #include "nfapi_interface.h"
-#include "platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include <radio/COMMON/common_lib.h>
 
 #define MAX_NUM_DL_PDU 100

@@ -50,7 +50,7 @@
 #include "COMMON/ral_messages_types.h"
 #include "UTIL/queue.h"
 #endif
-#include "common/utils/LOG/log.h"
+#include "log.h"
 #define msg(aRGS...) LOG_D(PHY, ##aRGS)
 //use msg in the real-time thread context
 #define msg_nrt printf
@@ -115,8 +115,8 @@ static inline void* malloc16_clear( size_t size )
 #include "PHY/CODING/defs_NB_IoT.h"
 #include "openair2/PHY_INTERFACE/IF_Module_NB_IoT.h"
 //#include "PHY/TOOLS/defs.h"
-#include "platform_types.h"
-///#include "openair1/PHY/LTE_TRANSPORT/defs_nb_iot.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
+///#include "stack/phy_nr/PHY/LTE_TRANSPORT/defs_nb_iot.h"
 
 ////////////////////////////////////////////////////////////////////#ifdef OPENAIR_LTE    (check if this is required)
 

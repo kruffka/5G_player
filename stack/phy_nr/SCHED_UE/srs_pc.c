@@ -35,7 +35,7 @@
 #include "PHY/phy_extern_ue.h"
 #include "PHY/phy_extern.h"
 #include "PHY/LTE_ESTIMATION/lte_estimation.h"
-#include "openair1/SCHED/sched_common_extern.h"
+#include "stack/phy_nr/SCHED/sched_common_extern.h"
 
 void srs_power_cntl(PHY_VARS_UE *ue,UE_rxtx_proc_t *proc,uint8_t eNB_id,uint8_t *pnb_rb_srs, uint8_t abstraction_flag)
 {

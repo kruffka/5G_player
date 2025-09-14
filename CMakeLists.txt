@@ -6,6 +6,8 @@ include(FetchContent)
 
 set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
+add_definitions(-DMAX_NUM_CCs=1) # no carrier aggregation
+
 # third-party
 option(ENABLE_GUI "GUI to I/O params and plots" ON)
 option(INSTALL_ASN1C "Download and install ASN1C" OFF)
@@ -22,6 +24,7 @@ include_directories(${cJSON_SOURCE_DIR})
 include_directories(${APP_DIR})
 include_directories(${APP_DIR}/src)
 include_directories(${APP_DIR}/src/utils)
+include_directories(${APP_DIR}/nfapi/open-nFAPI/nfapi/public_inc/)
 
 set(NR_RRC_FULL_DIR ${CMAKE_CURRENT_BINARY_DIR}/NR_RRC_MESSAGES)
 include_directories(${NR_RRC_FULL_DIR})
@@ -85,7 +88,6 @@ endif(${ENABLE_GUI})
 set (NFAPI_DIR       ${APP_DIR}/nfapi/open-nFAPI)
 set (NFAPI_USER_DIR  ${APP_DIR}/nfapi/oai_integration)
 
-add_definitions(-DMAX_NUM_CCs=1) # no carrier aggregation
 include_directories("${NFAPI_DIR}/nfapi/public_inc")
 include_directories("${NFAPI_DIR}/common/public_inc")
 include_directories("${NFAPI_DIR}/pnf/public_inc")
@@ -93,6 +95,12 @@ include_directories("${NFAPI_DIR}/nfapi/inc")
 include_directories("${NFAPI_DIR}/sim_common/inc")
 include_directories("${NFAPI_DIR}/pnf_sim/inc")
 
+# SIMDE support
+# add_boolean_option(SIMDE_ENABLE True "Enable AVX2 support")
+set(SIMDE_PREFIX "5g_nrue/third-party/simde")
+
+include_directories("${APP_DIR}/third-party/simde/")
+include_directories("${APP_DIR}/third-party/")
 # set(NFAPI_SRC
 #   ${NFAPI_DIR}/nfapi/src/nfapi_p4.c
 #   ${NFAPI_DIR}/nfapi/src/nfapi_p5.c
@@ -105,6 +113,16 @@ include_directories("${NFAPI_DIR}/pnf_sim/inc")
 
 include_directories(${NFAPI_DIR}/nfapi/public_inc)
 include_directories(${NFAPI_DIR}/nfapi/inc)
+
+set(SCHED_NR_UE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/stack/phy_nr/SCHED_NR_UE)
+set(SCHED_SRC_NR_UE
+  # ${SCHED_NR_UE_DIR}/phy_procedures_nr_ue.c
+  # ${SCHED_NR_UE_DIR}/phy_procedures_nr_ue_sl.c
+  ${SCHED_NR_UE_DIR}/fapi_nr_ue_l1.c
+  # ${SCHED_NR_UE_DIR}/harq_nr.c
+  # ${SCHED_NR_UE_DIR}/pucch_uci_ue_nr.c
+)
+add_library(SCHED_NR_UE ${SCHED_SRC_NR_UE})
 
 # set(NFAPI_PNF_SRC
 #   ${NFAPI_DIR}/pnf/src/pnf.c

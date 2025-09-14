@@ -36,7 +36,7 @@
 #include "PHY/types.h"
 #include "PHY/defs_nr_common.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/sidelink_nr_ue_interface.h"
-#include "common/utils/time_meas.h"
+#include "time_meas.h"
 
 // (33*(13-4))
 // Normal CP - NUM_SSB_Symbols = 13. 4 symbols for PSS, SSS

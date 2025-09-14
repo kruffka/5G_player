@@ -33,7 +33,7 @@
 #include "nrLDPC_mPass.h"
 #include "nrLDPC_cnProc.h"
 #include "nrLDPC_bnProc.h"
-#include "openair1/PHY/CODING/coding_defs.h"
+#include "stack/phy_nr/PHY/CODING/coding_defs.h"
 #define UNROLL_CN_PROC 1
 #define UNROLL_BN_PROC 1
 #define UNROLL_BN_PROC_PC 1
@@ -136,7 +136,7 @@
 //#define NR_LDPC_PROFILER_DETAIL(a) a
 #define NR_LDPC_PROFILER_DETAIL(a)
 
-#include "openair1/PHY/CODING/nrLDPC_extern.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_extern.h"
 
 #ifdef NR_LDPC_DEBUG_MODE
 #include "nrLDPC_tools/nrLDPC_debug.h"

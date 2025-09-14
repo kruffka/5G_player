@@ -37,6 +37,7 @@
 #include "nr_mac.h"
 #include "mac_proto.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
+#include "time_meas.h"
 
 #include <math.h>
 
@@ -864,15 +865,15 @@ bool init_RA(NR_UE_MAC_INST_t *mac, int frame)
   // if PRACH occasions are not configured for the active UL BWP
   if (!current_UL_BWP->rach_ConfigCommon) {
     // switch the active UL BWP to BWP indicated by initialUplinkBWP
-    current_UL_BWP = get_ul_bwp_structure(mac, 0, false);
+    // current_UL_BWP = get_ul_bwp_structure(mac, 0, false);
     // if the Serving Cell is an SpCell
     // switch the active DL BWP to BWP indicated by initialDownlinkBWP
-    mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
+    // mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
   } else {
     // if the active DL BWP does not have the same bwp-Id as the active UL BWP
     if (current_UL_BWP->bwp_id != mac->current_DL_BWP->bwp_id) {
       // switch the active DL BWP to the DL BWP with the same bwp-Id as the active UL BWP
-      mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
+      // mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
     }
   }
 
@@ -971,8 +972,8 @@ bool init_RA(NR_UE_MAC_INST_t *mac, int frame)
   }
 
   // need to ask RRC to send the MSG3 data to transmit if needed (CBRA originating from upper layers)
-  if (!mac->msg3_C_RNTI && ra->cfra == false)
-    nr_mac_rrc_msg3_ind(mac->ue_id, 0, true);
+  // if (!mac->msg3_C_RNTI && ra->cfra == false)
+    // nr_mac_rrc_msg3_ind(mac->ue_id, 0, true);
 
   NR_RACH_ConfigGenericTwoStepRA_r16_t *twostep_generic = twostep_conf ? &twostep_conf->rach_ConfigGenericTwoStepRA_r16 : NULL;
   if (ra->ra_type == RA_2_STEP && twostep_generic && twostep_generic->msgA_PreamblePowerRampingStep_r16)
@@ -1152,7 +1153,7 @@ void nr_ra_succeeded(NR_UE_MAC_INST_t *mac, const uint8_t gNB_index, const frame
   ra->ra_state = nrRA_SUCCEEDED;
   mac->state = UE_CONNECTED;
   free_and_zero(ra->Msg3_buffer);
-  nr_mac_rrc_ra_ind(mac->ue_id, true);
+  // nr_mac_rrc_ra_ind(mac->ue_id, true);
 }
 
 void nr_ra_backoff_setting(RA_config_t *ra)
@@ -1173,12 +1174,12 @@ void nr_ra_contention_resolution_failed(NR_UE_MAC_INST_t *mac)
   ra->t_crnti = 0;
   // flush MSG3 buffer
   free_and_zero(ra->Msg3_buffer);
-  nr_mac_rrc_msg3_ind(mac->ue_id, 0, true);
+  // nr_mac_rrc_msg3_ind(mac->ue_id, 0, true);
   NR_PRACH_RESOURCES_t *prach_resources = &ra->prach_resources;
   prach_resources->preamble_tx_counter++;
   if (prach_resources->preamble_tx_counter == ra->preambleTransMax + 1) {
     // indicate a Random Access problem to upper layers
-    nr_mac_rrc_ra_ind(mac->ue_id, false);
+    // nr_mac_rrc_ra_ind(mac->ue_id, false);
   } else {
     // TODO handle msgA-TransMax (go back to 4-step if the threshold is reached)
     // starting backoff time
@@ -1198,7 +1199,7 @@ void nr_rar_not_successful(NR_UE_MAC_INST_t *mac)
     // TODO to be verified, this means SA if I'm not mistaken
     // if (IS_SA_MODE(get_softmodem_params())) {
       // indicate a Random Access problem to upper layers
-      nr_mac_rrc_ra_ind(mac->ue_id, false);
+      // nr_mac_rrc_ra_ind(mac->ue_id, false);
     // } else {
     //   // if the Random Access Preamble is transmitted on an SCell:
     //   // consider the Random Access procedure unsuccessfully completed.
@@ -1255,8 +1256,8 @@ void prepare_msg4_msgb_feedback(NR_UE_MAC_INST_t *mac, int pid, int ack_nack)
 void reset_ra(NR_UE_MAC_INST_t *nr_mac, bool free_prach)
 {
   RA_config_t *ra = &nr_mac->ra;
-  if (ra->rach_ConfigDedicated)
-    asn1cFreeStruc(asn_DEF_NR_RACH_ConfigDedicated, ra->rach_ConfigDedicated);
+  // if (ra->rach_ConfigDedicated)
+    // asn1cFreeStruc(asn_DEF_NR_RACH_ConfigDedicated, ra->rach_ConfigDedicated);
   memset(ra, 0, sizeof(RA_config_t));
 
   if (!free_prach)

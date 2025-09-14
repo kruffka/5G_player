@@ -53,7 +53,7 @@
 #include "executables/lte-softmodem.h"
 #include "common/ran_context.h"
 #include "PHY/LTE_ESTIMATION/lte_estimation.h"
-#include "openair1/PHY/LTE_TRANSPORT/dlsch_tbs_full.h"
+#include "stack/phy_nr/PHY/LTE_TRANSPORT/dlsch_tbs_full.h"
 #include "PHY/phy_extern.h"
 
 const char *__asan_default_options()
@@ -65,7 +65,7 @@ const char *__asan_default_options()
 double cpuf;
 #define inMicroS(a) (((double)(a))/(get_cpu_freq_GHz()*1000.0))
 //#define MCS_COUNT 23//added for PHY abstraction
-#include <openair1/SIMULATION/LTE_PHY/common_sim.h>
+#include <stack/phy_nr/SIMULATION/LTE_PHY/common_sim.h>
 channel_desc_t *eNB2UE[NUMBER_OF_eNB_MAX][NUMBER_OF_UE_MAX];
 channel_desc_t *UE2eNB[NUMBER_OF_UE_MAX][NUMBER_OF_eNB_MAX];
 node_desc_t *enb_data[NUMBER_OF_eNB_MAX];

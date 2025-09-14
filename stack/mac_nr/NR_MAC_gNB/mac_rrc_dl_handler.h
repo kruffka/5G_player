@@ -22,7 +22,7 @@
 #ifndef MAC_RRC_DL_HANDLER_H
 #define MAC_RRC_DL_HANDLER_H
 
-#include "platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "f1ap_messages_types.h"
 #include "RRC/NR/MESSAGES/asn1_msg.h"
 
