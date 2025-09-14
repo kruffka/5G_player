@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include "gnb_api.h"
+#include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
 
 void nr_gnb_app_deinit(nr_gnb_t *gnb) {
     if (gnb) {
@@ -21,7 +22,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
         goto exit;
     }
 
-    int channel_mode = -1;
+    int channel_mode = NONE;
     
     // rlc
     if (gnb_cfg->rlc) {
@@ -39,7 +40,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
     if (gnb_cfg->mac) {
         LOG_I(gNB_APP, "MAC enabled\n");
 
-        gnb->stack.mac = calloc(1, sizeof(nr_gNB_mac_t));
+        gnb->stack.mac = new_nr_gnb_mac_entity(gnb_cfg->mac);
         if (gnb->stack.mac == NULL) {
             LOG_E(gNB_APP, "Error calloc MAC vars\n");
             goto exit;
@@ -68,8 +69,10 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
             gnb->data = (void *)gnb->stack.rlc;
         break;
         case MAC_TRX:
-            // gnb->rx = ;
-            // gnb->tx = ;
+            LOG_D(gNB_APP, "Select MAC_TRX mode\n")
+            gnb->rx = mac_gnb_rx_tick;
+            gnb->tx = mac_gnb_tx_tick;
+            gnb->data = (void *)gnb->stack.mac;
         break;
         case PHY_TRX:
             // gnb->rx = ;
@@ -86,4 +89,20 @@ exit:
     nr_gnb_app_deinit(gnb);
     return NULL;
 
+}
+
+void gNB_dlsch_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info)
+{
+  NR_SCHED_LOCK(&gNB->sched_lock);
+  
+  if (1) {
+    // This schedules MIB
+    schedule_nr_mib(gNB, frame, slot, &sched_info->DL_req);
+
+    // This schedules SIB1
+    // SIB19 will be scheduled if ntn_Config_r17 is initialized
+    schedule_nr_sib1(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
+    schedule_nr_other_sib(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
+  }
+  NR_SCHED_UNLOCK(&gNB->sched_lock);
 }

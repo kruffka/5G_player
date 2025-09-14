@@ -146,7 +146,7 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
         }
         cJSON *mac_config = cJSON_GetObjectItem(ue_item, "mac_config");
         if (mac_config) {
-            config->UEs[i].mac = calloc(1, sizeof(mac_config_t));
+            config->UEs[i].mac = calloc(1, sizeof(gnb_mac_config_t));
             if (config->UEs[i].mac == NULL) {
                 free(config);
                 LOG_E(CONFIG, "Error calloc UE%d MAC config\n", i);
@@ -219,7 +219,12 @@ static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
         }
         cJSON *mac_config = cJSON_GetObjectItem(gNB_item, "mac_config");
         if (mac_config) {
-
+            config->gNBs[i].mac = calloc(1, sizeof(gnb_mac_config_t));
+            if (config->gNBs[i].mac == NULL) {
+                free(config);
+                LOG_E(CONFIG, "Error calloc UE%d MAC config\n", i);
+                return -1;
+            }
         }
 
         cJSON *phy_config = cJSON_GetObjectItem(gNB_item, "phy_config");

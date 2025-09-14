@@ -4,7 +4,8 @@
 enum {
     RLC_TRX = 0,
     MAC_TRX,
-    PHY_TRX
+    PHY_TRX,
+    NONE,
 };
 
 typedef void (*rx_func)(void *, void *, size_t);

@@ -111,6 +111,16 @@
         "nr_rach-configdedicated.h": "c",
         "nr_mac-cellgroupconfig.h": "c",
         "utils.h": "c",
-        "asn_set_of.h": "c"
+        "asn_set_of.h": "c",
+        "nr_mac_gnb.h": "c",
+        "nr_bcch-bch-message.h": "c",
+        "nr_bcch-dl-sch-message.h": "c",
+        "nr_tag.h": "c",
+        "gnb_ind_vars.h": "c",
+        "vendor_ext.h": "c",
+        "nr_mac_ue_entity.h": "c",
+        "byte_array.h": "c",
+        "nr_mac_gnb_entity.h": "c",
+        "nr_measurementtimingconfiguration.h": "c"
     }
 }

@@ -26,7 +26,6 @@
  * \company Eurecom
  */
 
-#include <softmodem-common.h>
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
 #include "common/ran_context.h"

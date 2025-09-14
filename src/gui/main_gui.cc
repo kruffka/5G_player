@@ -42,7 +42,7 @@ void show_gnb_config_editor(nr_gNB_config_t *gNBs) {
     
     if (ImGui::CollapsingHeader(id.c_str())) {
         show_rlc_config_editor(gNBs->rlc);
-        show_mac_config_editor(gNBs->mac);
+        show_mac_gnb_config_editor(gNBs->mac);
     }
     ImGui::PopID();
 

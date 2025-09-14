@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-/*! \file openair2/NR_PHY_INTERFACE/NR_IF_Module.c
+/*! \file stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.c
 * \brief data structures for PHY/MAC interface modules
 * \author EURECOM/NTUST
 * \date 2018
@@ -30,21 +30,16 @@
 * \warning
 */
 
-#include "openair2/NR_PHY_INTERFACE/NR_IF_Module.h"
+#include "stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#include "LAYER2/NR_MAC_gNB/mac_proto.h"
-#include "platform_constants.h"
-#include "common/utils/T/T.h"
-#include "executables/softmodem-common.h"
+#include "mac_proto.h"
+#include "stack/mac_nr/NR_PHY_INTERFACE/nr_sched_response.h"
+#include "stack/mac_nr/PHY_INTERFACE/queue_t.h"
+#include "utils.h"
 #include "nfapi/oai_integration/gnb_ind_vars.h"
 #include "nfapi/oai_integration/vendor_ext.h"
-#include "nfapi_interface.h"
-#include "openair2/NR_PHY_INTERFACE/nr_sched_response.h"
-#include "openair2/PHY_INTERFACE/queue_t.h"
-#include "utils.h"
-#include "nfapi/oai_integration/nfapi_pnf.h"
 
 #define MAX_IF_MODULES 100
 

@@ -696,7 +696,7 @@ printf("%d\n", slot);
   pdsch_AntennaPorts.N1 = n_tx > 1 ? n_tx >> 1 : 1;
   pdsch_AntennaPorts.N2 = 1;
   pdsch_AntennaPorts.XP = n_tx > 1 ? 2 : 1;
-  const nr_mac_config_t conf = {.pdsch_AntennaPorts = pdsch_AntennaPorts,
+  const gnb_mac_config_t conf = {.pdsch_AntennaPorts = pdsch_AntennaPorts,
                                 .pusch_AntennaPorts = n_tx,
                                 .minRXTXTIME = 6,
                                 .do_CSIRS = 0,

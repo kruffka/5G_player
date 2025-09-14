@@ -3,8 +3,9 @@
 
 #include "utils/log.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
-#include "stack/mac_nr/mac_config.h"
+#include "stack/mac_nr/nr_mac_api.h"
 #include "common.h"
+#include "stack/mac_nr/NR_MAC_gNB/nr_mac_gNB.h"
 
 typedef struct nr_gNB_mac_s {} nr_gNB_mac_t;
 typedef struct nr_gNB_phy_s {} nr_gNB_phy_t;
@@ -13,13 +14,13 @@ typedef struct nr_gNB_config_s {
     uint32_t cell_id;
     uint32_t gNB_id;
     rlc_config_t *rlc;
-    mac_config_t *mac;
+    gnb_mac_config_t *mac;
     void *phy;
 } nr_gNB_config_t;
 
 typedef struct nr_gNB_stack_s {
     nr_rlc_t *rlc; // gnb
-    void *mac;
+    nr_mac_gnb_t *mac;
     void *phy;
 } nr_gNB_stack_t;
 
@@ -36,5 +37,8 @@ typedef struct nr_gNB_s {
 void nr_gnb_app_deinit(nr_gnb_t *gNB);
 
 nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gNB_cfg);
+
+// MAC
+void gNB_dlsch_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info);
 
 #endif // _GNB_API_H_

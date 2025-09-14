@@ -20,6 +20,7 @@
  */
 
 #include "nr_radio_config.h"
+#include "stack/mac_nr/mac_config.h"
 
 #include <endian.h>
 #include <stdio.h>
@@ -31,17 +32,11 @@
 #include "asn_codecs.h"
 #include "asn_internal.h"
 #include "assertions.h"
-#include "common/openairinterface5g_limits.h"
-#include "common/utils/T/T.h"
 #include "nr_common.h"
 #include "constr_TYPE.h"
-#include "executables/softmodem-common.h"
 #include "oai_asn1.h"
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
-#include "openair3/UTILS/conversions.h"
-#include "nr_rlc/nr_rlc_asn1_utils.h"
-
 #include "NR_MeasurementTimingConfiguration.h"
 #include "uper_decoder.h"
 #include "uper_encoder.h"
@@ -347,11 +342,11 @@ static bool check_periodicity(int val, int ideal_period, const frame_structure_t
 
 static int set_ideal_period(bool is_csi)
 {
-  const frame_structure_t *fs = &RC.nrmac[0]->frame_structure;
-  const int nb_slots_per_period = fs->numb_slots_period;
-  const int n_ul_slots_per_period = get_ul_slots_per_period(fs); // full UL + mixed with UL symbols
-  // 2 reports per UE (RSRP and RI-PMI-CQI)
-  return is_csi ? MAX_MOBILES_PER_GNB * 2 * nb_slots_per_period / n_ul_slots_per_period : nb_slots_per_period * MAX_MOBILES_PER_GNB;
+  // const frame_structure_t *fs = &RC.nrmac[0]->frame_structure;
+  // const int nb_slots_per_period = fs->numb_slots_period;
+  // const int n_ul_slots_per_period = get_ul_slots_per_period(fs); // full UL + mixed with UL symbols
+  // // 2 reports per UE (RSRP and RI-PMI-CQI)
+  // return is_csi ? MAX_MOBILES_PER_GNB * 2 * nb_slots_per_period / n_ul_slots_per_period : nb_slots_per_period * MAX_MOBILES_PER_GNB;
 }
 
 static void set_csirs_periodicity(NR_NZP_CSI_RS_Resource_t *nzpcsi0,
@@ -477,7 +472,7 @@ static void config_csirs(const NR_ServingCellConfigCommon_t *servingcellconfigco
     nzpcsi0->scramblingID = *servingcellconfigcommon->physCellId;
 
     const int ideal_period = set_ideal_period(true); // same periodicity as CSI measurement report
-    const frame_structure_t *fs = &(RC.nrmac[0]->frame_structure);
+    const frame_structure_t *fs = NULL; abort();//&(RC.nrmac[0]->frame_structure);
     set_csirs_periodicity(nzpcsi0, id, ideal_period, fs);
 
     nzpcsi0->qcl_InfoPeriodicCSI_RS = calloc(1,sizeof(*nzpcsi0->qcl_InfoPeriodicCSI_RS));
@@ -659,7 +654,7 @@ long rrc_get_max_nr_csrs(const int max_rbs, const long b_SRS) {
 static struct NR_SRS_Resource__resourceType__periodic *configure_periodic_srs(const NR_ServingCellConfigCommon_t *scc,
                                                                               const int uid)
 {
-  frame_structure_t *fs = &RC.nrmac[0]->frame_structure;
+  frame_structure_t *fs = NULL; abort(); //&RC.nrmac[0]->frame_structure;
   int offset = get_ul_slot_offset(fs, uid, false); // only full UL slots for SRS
   // checked for validity in verify_radio_configuration
   AssertFatal(offset < 2560, "Cannot allocate SRS configuration for uid %d, not enough resources\n", uid);
@@ -996,9 +991,9 @@ void prepare_sim_uecap(NR_UE_NR_Capability_t *cap,
   phy_Parameters->phy_ParametersFRX_Diff = calloc(1, sizeof(*phy_Parameters->phy_ParametersFRX_Diff));
   phy_Parameters->phy_ParametersFRX_Diff->pucch_F0_2WithoutFH = NULL;
 
-  if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
-    xer_fprint(stdout, &asn_DEF_NR_UE_NR_Capability, cap);
-  }
+  // if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
+  //   xer_fprint(stdout, &asn_DEF_NR_UE_NR_Capability, cap);
+  // }
 }
 
 void nr_rrc_config_dl_tda(struct NR_PDSCH_TimeDomainResourceAllocationList *pdsch_TimeDomainAllocationList,
@@ -1271,7 +1266,7 @@ void set_pucch_power_config(NR_PUCCH_Config_t *pucch_Config, int do_csirs) {
 
 static void set_SR_periodandoffset(NR_SchedulingRequestResourceConfig_t *schedulingRequestResourceConfig, const NR_ServingCellConfigCommon_t *scc, int scs)
 {
-  const frame_structure_t *fs = &RC.nrmac[0]->frame_structure;
+  const frame_structure_t *fs  = NULL; abort(); //= &RC.nrmac[0]->frame_structure;
   int sr_slot = 1; // in FDD SR in slot 1
   if (fs->frame_type == TDD)
     sr_slot = get_first_ul_slot(fs, true);
@@ -1664,7 +1659,7 @@ static void config_uplinkBWP(NR_BWP_Uplink_t *ubwp,
                              long bwp_loop,
                              bool is_SA,
                              int uid,
-                             const nr_mac_config_t *configuration,
+                             const gnb_mac_config_t *configuration,
                              const NR_ServingCellConfig_t *servingcellconfigdedicated,
                              const NR_ServingCellConfigCommon_t *scc,
                              const NR_UE_NR_Capability_t *uecap)
@@ -1761,7 +1756,7 @@ static void set_csi_meas_periodicity(const NR_ServingCellConfigCommon_t *scc,
   const int ideal_period = set_ideal_period(true);
   const int num_pucch2 = get_nb_pucch2_per_slot(scc, curr_bwp);
   const int idx = (uid * 2 / num_pucch2) + is_rsrp;
-  frame_structure_t *fs = &RC.nrmac[0]->frame_structure;
+  frame_structure_t *fs  = NULL; abort(); //= &RC.nrmac[0]->frame_structure;
   int offset = get_ul_slot_offset(fs, idx, true);
   LOG_D(NR_MAC, "set_csi_meas_periodicity: uid = %d, offset = %d, ideal_period = %d", uid, offset, ideal_period);
   // checked for validity in verify_radio_configuration
@@ -2224,8 +2219,8 @@ NR_MeasurementTimingConfiguration_t *get_new_MeasurementTimingConfiguration(cons
 int encode_MeasurementTimingConfiguration(const struct NR_MeasurementTimingConfiguration *mtc, uint8_t *buf, int buf_len)
 {
   DevAssert(mtc != NULL);
-  if (LOG_DEBUGFLAG(DEBUG_ASN1))
-    xer_fprint(stdout, &asn_DEF_NR_MeasurementTimingConfiguration, mtc);
+  // if (LOG_DEBUGFLAG(DEBUG_ASN1))
+  //   xer_fprint(stdout, &asn_DEF_NR_MeasurementTimingConfiguration, mtc);
   asn_enc_rval_t enc_rval = uper_encode_to_buffer(&asn_DEF_NR_MeasurementTimingConfiguration, NULL, mtc, buf, buf_len);
   AssertFatal(enc_rval.encoded > 0, "ASN1 message encoding failed (%s, %lu)!\n", enc_rval.failed_type->name, enc_rval.encoded);
   return (enc_rval.encoded + 7) / 8;
@@ -2480,9 +2475,9 @@ void update_SIB1_NR_SI(NR_BCCH_DL_SCH_Message_t *sib1_bcch, int num_sibs, int si
     }
     sib1_v17->si_SchedulingInfo_v1700 = si_schedulingInfo_v17;
   }
-  if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
-    xer_fprint(stdout, &asn_DEF_NR_BCCH_DL_SCH_Message, sib1_bcch);
-  }
+  // if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
+  //   xer_fprint(stdout, &asn_DEF_NR_BCCH_DL_SCH_Message, sib1_bcch);
+  // }
 }
 
 int encode_sysinfo_ie(NR_SystemInformation_IEs_t *sysInfo, uint8_t *buf, int len)
@@ -2524,7 +2519,7 @@ NR_BCCH_DL_SCH_Message_t *get_SIB1_NR(const NR_ServingCellConfigCommon_t *scc,
                                       const plmn_id_t *plmn,
                                       uint64_t cellID,
                                       int tac,
-                                      const nr_mac_config_t *mac_config)
+                                      const gnb_mac_config_t *mac_config)
 {
   AssertFatal(cellID < (1l << 36), "cellID must fit within 36 bits, but is %lu\n", cellID);
 
@@ -2572,7 +2567,7 @@ NR_BCCH_DL_SCH_Message_t *get_SIB1_NR(const NR_ServingCellConfigCommon_t *scc,
     *mnc2 = (mnc) % 10;
   }
 
-  NR_CELL_ID_TO_BIT_STRING(cellID, &nr_plmn_info->cellIdentity);
+  // NR_CELL_ID_TO_BIT_STRING(cellID, &nr_plmn_info->cellIdentity);
   nr_plmn_info->cellReservedForOperatorUse = NR_PLMN_IdentityInfo__cellReservedForOperatorUse_notReserved;
 
   nr_plmn_info->trackingAreaCode = CALLOC(1, sizeof(NR_TrackingAreaCode_t));
@@ -2646,7 +2641,7 @@ NR_BCCH_DL_SCH_Message_t *get_SIB1_NR(const NR_ServingCellConfigCommon_t *scc,
   *ZoneEight = 0;
 
   asn1cCalloc(ServCellCom->uplinkConfigCommon, UL);
-  asn_set_empty(&UL->frequencyInfoUL.scss_SpecificCarrierList.list);
+  // asn_set_empty(&UL->frequencyInfoUL.scss_SpecificCarrierList.list);
   const NR_FrequencyInfoUL_t *frequencyInfoUL = scc->uplinkConfigCommon->frequencyInfoUL;
   for (int i = 0; i < frequencyInfoUL->scs_SpecificCarrierList.list.count; i++) {
     const NR_SCS_SpecificCarrier_t *orig = frequencyInfoUL->scs_SpecificCarrierList.list.array[i];
@@ -2818,9 +2813,9 @@ NR_BCCH_DL_SCH_Message_t *get_SIB1_NR(const NR_ServingCellConfigCommon_t *scc,
     }
   }
 
-  if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
-    xer_fprint(stdout, &asn_DEF_NR_BCCH_DL_SCH_Message, sib1_message);
-  }
+  // if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
+  //   xer_fprint(stdout, &asn_DEF_NR_BCCH_DL_SCH_Message, sib1_message);
+  // }
 
   return sib1_message;
 }
@@ -3104,7 +3099,7 @@ static void fill_harq_IEs(NR_ServingCellConfig_t *scc, int num_dlharq, int num_u
 static NR_SpCellConfig_t *get_initial_SpCellConfig(int uid,
                                                    const NR_ServingCellConfigCommon_t *scc,
                                                    const NR_ServingCellConfig_t *servingcellconfigdedicated,
-                                                   const nr_mac_config_t *configuration)
+                                                   const gnb_mac_config_t *configuration)
 {
   const int pdsch_AntennaPorts =
       configuration->pdsch_AntennaPorts.N1 * configuration->pdsch_AntennaPorts.N2 * configuration->pdsch_AntennaPorts.XP;
@@ -3377,134 +3372,134 @@ static NR_SpCellConfig_t *get_initial_SpCellConfig(int uid,
 
   fill_harq_IEs(SpCellConfig->spCellConfigDedicated, configuration->num_dlharq, configuration->num_ulharq);
 
-  if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
-    xer_fprint(stdout, &asn_DEF_NR_SpCellConfig, SpCellConfig);
-  }
+  // if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
+  //   xer_fprint(stdout, &asn_DEF_NR_SpCellConfig, SpCellConfig);
+  // }
   return SpCellConfig;
 }
 
-NR_RLC_BearerConfig_t *get_SRB_RLC_BearerConfig(long channelId,
-                                                long priority,
-                                                long bucketSizeDuration,
-                                                const nr_rlc_configuration_t *default_rlc_config)
-{
-  NR_RLC_BearerConfig_t *rlc_BearerConfig = NULL;
-  rlc_BearerConfig                                                 = calloc(1, sizeof(NR_RLC_BearerConfig_t));
-  rlc_BearerConfig->logicalChannelIdentity                         = channelId;
-  rlc_BearerConfig->servedRadioBearer                              = calloc(1, sizeof(*rlc_BearerConfig->servedRadioBearer));
-  rlc_BearerConfig->servedRadioBearer->present                     = NR_RLC_BearerConfig__servedRadioBearer_PR_srb_Identity;
-  rlc_BearerConfig->servedRadioBearer->choice.srb_Identity         = channelId;
-  rlc_BearerConfig->reestablishRLC                                 = NULL;
+// NR_RLC_BearerConfig_t *get_SRB_RLC_BearerConfig(long channelId,
+//                                                 long priority,
+//                                                 long bucketSizeDuration,
+//                                                 const nr_rlc_configuration_t *default_rlc_config)
+// {
+//   NR_RLC_BearerConfig_t *rlc_BearerConfig = NULL;
+//   rlc_BearerConfig                                                 = calloc(1, sizeof(NR_RLC_BearerConfig_t));
+//   rlc_BearerConfig->logicalChannelIdentity                         = channelId;
+//   rlc_BearerConfig->servedRadioBearer                              = calloc(1, sizeof(*rlc_BearerConfig->servedRadioBearer));
+//   rlc_BearerConfig->servedRadioBearer->present                     = NR_RLC_BearerConfig__servedRadioBearer_PR_srb_Identity;
+//   rlc_BearerConfig->servedRadioBearer->choice.srb_Identity         = channelId;
+//   rlc_BearerConfig->reestablishRLC                                 = NULL;
 
-  NR_RLC_Config_t *rlc_Config                                      = calloc(1, sizeof(NR_RLC_Config_t));
-  rlc_Config->present                                              = NR_RLC_Config_PR_am;
-  rlc_Config->choice.am                                            = calloc(1, sizeof(*rlc_Config->choice.am));
-  rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength                  = calloc(1, sizeof(NR_SN_FieldLengthAM_t));
-  *(rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength)               = encode_sn_field_length_am(default_rlc_config->srb.sn_field_length);
-  rlc_Config->choice.am->dl_AM_RLC.t_Reassembly                    = encode_t_reassembly(default_rlc_config->srb.t_reassembly);
-  rlc_Config->choice.am->dl_AM_RLC.t_StatusProhibit                = encode_t_status_prohibit(default_rlc_config->srb.t_status_prohibit);
-  rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength                  = calloc(1, sizeof(NR_SN_FieldLengthAM_t));
-  *(rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength)               = encode_sn_field_length_am(default_rlc_config->srb.sn_field_length);
-  rlc_Config->choice.am->ul_AM_RLC.t_PollRetransmit                = encode_t_poll_retransmit(default_rlc_config->srb.t_poll_retransmit);
-  rlc_Config->choice.am->ul_AM_RLC.pollPDU                         = encode_poll_pdu(default_rlc_config->srb.poll_pdu);
-  rlc_Config->choice.am->ul_AM_RLC.pollByte                        = encode_poll_byte(default_rlc_config->srb.poll_byte);
-  rlc_Config->choice.am->ul_AM_RLC.maxRetxThreshold                = encode_max_retx_threshold(default_rlc_config->srb.max_retx_threshold);
-  rlc_BearerConfig->rlc_Config                                     = rlc_Config;
+//   NR_RLC_Config_t *rlc_Config                                      = calloc(1, sizeof(NR_RLC_Config_t));
+//   rlc_Config->present                                              = NR_RLC_Config_PR_am;
+//   rlc_Config->choice.am                                            = calloc(1, sizeof(*rlc_Config->choice.am));
+//   rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength                  = calloc(1, sizeof(NR_SN_FieldLengthAM_t));
+//   *(rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength)               = encode_sn_field_length_am(default_rlc_config->srb.sn_field_length);
+//   rlc_Config->choice.am->dl_AM_RLC.t_Reassembly                    = encode_t_reassembly(default_rlc_config->srb.t_reassembly);
+//   rlc_Config->choice.am->dl_AM_RLC.t_StatusProhibit                = encode_t_status_prohibit(default_rlc_config->srb.t_status_prohibit);
+//   rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength                  = calloc(1, sizeof(NR_SN_FieldLengthAM_t));
+//   *(rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength)               = encode_sn_field_length_am(default_rlc_config->srb.sn_field_length);
+//   rlc_Config->choice.am->ul_AM_RLC.t_PollRetransmit                = encode_t_poll_retransmit(default_rlc_config->srb.t_poll_retransmit);
+//   rlc_Config->choice.am->ul_AM_RLC.pollPDU                         = encode_poll_pdu(default_rlc_config->srb.poll_pdu);
+//   rlc_Config->choice.am->ul_AM_RLC.pollByte                        = encode_poll_byte(default_rlc_config->srb.poll_byte);
+//   rlc_Config->choice.am->ul_AM_RLC.maxRetxThreshold                = encode_max_retx_threshold(default_rlc_config->srb.max_retx_threshold);
+//   rlc_BearerConfig->rlc_Config                                     = rlc_Config;
 
-  NR_LogicalChannelConfig_t *logicalChannelConfig                  = calloc(1, sizeof(NR_LogicalChannelConfig_t));
-  logicalChannelConfig->ul_SpecificParameters                      = calloc(1, sizeof(*logicalChannelConfig->ul_SpecificParameters));
-  logicalChannelConfig->ul_SpecificParameters->priority            = priority;
-  logicalChannelConfig->ul_SpecificParameters->prioritisedBitRate  = NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_infinity;
-  logicalChannelConfig->ul_SpecificParameters->bucketSizeDuration  = bucketSizeDuration;
+//   NR_LogicalChannelConfig_t *logicalChannelConfig                  = calloc(1, sizeof(NR_LogicalChannelConfig_t));
+//   logicalChannelConfig->ul_SpecificParameters                      = calloc(1, sizeof(*logicalChannelConfig->ul_SpecificParameters));
+//   logicalChannelConfig->ul_SpecificParameters->priority            = priority;
+//   logicalChannelConfig->ul_SpecificParameters->prioritisedBitRate  = NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_infinity;
+//   logicalChannelConfig->ul_SpecificParameters->bucketSizeDuration  = bucketSizeDuration;
 
-  long *logicalChannelGroup                                        = CALLOC(1, sizeof(long));
-  *logicalChannelGroup                                             = 0;
-  logicalChannelConfig->ul_SpecificParameters->logicalChannelGroup = logicalChannelGroup;
-  logicalChannelConfig->ul_SpecificParameters->schedulingRequestID = CALLOC(1, sizeof(*logicalChannelConfig->ul_SpecificParameters->schedulingRequestID));
-  *logicalChannelConfig->ul_SpecificParameters->schedulingRequestID = 0;
-  logicalChannelConfig->ul_SpecificParameters->logicalChannelSR_Mask = 0;
-  logicalChannelConfig->ul_SpecificParameters->logicalChannelSR_DelayTimerApplied = 0;
-  rlc_BearerConfig->mac_LogicalChannelConfig                       = logicalChannelConfig;
+//   long *logicalChannelGroup                                        = CALLOC(1, sizeof(long));
+//   *logicalChannelGroup                                             = 0;
+//   logicalChannelConfig->ul_SpecificParameters->logicalChannelGroup = logicalChannelGroup;
+//   logicalChannelConfig->ul_SpecificParameters->schedulingRequestID = CALLOC(1, sizeof(*logicalChannelConfig->ul_SpecificParameters->schedulingRequestID));
+//   *logicalChannelConfig->ul_SpecificParameters->schedulingRequestID = 0;
+//   logicalChannelConfig->ul_SpecificParameters->logicalChannelSR_Mask = 0;
+//   logicalChannelConfig->ul_SpecificParameters->logicalChannelSR_DelayTimerApplied = 0;
+//   rlc_BearerConfig->mac_LogicalChannelConfig                       = logicalChannelConfig;
 
-  return rlc_BearerConfig;
-}
+//   return rlc_BearerConfig;
+// }
 
-static void nr_drb_config(struct NR_RLC_Config *rlc_Config,
-                          NR_RLC_Config_PR rlc_config_pr,
-                          const nr_rlc_configuration_t *default_rlc_config)
-{
-  switch (rlc_config_pr) {
-    case NR_RLC_Config_PR_um_Bi_Directional:
-      // RLC UM Bi-directional Bearer configuration
-      LOG_I(RLC, "RLC UM Bi-directional Bearer configuration selected \n");
-      rlc_Config->choice.um_Bi_Directional = calloc(1, sizeof(*rlc_Config->choice.um_Bi_Directional));
-      rlc_Config->choice.um_Bi_Directional->ul_UM_RLC.sn_FieldLength =
-          calloc(1, sizeof(*rlc_Config->choice.um_Bi_Directional->ul_UM_RLC.sn_FieldLength));
-      *rlc_Config->choice.um_Bi_Directional->ul_UM_RLC.sn_FieldLength = encode_sn_field_length_um(default_rlc_config->drb_um.sn_field_length);
-      rlc_Config->choice.um_Bi_Directional->dl_UM_RLC.sn_FieldLength =
-          calloc(1, sizeof(*rlc_Config->choice.um_Bi_Directional->dl_UM_RLC.sn_FieldLength));
-      *rlc_Config->choice.um_Bi_Directional->dl_UM_RLC.sn_FieldLength = encode_sn_field_length_um(default_rlc_config->drb_um.sn_field_length);
-      rlc_Config->choice.um_Bi_Directional->dl_UM_RLC.t_Reassembly = encode_t_reassembly(default_rlc_config->drb_um.t_reassembly);
-      break;
-    case NR_RLC_Config_PR_am:
-      // RLC AM Bearer configuration
-      rlc_Config->choice.am = calloc(1, sizeof(*rlc_Config->choice.am));
-      rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength = calloc(1, sizeof(*rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength));
-      *rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength = encode_sn_field_length_am(default_rlc_config->drb_am.sn_field_length);
-      rlc_Config->choice.am->ul_AM_RLC.t_PollRetransmit = encode_t_poll_retransmit(default_rlc_config->drb_am.t_poll_retransmit);
-      rlc_Config->choice.am->ul_AM_RLC.pollPDU = encode_poll_pdu(default_rlc_config->drb_am.poll_pdu);
-      rlc_Config->choice.am->ul_AM_RLC.pollByte = encode_poll_byte(default_rlc_config->drb_am.poll_byte);
-      rlc_Config->choice.am->ul_AM_RLC.maxRetxThreshold = encode_max_retx_threshold(default_rlc_config->drb_am.max_retx_threshold);
-      rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength = calloc(1, sizeof(*rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength));
-      *rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength = encode_sn_field_length_am(default_rlc_config->drb_am.sn_field_length);
-      rlc_Config->choice.am->dl_AM_RLC.t_Reassembly = encode_t_reassembly(default_rlc_config->drb_am.t_reassembly);
-      rlc_Config->choice.am->dl_AM_RLC.t_StatusProhibit = encode_t_status_prohibit(default_rlc_config->drb_am.t_status_prohibit);
-      break;
-    default:
-      AssertFatal(false, "RLC config type %d not handled\n", rlc_config_pr);
-      break;
-  }
-  rlc_Config->present = rlc_config_pr;
-}
+// static void nr_drb_config(struct NR_RLC_Config *rlc_Config,
+//                           NR_RLC_Config_PR rlc_config_pr,
+//                           const nr_rlc_configuration_t *default_rlc_config)
+// {
+//   switch (rlc_config_pr) {
+//     case NR_RLC_Config_PR_um_Bi_Directional:
+//       // RLC UM Bi-directional Bearer configuration
+//       LOG_I(RLC, "RLC UM Bi-directional Bearer configuration selected \n");
+//       rlc_Config->choice.um_Bi_Directional = calloc(1, sizeof(*rlc_Config->choice.um_Bi_Directional));
+//       rlc_Config->choice.um_Bi_Directional->ul_UM_RLC.sn_FieldLength =
+//           calloc(1, sizeof(*rlc_Config->choice.um_Bi_Directional->ul_UM_RLC.sn_FieldLength));
+//       *rlc_Config->choice.um_Bi_Directional->ul_UM_RLC.sn_FieldLength = encode_sn_field_length_um(default_rlc_config->drb_um.sn_field_length);
+//       rlc_Config->choice.um_Bi_Directional->dl_UM_RLC.sn_FieldLength =
+//           calloc(1, sizeof(*rlc_Config->choice.um_Bi_Directional->dl_UM_RLC.sn_FieldLength));
+//       *rlc_Config->choice.um_Bi_Directional->dl_UM_RLC.sn_FieldLength = encode_sn_field_length_um(default_rlc_config->drb_um.sn_field_length);
+//       rlc_Config->choice.um_Bi_Directional->dl_UM_RLC.t_Reassembly = encode_t_reassembly(default_rlc_config->drb_um.t_reassembly);
+//       break;
+//     case NR_RLC_Config_PR_am:
+//       // RLC AM Bearer configuration
+//       rlc_Config->choice.am = calloc(1, sizeof(*rlc_Config->choice.am));
+//       rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength = calloc(1, sizeof(*rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength));
+//       *rlc_Config->choice.am->ul_AM_RLC.sn_FieldLength = encode_sn_field_length_am(default_rlc_config->drb_am.sn_field_length);
+//       rlc_Config->choice.am->ul_AM_RLC.t_PollRetransmit = encode_t_poll_retransmit(default_rlc_config->drb_am.t_poll_retransmit);
+//       rlc_Config->choice.am->ul_AM_RLC.pollPDU = encode_poll_pdu(default_rlc_config->drb_am.poll_pdu);
+//       rlc_Config->choice.am->ul_AM_RLC.pollByte = encode_poll_byte(default_rlc_config->drb_am.poll_byte);
+//       rlc_Config->choice.am->ul_AM_RLC.maxRetxThreshold = encode_max_retx_threshold(default_rlc_config->drb_am.max_retx_threshold);
+//       rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength = calloc(1, sizeof(*rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength));
+//       *rlc_Config->choice.am->dl_AM_RLC.sn_FieldLength = encode_sn_field_length_am(default_rlc_config->drb_am.sn_field_length);
+//       rlc_Config->choice.am->dl_AM_RLC.t_Reassembly = encode_t_reassembly(default_rlc_config->drb_am.t_reassembly);
+//       rlc_Config->choice.am->dl_AM_RLC.t_StatusProhibit = encode_t_status_prohibit(default_rlc_config->drb_am.t_status_prohibit);
+//       break;
+//     default:
+//       AssertFatal(false, "RLC config type %d not handled\n", rlc_config_pr);
+//       break;
+//   }
+//   rlc_Config->present = rlc_config_pr;
+// }
 
-NR_RLC_BearerConfig_t *get_DRB_RLC_BearerConfig(long lcChannelId,
-                                                long drbId,
-                                                NR_RLC_Config_PR rlc_conf,
-                                                long priority,
-                                                const nr_rlc_configuration_t *default_rlc_config)
-{
-  NR_RLC_BearerConfig_t *rlc_BearerConfig                  = calloc(1, sizeof(NR_RLC_BearerConfig_t));
-  rlc_BearerConfig->logicalChannelIdentity                 = lcChannelId;
-  rlc_BearerConfig->servedRadioBearer                      = calloc(1, sizeof(*rlc_BearerConfig->servedRadioBearer));
-  rlc_BearerConfig->servedRadioBearer->present             = NR_RLC_BearerConfig__servedRadioBearer_PR_drb_Identity;
-  rlc_BearerConfig->servedRadioBearer->choice.drb_Identity = drbId;
-  rlc_BearerConfig->reestablishRLC                         = NULL;
+// NR_RLC_BearerConfig_t *get_DRB_RLC_BearerConfig(long lcChannelId,
+//                                                 long drbId,
+//                                                 NR_RLC_Config_PR rlc_conf,
+//                                                 long priority,
+//                                                 const nr_rlc_configuration_t *default_rlc_config)
+// {
+//   NR_RLC_BearerConfig_t *rlc_BearerConfig                  = calloc(1, sizeof(NR_RLC_BearerConfig_t));
+//   rlc_BearerConfig->logicalChannelIdentity                 = lcChannelId;
+//   rlc_BearerConfig->servedRadioBearer                      = calloc(1, sizeof(*rlc_BearerConfig->servedRadioBearer));
+//   rlc_BearerConfig->servedRadioBearer->present             = NR_RLC_BearerConfig__servedRadioBearer_PR_drb_Identity;
+//   rlc_BearerConfig->servedRadioBearer->choice.drb_Identity = drbId;
+//   rlc_BearerConfig->reestablishRLC                         = NULL;
 
-  NR_RLC_Config_t *rlc_Config  = calloc(1, sizeof(NR_RLC_Config_t));
-  nr_drb_config(rlc_Config, rlc_conf, default_rlc_config);
-  rlc_BearerConfig->rlc_Config = rlc_Config;
+//   NR_RLC_Config_t *rlc_Config  = calloc(1, sizeof(NR_RLC_Config_t));
+//   nr_drb_config(rlc_Config, rlc_conf, default_rlc_config);
+//   rlc_BearerConfig->rlc_Config = rlc_Config;
 
-  NR_LogicalChannelConfig_t *logicalChannelConfig                 = calloc(1, sizeof(NR_LogicalChannelConfig_t));
-  logicalChannelConfig->ul_SpecificParameters                     = calloc(1, sizeof(*logicalChannelConfig->ul_SpecificParameters));
-  logicalChannelConfig->ul_SpecificParameters->priority           = priority;
-  logicalChannelConfig->ul_SpecificParameters->prioritisedBitRate = NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps8;
-  logicalChannelConfig->ul_SpecificParameters->bucketSizeDuration = NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms100;
+//   NR_LogicalChannelConfig_t *logicalChannelConfig                 = calloc(1, sizeof(NR_LogicalChannelConfig_t));
+//   logicalChannelConfig->ul_SpecificParameters                     = calloc(1, sizeof(*logicalChannelConfig->ul_SpecificParameters));
+//   logicalChannelConfig->ul_SpecificParameters->priority           = priority;
+//   logicalChannelConfig->ul_SpecificParameters->prioritisedBitRate = NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps8;
+//   logicalChannelConfig->ul_SpecificParameters->bucketSizeDuration = NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms100;
 
-  long *logicalChannelGroup                                          = CALLOC(1, sizeof(long));
-  *logicalChannelGroup                                               = 1;
-  logicalChannelConfig->ul_SpecificParameters->logicalChannelGroup   = logicalChannelGroup;
-  logicalChannelConfig->ul_SpecificParameters->schedulingRequestID   = CALLOC(1, sizeof(*logicalChannelConfig->ul_SpecificParameters->schedulingRequestID));
-  *logicalChannelConfig->ul_SpecificParameters->schedulingRequestID  = 0;
-  logicalChannelConfig->ul_SpecificParameters->logicalChannelSR_Mask = 0;
-  logicalChannelConfig->ul_SpecificParameters->logicalChannelSR_DelayTimerApplied = 0;
-  rlc_BearerConfig->mac_LogicalChannelConfig                         = logicalChannelConfig;
+//   long *logicalChannelGroup                                          = CALLOC(1, sizeof(long));
+//   *logicalChannelGroup                                               = 1;
+//   logicalChannelConfig->ul_SpecificParameters->logicalChannelGroup   = logicalChannelGroup;
+//   logicalChannelConfig->ul_SpecificParameters->schedulingRequestID   = CALLOC(1, sizeof(*logicalChannelConfig->ul_SpecificParameters->schedulingRequestID));
+//   *logicalChannelConfig->ul_SpecificParameters->schedulingRequestID  = 0;
+//   logicalChannelConfig->ul_SpecificParameters->logicalChannelSR_Mask = 0;
+//   logicalChannelConfig->ul_SpecificParameters->logicalChannelSR_DelayTimerApplied = 0;
+//   rlc_BearerConfig->mac_LogicalChannelConfig                         = logicalChannelConfig;
 
-  return rlc_BearerConfig;
-}
+//   return rlc_BearerConfig;
+// }
 
 static bool verify_radio_configuration(int uid, const NR_ServingCellConfigCommon_t *scc, const NR_ServingCellConfig_t *scd)
 {
-  frame_structure_t *fs = &RC.nrmac[0]->frame_structure;
+  frame_structure_t *fs = NULL;// &RC.nrmac[0]->frame_structure;
   int srs_offset = get_ul_slot_offset(fs, uid, false);
   // see configure_periodic_srs
   if (srs_offset >= 2560) {
@@ -3545,44 +3540,44 @@ static bool verify_radio_configuration(int uid, const NR_ServingCellConfigCommon
   return true;
 }
 
-NR_CellGroupConfig_t *get_initial_cellGroupConfig(int uid,
-                                                  const NR_ServingCellConfigCommon_t *scc,
-                                                  const NR_ServingCellConfig_t *servingcellconfigdedicated,
-                                                  const nr_mac_config_t *configuration,
-                                                  const nr_rlc_configuration_t *default_rlc_config)
-{
-  if (!verify_radio_configuration(uid, scc, servingcellconfigdedicated))
-    return NULL;
+// NR_CellGroupConfig_t *get_initial_cellGroupConfig(int uid,
+//                                                   const NR_ServingCellConfigCommon_t *scc,
+//                                                   const NR_ServingCellConfig_t *servingcellconfigdedicated,
+//                                                   const gnb_mac_config_t *configuration,
+//                                                   const nr_rlc_configuration_t *default_rlc_config)
+// {
+//   if (!verify_radio_configuration(uid, scc, servingcellconfigdedicated))
+//     return NULL;
 
-  NR_SpCellConfig_t *spCellConfig = get_initial_SpCellConfig(uid, scc, servingcellconfigdedicated, configuration);
-  NR_CellGroupConfig_t *cellGroupConfig = calloc(1, sizeof(*cellGroupConfig));
-  cellGroupConfig->cellGroupId = 0;
+//   NR_SpCellConfig_t *spCellConfig = get_initial_SpCellConfig(uid, scc, servingcellconfigdedicated, configuration);
+//   NR_CellGroupConfig_t *cellGroupConfig = calloc(1, sizeof(*cellGroupConfig));
+//   cellGroupConfig->cellGroupId = 0;
 
-  /* Rlc Bearer Config */
-  /* TS38.331 9.2.1	Default SRB configurations */
-  cellGroupConfig->rlc_BearerToAddModList = calloc(1, sizeof(*cellGroupConfig->rlc_BearerToAddModList));
-  NR_RLC_BearerConfig_t *rlc_BearerConfig =
-      get_SRB_RLC_BearerConfig(1, 1, NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms1000, default_rlc_config);
-  asn1cSeqAdd(&cellGroupConfig->rlc_BearerToAddModList->list, rlc_BearerConfig);
+//   /* Rlc Bearer Config */
+//   /* TS38.331 9.2.1	Default SRB configurations */
+//   cellGroupConfig->rlc_BearerToAddModList = calloc(1, sizeof(*cellGroupConfig->rlc_BearerToAddModList));
+//   NR_RLC_BearerConfig_t *rlc_BearerConfig =
+//       get_SRB_RLC_BearerConfig(1, 1, NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms1000, default_rlc_config);
+//   asn1cSeqAdd(&cellGroupConfig->rlc_BearerToAddModList->list, rlc_BearerConfig);
 
-  cellGroupConfig->rlc_BearerToReleaseList = NULL;
+//   cellGroupConfig->rlc_BearerToReleaseList = NULL;
 
-  /* mac CellGroup Config */
-  cellGroupConfig->mac_CellGroupConfig = configure_mac_cellgroup(&configuration->timer_config);
+//   /* mac CellGroup Config */
+//   cellGroupConfig->mac_CellGroupConfig = configure_mac_cellgroup(&configuration->timer_config);
 
-  cellGroupConfig->physicalCellGroupConfig = configure_phy_cellgroup();
+//   cellGroupConfig->physicalCellGroupConfig = configure_phy_cellgroup();
 
-  cellGroupConfig->spCellConfig = spCellConfig;
+//   cellGroupConfig->spCellConfig = spCellConfig;
 
-  cellGroupConfig->sCellToAddModList = NULL;
-  cellGroupConfig->sCellToReleaseList = NULL;
-  return cellGroupConfig;
-}
+//   cellGroupConfig->sCellToAddModList = NULL;
+//   cellGroupConfig->sCellToReleaseList = NULL;
+//   return cellGroupConfig;
+// }
 
 void update_cellGroupConfig(NR_CellGroupConfig_t *cellGroupConfig,
                             const int uid,
                             const NR_UE_NR_Capability_t *uecap,
-                            const nr_mac_config_t *configuration,
+                            const gnb_mac_config_t *configuration,
                             const NR_ServingCellConfigCommon_t *scc)
 {
   DevAssert(cellGroupConfig != NULL);
@@ -3749,7 +3744,7 @@ NR_CellGroupConfig_t *get_default_secondaryCellGroup(const NR_ServingCellConfigC
                                                      const NR_UE_NR_Capability_t *uecap,
                                                      int scg_id,
                                                      int servCellIndex,
-                                                     const nr_mac_config_t *configuration,
+                                                     const gnb_mac_config_t *configuration,
                                                      int uid)
 {
   const nr_pdsch_AntennaPorts_t *pdschap = &configuration->pdsch_AntennaPorts;
@@ -4059,9 +4054,9 @@ NR_CellGroupConfig_t *get_default_secondaryCellGroup(const NR_ServingCellConfigC
 
   fill_harq_IEs(secondaryCellGroup->spCellConfig->spCellConfigDedicated, configuration->num_dlharq, configuration->num_ulharq);
 
-  if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
-    xer_fprint(stdout, &asn_DEF_NR_SpCellConfig, (void *)secondaryCellGroup->spCellConfig);
-  }
+  // if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
+  //   xer_fprint(stdout, &asn_DEF_NR_SpCellConfig, (void *)secondaryCellGroup->spCellConfig);
+  // }
   return secondaryCellGroup;
 }
 

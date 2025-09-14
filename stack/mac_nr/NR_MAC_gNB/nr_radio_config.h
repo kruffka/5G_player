@@ -33,14 +33,10 @@
 #include "NR_UL-CCCH-Message.h"
 #include "f1ap_messages_types.h"
 #include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
-#include "nr_rlc/nr_rlc_configuration.h"
+#include "stack/mac_nr/mac_config.h"
+// #include "nr_rlc/nr_rlc_configuration.h"
 struct NR_MeasurementTimingConfiguration;
 struct NR_PDSCH_TimeDomainResourceAllocationList;
-
-// forward declaration of MAC configuration parameters, definition is included in C file
-struct nr_mac_config_t;
-typedef struct nr_mac_config_t nr_mac_config_t;
-
 struct nr_mac_timers;
 typedef struct nr_mac_timers nr_mac_timers_t;
 
@@ -79,7 +75,7 @@ NR_BCCH_DL_SCH_Message_t *get_SIB1_NR(const NR_ServingCellConfigCommon_t *scc,
                                       const plmn_id_t *plmn,
                                       uint64_t cellID,
                                       int tac,
-                                      const nr_mac_config_t *mac_config);
+                                      const gnb_mac_config_t *mac_config);
 void update_SIB1_NR_SI(NR_BCCH_DL_SCH_Message_t *sib1, int num_sibs, int sibs[num_sibs]);
 int encode_sysinfo_ie(NR_SystemInformation_IEs_t *sysInfo, uint8_t *buf, int len);
 void free_SIB1_NR(NR_BCCH_DL_SCH_Message_t *sib1);
@@ -87,15 +83,15 @@ int encode_SIB_NR(NR_BCCH_DL_SCH_Message_t *sib, uint8_t *buffer, int max_buffer
 void add_sib_to_systeminformation(NR_SystemInformation_IEs_t *si, struct NR_SystemInformation_IEs__sib_TypeAndInfo__Member *type);
 NR_SIB19_r17_t *get_SIB19_NR(const NR_ServingCellConfigCommon_t *scc);
 
-NR_CellGroupConfig_t *get_initial_cellGroupConfig(int uid,
-                                                  const NR_ServingCellConfigCommon_t *scc,
-                                                  const NR_ServingCellConfig_t *servingcellconfigdedicated,
-                                                  const nr_mac_config_t *configuration,
-                                                  const nr_rlc_configuration_t *default_rlc_config);
+// NR_CellGroupConfig_t *get_initial_cellGroupConfig(int uid,
+//                                                   const NR_ServingCellConfigCommon_t *scc,
+//                                                   const NR_ServingCellConfig_t *servingcellconfigdedicated,
+//                                                   const gnb_mac_config_t *configuration,
+//                                                   const nr_rlc_configuration_t *default_rlc_config);
 void update_cellGroupConfig(NR_CellGroupConfig_t *cellGroupConfig,
                             const int uid,
                             const NR_UE_NR_Capability_t *uecap,
-                            const nr_mac_config_t *configuration,
+                            const gnb_mac_config_t *configuration,
                             const NR_ServingCellConfigCommon_t *scc);
 void free_cellGroupConfig(NR_CellGroupConfig_t *cellGroupConfig);
 int encode_cellGroupConfig(NR_CellGroupConfig_t *cellGroupConfig, uint8_t *buffer, int max_buffer_size);
@@ -109,20 +105,20 @@ NR_CellGroupConfig_t *get_default_secondaryCellGroup(const NR_ServingCellConfigC
                                                      const NR_UE_NR_Capability_t *uecap,
                                                      int scg_id,
                                                      int servCellIndex,
-                                                     const nr_mac_config_t *configuration,
+                                                     const gnb_mac_config_t *configuration,
                                                      int uid);
 
 NR_ReconfigurationWithSync_t *get_reconfiguration_with_sync(rnti_t rnti, uid_t uid, const NR_ServingCellConfigCommon_t *scc);
 
-NR_RLC_BearerConfig_t *get_SRB_RLC_BearerConfig(long channelId,
-                                                long priority,
-                                                long bucketSizeDuration,
-                                                const nr_rlc_configuration_t *default_rlc_config);
-NR_RLC_BearerConfig_t *get_DRB_RLC_BearerConfig(long lcChannelId,
-                                                long drbId,
-                                                NR_RLC_Config_PR rlc_conf,
-                                                long priority,
-                                                const nr_rlc_configuration_t *default_rlc_config);
+// NR_RLC_BearerConfig_t *get_SRB_RLC_BearerConfig(long channelId,
+//                                                 long priority,
+//                                                 long bucketSizeDuration,
+//                                                 const nr_rlc_configuration_t *default_rlc_config);
+// NR_RLC_BearerConfig_t *get_DRB_RLC_BearerConfig(long lcChannelId,
+//                                                 long drbId,
+//                                                 NR_RLC_Config_PR rlc_conf,
+//                                                 long priority,
+//                                                 const nr_rlc_configuration_t *default_rlc_config);
 
 NR_MeasurementTimingConfiguration_t *get_nr_mtc(uint8_t *buf, uint32_t len);
 measgap_config_t create_measgap_config(const NR_MeasurementTimingConfiguration_t *mtc, int scs, int min_rxtxtime);

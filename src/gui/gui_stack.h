@@ -14,7 +14,7 @@ extern "C" {
 
 void show_rlc_config_editor(rlc_config_t *rlc);
 
-void show_mac_config_editor(mac_config_t* mac);
+void show_mac_gnb_config_editor(gnb_mac_config_t* mac);
 
 #ifdef __cplusplus
 }

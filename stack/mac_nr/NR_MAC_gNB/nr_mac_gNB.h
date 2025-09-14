@@ -43,9 +43,9 @@
 #include <string.h>
 #include <pthread.h>
 #include "seq_arr.h"
-#include "nr_common.h"
+#include "stack/mac_nr/NR_MAC_COMMON/nr_common.h"
 #include "byte_array.h"
-#include "nr_rlc/nr_rlc_configuration.h"
+#include "stack/mac_nr/mac_config.h"
 
 #define NR_SCHED_LOCK(lock)                                        \
   do {                                                             \
@@ -65,17 +65,10 @@
     AssertFatal(rc == EBUSY, "this function should be called with the scheduler mutex locked, pthread_mutex_trylock() returned %d\n", rc);\
   } while (0)
 
-/* Commmon */
-#include "radio/COMMON/common_lib.h"
-#include "platform_constants.h"
-#include "common/ran_context.h"
-#include "collection/linear_alloc.h"
-
 /* RRC */
 #include "NR_BCCH-BCH-Message.h"
 #include "NR_CellGroupConfig.h"
 #include "NR_BCCH-DL-SCH-Message.h"
-#include "nr_radio_config.h"
 
 /* PHY */
 #include "time_meas.h"
@@ -83,12 +76,11 @@
 /* Interface */
 #include "nfapi_nr_interface_scf.h"
 #include "nfapi_nr_interface.h"
-#include "NR_PHY_INTERFACE/NR_IF_Module.h"
-#include "mac_rrc_ul.h"
+#include "stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.h"
 
 /* MAC */
-#include "nr_mac_common.h"
-#include "NR_MAC_gNB/mac_config.h"
+#include "stack/mac_nr/NR_MAC_COMMON/nr_mac_common.h"
+#include "stack/mac_nr/NR_MAC_gNB/mac_config.h"
 #include "NR_TAG.h"
 
 /* Defs */
@@ -129,56 +121,6 @@ typedef struct {
   int idx;
   bool new_beam;
 } NR_beam_alloc_t;
-
-typedef struct nr_pdsch_AntennaPorts_t {
-  int N1;
-  int N2;
-  int XP;
-} nr_pdsch_AntennaPorts_t;
-
-typedef struct nr_mac_timers {
-  int sr_ProhibitTimer;
-  int sr_TransMax;
-  int sr_ProhibitTimer_v1700;
-  int t300;
-  int t301;
-  int t310;
-  int n310;
-  int t311;
-  int n311;
-  int t319;
-} nr_mac_timers_t;
-
-typedef struct nr_redcap_config {
-  int8_t cellBarredRedCap1Rx_r17;
-  int8_t cellBarredRedCap2Rx_r17;
-  uint8_t intraFreqReselectionRedCap_r17;
-} nr_redcap_config_t;
-
-typedef struct nr_mac_config_t {
-  int sib1_tda;
-  nr_pdsch_AntennaPorts_t pdsch_AntennaPorts;
-  int pusch_AntennaPorts;
-  int minRXTXTIME;
-  int do_CSIRS;
-  int do_SRS;
-  bool force_256qam_off;
-  bool force_UL256qam_off;
-  bool use_deltaMCS;
-  int maxMIMO_layers;
-  bool disable_harq;
-  //int pusch_TargetSNRx10;
-  //int pucch_TargetSNRx10;
-  nr_mac_timers_t timer_config;
-  int num_dlharq;
-  int num_ulharq;
-  /// beamforming weight matrix size
-  int nb_bfw[2];
-  int32_t *bw_list;
-  int num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS];
-  nr_redcap_config_t *redcap;
-  bool do_SINR;
-} nr_mac_config_t;
 
 typedef struct NR_preamble_ue {
   uint8_t num_preambles;
@@ -268,6 +210,7 @@ typedef struct {
   /// Outgoing MIB PDU for PHY
   uint8_t MIB_pdu[3];
   /// Outgoing BCCH pdu for PHY
+  #define NR_MAX_SIB_LENGTH 2976 // 3GPP TS 38.331 section 5.2.1
   uint8_t sib1_bcch_pdu[NR_MAX_SIB_LENGTH / 8];
   int sib1_bcch_length;
   /// used for otherSIB data
@@ -575,7 +518,7 @@ typedef struct nr_lc_config {
   /// priority as specified in 38.321
   int priority;
   /// associated NSSAI for DRB
-  nssai_t nssai;
+  // nssai_t nssai;
   /// QoS config for DRB
   NR_QoS_config_t qos_config[NR_MAX_NUM_QFI];
 } nr_lc_config_t;
@@ -631,7 +574,7 @@ typedef struct {
   uint32_t num_total_bytes;
   uint16_t dl_pdus_total;
   /// per-LC status data
-  mac_rlc_status_resp_t rlc_status[NR_MAX_NUM_LCID];
+  // mac_rlc_status_resp_t rlc_status[NR_MAX_NUM_LCID];
 
   /// Estimation of HARQ from BLER
   NR_bler_stats_t dl_bler_stats;
@@ -721,16 +664,16 @@ typedef struct NR_bler_options {
 } NR_bler_options_t;
 
 typedef struct nr_mac_rrc_ul_if_s {
-  f1_reset_du_initiated_func_t f1_reset;
-  f1_reset_acknowledge_cu_initiated_func_t f1_reset_acknowledge;
-  f1_setup_request_func_t f1_setup_request;
-  gnb_du_configuration_update_t gnb_du_configuration_update;
-  ue_context_setup_response_func_t ue_context_setup_response;
-  ue_context_modification_response_func_t ue_context_modification_response;
-  ue_context_modification_required_func_t ue_context_modification_required;
-  ue_context_release_request_func_t ue_context_release_request;
-  ue_context_release_complete_func_t ue_context_release_complete;
-  initial_ul_rrc_message_transfer_func_t initial_ul_rrc_message_transfer;
+  // f1_reset_du_initiated_func_t f1_reset;
+  // f1_reset_acknowledge_cu_initiated_func_t f1_reset_acknowledge;
+  // f1_setup_request_func_t f1_setup_request;
+  // gnb_du_configuration_update_t gnb_du_configuration_update;
+  // ue_context_setup_response_func_t ue_context_setup_response;
+  // ue_context_modification_response_func_t ue_context_modification_response;
+  // ue_context_modification_required_func_t ue_context_modification_required;
+  // ue_context_release_request_func_t ue_context_release_request;
+  // ue_context_release_complete_func_t ue_context_release_complete;
+  // initial_ul_rrc_message_transfer_func_t initial_ul_rrc_message_transfer;
 } nr_mac_rrc_ul_if_t;
 
 typedef struct measgap_config {
@@ -784,7 +727,7 @@ typedef struct {
   NR_UE_info_t *access_ue_list[NR_NB_RA_PROC_MAX + 1];
   // bitmap of CSI-RS already scheduled in current slot
   int sched_csirs;
-  uid_allocator_t uid_allocator;
+  // uid_allocator_t uid_allocator;
 } NR_UEs_t;
 
 typedef struct {
@@ -801,8 +744,8 @@ typedef void (*nr_pp_impl_dl)(module_id_t mod_id, frame_t frame, slot_t slot);
 typedef bool (*nr_pp_impl_ul)(module_id_t mod_id, frame_t frame, slot_t slot);
 
 typedef struct f1_config_t {
-  f1ap_setup_req_t *setup_req;
-  f1ap_setup_resp_t *setup_resp;
+  // f1ap_setup_req_t *setup_req;
+  // f1ap_setup_resp_t *setup_resp;
   uint32_t gnb_id; // associated gNB's ID, not used in DU itself
 } f1_config_t;
 
@@ -819,11 +762,11 @@ typedef struct {
 /*! \brief top level eNB MAC structure */
 typedef struct gNB_MAC_INST_s {
   /// Ethernet parameters for northbound midhaul interface
-  eth_params_t                    eth_params_n;
+  // eth_params_t                    eth_params_n;
   /// address for F1U to bind, ports in eth_params_n
   char *f1u_addr;
   /// Ethernet parameters for fronthaul interface
-  eth_params_t                    eth_params_s;
+  // eth_params_t                    eth_params_s;
   /// Nvipc parameters for FAPI interface with Aerial
   nvipc_params_t nvipc_params_s;
   /// Module
@@ -850,10 +793,10 @@ typedef struct gNB_MAC_INST_s {
   /// Subcarrier Offset
   int                             ssb_SubcarrierOffset;
   int                             ssb_OffsetPointA;
-
+#define NFAPI_CC_MAX MAX_NUM_CCs
   /// Common cell resources
   NR_COMMON_channels_t common_channels[NFAPI_CC_MAX];
-  /// current PDU index (BCH,DLSCH)
+  // / current PDU index (BCH,DLSCH)
   uint16_t pdu_index[NFAPI_CC_MAX];
   /// UL PRBs blacklist
   uint16_t ulprbbl[MAX_BWP_SIZE];
@@ -861,7 +804,7 @@ typedef struct gNB_MAC_INST_s {
   nfapi_nr_config_request_scf_t     config[NFAPI_CC_MAX];
   /// a PDCCH PDU groups DCIs per BWP and CORESET. The following structure
   /// keeps pointers to PDCCH PDUs within DL_req so that we can easily track
-  /// PDCCH PDUs per CC/BWP/CORESET
+  // / PDCCH PDUs per CC/BWP/CORESET
   nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu_idx[NFAPI_CC_MAX][MAX_NUM_CORESET];
   /// NFAPI UL TTI Request Structure for future TTIs, dynamically allocated
   /// because length depends on number of slots
@@ -901,8 +844,8 @@ typedef struct gNB_MAC_INST_s {
   /// UL preprocessor for differentiated scheduling
   nr_pp_impl_ul pre_processor_ul;
 
-  nr_mac_config_t radio_config;
-  nr_rlc_configuration_t rlc_config;
+  gnb_mac_config_t radio_config;
+  // nr_rlc_configuration_t rlc_config;
 
   NR_UE_sched_ctrl_t *sched_ctrlCommon;
   NR_sched_pdcch_t *sched_pdcch_otherSI;

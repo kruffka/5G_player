@@ -22,11 +22,11 @@ int main(int argc, char *argv[]) {
     }
     
 
-    // for (int i = 0; i < 10000; i++) {
-    //     nr_model_tick(model);
-    // }
-    // print_nr_rlc_entity_stats("UE SRB1", &model->UEs[0]->stack.rlc->srb[1]->stats);
-    // print_nr_rlc_entity_stats("gNB SRB1", &model->gNBs[0]->stack.rlc->srb[1]->stats);
+    for (int i = 0; i < 1; i++) { // 10000
+        nr_model_tick(model);
+    }
+    // print_nr_mac_entity_stats("UE SRB1", &model->UEs[0]->stack.mac->srb[1]->stats);
+    // print_nr_mac_entity_stats("gNB SRB1", &model->gNBs[0]->stack.mac->srb[1]->stats);
 
     nr_model_deinit(model);
     LOG_I(TEST_MAC, "bye\n");

@@ -34,15 +34,12 @@
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
 #include "utils/log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
-#include "UTIL/OPT/opt.h"
 #include "nr_common.h"
+#include "nr_mac_api.h"
 
 #define ENABLE_MAC_PAYLOAD_DEBUG
 
-#include "common/ran_context.h"
-
-#include "executables/softmodem-common.h"
+#include "ran_context.h"
 
 static void schedule_ssb(frame_t frame,
                          slot_t slot,
@@ -114,10 +111,9 @@ static int encode_mib(NR_BCCH_BCH_Message_t *mib, frame_t frame, uint8_t *buffer
   return encode_size;
 }
 
-void schedule_nr_mib(module_id_t module_idP, frame_t frameP, slot_t slotP, nfapi_nr_dl_tti_request_t *DL_req)
+void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_dl_tti_request_t *DL_req)
 {
-  gNB_MAC_INST *gNB = RC.nrmac[module_idP];
-  /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
+  /* already mutex protected: held in gNB_dlsch_scheduler() */
   nfapi_nr_dl_tti_request_body_t *dl_req;
 
   for (int CC_id = 0; CC_id < MAX_NUM_CCs; CC_id++) {
@@ -128,16 +124,12 @@ void schedule_nr_mib(module_id_t module_idP, frame_t frameP, slot_t slotP, nfapi
     dl_req = &DL_req->dl_tti_request_body;
 
     // get MIB every 8 frames
-    if(((slotP == 0) && (frameP & 7) == 0) ||
-       gNB->first_MIB) {
+    if(((slotP == 0) && (frameP & 7) == 0)) {
       int mib_sdu_length = encode_mib(cc->mib, frameP, cc->MIB_pdu, sizeof(cc->MIB_pdu));
-
-      // flag to avoid sending an empty MIB in the first frames of execution since gNB doesn't get at the beginning in frame 0 slot 0
-      gNB->first_MIB = false;
 
       LOG_D(MAC,
             "[gNB %d] Frame %d : MIB->BCH  CC_id %d, Received %d bytes\n",
-            module_idP,
+            gNB->id,
             frameP,
             CC_id,
             mib_sdu_length);
@@ -183,7 +175,6 @@ void schedule_nr_mib(module_id_t module_idP, frame_t frameP, slot_t slotP, nfapi
                 const int prb_offset = offset_pointa >> scs;
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
-                if (IS_SA_MODE(get_softmodem_params())) {
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
                                                         mib,
@@ -197,7 +188,7 @@ void schedule_nr_mib(module_id_t module_idP, frame_t frameP, slot_t slotP, nfapi
                                                         ssb_frame_periodicity,
                                                         prb_offset);
                   gNB->type0_PDCCH_CSS_config[i_ssb].active = true;
-                }
+                
               }
             }
           }
@@ -215,7 +206,6 @@ void schedule_nr_mib(module_id_t module_idP, frame_t frameP, slot_t slotP, nfapi
                 const int prb_offset = offset_pointa >> scs;
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
-                if (IS_SA_MODE(get_softmodem_params())) {
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
                                                         mib,
@@ -229,7 +219,7 @@ void schedule_nr_mib(module_id_t module_idP, frame_t frameP, slot_t slotP, nfapi
                                                         ssb_frame_periodicity,
                                                         prb_offset);
                   gNB->type0_PDCCH_CSS_config[i_ssb].active = true;
-                }
+                
               }
             }
           }
@@ -247,7 +237,6 @@ void schedule_nr_mib(module_id_t module_idP, frame_t frameP, slot_t slotP, nfapi
                 const int prb_offset = offset_pointa >> (scs-2); // reference 60kHz
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset >> (scs - 2), ssb_start_symbol, CC_id, beam.idx);
-                if (IS_SA_MODE(get_softmodem_params())) {
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
                                                         mib,
@@ -261,7 +250,7 @@ void schedule_nr_mib(module_id_t module_idP, frame_t frameP, slot_t slotP, nfapi
                                                         ssb_frame_periodicity,
                                                         prb_offset);
                   gNB->type0_PDCCH_CSS_config[i_ssb].active = true;
-                }
+                
               }
             }
           }
@@ -509,7 +498,7 @@ static void nr_fill_nfapi_dl_SIB_pdu(gNB_MAC_INST *gNB_mac,
         pdcch_pdu_rel15->numDlDci);
 }
 
-void schedule_nr_sib1(module_id_t module_idP,
+void schedule_nr_sib1(gNB_MAC_INST *gNB_mac,
                       frame_t frameP,
                       slot_t slotP,
                       nfapi_nr_dl_tti_request_t *DL_req,
@@ -520,7 +509,6 @@ void schedule_nr_sib1(module_id_t module_idP,
   const int CC_id = 0;
   uint8_t candidate_idx = 0;
 
-  gNB_MAC_INST *gNB_mac = RC.nrmac[module_idP];
   NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[CC_id].ServingCellConfigCommon;
 
   int time_domain_allocation = gNB_mac->radio_config.sib1_tda;
@@ -621,14 +609,14 @@ void schedule_nr_sib1(module_id_t module_idP,
 
       type0_PDCCH_CSS_config->active = false;
 
-      T(T_GNB_MAC_DL_PDU_WITH_DATA,
-        T_INT(module_idP),
-        T_INT(CC_id),
-        T_INT(0xffff),
-        T_INT(frameP),
-        T_INT(slotP),
-        T_INT(0 /* harq_pid */),
-        T_BUFFER(cc->sib1_bcch_pdu, cc->sib1_bcch_length));
+      // T(T_GNB_MAC_DL_PDU_WITH_DATA,
+      //   T_INT(module_idP),
+      //   T_INT(CC_id),
+      //   T_INT(0xffff),
+      //   T_INT(frameP),
+      //   T_INT(slotP),
+      //   T_INT(0 /* harq_pid */),
+      //   T_BUFFER(cc->sib1_bcch_pdu, cc->sib1_bcch_length));
     }
   }
 }
@@ -648,7 +636,7 @@ struct NR_SchedulingInfo2_r17 *find_sib19_sched_info(const struct NR_SI_Scheduli
   return NULL;
 }
 
-static void other_sib_sched_control(module_id_t module_idP,
+static void other_sib_sched_control(gNB_MAC_INST *gNB_mac,
                                     frame_t frame,
                                     slot_t slot,
                                     int beam_index,
@@ -657,7 +645,6 @@ static void other_sib_sched_control(module_id_t module_idP,
                                     nfapi_nr_tx_data_request_t *TX_req,
                                     int payload_idx)
 {
-  gNB_MAC_INST *gNB_mac = RC.nrmac[module_idP];
   AssertFatal(is_dl_slot(slot, &gNB_mac->frame_structure),
               "Trying to schedule otherSIB in slot %d which is not DL. Wrong Configuration\n",
               slot);
@@ -755,14 +742,14 @@ static void other_sib_sched_control(module_id_t module_idP,
   TX_req->SFN = frame;
   TX_req->Slot = slot;
 
-  T(T_GNB_MAC_DL_PDU_WITH_DATA,
-    T_INT(module_idP),
-    T_INT(0),
-    T_INT(SI_RNTI),
-    T_INT(frame),
-    T_INT(slot),
-    T_INT(0), // harq_pid
-    T_BUFFER(sib_bcch_pdu, num_total_bytes));
+  // T(T_GNB_MAC_DL_PDU_WITH_DATA,
+  //   T_INT(module_idP),
+  //   T_INT(0),
+  //   T_INT(SI_RNTI),
+  //   T_INT(frame),
+  //   T_INT(slot),
+  //   T_INT(0), // harq_pid
+  //   T_BUFFER(sib_bcch_pdu, num_total_bytes));
 }
 
 // This function verifies if we need to schedule otherSIB in frame and slot
@@ -783,13 +770,12 @@ static bool test_other_sib_sched_occasion(int window_pos,
   return res;
 }
 
-void schedule_nr_other_sib(module_id_t module_idP,
+void schedule_nr_other_sib(gNB_MAC_INST *gNB_mac,
                            frame_t frame,
                            slot_t slot,
                            nfapi_nr_dl_tti_request_t *DL_req,
                            nfapi_nr_tx_data_request_t *TX_req)
 {
-  gNB_MAC_INST *gNB_mac = RC.nrmac[module_idP];
   NR_COMMON_channels_t *cc = &gNB_mac->common_channels[0];
   NR_SIB1_t *sib1 = cc->sib1->message.choice.c1->choice.systemInformationBlockType1;
   NR_SI_SchedulingInfo_t *schedInfo = sib1->si_SchedulingInfo;
@@ -858,7 +844,7 @@ void schedule_nr_other_sib(module_id_t module_idP,
                                         rel_slot[ssb]))
         continue;
 
-      other_sib_sched_control(module_idP, frame, slot, ssb, ss, DL_req, TX_req, 0);
+      other_sib_sched_control(gNB_mac, frame, slot, ssb, ss, DL_req, TX_req, 0);
     }
     if (!schedInfo17)
       continue;
@@ -874,7 +860,7 @@ void schedule_nr_other_sib(module_id_t module_idP,
                                         rel_slot[ssb]))
         continue;
 
-      other_sib_sched_control(module_idP, frame, slot, ssb, ss, DL_req, TX_req, 1);
+      other_sib_sched_control(gNB_mac, frame, slot, ssb, ss, DL_req, TX_req, 1);
     }
   }
 }

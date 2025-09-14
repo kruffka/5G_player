@@ -570,7 +570,7 @@ static NR_UE_info_t *create_new_UE(gNB_MAC_INST *mac, uint32_t cu_id, const NR_C
   NR_COMMON_channels_t *cc = &mac->common_channels[CC_id];
   const NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
   const NR_ServingCellConfig_t *sccd = cc->pre_ServingCellConfig;
-  const nr_mac_config_t *configuration = &mac->radio_config;
+  const gnb_mac_config_t *configuration = &mac->radio_config;
   if (is_SA) {
     cellGroupConfig = get_initial_cellGroupConfig(UE->uid, scc, sccd, &mac->radio_config, &mac->rlc_config);
     cellGroupConfig->spCellConfig->reconfigurationWithSync = get_reconfiguration_with_sync(UE->rnti, UE->uid, scc);
@@ -592,7 +592,7 @@ static NR_UE_info_t *create_new_UE(gNB_MAC_INST *mac, uint32_t cu_id, const NR_C
   if (get_softmodem_params()->phy_test) {
     // phytest mode: we don't set up RA, etc
     free_and_zero(UE->ra); // test-mode: UE will not do RA
-    bool res = add_connected_nr_ue(mac, UE);
+    bool res = false; //add_connected_nr_ue(mac, UE);
     DevAssert(res);
   } else {
     if (!add_new_UE_RA(mac, UE)) {
@@ -976,7 +976,7 @@ void dl_rrc_message_transfer(const f1ap_dl_rrc_message_t *dl_rrc)
     UE->CellGroup->spCellConfig = NULL;
     mac_remove_nr_ue(mac, *dl_rrc->old_gNB_DU_ue_id);
     pthread_mutex_unlock(&mac->sched_lock);
-    nr_rlc_remove_ue(dl_rrc->gNB_DU_ue_id);
+    // nr_rlc_remove_ue(dl_rrc->gNB_DU_ue_id);
     nr_rlc_update_id(*dl_rrc->old_gNB_DU_ue_id, dl_rrc->gNB_DU_ue_id);
     /* 38.331 clause 5.3.7.4: apply the specified configuration defined in 9.2.1 for SRB1 */
     nr_rlc_reconfigure_entity(dl_rrc->gNB_DU_ue_id, 1, NULL);

@@ -206,14 +206,13 @@ void gNB_dlsch_ulsch_scheduler(module_id_t module_idP, frame_t frame, slot_t slo
 
   if (wait_prach_completed || get_softmodem_params()->phy_test) {
     // This schedules MIB
-    schedule_nr_mib(module_idP, frame, slot, &sched_info->DL_req);
+    schedule_nr_mib(gNB, frame, slot, &sched_info->DL_req);
 
     // This schedules SIB1
     // SIB19 will be scheduled if ntn_Config_r17 is initialized
-    if (IS_SA_MODE(get_softmodem_params())) {
       schedule_nr_sib1(module_idP, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
       schedule_nr_other_sib(module_idP, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
-    }
+    
   }
 
   // This schedule PRACH if we are not in phy_test mode
@@ -269,3 +268,4 @@ void gNB_dlsch_ulsch_scheduler(module_id_t module_idP, frame_t frame, slot_t slo
   NR_SCHED_UNLOCK(&gNB->sched_lock);
   VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_gNB_DLSCH_ULSCH_SCHEDULER,VCD_FUNCTION_OUT);
 }
+

@@ -41,9 +41,9 @@
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdlib.h>
-#include "NR_PHY_INTERFACE/NR_IF_Module.h"
+#include "stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.h"
 #include "log.h"
-#include "common/utils/assertions.h"
+#include "assertions.h"
 
 #define N_RESP 3
 static NR_Sched_Rsp_t resp[N_RESP];

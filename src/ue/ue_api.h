@@ -13,7 +13,7 @@ typedef struct nr_ue_config_s {
     uint32_t ue_id;
     int32_t cell_id;
     rlc_config_t *rlc;
-    mac_config_t *mac;
+    gnb_mac_config_t *mac;
     void *phy;
 } nr_ue_config_t;
 

@@ -38,20 +38,17 @@
 #include "BIT_STRING.h"
 #include "nr_mac_common.h"
 #include "NR_MAC_gNB/mac_proto.h"
-#include "GNB_APP/gnb_config.h"
+// #include "GNB_APP/gnb_config.h"
 #include "NR_MIB.h"
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_BCCH-BCH-Message.h"
 #include "NR_ServingCellConfigCommon.h"
 #include "NR_MIB.h"
 #include "SCHED_NR/phy_frame_config_nr.h"
-#include "T.h"
 #include "asn_internal.h"
 #include "assertions.h"
-#include "common/ran_context.h"
-#include "common/utils/T/T.h"
+#include "ran_context.h"
 #include "nr_common.h"
-#include "executables/softmodem-common.h"
 #include "f1ap_messages_types.h"
 #include "nfapi/oai_integration/vendor_ext.h"
 #include "nfapi_interface.h"
@@ -394,7 +391,7 @@ int get_ul_slot_offset(const frame_structure_t *fs, int idx, bool count_mixed)
 }
 
 static void config_common(gNB_MAC_INST *nrmac,
-                          const nr_mac_config_t *config,
+                          const gnb_mac_config_t *config,
                           NR_ServingCellConfigCommon_t *scc)
 {
   nfapi_nr_config_request_scf_t *cfg = &nrmac->config[0];
@@ -557,15 +554,11 @@ static void config_common(gNB_MAC_INST *nrmac,
         NRRIV2PRBOFFSET(scc->uplinkConfigCommon->initialUplinkBWP->genericParameters.locationAndBandwidth, MAX_BWP_SIZE)
         + rach_ConfigCommon->rach_ConfigGeneric.msg1_FrequencyStart
         + (get_N_RA_RB(cfg->prach_config.prach_sub_c_spacing.value, scs) * i);
-    if (IS_SA_MODE(get_softmodem_params())) {
       prach_fd_occasion->k1.value =
           NRRIV2PRBOFFSET(scc->uplinkConfigCommon->initialUplinkBWP->genericParameters.locationAndBandwidth, MAX_BWP_SIZE)
           + rach_ConfigCommon->rach_ConfigGeneric.msg1_FrequencyStart
           + (get_N_RA_RB(cfg->prach_config.prach_sub_c_spacing.value, scs) * i);
-    } else {
-      prach_fd_occasion->k1.value = rach_ConfigCommon->rach_ConfigGeneric.msg1_FrequencyStart
-                                    + (get_N_RA_RB(cfg->prach_config.prach_sub_c_spacing.value, scs) * i);
-    }
+ 
     prach_fd_occasion->k1.tl.tag = NFAPI_NR_CONFIG_K1_TAG;
     cfg->num_tlv++;
     prach_fd_occasion->prach_zero_corr_conf.value = rach_ConfigCommon->rach_ConfigGeneric.zeroCorrelationZoneConfig;
@@ -706,8 +699,8 @@ static void config_common(gNB_MAC_INST *nrmac,
                          cfg->tdd_table.tdd_period.value,
                          cfg->cell_config.frame_duplex_type.value,
                          fs);
-  if (cfg->cell_config.frame_duplex_type.value == TDD)
-    set_tdd_config_nr(cfg, fs);
+  // if (cfg->cell_config.frame_duplex_type.value == TDD)
+    // set_tdd_config_nr(cfg, fs);
 
   // precoding matrix configuration (to be improved)
   cfg->pmi_list = init_DL_MIMO_codebook(nrmac, pdsch_AntennaPorts);
@@ -801,7 +794,7 @@ static void config_sched_ctrlCommon(gNB_MAC_INST *nr_mac)
   nr_mac->cset0_bwp_size = type0_PDCCH_CSS_config.num_rbs;
 }
 
-void nr_mac_config_scc(gNB_MAC_INST *nrmac, NR_ServingCellConfigCommon_t *scc, const nr_mac_config_t *config)
+void nr_mac_config_scc(gNB_MAC_INST *nrmac, NR_ServingCellConfigCommon_t *scc, const gnb_mac_config_t *config)
 {
   DevAssert(nrmac != NULL);
   DevAssert(scc != NULL);
@@ -843,10 +836,9 @@ void nr_mac_config_scc(gNB_MAC_INST *nrmac, NR_ServingCellConfigCommon_t *scc, c
     nrmac->if_inst->NR_PHY_config_req(&phycfg);
   }
 
-  find_SSB_and_RO_available(nrmac);
+  // find_SSB_and_RO_available(nrmac);
 
-  if (IS_SA_MODE(get_softmodem_params()))
-    config_sched_ctrlCommon(nrmac);
+  config_sched_ctrlCommon(nrmac);
 }
 
 bool nr_mac_configure_other_sib(gNB_MAC_INST *nrmac, int num_cu_sib, const f1ap_sib_msg_t cu_sib[num_cu_sib])
@@ -923,7 +915,7 @@ bool nr_mac_configure_other_sib(gNB_MAC_INST *nrmac, int num_cu_sib, const f1ap_
 
 bool nr_update_sib19(const gnb_sat_position_update_t *sat_position)
 {
-  gNB_MAC_INST *nrmac = RC.nrmac[0];
+  gNB_MAC_INST *nrmac = NULL; abort();// RC.nrmac[0];
   NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
 
@@ -1028,14 +1020,13 @@ void prepare_du_configuration_update(gNB_MAC_INST *mac,
     update.num_cells_to_modify = 1,
     update.cell_to_modify[0].old_nr_cellid = info->nr_cellid;
     update.cell_to_modify[0].info = *info;
-    update.cell_to_modify[0].sys_info = get_sys_info(mib, sib1, NULL);
+    // update.cell_to_modify[0].sys_info = get_sys_info(mib, sib1, NULL);
   }
-  mac->mac_rrc.gnb_du_configuration_update(&update);
+  // mac->mac_rrc.gnb_du_configuration_update(&update);
 }
 
 void nr_mac_configure_sib1(gNB_MAC_INST *nrmac, const plmn_id_t *plmn, uint64_t cellID, int tac)
 {
-  AssertFatal(IS_SA_MODE(get_softmodem_params()), "error: SIB1 only applicable for SA\n");
 
   NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
@@ -1045,33 +1036,33 @@ void nr_mac_configure_sib1(gNB_MAC_INST *nrmac, const plmn_id_t *plmn, uint64_t 
   AssertFatal(cc->sib1_bcch_length > 0, "could not encode SIB1\n");
 }
 
-bool nr_mac_add_test_ue(gNB_MAC_INST *nrmac, uint32_t rnti, NR_CellGroupConfig_t *CellGroup)
-{
-  /* ideally, instead of this function, "users" of this function should call
-   * the ue context setup request function in mac_rrc_dl_handler.c */
-  DevAssert(nrmac != NULL);
-  DevAssert(CellGroup != NULL);
-  DevAssert(get_softmodem_params()->phy_test);
-  NR_SCHED_LOCK(&nrmac->sched_lock);
+// bool nr_mac_add_test_ue(gNB_MAC_INST *nrmac, uint32_t rnti, NR_CellGroupConfig_t *CellGroup)
+// {
+//   /* ideally, instead of this function, "users" of this function should call
+//    * the ue context setup request function in mac_rrc_dl_handler.c */
+//   DevAssert(nrmac != NULL);
+//   DevAssert(CellGroup != NULL);
+//   DevAssert(get_softmodem_params()->phy_test);
+//   NR_SCHED_LOCK(&nrmac->sched_lock);
 
-  NR_UE_info_t *UE = get_new_nr_ue_inst(&nrmac->UE_info.uid_allocator, rnti, CellGroup);
-  DevAssert(UE->uid < MAX_MOBILES_PER_GNB); // test-mode: we assume we can always create a UE
-  free_and_zero(UE->ra); // test-mode (sims, phy-test): UE will not do RA
-  bool res = add_connected_nr_ue(nrmac, UE);
-  if (!res) {
-    LOG_E(NR_MAC, "Error adding UE %04x\n", rnti);
-    delete_nr_ue_data(UE, NULL, &nrmac->UE_info.uid_allocator);
-    NR_SCHED_UNLOCK(&nrmac->sched_lock);
-    return false;
-  }
-  int ss_type = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
-  configure_UE_BWP(nrmac, nrmac->common_channels[0].ServingCellConfigCommon, UE, false, ss_type, -1, -1);
-  process_addmod_bearers_cellGroupConfig(&UE->UE_sched_ctrl, CellGroup->rlc_BearerToAddModList);
-  AssertFatal(CellGroup->rlc_BearerToReleaseList == NULL, "cannot release bearers while adding new UEs\n");
-  NR_SCHED_UNLOCK(&nrmac->sched_lock);
-  LOG_I(NR_MAC, "Added new UE %x with initial CellGroup\n", rnti);
-  return true;
-}
+//   NR_UE_info_t *UE = get_new_nr_ue_inst(&nrmac->UE_info.uid_allocator, rnti, CellGroup);
+//   DevAssert(UE->uid < MAX_MOBILES_PER_GNB); // test-mode: we assume we can always create a UE
+//   free_and_zero(UE->ra); // test-mode (sims, phy-test): UE will not do RA
+//   bool res = add_connected_nr_ue(nrmac, UE);
+//   if (!res) {
+//     LOG_E(NR_MAC, "Error adding UE %04x\n", rnti);
+//     delete_nr_ue_data(UE, NULL, &nrmac->UE_info.uid_allocator);
+//     NR_SCHED_UNLOCK(&nrmac->sched_lock);
+//     return false;
+//   }
+//   int ss_type = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
+//   configure_UE_BWP(nrmac, nrmac->common_channels[0].ServingCellConfigCommon, UE, false, ss_type, -1, -1);
+//   process_addmod_bearers_cellGroupConfig(&UE->UE_sched_ctrl, CellGroup->rlc_BearerToAddModList);
+//   AssertFatal(CellGroup->rlc_BearerToReleaseList == NULL, "cannot release bearers while adding new UEs\n");
+//   NR_SCHED_UNLOCK(&nrmac->sched_lock);
+//   LOG_I(NR_MAC, "Added new UE %x with initial CellGroup\n", rnti);
+//   return true;
+// }
 
 void nr_mac_prepare_ra_ue(gNB_MAC_INST *nrmac, NR_UE_info_t *UE)
 {

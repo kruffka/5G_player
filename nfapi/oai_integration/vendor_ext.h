@@ -79,5 +79,6 @@ const char *nfapi_get_strmode(void);
 void nfapi_logmode(void);
 nfapi_mode_t nfapi_getmode(void);
 void nfapi_setmode(nfapi_mode_t nfapi_mode);
-#define NFAPI_MODE (nfapi_getmode())
+#define NFAPI_MODE (0) 
+//(nfapi_getmode())
 #endif // _VENDOR_EXT_
