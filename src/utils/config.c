@@ -83,6 +83,32 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     return entity;
 }
 
+rlc_config_t *parse_rlc_config(cJSON *rlc_config) {
+    rlc_config_t *rlc = calloc(1, sizeof(rlc_config_t));
+    if (rlc == NULL) {
+        return NULL;
+    }
+    cJSON *srb = cJSON_GetObjectItem(rlc_config, "srb");
+    for (int s = 0; srb && s < MAX_SRBS_PER_INST; s++) {
+        char buf[8];
+        snprintf(buf, sizeof(buf), "%d", s);
+        cJSON *srbx = cJSON_GetObjectItem(srb, buf);
+        if (srbx) {
+            rlc->srb[s] = parse_rlc_entity(srbx);
+        }
+    }
+    cJSON *drb = cJSON_GetObjectItem(rlc_config, "drb");
+    for (int d = 0; drb && d < MAX_DRBS_PER_INST; d++) {
+        char buf[8];
+        snprintf(buf, sizeof(buf), "%d", d);
+        cJSON *drbx = cJSON_GetObjectItem(drb, buf);
+        if (drbx) {
+            rlc->drb[d] = parse_rlc_entity(drbx);
+        }
+    }
+    return rlc;
+}
+
 static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
     
     cJSON *UEs = cJSON_GetObjectItem(root, "UEs");
@@ -119,39 +145,21 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
         }
         cJSON *rlc_config = cJSON_GetObjectItem(ue_item, "rlc_config");
         if (rlc_config) {
-            config->UEs[i].rlc = calloc(1, sizeof(rlc_config_t));
+            config->UEs[i].rlc = parse_rlc_config(rlc_config);
             if (config->UEs[i].rlc == NULL) {
                 free(config);
                 LOG_E(CONFIG, "Error calloc UE%d RLC config\n", i);
                 return -1;
             }
-            cJSON *srb = cJSON_GetObjectItem(rlc_config, "srb");
-            for (int s = 0; srb && s < MAX_SRBS_PER_INST; s++) {
-                char buf[8];
-                snprintf(buf, sizeof(buf), "%d", s);
-                cJSON *srbx = cJSON_GetObjectItem(srb, buf);
-                if (srbx) {
-                    config->UEs[i].rlc->srb[s] = parse_rlc_entity(srbx);
-                }
-            }
-            cJSON *drb = cJSON_GetObjectItem(rlc_config, "drb");
-            for (int d = 0; drb && d < MAX_DRBS_PER_INST; d++) {
-                char buf[8];
-                snprintf(buf, sizeof(buf), "%d", d);
-                cJSON *drbx = cJSON_GetObjectItem(drb, buf);
-                if (drbx) {
-                    config->UEs[i].rlc->drb[d] = parse_rlc_entity(drbx);
-                }
-            }
         }
         cJSON *mac_config = cJSON_GetObjectItem(ue_item, "mac_config");
         if (mac_config) {
-            config->UEs[i].mac = calloc(1, sizeof(gnb_mac_config_t));
-            if (config->UEs[i].mac == NULL) {
-                free(config);
-                LOG_E(CONFIG, "Error calloc UE%d MAC config\n", i);
-                return -1;
-            }
+            config->UEs[i].mac = NULL;
+            // if (config->UEs[i].mac == NULL) {
+            //     free(config);
+            //     LOG_E(CONFIG, "Error calloc UE%d MAC config\n", i);
+            //     return -1;
+            // }
         }
 
         cJSON *phy_config = cJSON_GetObjectItem(ue_item, "phy_config");
@@ -159,6 +167,160 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
 
         }
     }
+}
+
+static void parse_serving_cell_config(cJSON* scc_json, NRconfig_servingCellConfigCommon_t* scc) {
+    if (!scc_json) return;
+
+    scc->physCellId = cJSON_GetObjectItem(scc_json, "physCellId")->valueint;
+    scc->n_TimingAdvanceOffset = cJSON_GetObjectItem(scc_json, "n_TimingAdvanceOffset")->valueint;
+    scc->ssbSubcarrierSpacing = cJSON_GetObjectItem(scc_json, "ssbSubcarrierSpacing")->valueint;
+    scc->absoluteFrequencySSB = cJSON_GetObjectItem(scc_json, "absoluteFrequencySSB")->valueint;
+    scc->dl_frequencyBand = cJSON_GetObjectItem(scc_json, "dl_frequencyBand")->valueint;
+    scc->dl_absoluteFrequencyPointA = cJSON_GetObjectItem(scc_json, "dl_absoluteFrequencyPointA")->valueint;
+    scc->dl_offstToCarrier = cJSON_GetObjectItem(scc_json, "dl_offstToCarrier")->valueint;
+    scc->dl_subcarrierSpacing = cJSON_GetObjectItem(scc_json, "dl_subcarrierSpacing")->valueint;
+    scc->dl_carrierBandwidth = cJSON_GetObjectItem(scc_json, "dl_carrierBandwidth")->valueint;
+    scc->initialDLBWPlocationAndBandwidth = cJSON_GetObjectItem(scc_json, "initialDLBWPlocationAndBandwidth")->valueint;
+    scc->initialDLBWPsubcarrierSpacing = cJSON_GetObjectItem(scc_json, "initialDLBWPsubcarrierSpacing")->valueint;
+    scc->initialDLBWPcontrolResourceSetZero = cJSON_GetObjectItem(scc_json, "initialDLBWPcontrolResourceSetZero")->valueint;
+    scc->initialDLBWPsearchSpaceZero = cJSON_GetObjectItem(scc_json, "initialDLBWPsearchSpaceZero")->valueint;
+    scc->ul_frequencyBand = cJSON_GetObjectItem(scc_json, "ul_frequencyBand")->valueint;
+    scc->ul_offstToCarrier = cJSON_GetObjectItem(scc_json, "ul_offstToCarrier")->valueint;
+    scc->ul_subcarrierSpacing = cJSON_GetObjectItem(scc_json, "ul_subcarrierSpacing")->valueint;
+    scc->ul_carrierBandwidth = cJSON_GetObjectItem(scc_json, "ul_carrierBandwidth")->valueint;
+    scc->pMax = cJSON_GetObjectItem(scc_json, "pMax")->valueint;
+    scc->initialULBWPlocationAndBandwidth = cJSON_GetObjectItem(scc_json, "initialULBWPlocationAndBandwidth")->valueint;
+    scc->initialULBWPsubcarrierSpacing = cJSON_GetObjectItem(scc_json, "initialULBWPsubcarrierSpacing")->valueint;
+    scc->prach_ConfigurationIndex = cJSON_GetObjectItem(scc_json, "prach_ConfigurationIndex")->valueint;
+    scc->prach_msg1_FDM = cJSON_GetObjectItem(scc_json, "prach_msg1_FDM")->valueint;
+    scc->prach_msg1_FrequencyStart = cJSON_GetObjectItem(scc_json, "prach_msg1_FrequencyStart")->valueint;
+    scc->zeroCorrelationZoneConfig = cJSON_GetObjectItem(scc_json, "zeroCorrelationZoneConfig")->valueint;
+    scc->preambleReceivedTargetPower = cJSON_GetObjectItem(scc_json, "preambleReceivedTargetPower")->valueint;
+    scc->preambleTransMax = cJSON_GetObjectItem(scc_json, "preambleTransMax")->valueint;
+    scc->powerRampingStep = cJSON_GetObjectItem(scc_json, "powerRampingStep")->valueint;
+    scc->ra_ResponseWindow = cJSON_GetObjectItem(scc_json, "ra_ResponseWindow")->valueint;
+    scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR = cJSON_GetObjectItem(scc_json, "ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR")->valueint;
+    scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB = cJSON_GetObjectItem(scc_json, "ssb_perRACH_OccasionAndCB_PreamblesPerSSB")->valueint;
+    scc->ra_ContentionResolutionTimer = cJSON_GetObjectItem(scc_json, "ra_ContentionResolutionTimer")->valueint;
+    scc->rsrp_ThresholdSSB = cJSON_GetObjectItem(scc_json, "rsrp_ThresholdSSB")->valueint;
+    scc->prach_RootSequenceIndex_PR = cJSON_GetObjectItem(scc_json, "prach_RootSequenceIndex_PR")->valueint;
+    scc->prach_RootSequenceIndex = cJSON_GetObjectItem(scc_json, "prach_RootSequenceIndex")->valueint;
+    scc->msg1_SubcarrierSpacing = cJSON_GetObjectItem(scc_json, "msg1_SubcarrierSpacing")->valueint;
+    scc->restrictedSetConfig = cJSON_GetObjectItem(scc_json, "restrictedSetConfig")->valueint;
+    scc->msg3_DeltaPreamble = cJSON_GetObjectItem(scc_json, "msg3_DeltaPreamble")->valueint;
+    scc->p0_NominalWithGrant = cJSON_GetObjectItem(scc_json, "p0_NominalWithGrant")->valueint;
+    scc->pucchGroupHopping = cJSON_GetObjectItem(scc_json, "pucchGroupHopping")->valueint;
+    scc->hoppingId = cJSON_GetObjectItem(scc_json, "hoppingId")->valueint;
+    scc->p0_nominal = cJSON_GetObjectItem(scc_json, "p0_nominal")->valueint;
+    scc->ssb_periodicityServingCell = cJSON_GetObjectItem(scc_json, "ssb_periodicityServingCell")->valueint;
+    scc->dmrs_TypeA_Position = cJSON_GetObjectItem(scc_json, "dmrs_TypeA_Position")->valueint;
+    scc->subcarrierSpacing = cJSON_GetObjectItem(scc_json, "subcarrierSpacing")->valueint;
+    scc->referenceSubcarrierSpacing = cJSON_GetObjectItem(scc_json, "referenceSubcarrierSpacing")->valueint;
+    scc->dl_UL_TransmissionPeriodicity = cJSON_GetObjectItem(scc_json, "dl_UL_TransmissionPeriodicity")->valueint;
+    scc->nrofDownlinkSlots = cJSON_GetObjectItem(scc_json, "nrofDownlinkSlots")->valueint;
+    scc->nrofDownlinkSymbols = cJSON_GetObjectItem(scc_json, "nrofDownlinkSymbols")->valueint;
+    scc->nrofUplinkSlots = cJSON_GetObjectItem(scc_json, "nrofUplinkSlots")->valueint;
+    scc->nrofUplinkSymbols = cJSON_GetObjectItem(scc_json, "nrofUplinkSymbols")->valueint;
+    scc->ssPBCH_BlockPower = cJSON_GetObjectItem(scc_json, "ssPBCH_BlockPower")->valueint;
+}
+
+static void parse_pdsch_antenna_ports(cJSON* pdsch_json, nr_pdsch_AntennaPorts_t* pdsch) {
+    if (!pdsch_json) return;
+
+    pdsch->N1 = cJSON_GetObjectItem(pdsch_json, "N1")->valueint;
+    pdsch->N2 = cJSON_GetObjectItem(pdsch_json, "N2")->valueint;
+    pdsch->XP = cJSON_GetObjectItem(pdsch_json, "XP")->valueint;
+}
+
+static void parse_mac_timers(cJSON* timer_json, nr_mac_timers_t* timer) {
+    if (!timer_json) return;
+
+    timer->sr_ProhibitTimer = cJSON_GetObjectItem(timer_json, "sr_ProhibitTimer")->valueint;
+    timer->sr_TransMax = cJSON_GetObjectItem(timer_json, "sr_TransMax")->valueint;
+    timer->sr_ProhibitTimer_v1700 = cJSON_GetObjectItem(timer_json, "sr_ProhibitTimer_v1700")->valueint;
+    timer->t300 = cJSON_GetObjectItem(timer_json, "t300")->valueint;
+    timer->t301 = cJSON_GetObjectItem(timer_json, "t301")->valueint;
+    timer->t310 = cJSON_GetObjectItem(timer_json, "t310")->valueint;
+    timer->n310 = cJSON_GetObjectItem(timer_json, "n310")->valueint;
+    timer->t311 = cJSON_GetObjectItem(timer_json, "t311")->valueint;
+    timer->n311 = cJSON_GetObjectItem(timer_json, "n311")->valueint;
+    timer->t319 = cJSON_GetObjectItem(timer_json, "t319")->valueint;
+}
+
+static void parse_redcap_config(cJSON* redcap_json, nr_redcap_config_t* redcap) {
+    if (!redcap_json) return;
+
+    redcap->cellBarredRedCap1Rx_r17 = cJSON_GetObjectItem(redcap_json, "cellBarredRedCap1Rx_r17")->valueint;
+    redcap->cellBarredRedCap2Rx_r17 = cJSON_GetObjectItem(redcap_json, "cellBarredRedCap2Rx_r17")->valueint;
+    redcap->intraFreqReselectionRedCap_r17 = cJSON_GetObjectItem(redcap_json, "intraFreqReselectionRedCap_r17")->valueint;
+}
+
+static void parse_int_array(cJSON* array_json, int32_t** array, int* size) {
+    if (!array_json || !cJSON_IsArray(array_json)) return;
+
+    *size = cJSON_GetArraySize(array_json);
+    *array = malloc(*size * sizeof(int32_t));
+    
+    for (int i = 0; i < *size; i++) {
+        cJSON* item = cJSON_GetArrayItem(array_json, i);
+        if (item && cJSON_IsNumber(item)) {
+            (*array)[i] = item->valueint;
+        }
+    }
+}
+
+static void parse_fixed_int_array(cJSON* array_json, int* array, int size) {
+    if (!array_json || !cJSON_IsArray(array_json)) return;
+
+    for (int i = 0; i < size && i < cJSON_GetArraySize(array_json); i++) {
+        cJSON* item = cJSON_GetArrayItem(array_json, i);
+        if (item && cJSON_IsNumber(item)) {
+            array[i] = item->valueint;
+        }
+    }
+}
+
+gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
+    gnb_mac_config_t *mac = calloc(1, sizeof(gnb_mac_config_t));
+    if (mac == NULL) {
+        return NULL;
+    }
+
+    mac->id = cJSON_GetObjectItem(mac_config, "id")->valueint;
+    mac->numerology = cJSON_GetObjectItem(mac_config, "numerology")->valueint;
+    mac->minRXTXTIME = cJSON_GetObjectItem(mac_config, "minRXTXTIME")->valueint;
+    mac->sib1_tda = cJSON_GetObjectItem(mac_config, "sib1_tda")->valueint;
+    mac->pusch_AntennaPorts = cJSON_GetObjectItem(mac_config, "pusch_AntennaPorts")->valueint;
+    mac->do_CSIRS = cJSON_GetObjectItem(mac_config, "do_CSIRS")->valueint;
+    mac->do_SRS = cJSON_GetObjectItem(mac_config, "do_SRS")->valueint;
+    mac->force_256qam_off = cJSON_GetObjectItem(mac_config, "force_256qam_off")->valueint;
+    mac->force_UL256qam_off = cJSON_GetObjectItem(mac_config, "force_UL256qam_off")->valueint;
+    mac->use_deltaMCS = cJSON_GetObjectItem(mac_config, "use_deltaMCS")->valueint;
+    mac->maxMIMO_layers = cJSON_GetObjectItem(mac_config, "maxMIMO_layers")->valueint;
+    mac->disable_harq = cJSON_GetObjectItem(mac_config, "disable_harq")->valueint;
+    mac->num_dlharq = cJSON_GetObjectItem(mac_config, "num_dlharq")->valueint;
+    mac->num_ulharq = cJSON_GetObjectItem(mac_config, "num_ulharq")->valueint;
+    mac->do_SINR = cJSON_GetObjectItem(mac_config, "do_SINR")->valueint;
+
+    // Парсинг вложенных структур
+    parse_serving_cell_config(cJSON_GetObjectItem(mac_config, "scc"), &mac->scc);
+    parse_pdsch_antenna_ports(cJSON_GetObjectItem(mac_config, "pdsch_AntennaPorts"), &mac->pdsch_AntennaPorts);
+    parse_mac_timers(cJSON_GetObjectItem(mac_config, "timer_config"), &mac->timer_config);
+
+    // Парсинг массивов
+    parse_fixed_int_array(cJSON_GetObjectItem(mac_config, "nb_bfw"), mac->nb_bfw, 2);
+    // parse_int_array(cJSON_GetObjectItem(mac_config, "bw_list"), &mac->bw_list, &mac->bw_list_size);
+    parse_fixed_int_array(cJSON_GetObjectItem(mac_config, "num_agg_level_candidates"), 
+                         mac->num_agg_level_candidates, NUM_PDCCH_AGG_LEVELS);
+
+    // Парсинг redcap (опционально)
+    cJSON* redcap_json = cJSON_GetObjectItem(mac_config, "redcap");
+    if (redcap_json) {
+        mac->redcap = malloc(sizeof(nr_redcap_config_t));
+        parse_redcap_config(redcap_json, mac->redcap);
+    }
+    return mac;
 }
 
 static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
@@ -192,37 +354,19 @@ static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
         }
         cJSON *rlc_config = cJSON_GetObjectItem(gNB_item, "rlc_config");
         if (rlc_config) {
-            config->gNBs[i].rlc = calloc(1, sizeof(rlc_config_t));
+            config->gNBs[i].rlc = parse_rlc_config(rlc_config);
             if (config->gNBs[i].rlc == NULL) {
                 free(config);
                 LOG_E(CONFIG, "Error calloc gNB%d RLC config\n", i);
                 return -1;
             }
-            cJSON *srb = cJSON_GetObjectItem(rlc_config, "srb");
-            for (int s = 0; srb && s < MAX_SRBS_PER_INST; s++) {
-                char buf[8];
-                snprintf(buf, sizeof(buf), "%d", s);
-                cJSON *srbx = cJSON_GetObjectItem(srb, buf);
-                if (srbx) {
-                    config->gNBs[i].rlc->srb[s] = parse_rlc_entity(srbx);
-                }
-            }
-            cJSON *drb = cJSON_GetObjectItem(rlc_config, "drb");
-            for (int d = 0; drb && d < MAX_DRBS_PER_INST; d++) {
-                char buf[8];
-                snprintf(buf, sizeof(buf), "%d", d);
-                cJSON *drbx = cJSON_GetObjectItem(drb, buf);
-                if (drbx) {
-                    config->gNBs[i].rlc->drb[d] = parse_rlc_entity(drbx);
-                }
-            }
         }
         cJSON *mac_config = cJSON_GetObjectItem(gNB_item, "mac_config");
         if (mac_config) {
-            config->gNBs[i].mac = calloc(1, sizeof(gnb_mac_config_t));
+            config->gNBs[i].mac = parse_gnb_mac_config(mac_config);
             if (config->gNBs[i].mac == NULL) {
                 free(config);
-                LOG_E(CONFIG, "Error calloc UE%d MAC config\n", i);
+                LOG_E(CONFIG, "Error calloc gNB%d MAC config\n", i);
                 return -1;
             }
         }
@@ -402,6 +546,39 @@ nr_model_config_t *parse_json_file(const char *filename) {
     return config;
 }
 
+void print_rlc(rlc_config_t *rlc) {
+    for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
+        if (rlc->srb[s]) {
+            printf("  SRB%d Configuration:\n", s);
+            printf("    t_poll_retransmit: %d\n", rlc->srb[s]->t_poll_retransmit);
+            printf("    t_status_prohibit: %d\n", rlc->srb[s]->t_status_prohibit);
+            printf("    poll_pdu: %d\n", rlc->srb[s]->poll_pdu);
+            printf("    poll_byte: %d\n", rlc->srb[s]->poll_byte);
+            printf("    max_retx_threshold: %d\n", rlc->srb[s]->max_retx_threshold);
+            printf("    t_reassembly: %d\n", rlc->srb[s]->t_reassembly);
+            printf("    sn_field_length: %d\n", rlc->srb[s]->sn_field_length);
+            printf("    rx_maxsize: %d\n", rlc->srb[s]->rx_maxsize);
+            printf("    tx_maxsize: %d\n", rlc->srb[s]->tx_maxsize);
+            printf("\n");
+        }
+    }
+    for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
+        if (rlc->drb[d]) {
+            printf("  DRB%d Configuration:\n", d);
+            printf("    t_poll_retransmit: %d\n", rlc->drb[d]->t_poll_retransmit);
+            printf("    t_status_prohibit: %d\n", rlc->drb[d]->t_status_prohibit);
+            printf("    poll_pdu: %d\n", rlc->drb[d]->poll_pdu);
+            printf("    poll_byte: %d\n", rlc->drb[d]->poll_byte);
+            printf("    max_retx_threshold: %d\n", rlc->drb[d]->max_retx_threshold);
+            printf("    t_reassembly: %d\n", rlc->drb[d]->t_reassembly);
+            printf("    sn_field_length: %d\n", rlc->drb[d]->sn_field_length);
+            printf("    rx_maxsize: %d\n", rlc->drb[d]->rx_maxsize);
+            printf("    tx_maxsize: %d\n", rlc->drb[d]->tx_maxsize);
+            printf("\n");
+        }
+    }
+}
+
 void print_config(const nr_model_config_t *config) {
     if (config == NULL) {
         return;
@@ -412,36 +589,7 @@ void print_config(const nr_model_config_t *config) {
     for (int i = 0; i < config->num_UEs; i++) {
         printf("UE ID: %d\n", config->UEs[i].ue_id);
         if (config->UEs[i].rlc) {
-            for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
-                if (config->UEs[i].rlc->srb[s]) {
-                    printf("  SRB%d Configuration:\n", s);
-                    printf("    t_poll_retransmit: %d\n", config->UEs[i].rlc->srb[s]->t_poll_retransmit);
-                    printf("    t_status_prohibit: %d\n", config->UEs[i].rlc->srb[s]->t_status_prohibit);
-                    printf("    poll_pdu: %d\n", config->UEs[i].rlc->srb[s]->poll_pdu);
-                    printf("    poll_byte: %d\n", config->UEs[i].rlc->srb[s]->poll_byte);
-                    printf("    max_retx_threshold: %d\n", config->UEs[i].rlc->srb[s]->max_retx_threshold);
-                    printf("    t_reassembly: %d\n", config->UEs[i].rlc->srb[s]->t_reassembly);
-                    printf("    sn_field_length: %d\n", config->UEs[i].rlc->srb[s]->sn_field_length);
-                    printf("    rx_maxsize: %d\n", config->UEs[i].rlc->srb[s]->rx_maxsize);
-                    printf("    tx_maxsize: %d\n", config->UEs[i].rlc->srb[s]->tx_maxsize);
-                    printf("\n");
-                }
-            }
-            for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
-                if (config->UEs[i].rlc->drb[d]) {
-                    printf("  DRB%d Configuration:\n", d);
-                    printf("    t_poll_retransmit: %d\n", config->UEs[i].rlc->drb[d]->t_poll_retransmit);
-                    printf("    t_status_prohibit: %d\n", config->UEs[i].rlc->drb[d]->t_status_prohibit);
-                    printf("    poll_pdu: %d\n", config->UEs[i].rlc->drb[d]->poll_pdu);
-                    printf("    poll_byte: %d\n", config->UEs[i].rlc->drb[d]->poll_byte);
-                    printf("    max_retx_threshold: %d\n", config->UEs[i].rlc->drb[d]->max_retx_threshold);
-                    printf("    t_reassembly: %d\n", config->UEs[i].rlc->drb[d]->t_reassembly);
-                    printf("    sn_field_length: %d\n", config->UEs[i].rlc->drb[d]->sn_field_length);
-                    printf("    rx_maxsize: %d\n", config->UEs[i].rlc->drb[d]->rx_maxsize);
-                    printf("    tx_maxsize: %d\n", config->UEs[i].rlc->drb[d]->tx_maxsize);
-                    printf("\n");
-                }
-            }
+            print_rlc(config->UEs[i].rlc);
         }
     }
     printf("\n");
@@ -450,36 +598,7 @@ void print_config(const nr_model_config_t *config) {
     for (int i = 0; i < config->num_gNBs; i++) {
         printf("gNB ID: %d\n", config->gNBs[i].gNB_id);
         if (config->gNBs[i].rlc) {
-            for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
-                if (config->gNBs[i].rlc->srb[s]) {
-                    printf("  SRB%d Configuration:\n", s);
-                    printf("    t_poll_retransmit: %d\n", config->gNBs[i].rlc->srb[s]->t_poll_retransmit);
-                    printf("    t_status_prohibit: %d\n", config->gNBs[i].rlc->srb[s]->t_status_prohibit);
-                    printf("    poll_pdu: %d\n", config->gNBs[i].rlc->srb[s]->poll_pdu);
-                    printf("    poll_byte: %d\n", config->gNBs[i].rlc->srb[s]->poll_byte);
-                    printf("    max_retx_threshold: %d\n", config->gNBs[i].rlc->srb[s]->max_retx_threshold);
-                    printf("    t_reassembly: %d\n", config->gNBs[i].rlc->srb[s]->t_reassembly);
-                    printf("    sn_field_length: %d\n", config->gNBs[i].rlc->srb[s]->sn_field_length);
-                    printf("    rx_maxsize: %d\n", config->gNBs[i].rlc->srb[s]->rx_maxsize);
-                    printf("    tx_maxsize: %d\n", config->gNBs[i].rlc->srb[s]->tx_maxsize);
-                    printf("\n");
-                }
-            }
-            for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
-                if (config->gNBs[i].rlc->drb[d]) {
-                    printf("  DRB%d Configuration:\n", d);
-                    printf("    t_poll_retransmit: %d\n", config->gNBs[i].rlc->drb[d]->t_poll_retransmit);
-                    printf("    t_status_prohibit: %d\n", config->gNBs[i].rlc->drb[d]->t_status_prohibit);
-                    printf("    poll_pdu: %d\n", config->gNBs[i].rlc->drb[d]->poll_pdu);
-                    printf("    poll_byte: %d\n", config->gNBs[i].rlc->drb[d]->poll_byte);
-                    printf("    max_retx_threshold: %d\n", config->gNBs[i].rlc->drb[d]->max_retx_threshold);
-                    printf("    t_reassembly: %d\n", config->gNBs[i].rlc->drb[d]->t_reassembly);
-                    printf("    sn_field_length: %d\n", config->gNBs[i].rlc->drb[d]->sn_field_length);
-                    printf("    rx_maxsize: %d\n", config->gNBs[i].rlc->drb[d]->rx_maxsize);
-                    printf("    tx_maxsize: %d\n", config->gNBs[i].rlc->drb[d]->tx_maxsize);
-                    printf("\n");
-                }
-            }
+            print_rlc(config->gNBs[i].rlc);
         }
     }
 

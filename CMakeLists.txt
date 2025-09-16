@@ -6,7 +6,7 @@ include(FetchContent)
 
 set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_definitions(-DMAX_NUM_CCs=1) # no carrier aggregation
+add_definitions("-DMAX_NUM_CCs=1")
 
 # third-party
 option(ENABLE_GUI "GUI to I/O params and plots" ON)

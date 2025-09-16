@@ -4,7 +4,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
-
 typedef struct nr_pdsch_AntennaPorts_t {
   int N1;
   int N2;
@@ -29,14 +28,70 @@ typedef struct nr_redcap_config {
   int8_t cellBarredRedCap2Rx_r17;
   uint8_t intraFreqReselectionRedCap_r17;
 } nr_redcap_config_t;
+typedef struct {
+    long physCellId;
+    long n_TimingAdvanceOffset;
+    long ssbSubcarrierSpacing;
+
+    uint32_t absoluteFrequencySSB;
+    uint8_t dl_frequencyBand;
+    uint32_t dl_absoluteFrequencyPointA;
+    uint16_t dl_offstToCarrier;
+    uint8_t dl_subcarrierSpacing;
+    uint8_t dl_carrierBandwidth;
+    uint16_t initialDLBWPlocationAndBandwidth;
+    uint8_t initialDLBWPsubcarrierSpacing;
+    uint8_t initialDLBWPcontrolResourceSetZero;
+    uint8_t initialDLBWPsearchSpaceZero;
+    uint8_t ul_frequencyBand;
+    uint16_t ul_offstToCarrier;
+    uint8_t ul_subcarrierSpacing;
+    uint8_t ul_carrierBandwidth;
+    int8_t pMax;
+    uint16_t initialULBWPlocationAndBandwidth;
+    uint8_t initialULBWPsubcarrierSpacing;
+    uint8_t prach_ConfigurationIndex;
+    uint8_t prach_msg1_FDM;
+    uint16_t prach_msg1_FrequencyStart;
+    uint8_t zeroCorrelationZoneConfig;
+    int16_t preambleReceivedTargetPower;
+    uint8_t preambleTransMax;
+    uint8_t powerRampingStep;
+    uint8_t ra_ResponseWindow;
+    uint8_t ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR;
+    uint8_t ssb_perRACH_OccasionAndCB_PreamblesPerSSB;
+    uint8_t ra_ContentionResolutionTimer;
+    uint8_t rsrp_ThresholdSSB;
+    uint8_t prach_RootSequenceIndex_PR;
+    uint16_t prach_RootSequenceIndex;
+    uint8_t msg1_SubcarrierSpacing;
+    uint8_t restrictedSetConfig;
+    uint8_t msg3_DeltaPreamble;
+    int16_t p0_NominalWithGrant;
+    uint8_t pucchGroupHopping;
+    uint8_t hoppingId;
+    int16_t p0_nominal;
+    uint8_t ssb_periodicityServingCell;
+    uint8_t dmrs_TypeA_Position;
+    uint8_t subcarrierSpacing;
+    uint8_t referenceSubcarrierSpacing;
+    uint8_t dl_UL_TransmissionPeriodicity;
+    uint8_t nrofDownlinkSlots;
+    uint8_t nrofDownlinkSymbols;
+    uint8_t nrofUplinkSlots;
+    uint8_t nrofUplinkSymbols;
+    int8_t ssPBCH_BlockPower;
+} NRconfig_servingCellConfigCommon_t;
+ 
 typedef struct mac_config_s {
     uint32_t id;
     int numerology; // scs
+    int minRXTXTIME;
 
+    NRconfig_servingCellConfigCommon_t scc;
     int sib1_tda;
     nr_pdsch_AntennaPorts_t pdsch_AntennaPorts;
     int pusch_AntennaPorts;
-    int minRXTXTIME;
     int do_CSIRS;
     int do_SRS;
     bool force_256qam_off;
@@ -53,5 +108,6 @@ typedef struct mac_config_s {
     int num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS];
     nr_redcap_config_t *redcap;
     bool do_SINR;
+
 } gnb_mac_config_t;
 #endif // _MAC_CONFIG_H_

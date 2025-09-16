@@ -101,8 +101,8 @@ void gNB_dlsch_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched
 
     // This schedules SIB1
     // SIB19 will be scheduled if ntn_Config_r17 is initialized
-    schedule_nr_sib1(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
-    schedule_nr_other_sib(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
+    // schedule_nr_sib1(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
+    // schedule_nr_other_sib(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
   }
   NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
