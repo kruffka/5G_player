@@ -7,7 +7,7 @@ typedef struct nr_mac_gnb_s {
 
     pthread_mutex_t sched_lock;
 
-    NR_COMMON_channels_t common_channels[MAX_NUM_CCs];
+    NR_COMMON_channels_t common_channels[NFAPI_CC_MAX];
     NR_UE_sched_ctrl_t *sched_ctrlCommon;
     NR_sched_pdcch_t *sched_pdcch_otherSI;
     uint16_t cset0_bwp_start;
@@ -31,8 +31,12 @@ typedef struct nr_mac_gnb_s {
     f1_config_t f1_config;
     int16_t frame;
 
-    nfapi_nr_config_request_scf_t config[MAX_NUM_CCs];
+    nfapi_nr_config_request_scf_t config[NFAPI_CC_MAX];
 
+    int cur_frame;
+    int cur_slot;
+    int sib1_tda;
+    uint16_t pdu_index[NFAPI_CC_MAX];
 
 } nr_mac_gnb_t;
 

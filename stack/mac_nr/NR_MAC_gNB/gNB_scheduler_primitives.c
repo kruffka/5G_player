@@ -554,7 +554,7 @@ int find_pdcch_candidate(const gNB_MAC_INST *mac,
 }
 
 
-int get_cce_index(const gNB_MAC_INST *nrmac,
+int get_cce_index(const nr_mac_gnb_t *nrmac,
                   const int CC_id,
                   const int slot,
                   const rnti_t rnti,
@@ -581,7 +581,7 @@ int get_cce_index(const gNB_MAC_INST *nrmac,
   return CCEIndex;
 }
 
-void fill_pdcch_vrb_map(gNB_MAC_INST *mac,
+void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
                         int CC_id,
                         NR_sched_pdcch_t *pdcch,
                         int first_cce,
@@ -826,7 +826,7 @@ nfapi_nr_dl_dci_pdu_t *prepare_dci_pdu(nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_
   return dci_pdu;
 }
 
-dci_pdu_rel15_t prepare_dci_dl_payload(const gNB_MAC_INST *gNB_mac,
+dci_pdu_rel15_t prepare_dci_dl_payload(const nr_mac_gnb_t *gNB_mac,
                                        const NR_UE_info_t *UE,
                                        nr_rnti_type_t rnti_type,
                                        NR_SearchSpace__searchSpaceType_PR ss_type,

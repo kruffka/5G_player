@@ -554,7 +554,12 @@ nr_model_config_t *parse_json_file(const char *filename) {
     return config;
 }
 
-void print_rlc(rlc_config_t *rlc) {
+void print_config_rlc(rlc_config_t *rlc) {
+    if (!rlc) {
+        return;
+    }
+    printf("=== RLC Configuration ===\n\n");
+
     for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
         if (rlc->srb[s]) {
             printf("  SRB%d Configuration:\n", s);
@@ -587,6 +592,142 @@ void print_rlc(rlc_config_t *rlc) {
     }
 }
 
+void print_config_gnb_mac(gnb_mac_config_t *config) {
+
+    if (!config) {
+        return;
+    }
+
+    printf("=== gNB MAC Configuration ===\n\n");
+    
+    // Основные параметры
+    printf("Basic Parameters:\n");
+    printf("  ID: %u\n", config->id);
+    printf("  Numerology: %d\n", config->numerology);
+    printf("  minRXTXTIME: %d\n", config->minRXTXTIME);
+    printf("  sib1_tda: %d\n", config->sib1_tda);
+    printf("  pusch_AntennaPorts: %d\n", config->pusch_AntennaPorts);
+    printf("  do_CSIRS: %d\n", config->do_CSIRS);
+    printf("  do_SRS: %d\n", config->do_SRS);
+    printf("  force_256qam_off: %s\n", config->force_256qam_off ? "true" : "false");
+    printf("  force_UL256qam_off: %s\n", config->force_UL256qam_off ? "true" : "false");
+    printf("  use_deltaMCS: %s\n", config->use_deltaMCS ? "true" : "false");
+    printf("  maxMIMO_layers: %d\n", config->maxMIMO_layers);
+    printf("  disable_harq: %s\n", config->disable_harq ? "true" : "false");
+    printf("  num_dlharq: %d\n", config->num_dlharq);
+    printf("  num_ulharq: %d\n", config->num_ulharq);
+    printf("  do_SINR: %s\n", config->do_SINR ? "true" : "false");
+    printf("\n");
+
+    // PDSCH Antenna Ports
+    printf("PDSCH Antenna Ports:\n");
+    printf("  N1: %d\n", config->pdsch_AntennaPorts.N1);
+    printf("  N2: %d\n", config->pdsch_AntennaPorts.N2);
+    printf("  XP: %d\n", config->pdsch_AntennaPorts.XP);
+    printf("\n");
+
+    // Serving Cell Config Common
+    printf("Serving Cell Config Common:\n");
+    printf("  physCellId: %ld\n", config->scc.physCellId);
+    printf("  n_TimingAdvanceOffset: %ld\n", config->scc.n_TimingAdvanceOffset);
+    printf("  ssbSubcarrierSpacing: %ld\n", config->scc.ssbSubcarrierSpacing);
+    printf("  absoluteFrequencySSB: %u\n", config->scc.absoluteFrequencySSB);
+    printf("  dl_frequencyBand: %u\n", config->scc.dl_frequencyBand);
+    printf("  dl_absoluteFrequencyPointA: %u\n", config->scc.dl_absoluteFrequencyPointA);
+    printf("  dl_offsetToCarrier: %u\n", config->scc.dl_offsetToCarrier);
+    printf("  dl_subcarrierSpacing: %u\n", config->scc.dl_subcarrierSpacing);
+    printf("  dl_carrierBandwidth: %u\n", config->scc.dl_carrierBandwidth);
+    printf("  initialDLBWPlocationAndBandwidth: %u\n", config->scc.initialDLBWPlocationAndBandwidth);
+    printf("  initialDLBWPsubcarrierSpacing: %u\n", config->scc.initialDLBWPsubcarrierSpacing);
+    printf("  initialDLBWPcontrolResourceSetZero: %u\n", config->scc.initialDLBWPcontrolResourceSetZero);
+    printf("  initialDLBWPsearchSpaceZero: %u\n", config->scc.initialDLBWPsearchSpaceZero);
+    printf("  ul_frequencyBand: %u\n", config->scc.ul_frequencyBand);
+    printf("  ul_absoluteFrequencyPointA: %u\n", config->scc.ul_absoluteFrequencyPointA);
+    printf("  ul_offsetToCarrier: %u\n", config->scc.ul_offsetToCarrier);
+    printf("  ul_subcarrierSpacing: %u\n", config->scc.ul_subcarrierSpacing);
+    printf("  ul_carrierBandwidth: %u\n", config->scc.ul_carrierBandwidth);
+    printf("  pMax: %d\n", config->scc.pMax);
+    printf("  initialULBWPlocationAndBandwidth: %u\n", config->scc.initialULBWPlocationAndBandwidth);
+    printf("  initialULBWPsubcarrierSpacing: %u\n", config->scc.initialULBWPsubcarrierSpacing);
+    printf("  prach_ConfigurationIndex: %u\n", config->scc.prach_ConfigurationIndex);
+    printf("  prach_msg1_FDM: %u\n", config->scc.prach_msg1_FDM);
+    printf("  prach_msg1_FrequencyStart: %u\n", config->scc.prach_msg1_FrequencyStart);
+    printf("  zeroCorrelationZoneConfig: %u\n", config->scc.zeroCorrelationZoneConfig);
+    printf("  preambleReceivedTargetPower: %d\n", config->scc.preambleReceivedTargetPower);
+    printf("  preambleTransMax: %u\n", config->scc.preambleTransMax);
+    printf("  powerRampingStep: %u\n", config->scc.powerRampingStep);
+    printf("  ra_ResponseWindow: %u\n", config->scc.ra_ResponseWindow);
+    printf("  ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR: %u\n", config->scc.ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR);
+    printf("  ssb_perRACH_OccasionAndCB_PreamblesPerSSB: %u\n", config->scc.ssb_perRACH_OccasionAndCB_PreamblesPerSSB);
+    printf("  ra_ContentionResolutionTimer: %u\n", config->scc.ra_ContentionResolutionTimer);
+    printf("  rsrp_ThresholdSSB: %u\n", config->scc.rsrp_ThresholdSSB);
+    printf("  prach_RootSequenceIndex_PR: %u\n", config->scc.prach_RootSequenceIndex_PR);
+    printf("  prach_RootSequenceIndex: %u\n", config->scc.prach_RootSequenceIndex);
+    printf("  msg1_SubcarrierSpacing: %u\n", config->scc.msg1_SubcarrierSpacing);
+    printf("  restrictedSetConfig: %u\n", config->scc.restrictedSetConfig);
+    printf("  msg3_DeltaPreamble: %u\n", config->scc.msg3_DeltaPreamble);
+    printf("  p0_NominalWithGrant: %d\n", config->scc.p0_NominalWithGrant);
+    printf("  pucchGroupHopping: %u\n", config->scc.pucchGroupHopping);
+    printf("  hoppingId: %u\n", config->scc.hoppingId);
+    printf("  p0_nominal: %d\n", config->scc.p0_nominal);
+    printf("  ssb_periodicityServingCell: %u\n", config->scc.ssb_periodicityServingCell);
+    printf("  dmrs_TypeA_Position: %u\n", config->scc.dmrs_TypeA_Position);
+    printf("  subcarrierSpacing: %u\n", config->scc.subcarrierSpacing);
+    printf("  referenceSubcarrierSpacing: %u\n", config->scc.referenceSubcarrierSpacing);
+    printf("  dl_UL_TransmissionPeriodicity: %u\n", config->scc.dl_UL_TransmissionPeriodicity);
+    printf("  nrofDownlinkSlots: %u\n", config->scc.nrofDownlinkSlots);
+    printf("  nrofDownlinkSymbols: %u\n", config->scc.nrofDownlinkSymbols);
+    printf("  nrofUplinkSlots: %u\n", config->scc.nrofUplinkSlots);
+    printf("  nrofUplinkSymbols: %u\n", config->scc.nrofUplinkSymbols);
+    printf("  ssPBCH_BlockPower: %d\n", config->scc.ssPBCH_BlockPower);
+    printf("\n");
+
+    // MAC Timers
+    printf("MAC Timers:\n");
+    printf("  sr_ProhibitTimer: %d\n", config->timer_config.sr_ProhibitTimer);
+    printf("  sr_TransMax: %d\n", config->timer_config.sr_TransMax);
+    printf("  sr_ProhibitTimer_v1700: %d\n", config->timer_config.sr_ProhibitTimer_v1700);
+    printf("  t300: %d\n", config->timer_config.t300);
+    printf("  t301: %d\n", config->timer_config.t301);
+    printf("  t310: %d\n", config->timer_config.t310);
+    printf("  n310: %d\n", config->timer_config.n310);
+    printf("  t311: %d\n", config->timer_config.t311);
+    printf("  n311: %d\n", config->timer_config.n311);
+    printf("  t319: %d\n", config->timer_config.t319);
+    printf("\n");
+
+    // Beamforming weights
+    printf("Beamforming Weights:\n");
+    printf("  nb_bfw[0]: %d\n", config->nb_bfw[0]);
+    printf("  nb_bfw[1]: %d\n", config->nb_bfw[1]);
+    printf("\n");
+
+    // Bandwidth list
+    // printf("Bandwidth List (size: %d):\n", config->bw_list_size);
+    // for (int i = 0; i < config->bw_list_size; i++) {
+    //     printf("  bw_list[%d]: %d\n", i, config->bw_list[i]);
+    // }
+    // printf("\n");
+
+    // Aggregation level candidates
+    printf("Aggregation Level Candidates:\n");
+    for (int i = 0; i < NUM_PDCCH_AGG_LEVELS; i++) {
+        printf("  num_agg_level_candidates[%d]: %d\n", i, config->num_agg_level_candidates[i]);
+    }
+    printf("\n");
+
+    // RedCap configuration
+    if (config->redcap) {
+        printf("RedCap Configuration:\n");
+        printf("  cellBarredRedCap1Rx_r17: %d\n", config->redcap->cellBarredRedCap1Rx_r17);
+        printf("  cellBarredRedCap2Rx_r17: %d\n", config->redcap->cellBarredRedCap2Rx_r17);
+        printf("  intraFreqReselectionRedCap_r17: %u\n", config->redcap->intraFreqReselectionRedCap_r17);
+        printf("\n");
+    } else {
+        printf("RedCap Configuration: NULL\n\n");
+    }
+}
+
 void print_config(const nr_model_config_t *config) {
     if (config == NULL) {
         return;
@@ -597,7 +738,11 @@ void print_config(const nr_model_config_t *config) {
     for (int i = 0; i < config->num_UEs; i++) {
         printf("UE ID: %d\n", config->UEs[i].ue_id);
         if (config->UEs[i].rlc) {
-            print_rlc(config->UEs[i].rlc);
+            print_config_rlc(config->UEs[i].rlc);
+        }
+
+        if (config->UEs[i].mac) {
+            // print_ue_mac(config->UEs[i].mac);
         }
     }
     printf("\n");
@@ -606,7 +751,10 @@ void print_config(const nr_model_config_t *config) {
     for (int i = 0; i < config->num_gNBs; i++) {
         printf("gNB ID: %d\n", config->gNBs[i].gNB_id);
         if (config->gNBs[i].rlc) {
-            print_rlc(config->gNBs[i].rlc);
+            print_config_rlc(config->gNBs[i].rlc);
+        }
+        if (config->gNBs[i].mac) {
+            print_config_gnb_mac(config->gNBs[i].mac);
         }
     }
 

@@ -379,7 +379,7 @@ void abort_nr_dl_harq(NR_UE_info_t* UE, int8_t harq_pid)
   UE->mac_stats.dl.errors++;
 }
 
-bwp_info_t get_pdsch_bwp_start_size(gNB_MAC_INST *nr_mac, NR_UE_info_t *UE)
+bwp_info_t get_pdsch_bwp_start_size(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
 {
   bwp_info_t bwp_info;
   if (!UE) {
@@ -918,7 +918,7 @@ nr_pp_impl_dl nr_init_dlsch_preprocessor(int CC_id) {
 }
 
 nfapi_nr_dl_tti_pdsch_pdu_rel15_t *prepare_pdsch_pdu(nfapi_nr_dl_tti_request_pdu_t *dl_tti_pdsch_pdu,
-                                                     const gNB_MAC_INST *mac,
+                                                     const nr_mac_gnb_t *mac,
                                                      const NR_UE_info_t *UE,
                                                      const NR_sched_pdsch_t *sched_pdsch,
                                                      const NR_PDSCH_Config_t *pdsch_Config,

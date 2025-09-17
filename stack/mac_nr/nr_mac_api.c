@@ -494,10 +494,13 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
 nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
 
   nr_mac_gnb_t *mac = calloc(1, sizeof(nr_mac_gnb_t));
+  mac->cur_frame = 0; 
+  mac->cur_slot = 0;
 
   mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
   mac->common_channels[0].mib = get_new_MIB_NR(mac->common_channels[0].ServingCellConfigCommon);
   
+  mac->sib1_tda = mac_cfg->sib1_tda;
   nr_mac_config_scc(mac, mac_cfg);
 
   return mac;
@@ -507,7 +510,7 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 
   nr_mac_ue_t *UE = (nr_mac_ue_t *)arg;
 
-  LOG_I(MAC_UE, "mac rx tick\n");
+  // LOG_D(MAC_UE, "mac rx tick\n");
   nfapi_nr_dl_tti_request_t *dl_req = (nfapi_nr_dl_tti_request_t *)data_in;
 
   if (size_in < sizeof(*dl_req)) {
@@ -518,10 +521,35 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
   for (int pdu = 0; pdu < dl_req->dl_tti_request_body.nPDUs; pdu++) {
     LOG_D(MAC_UE, "Process pdu %d out of %d\n", pdu + 1, dl_req->dl_tti_request_body.nPDUs);
     switch (dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].PDUType) {
+      case NFAPI_NR_DL_TTI_PDCCH_PDU_TYPE:
+        nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].pdcch_pdu.pdcch_pdu_rel15;
+
+        for (int dci = 0; dci < pdcch_pdu->numDlDci; dci++) {
+          LOG_I(MAC_UE, "[%d.%d] Got PDCCH (%d/%d): rnti 0x%x symb %d:%d payload 0x%lx (%d bits)\n", 
+                      dl_req->SFN, dl_req->Slot, dci + 1, pdcch_pdu->numDlDci,
+                      pdcch_pdu->dci_pdu[dci].RNTI,
+                      pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
+                      *((uint64_t *)pdcch_pdu->dci_pdu[dci].Payload), pdcch_pdu->dci_pdu[dci].PayloadSizeBits);
+        }
+
+      break;
+
+      case NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE:
+        nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].pdsch_pdu.pdsch_pdu_rel15;
+        LOG_I(MAC_UE, "[%d.%d] Got PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
+                      dl_req->SFN, dl_req->Slot, 
+                      pdsch_pdu->rnti,
+                      pdsch_pdu->rbStart, pdsch_pdu->rbSize,
+                      pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
+                      pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
+        // TODO TX req
+
+      break;
+
       case NFAPI_NR_DL_TTI_SSB_PDU_TYPE:
         nfapi_nr_dl_tti_ssb_pdu_rel15_t *ssb_pdu = &dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].ssb_pdu.ssb_pdu_rel15;
 
-        LOG_I(MAC_UE, "[%d.%d] Got SSB: BCH 0x%x, PhysCellId %d, SSB idx %d, RSRP %d\n", 
+        LOG_I(MAC_UE, "[%d.%d] Got SSB: payload 0x%x, PhysCellId %d, SSB idx %d, RSRP %d\n", 
                       dl_req->SFN, dl_req->Slot, 
                       ssb_pdu->bchPayload, ssb_pdu->PhysCellId,
                       ssb_pdu->SsbBlockIndex, ssb_pdu->ssbRsrp);
@@ -536,19 +564,19 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 }
 
 size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
-  LOG_I(MAC_UE, "mac tx tick\n");
+  // LOG_D(MAC_UE, "mac tx tick\n");
 
   return 0;
 }
 
 void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
-  LOG_I(MAC_gNB, "mac rx tick\n");
+  // LOG_I(MAC_gNB, "mac rx tick\n");
 
 
 }
 
 size_t mac_gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
-  LOG_I(MAC_gNB, "mac tx tick\n");
+  // LOG_I(MAC_gNB, "mac tx tick\n");
 
   NR_Sched_Rsp_t sched_info = {}; // sched response (todo maybe take from pool)
 
@@ -558,8 +586,13 @@ size_t mac_gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
   }
   // clear_sched info
   nr_mac_gnb_t *gNB = (nr_mac_gnb_t *)arg;
-  gNB_dlsch_scheduler(gNB, 0, 0, &sched_info);
+  gNB_dlsch_scheduler(gNB, gNB->cur_frame, gNB->cur_slot, &sched_info);
 
   memcpy(data_out, (void *)&sched_info.DL_req, sizeof(sched_info.DL_req)); // todo play with pointers instead of copy
+
+  // slot ind
+  gNB->cur_frame = (gNB->cur_frame + 1) % 1024;
+  gNB->cur_slot = (gNB->cur_slot + 1) % gNB->frame_structure.numb_slots_frame;
+
   return sizeof(sched_info.DL_req);
 }

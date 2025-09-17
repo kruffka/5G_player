@@ -71,7 +71,7 @@
                 "nrofUplinkSymbols": 4,
                 "ssPBCH_BlockPower": -25
             },
-            "sib1_tda": 0,
+            "sib1_tda": 5,
             "pdsch_AntennaPorts": {
             "N1": 1,
             "N2": 1,

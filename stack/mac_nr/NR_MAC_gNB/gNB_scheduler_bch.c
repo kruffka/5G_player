@@ -330,7 +330,7 @@ static uint32_t get_tbs_bch(NR_sched_pdsch_t *pdsch,
   return TBS;
 }
 
-static uint32_t schedule_control_sib1(gNB_MAC_INST *gNB_mac,
+static uint32_t schedule_control_sib1(nr_mac_gnb_t *gNB_mac,
                                       int CC_id,
                                       NR_sched_pdcch_t *pdcch,
                                       NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config,
@@ -392,7 +392,7 @@ static uint32_t schedule_control_sib1(gNB_MAC_INST *gNB_mac,
   return TBS;
 }
 
-static void nr_fill_nfapi_dl_SIB_pdu(gNB_MAC_INST *gNB_mac,
+static void nr_fill_nfapi_dl_SIB_pdu(nr_mac_gnb_t *gNB_mac,
                                      NR_sched_pdsch_t *pdsch,
                                      NR_sched_pdcch_t *pdcch,
                                      NR_SearchSpace_t *search_space,
@@ -498,7 +498,7 @@ static void nr_fill_nfapi_dl_SIB_pdu(gNB_MAC_INST *gNB_mac,
         pdcch_pdu_rel15->numDlDci);
 }
 
-void schedule_nr_sib1(gNB_MAC_INST *gNB_mac,
+void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
                       frame_t frameP,
                       slot_t slotP,
                       nfapi_nr_dl_tti_request_t *DL_req,
@@ -511,7 +511,7 @@ void schedule_nr_sib1(gNB_MAC_INST *gNB_mac,
 
   NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[CC_id].ServingCellConfigCommon;
 
-  int time_domain_allocation = gNB_mac->radio_config.sib1_tda;
+  int time_domain_allocation = gNB_mac->sib1_tda;
 
   int L_max;
   switch (scc->ssb_PositionsInBurst->present) {
@@ -636,7 +636,7 @@ struct NR_SchedulingInfo2_r17 *find_sib19_sched_info(const struct NR_SI_Scheduli
   return NULL;
 }
 
-static void other_sib_sched_control(gNB_MAC_INST *gNB_mac,
+static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
                                     frame_t frame,
                                     slot_t slot,
                                     int beam_index,
@@ -770,13 +770,16 @@ static bool test_other_sib_sched_occasion(int window_pos,
   return res;
 }
 
-void schedule_nr_other_sib(gNB_MAC_INST *gNB_mac,
+void schedule_nr_other_sib(nr_mac_gnb_t *gNB_mac,
                            frame_t frame,
                            slot_t slot,
                            nfapi_nr_dl_tti_request_t *DL_req,
                            nfapi_nr_tx_data_request_t *TX_req)
 {
   NR_COMMON_channels_t *cc = &gNB_mac->common_channels[0];
+  if (cc->sib1 == NULL) {
+    return;
+  }
   NR_SIB1_t *sib1 = cc->sib1->message.choice.c1->choice.systemInformationBlockType1;
   NR_SI_SchedulingInfo_t *schedInfo = sib1->si_SchedulingInfo;
   if (!schedInfo)
