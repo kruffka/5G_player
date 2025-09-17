@@ -128,7 +128,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
       int mib_sdu_length = encode_mib(cc->mib, frameP, cc->MIB_pdu, sizeof(cc->MIB_pdu));
 
       LOG_D(MAC,
-            "[gNB %d] Frame %d : MIB->BCH  CC_id %d, Received %d bytes\n",
+            "[gNB %d] Frame %d: MIB->BCH  CC_id %d, Received %d bytes\n",
             gNB->id,
             frameP,
             CC_id,

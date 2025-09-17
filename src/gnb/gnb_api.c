@@ -64,14 +64,14 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
     switch (channel_mode) {
         case RLC_TRX:
             LOG_D(gNB_APP, "Select RLC_TRX mode\n")
-            gnb->rx = rlc_rx_tick;
-            gnb->tx = rlc_tx_tick;
+            gnb->rx_tick = rlc_rx_tick;
+            gnb->tx_tick = rlc_tx_tick;
             gnb->data = (void *)gnb->stack.rlc;
         break;
         case MAC_TRX:
             LOG_D(gNB_APP, "Select MAC_TRX mode\n")
-            gnb->rx = mac_gnb_rx_tick;
-            gnb->tx = mac_gnb_tx_tick;
+            gnb->rx_tick = mac_gnb_rx_tick;
+            gnb->tx_tick = mac_gnb_tx_tick;
             gnb->data = (void *)gnb->stack.mac;
         break;
         case PHY_TRX:

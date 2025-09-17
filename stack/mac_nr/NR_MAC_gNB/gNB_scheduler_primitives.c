@@ -2200,27 +2200,27 @@ NR_UE_info_t *find_ra_UE(NR_UEs_t *UEs, rnti_t rntiP)
   return NULL;
 }
 
-// void delete_nr_ue_data(NR_UE_info_t *UE, NR_COMMON_channels_t *ccPtr, uid_allocator_t *uia)
-// {
-//   ASN_STRUCT_FREE(asn_DEF_NR_CellGroupConfig, UE->CellGroup);
-//   ASN_STRUCT_FREE(asn_DEF_NR_SpCellConfig, UE->reconfigSpCellConfig);
-//   ASN_STRUCT_FREE(asn_DEF_NR_UE_NR_Capability, UE->capability);
-//   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
-//   seq_arr_free(&sched_ctrl->lc_config, NULL);
-//   destroy_nr_list(&sched_ctrl->available_dl_harq);
-//   destroy_nr_list(&sched_ctrl->feedback_dl_harq);
-//   destroy_nr_list(&sched_ctrl->retrans_dl_harq);
-//   destroy_nr_list(&sched_ctrl->available_ul_harq);
-//   destroy_nr_list(&sched_ctrl->feedback_ul_harq);
-//   destroy_nr_list(&sched_ctrl->retrans_ul_harq);
-//   for (int i = 0; i < NR_MAX_HARQ_PROCESSES; ++i)
-//     free_transportBlock_buffer(&sched_ctrl->harq_processes[i].transportBlock);
-//   free_sched_pucch_list(sched_ctrl);
-//   uid_linear_allocator_free(uia, UE->uid);
-//   LOG_I(NR_MAC, "Remove NR rnti 0x%04x\n", UE->rnti);
-//   free_and_zero(UE->ra);
-//   free(UE);
-// }
+void delete_nr_ue_data(NR_UE_info_t *UE, NR_COMMON_channels_t *ccPtr, uid_allocator_t *uia)
+{
+  ASN_STRUCT_FREE(asn_DEF_NR_CellGroupConfig, UE->CellGroup);
+  ASN_STRUCT_FREE(asn_DEF_NR_SpCellConfig, UE->reconfigSpCellConfig);
+  ASN_STRUCT_FREE(asn_DEF_NR_UE_NR_Capability, UE->capability);
+  NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
+  seq_arr_free(&sched_ctrl->lc_config, NULL);
+  destroy_nr_list(&sched_ctrl->available_dl_harq);
+  destroy_nr_list(&sched_ctrl->feedback_dl_harq);
+  destroy_nr_list(&sched_ctrl->retrans_dl_harq);
+  destroy_nr_list(&sched_ctrl->available_ul_harq);
+  destroy_nr_list(&sched_ctrl->feedback_ul_harq);
+  destroy_nr_list(&sched_ctrl->retrans_ul_harq);
+  for (int i = 0; i < NR_MAX_HARQ_PROCESSES; ++i)
+    free_transportBlock_buffer(&sched_ctrl->harq_processes[i].transportBlock);
+  free_sched_pucch_list(sched_ctrl);
+  uid_linear_allocator_free(uia, UE->uid);
+  LOG_I(NR_MAC, "Remove NR rnti 0x%04x\n", UE->rnti);
+  free_and_zero(UE->ra);
+  free(UE);
+}
 
 #define TB_SINGLE_LAYER (32 * 1024)
 uint8_t *allocate_transportBlock_buffer(byte_array_t *tb, uint32_t needed)
@@ -2674,8 +2674,8 @@ static void init_bler_stats(const NR_bler_options_t *bler_options, NR_bler_stats
  * It will be typically added to the access_ue_list, but not always (e.g.,
  * phytest mode), so this is not done in this function (and also, to allow
  * error handling). Remove with delete_nr_ue_data().  */
-// NR_UE_info_t *get_new_nr_ue_inst(uid_allocator_t *uia, rnti_t rnti, NR_CellGroupConfig_t *CellGroup)
-// {
+NR_UE_info_t *get_new_nr_ue_inst(uid_allocator_t *uia, rnti_t rnti, NR_CellGroupConfig_t *CellGroup)
+{
 //   NR_UE_info_t *UE = calloc_or_fail(1, sizeof(NR_UE_info_t));
 //   UE->uid = uid_linear_allocator_new(uia);
 //   UE->rnti = rnti;
@@ -2694,7 +2694,7 @@ static void init_bler_stats(const NR_bler_options_t *bler_options, NR_bler_stats
 //   // initialize LCID structure
 //   seq_arr_init(&sched_ctrl->lc_config, sizeof(nr_lc_config_t));
 //   return UE;
-// }
+}
 
 bool add_UE_to_list(int list_size, NR_UE_info_t *list[list_size], NR_UE_info_t *UE)
 {
@@ -3339,7 +3339,7 @@ int get_fapi_beamforming_index(gNB_MAC_INST *mac, int ssb_idx)
 
 // TODO this is a placeholder for a possibly more complex function
 // for now the fapi beam index is the number of SSBs transmitted before ssb_index i
-void fapi_beam_index_allocation(NR_ServingCellConfigCommon_t *scc, gNB_MAC_INST *mac)
+void fapi_beam_index_allocation(NR_ServingCellConfigCommon_t *scc, nr_mac_gnb_t *mac)
 {
   int len = 0;
   uint8_t* buf = NULL;

@@ -63,14 +63,14 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
     switch (channel_mode) {
         case RLC_TRX:
             LOG_D(UE_APP, "Select RLC_TRX mode\n")
-            ue->rx = rlc_rx_tick;
-            ue->tx = rlc_tx_tick;
+            ue->rx_tick = rlc_rx_tick;
+            ue->tx_tick = rlc_tx_tick;
             ue->data = (void *)ue->stack.rlc;
         break;
         case MAC_TRX:
             LOG_D(UE_APP, "Select MAC_TRX mode\n")
-            ue->rx = mac_ue_rx_tick;
-            ue->tx = mac_ue_tx_tick;
+            ue->rx_tick = mac_ue_rx_tick;
+            ue->tx_tick = mac_ue_tx_tick;
             ue->data = (void *)ue->stack.mac;
         break;
         case PHY_TRX:

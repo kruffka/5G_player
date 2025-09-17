@@ -30,21 +30,21 @@
 
 
 #include "NR_MAC_gNB/mac_proto.h"
-#include "executables/softmodem-common.h"
 #include "nr_common.h"
 #include "utils.h"
-#include <UTIL/OPT/opt.h>
-#include "nr_rlc_api.h"
+#include "stack/rlc_nr/nr_rlc_api.h"
+
+int cpu_meas_enabled = 0;
 
 //#define SRS_IND_DEBUG
 
-int get_ul_tda(gNB_MAC_INST *nrmac, int frame, int slot)
+int get_ul_tda(gNB_MAC_INST *nr_mac, int frame, int slot)
 {
   /* we assume that this function is mutex-protected from outside */
-  NR_SCHED_ENSURE_LOCKED(&nrmac->sched_lock);
+  NR_SCHED_ENSURE_LOCKED(&nr_mac->sched_lock);
 
   /* there is a mixed slot only when in TDD */
-  frame_structure_t *fs = &nrmac->frame_structure;
+  frame_structure_t *fs = &nr_mac->frame_structure;
 
   if (fs->frame_type == TDD) {
     // if there is uplink symbols in mixed slot
@@ -56,7 +56,7 @@ int get_ul_tda(gNB_MAC_INST *nrmac, int frame, int slot)
   }
 
   // Avoid slots with the SRS
-  UE_iterator(nrmac->UE_info.connected_ue_list, UE) {
+  UE_iterator(nr_mac->UE_info.connected_ue_list, UE) {
     NR_sched_srs_t sched_srs = UE->UE_sched_ctrl.sched_srs;
     if(sched_srs.srs_scheduled && sched_srs.frame == frame && sched_srs.slot == slot)
       return 1;
@@ -282,7 +282,7 @@ static rnti_t lcid_crnti_lookahead(uint8_t *pdu, uint32_t pdu_len)
   return 0;
 }
 
-static int nr_process_mac_pdu(instance_t module_idP,
+static int nr_process_mac_pdu(instance_t nr_macP,
                               NR_UE_info_t *UE,
                               uint8_t CC_id,
                               frame_t frameP,
@@ -295,19 +295,19 @@ static int nr_process_mac_pdu(instance_t module_idP,
   NR_UE_UL_BWP_t *ul_bwp = &UE->current_UL_BWP;
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
 
-  if (pduP[0] != UL_SCH_LCID_PADDING) {
-    ws_trace_t tmp = {.nr = true,
-                      .direction = DIRECTION_UPLINK,
-                      .pdu_buffer = pduP,
-                      .pdu_buffer_size = pdu_len,
-                      .ueid = 0,
-                      .rntiType = WS_C_RNTI,
-                      .rnti = UE->rnti,
-                      .sysFrame = frameP,
-                      .subframe = slot,
-                      .harq_pid = harq_pid};
-    trace_pdu(&tmp);
-  }
+  // if (pduP[0] != UL_SCH_LCID_PADDING) {
+  //   ws_trace_t tmp = {.nr = true,
+  //                     .direction = DIRECTION_UPLINK,
+  //                     .pdu_buffer = pduP,
+  //                     .pdu_buffer_size = pdu_len,
+  //                     .ueid = 0,
+  //                     .rntiType = WS_C_RNTI,
+  //                     .rnti = UE->rnti,
+  //                     .sysFrame = frameP,
+  //                     .subframe = slot,
+  //                     .harq_pid = harq_pid};
+  //   trace_pdu(&tmp);
+  // }
 
 #ifdef ENABLE_MAC_PAYLOAD_DEBUG
   LOG_I(NR_MAC, "In %s: dumping MAC PDU in %d.%d:\n", __func__, frameP, slot);
@@ -374,8 +374,8 @@ static int nr_process_mac_pdu(instance_t module_idP,
           UE->is_redcap = true;
         }
 
-        if (prepare_initial_ul_rrc_message(RC.nrmac[module_idP], UE)) {
-          nr_mac_rlc_data_ind(module_idP, UE->rnti, true, 0, (char *)(pduP + mac_subheader_len), mac_len);
+        if (prepare_initial_ul_rrc_message(nr_macP, UE)) {
+          // nr_mac_rlc_data_ind(nr_macP, UE->rnti, true, 0, (char *)(pduP + mac_subheader_len), mac_len);
         } else {
           LOG_E(NR_MAC, "prepare_initial_ul_rrc_message() returned false, cannot forward CCCH message\n");
         }
@@ -394,7 +394,7 @@ static int nr_process_mac_pdu(instance_t module_idP,
         if (!srbc || srbc->suspended) {
           LOG_I(NR_MAC, "RNTI %04x LCID %d: ignoring %d bytes\n", UE->rnti, lcid, mac_len);
         } else {
-          nr_mac_rlc_data_ind(module_idP, UE->rnti, true, lcid, (char *)(pduP + mac_subheader_len), mac_len);
+          // nr_mac_rlc_data_ind(nr_macP, UE->rnti, true, lcid, (char *)(pduP + mac_subheader_len), mac_len);
 
           UE->mac_stats.ul.total_sdu_bytes += mac_len;
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
@@ -409,7 +409,7 @@ static int nr_process_mac_pdu(instance_t module_idP,
               slot,
               lcid < 4 ? "DCCH" : "DTCH",
               lcid,
-              module_idP,
+              nr_macP,
               mac_len);
         const nr_lc_config_t *c = nr_mac_get_lc_config(sched_ctrl, lcid);
         if (!c || c->suspended) {
@@ -417,7 +417,7 @@ static int nr_process_mac_pdu(instance_t module_idP,
         } else {
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
 
-          nr_mac_rlc_data_ind(module_idP, UE->rnti, true, lcid, (char *)(pduP + mac_subheader_len), mac_len);
+          // nr_mac_rlc_data_ind(nr_macP, UE->rnti, true, lcid, (char *)(pduP + mac_subheader_len), mac_len);
 
           sdus += 1;
           /* Updated estimated buffer when receiving data */
@@ -574,7 +574,7 @@ static void abort_nr_ul_harq(NR_UE_info_t *UE, int8_t harq_pid)
     sched_ctrl->sched_ul_bytes = 0;
 }
 
-static void handle_nr_ul_harq(gNB_MAC_INST *nrmac,
+static void handle_nr_ul_harq(gNB_MAC_INST *nr_mac,
                               NR_UE_info_t *UE,
                               frame_t frame,
                               slot_t slot,
@@ -582,7 +582,7 @@ static void handle_nr_ul_harq(gNB_MAC_INST *nrmac,
                               int crc_harq_id,
                               bool crc_status)
 {
-  if (nrmac->radio_config.disable_harq) {
+  if (nr_mac->radio_config.disable_harq) {
     LOG_D(NR_MAC, "skipping UL feedback handling as HARQ is disabled\n");
     return;
   }
@@ -598,7 +598,7 @@ static void handle_nr_ul_harq(gNB_MAC_INST *nrmac,
     remove_front_nr_list(&sched_ctrl->feedback_ul_harq);
     sched_ctrl->ul_harq_processes[harq_pid].is_waiting = false;
 
-    if(sched_ctrl->ul_harq_processes[harq_pid].round >= nrmac->ul_bler.harq_round_max - 1) {
+    if(sched_ctrl->ul_harq_processes[harq_pid].round >= nr_mac->ul_bler.harq_round_max - 1) {
       abort_nr_ul_harq(UE, harq_pid);
     } else {
       sched_ctrl->ul_harq_processes[harq_pid].round++;
@@ -617,7 +617,7 @@ static void handle_nr_ul_harq(gNB_MAC_INST *nrmac,
           "Ulharq id %d crc passed for RNTI %04x\n",
           harq_pid,
           rnti);
-  } else if (harq->round >= nrmac->ul_bler.harq_round_max  - 1) {
+  } else if (harq->round >= nr_mac->ul_bler.harq_round_max  - 1) {
     abort_nr_ul_harq(UE, harq_pid);
     LOG_D(NR_MAC,
           "RNTI %04x: Ulharq id %d crc failed in all rounds\n",
@@ -653,7 +653,7 @@ static void handle_msg3_failed_rx(gNB_MAC_INST *mac, NR_RA_t *ra, rnti_t rnti, i
   ra->ra_state = nrRA_Msg3_retransmission;
 }
 
-static void nr_rx_ra_sdu(const module_id_t mod_id,
+static void nr_rx_ra_sdu(const gNB_MAC_INST *mac,
                          const int CC_id,
                          const frame_t frame,
                          const sub_frame_t slot,
@@ -664,7 +664,6 @@ static void nr_rx_ra_sdu(const module_id_t mod_id,
                          const uint8_t ul_cqi,
                          const uint16_t rssi)
 {
-  gNB_MAC_INST *mac = RC.nrmac[mod_id];
   NR_UE_info_t *UE = find_ra_UE(&mac->UE_info, rnti);
   if (!UE) {
     LOG_E(NR_MAC, "UL SDU discarded. Couldn't finde UE with RNTI %04x \n", rnti);
@@ -701,9 +700,9 @@ static void nr_rx_ra_sdu(const module_id_t mod_id,
     }
   }
 
-  T(T_GNB_MAC_UL_PDU_WITH_DATA, T_INT(mod_id), T_INT(CC_id),
-    T_INT(rnti), T_INT(frame), T_INT(slot), T_INT(-1) /* harq_pid */,
-    T_BUFFER(sdu, sdu_len));
+  // T(T_GNB_MAC_UL_PDU_WITH_DATA, T_INT(mod_id), T_INT(CC_id),
+  //   T_INT(rnti), T_INT(frame), T_INT(slot), T_INT(-1) /* harq_pid */,
+  //   T_BUFFER(sdu, sdu_len));
 
 
   if (no_sig) {
@@ -743,10 +742,10 @@ static void nr_rx_ra_sdu(const module_id_t mod_id,
     int ss_type;
     // we configure the UE using common search space with DCIX0 while waiting for a reconfiguration in SA
     // in NSA (or do-ra) there is no reconfiguration in NR
-    if (IS_SA_MODE(get_softmodem_params()))
+    // if (IS_SA_MODE(get_softmodem_params()))
       ss_type = NR_SearchSpace__searchSpaceType_PR_common;
-    else
-      ss_type = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
+    // else
+    //   ss_type = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
     configure_UE_BWP(mac, scc, UE, false, ss_type, -1, -1);
     if (!transition_ra_connected_nr_ue(mac, UE)) {
       LOG_E(NR_MAC, "cannot add UE %04x: list is full\n", UE->rnti);
@@ -798,7 +797,7 @@ static void nr_rx_ra_sdu(const module_id_t mod_id,
 
       // Decode the entire MAC PDU
       // It may have multiple MAC subPDUs, for example, a MAC subPDU with LCID 1 caring a RRCReestablishmentComplete
-      nr_process_mac_pdu(mod_id, old_UE, CC_id, frame, slot, sdu, sdu_len, -1);
+      nr_process_mac_pdu(mac, old_UE, CC_id, frame, slot, sdu, sdu_len, -1);
       return;
     }
 
@@ -810,7 +809,7 @@ static void nr_rx_ra_sdu(const module_id_t mod_id,
     // Decode MAC PDU
     // the function is only called to decode the contention resolution sub-header
     // harq_pid set a non-valid value because it is not used in this call
-    nr_process_mac_pdu(mod_id, UE, CC_id, frame, slot, sdu, sdu_len, -1);
+    nr_process_mac_pdu(mac, UE, CC_id, frame, slot, sdu, sdu_len, -1);
 
     LOG_I(NR_MAC,
           "Activating scheduling %s for TC_RNTI 0x%04x (state %s)\n",
@@ -823,7 +822,7 @@ static void nr_rx_ra_sdu(const module_id_t mod_id,
   }
 }
 
-static void _nr_rx_sdu(const module_id_t gnb_mod_idP,
+static void _nr_rx_sdu(gNB_MAC_INST *nr_mac,
                        const int CC_idP,
                        const frame_t frameP,
                        const slot_t slotP,
@@ -835,23 +834,23 @@ static void _nr_rx_sdu(const module_id_t gnb_mod_idP,
                        const uint8_t ul_cqi,
                        const uint16_t rssi)
 {
-  gNB_MAC_INST *gNB_mac = RC.nrmac[gnb_mod_idP];
+  ;
   const int current_rnti = rntiP;
   LOG_D(NR_MAC, "rx_sdu for rnti %04x\n", current_rnti);
-  const int target_snrx10 = gNB_mac->pusch_target_snrx10;
-  const int rssi_threshold = gNB_mac->pusch_rssi_threshold;
-  const int pusch_failure_thres = gNB_mac->pusch_failure_thres;
-  NR_UE_info_t *UE = find_nr_UE(&gNB_mac->UE_info, current_rnti);
+  const int target_snrx10 = nr_mac->pusch_target_snrx10;
+  const int rssi_threshold = nr_mac->pusch_rssi_threshold;
+  const int pusch_failure_thres = nr_mac->pusch_failure_thres;
+  NR_UE_info_t *UE = find_nr_UE(&nr_mac->UE_info, current_rnti);
   if (UE) {
     NR_UE_sched_ctrl_t *UE_scheduling_control = &UE->UE_sched_ctrl;
-    if (sduP)
-      T(T_GNB_MAC_UL_PDU_WITH_DATA, T_INT(gnb_mod_idP), T_INT(CC_idP),
-        T_INT(rntiP), T_INT(frameP), T_INT(slotP), T_INT(harq_pid),
-        T_BUFFER(sduP, sdu_lenP));
+    // if (sduP)
+    //   T(T_GNB_MAC_UL_PDU_WITH_DATA, T_INT(nr_mac), T_INT(CC_idP),
+    //     T_INT(rntiP), T_INT(frameP), T_INT(slotP), T_INT(harq_pid),
+    //     T_BUFFER(sduP, sdu_lenP));
 
     UE->mac_stats.ul.total_bytes += sdu_lenP;
     LOG_D(NR_MAC, "[gNB %d][PUSCH %d] CC_id %d %d.%d Received ULSCH sdu from PHY (rnti %04x) ul_cqi %d TA %d sduP %p, rssi %d\n",
-          gnb_mod_idP,
+          nr_mac,
           harq_pid,
           CC_idP,
           frameP,
@@ -926,14 +925,14 @@ static void _nr_rx_sdu(const module_id_t gnb_mod_idP,
       if (UE_scheduling_control->sched_ul_bytes < 0)
         UE_scheduling_control->sched_ul_bytes = 0;
 
-      nr_process_mac_pdu(gnb_mod_idP, UE, CC_idP, frameP, slotP, sduP, sdu_lenP, harq_pid);
+      nr_process_mac_pdu(nr_mac, UE, CC_idP, frameP, slotP, sduP, sdu_lenP, harq_pid);
     } else {
       if (ul_cqi == 0xff || ul_cqi <= 128) {
         UE->UE_sched_ctrl.pusch_consecutive_dtx_cnt++;
         UE->mac_stats.ulsch_DTX++;
       }
 
-      if (!get_softmodem_params()->phy_test && UE->UE_sched_ctrl.pusch_consecutive_dtx_cnt >= pusch_failure_thres) {
+      if (UE->UE_sched_ctrl.pusch_consecutive_dtx_cnt >= pusch_failure_thres) {
         LOG_W(NR_MAC,
               "UE %04x: Detected UL Failure on PUSCH after %d PUSCH DTX, stopping scheduling\n",
               UE->rnti,
@@ -941,13 +940,13 @@ static void _nr_rx_sdu(const module_id_t gnb_mod_idP,
         nr_mac_trigger_ul_failure(&UE->UE_sched_ctrl, UE->current_UL_BWP.scs);
       }
     }
-    handle_nr_ul_harq(gNB_mac, UE, frameP, slotP, current_rnti, harq_pid, sduP == NULL);
+    handle_nr_ul_harq(nr_mac, UE, frameP, slotP, current_rnti, harq_pid, sduP == NULL);
   } else { 
-    nr_rx_ra_sdu(gnb_mod_idP, CC_idP, frameP, slotP, current_rnti, sduP, sdu_lenP, timing_advance, ul_cqi, rssi);
+    nr_rx_ra_sdu(nr_mac, CC_idP, frameP, slotP, current_rnti, sduP, sdu_lenP, timing_advance, ul_cqi, rssi);
   }
 }
 
-void nr_rx_sdu(const module_id_t gnb_mod_idP,
+void nr_rx_sdu(gNB_MAC_INST *nr_mac,
                const int CC_idP,
                const frame_t frameP,
                const slot_t slotP,
@@ -959,12 +958,12 @@ void nr_rx_sdu(const module_id_t gnb_mod_idP,
                const uint8_t ul_cqi,
                const uint16_t rssi)
 {
-  gNB_MAC_INST *gNB_mac = RC.nrmac[gnb_mod_idP];
-  NR_SCHED_LOCK(&gNB_mac->sched_lock);
-  start_meas(&gNB_mac->rx_ulsch_sdu);
-  _nr_rx_sdu(gnb_mod_idP, CC_idP, frameP, slotP, rntiP, sduP, sdu_lenP, harq_pid, timing_advance, ul_cqi, rssi);
-  stop_meas(&gNB_mac->rx_ulsch_sdu);
-  NR_SCHED_UNLOCK(&gNB_mac->sched_lock);
+  ;
+  NR_SCHED_LOCK(&nr_mac->sched_lock);
+  start_meas(&nr_mac->rx_ulsch_sdu);
+  _nr_rx_sdu(nr_mac, CC_idP, frameP, slotP, rntiP, sduP, sdu_lenP, harq_pid, timing_advance, ul_cqi, rssi);
+  stop_meas(&nr_mac->rx_ulsch_sdu);
+  NR_SCHED_UNLOCK(&nr_mac->sched_lock);
 }
 
 static uint32_t calc_power_complex(const int16_t *x, const int16_t *y, const uint32_t size)
@@ -990,35 +989,35 @@ static uint32_t calc_power_complex(const int16_t *x, const int16_t *y, const uin
   return power_re+power_im;
 }
 
-static c16_t nr_h_times_w(c16_t h, char w)
-{
-  c16_t output;
-    switch (w) {
-      case '0': // 0
-        output.r = 0;
-        output.i = 0;
-        break;
-      case '1': // 1
-        output.r = h.r;
-        output.i = h.i;
-        break;
-      case 'n': // -1
-        output.r = -h.r;
-        output.i = -h.i;
-        break;
-      case 'j': // j
-        output.r = -h.i;
-        output.i = h.r;
-        break;
-      case 'o': // -j
-        output.r = h.i;
-        output.i = -h.r;
-        break;
-      default:
-        AssertFatal(1==0,"Invalid precoder value %c\n", w);
-    }
-  return output;
-}
+// static c16_t nr_h_times_w(c16_t h, char w)
+// {
+//   c16_t output;
+//     switch (w) {
+//       case '0': // 0
+//         output.r = 0;
+//         output.i = 0;
+//         break;
+//       case '1': // 1
+//         output.r = h.r;
+//         output.i = h.i;
+//         break;
+//       case 'n': // -1
+//         output.r = -h.r;
+//         output.i = -h.i;
+//         break;
+//       case 'j': // j
+//         output.r = -h.i;
+//         output.i = h.r;
+//         break;
+//       case 'o': // -j
+//         output.r = h.i;
+//         output.i = -h.r;
+//         break;
+//       default:
+//         AssertFatal(1==0,"Invalid precoder value %c\n", w);
+//     }
+//   return output;
+// }
 
 static uint8_t get_max_tpmi(const NR_PUSCH_Config_t *pusch_Config,
                             const uint16_t num_ue_srs_ports,
@@ -1329,87 +1328,87 @@ static int nr_srs_tpmi_estimation(const NR_PUSCH_Config_t *pusch_Config,
                                   const uint16_t num_prgs,
                                   const uint8_t ul_ri)
 {
-  if (ul_ri > 1) {
-    LOG_D(NR_MAC, "TPMI computation for ul_ri %i is not implemented yet!\n", ul_ri);
-    return 0;
-  }
+//   if (ul_ri > 1) {
+//     LOG_D(NR_MAC, "TPMI computation for ul_ri %i is not implemented yet!\n", ul_ri);
+//     return 0;
+//   }
 
-  uint8_t tpmi_sel = 0;
-  const uint8_t nrOfLayers = ul_ri + 1;
-  int16_t precoded_channel_matrix_re[num_prgs * num_gnb_antenna_elements];
-  int16_t precoded_channel_matrix_im[num_prgs * num_gnb_antenna_elements];
-  c16_t *channel_matrix16 = (c16_t *)channel_matrix;
-  uint32_t max_precoded_signal_power = 0;
-  int additional_max_tpmi = -1;
-  char w;
+//   uint8_t tpmi_sel = 0;
+//   const uint8_t nrOfLayers = ul_ri + 1;
+//   int16_t precoded_channel_matrix_re[num_prgs * num_gnb_antenna_elements];
+//   int16_t precoded_channel_matrix_im[num_prgs * num_gnb_antenna_elements];
+//   c16_t *channel_matrix16 = (c16_t *)channel_matrix;
+//   uint32_t max_precoded_signal_power = 0;
+//   int additional_max_tpmi = -1;
+//   char w;
 
-  uint8_t max_tpmi = get_max_tpmi(pusch_Config, num_ue_srs_ports, &nrOfLayers, &additional_max_tpmi);
-  uint8_t end_tpmi_loop = additional_max_tpmi > max_tpmi ? additional_max_tpmi : max_tpmi;
+//   uint8_t max_tpmi = get_max_tpmi(pusch_Config, num_ue_srs_ports, &nrOfLayers, &additional_max_tpmi);
+//   uint8_t end_tpmi_loop = additional_max_tpmi > max_tpmi ? additional_max_tpmi : max_tpmi;
 
-  //                      channel_matrix                          x   precoder_matrix
-  // [ (gI=0,uI=0) (gI=0,uI=1) ... (gI=0,uI=num_ue_srs_ports-1) ] x   [uI=0]
-  // [ (gI=1,uI=0) (gI=1,uI=1) ... (gI=1,uI=num_ue_srs_ports-1) ]     [uI=1]
-  // [ (gI=2,uI=0) (gI=2,uI=1) ... (gI=2,uI=num_ue_srs_ports-1) ]     [uI=2]
-  //                           ...                                     ...
+//   //                      channel_matrix                          x   precoder_matrix
+//   // [ (gI=0,uI=0) (gI=0,uI=1) ... (gI=0,uI=num_ue_srs_ports-1) ] x   [uI=0]
+//   // [ (gI=1,uI=0) (gI=1,uI=1) ... (gI=1,uI=num_ue_srs_ports-1) ]     [uI=1]
+//   // [ (gI=2,uI=0) (gI=2,uI=1) ... (gI=2,uI=num_ue_srs_ports-1) ]     [uI=2]
+//   //                           ...                                     ...
 
-  for (uint8_t tpmi = 0; tpmi <= end_tpmi_loop && end_tpmi_loop > 0; tpmi++) {
-    if (tpmi > max_tpmi) {
-      tpmi = end_tpmi_loop;
-    }
+//   for (uint8_t tpmi = 0; tpmi <= end_tpmi_loop && end_tpmi_loop > 0; tpmi++) {
+//     if (tpmi > max_tpmi) {
+//       tpmi = end_tpmi_loop;
+//     }
 
-    for (int pI = 0; pI < num_prgs; pI++) {
-      for (int gI = 0; gI < num_gnb_antenna_elements; gI++) {
-        uint16_t index_gI_pI = gI * num_prgs + pI;
-        precoded_channel_matrix_re[index_gI_pI] = 0;
-        precoded_channel_matrix_im[index_gI_pI] = 0;
+//     for (int pI = 0; pI < num_prgs; pI++) {
+//       for (int gI = 0; gI < num_gnb_antenna_elements; gI++) {
+//         uint16_t index_gI_pI = gI * num_prgs + pI;
+//         precoded_channel_matrix_re[index_gI_pI] = 0;
+//         precoded_channel_matrix_im[index_gI_pI] = 0;
 
-        for (int uI = 0; uI < num_ue_srs_ports; uI++) {
-          for (int layer_idx = 0; layer_idx < nrOfLayers; layer_idx++) {
-            uint16_t index = uI * num_gnb_antenna_elements * num_prgs + index_gI_pI;
-            get_precoder_matrix_coef(&w, ul_ri, num_ue_srs_ports, transform_precoding, tpmi, uI, layer_idx);
-            c16_t h_times_w = nr_h_times_w(channel_matrix16[index], w);
+//         for (int uI = 0; uI < num_ue_srs_ports; uI++) {
+//           for (int layer_idx = 0; layer_idx < nrOfLayers; layer_idx++) {
+//             uint16_t index = uI * num_gnb_antenna_elements * num_prgs + index_gI_pI;
+//             get_precoder_matrix_coef(&w, ul_ri, num_ue_srs_ports, transform_precoding, tpmi, uI, layer_idx);
+//             c16_t h_times_w = nr_h_times_w(channel_matrix16[index], w);
 
-            precoded_channel_matrix_re[index_gI_pI] += h_times_w.r;
-            precoded_channel_matrix_im[index_gI_pI] += h_times_w.i;
+//             precoded_channel_matrix_re[index_gI_pI] += h_times_w.r;
+//             precoded_channel_matrix_im[index_gI_pI] += h_times_w.i;
 
-#ifdef SRS_IND_DEBUG
-            LOG_I(NR_MAC, "(pI %i, gI %i,  uI %i, layer_idx %i) w = %c, channel_matrix --> real %i, imag %i\n",
-                  pI, gI, uI, layer_idx, w, channel_matrix16[index].r, channel_matrix16[index].i);
-#endif
-          }
-        }
+// #ifdef SRS_IND_DEBUG
+//             LOG_I(NR_MAC, "(pI %i, gI %i,  uI %i, layer_idx %i) w = %c, channel_matrix --> real %i, imag %i\n",
+//                   pI, gI, uI, layer_idx, w, channel_matrix16[index].r, channel_matrix16[index].i);
+// #endif
+//           }
+//         }
 
-#ifdef SRS_IND_DEBUG
-        LOG_I(NR_MAC, "(pI %i, gI %i) precoded_channel_coef --> real %i, imag %i\n",
-              pI, gI, precoded_channel_matrix_re[index_gI_pI], precoded_channel_matrix_im[index_gI_pI]);
-#endif
-      }
-    }
+// #ifdef SRS_IND_DEBUG
+//         LOG_I(NR_MAC, "(pI %i, gI %i) precoded_channel_coef --> real %i, imag %i\n",
+//               pI, gI, precoded_channel_matrix_re[index_gI_pI], precoded_channel_matrix_im[index_gI_pI]);
+// #endif
+//       }
+//     }
 
-    uint32_t precoded_signal_power = calc_power_complex(precoded_channel_matrix_re,
-                                                        precoded_channel_matrix_im,
-                                                        num_prgs * num_gnb_antenna_elements);
+//     uint32_t precoded_signal_power = calc_power_complex(precoded_channel_matrix_re,
+//                                                         precoded_channel_matrix_im,
+//                                                         num_prgs * num_gnb_antenna_elements);
 
-#ifdef SRS_IND_DEBUG
-    LOG_I(NR_MAC, "(tpmi %i) precoded_signal_power = %i\n", tpmi, precoded_signal_power);
-#endif
+// #ifdef SRS_IND_DEBUG
+//     LOG_I(NR_MAC, "(tpmi %i) precoded_signal_power = %i\n", tpmi, precoded_signal_power);
+// #endif
 
-    if (precoded_signal_power > max_precoded_signal_power) {
-      max_precoded_signal_power = precoded_signal_power;
-      tpmi_sel = tpmi;
-    }
-  }
+//     if (precoded_signal_power > max_precoded_signal_power) {
+//       max_precoded_signal_power = precoded_signal_power;
+//       tpmi_sel = tpmi;
+//     }
+//   }
 
-  return tpmi_sel;
+  // return tpmi_sel;
 }
 
-void handle_nr_srs_measurements(const module_id_t module_id,
+void handle_nr_srs_measurements(const gNB_MAC_INST *nr_mac,
                                 const frame_t frame,
                                 const slot_t slot,
                                 nfapi_nr_srs_indication_pdu_t *srs_ind)
 {
-  gNB_MAC_INST *nrmac = RC.nrmac[module_id];
-  NR_SCHED_LOCK(&nrmac->sched_lock);
+  
+  NR_SCHED_LOCK(&nr_mac->sched_lock);
   LOG_D(NR_MAC, "(%d.%d) Received SRS indication for UE %04x\n", frame, slot, srs_ind->rnti);
 
 #ifdef SRS_IND_DEBUG
@@ -1422,34 +1421,34 @@ void handle_nr_srs_measurements(const module_id_t module_id,
   LOG_I(NR_MAC, "srs_ind->report_type = %i\n", srs_ind->report_type);
 #endif
 
-  NR_UE_info_t *UE = find_nr_UE(&RC.nrmac[module_id]->UE_info, srs_ind->rnti);
+  NR_UE_info_t *UE = find_nr_UE(&nr_mac->UE_info, srs_ind->rnti);
   if (!UE) {
     LOG_W(NR_MAC, "Could not find UE for RNTI %04x\n", srs_ind->rnti);
-    NR_SCHED_UNLOCK(&nrmac->sched_lock);
+    NR_SCHED_UNLOCK(&nr_mac->sched_lock);
     return;
   }
 
   if (srs_ind->timing_advance_offset == 0xFFFF) {
     LOG_W(NR_MAC, "Invalid timing advance offset for RNTI %04x\n", srs_ind->rnti);
-    NR_SCHED_UNLOCK(&nrmac->sched_lock);
+    NR_SCHED_UNLOCK(&nr_mac->sched_lock);
     return;
   }
 
-  gNB_MAC_INST *nr_mac = RC.nrmac[module_id];
+  
   NR_mac_stats_t *stats = &UE->mac_stats;
   nfapi_srs_report_tlv_t *report_tlv = &srs_ind->report_tlv;
 
   switch (srs_ind->srs_usage) {
     case NR_SRS_ResourceSet__usage_beamManagement: {
       nfapi_nr_srs_beamforming_report_t nr_srs_bf_report;
-      unpack_nr_srs_beamforming_report(report_tlv->value,
-                                       report_tlv->length,
-                                       &nr_srs_bf_report,
-                                       sizeof(nfapi_nr_srs_beamforming_report_t));
+      // unpack_nr_srs_beamforming_report(report_tlv->value,
+      //                                  report_tlv->length,
+      //                                  &nr_srs_bf_report,
+      //                                  sizeof(nfapi_nr_srs_beamforming_report_t));
 
       if (nr_srs_bf_report.wide_band_snr == 0xFF) {
         LOG_W(NR_MAC, "Invalid wide_band_snr for RNTI %04x\n", srs_ind->rnti);
-        NR_SCHED_UNLOCK(&nrmac->sched_lock);
+        NR_SCHED_UNLOCK(&nr_mac->sched_lock);
         return;
       }
 
@@ -1490,10 +1489,10 @@ void handle_nr_srs_measurements(const module_id_t module_id,
 
     case NR_SRS_ResourceSet__usage_codebook: {
       nfapi_nr_srs_normalized_channel_iq_matrix_t nr_srs_channel_iq_matrix;
-      unpack_nr_srs_normalized_channel_iq_matrix(report_tlv->value,
-                                                 report_tlv->length,
-                                                 &nr_srs_channel_iq_matrix,
-                                                 sizeof(nfapi_nr_srs_normalized_channel_iq_matrix_t));
+      // unpack_nr_srs_normalized_channel_iq_matrix(report_tlv->value,
+      //                                            report_tlv->length,
+      //                                            &nr_srs_channel_iq_matrix,
+      //                                            sizeof(nfapi_nr_srs_normalized_channel_iq_matrix_t));
 
 #ifdef SRS_IND_DEBUG
       LOG_I(NR_MAC, "nr_srs_channel_iq_matrix.normalized_iq_representation = %i\n", nr_srs_channel_iq_matrix.normalized_iq_representation);
@@ -1524,7 +1523,7 @@ void handle_nr_srs_measurements(const module_id_t module_id,
       sched_ctrl->srs_feedback.sri = NR_SRS_SRI_0;
 
       start_meas(&nr_mac->nr_srs_ri_computation_timer);
-      nr_srs_ri_computation(&nr_srs_channel_iq_matrix, current_BWP, &sched_ctrl->srs_feedback.ul_ri);
+      // nr_srs_ri_computation(&nr_srs_channel_iq_matrix, current_BWP, &sched_ctrl->srs_feedback.ul_ri);
       stop_meas(&nr_mac->nr_srs_ri_computation_timer);
 
       start_meas(&nr_mac->nr_srs_tpmi_computation_timer);
@@ -1552,7 +1551,7 @@ void handle_nr_srs_measurements(const module_id_t module_id,
     default:
       AssertFatal(1 == 0, "Invalid SRS usage\n");
   }
-  NR_SCHED_UNLOCK(&nrmac->sched_lock);
+  NR_SCHED_UNLOCK(&nr_mac->sched_lock);
 }
 
 long get_K2(NR_PUSCH_TimeDomainResourceAllocationList_t *tdaList,
@@ -1696,7 +1695,7 @@ static void nr_ue_max_mcs_min_rb(int mu,
           tx_power, *Rb, *mcs, ph_limit);
 }
 
-static bool allocate_ul_retransmission(gNB_MAC_INST *nrmac,
+static bool allocate_ul_retransmission(gNB_MAC_INST *nr_mac,
 				       frame_t frame,
 				       slot_t slot,
 				       uint16_t *rballoc_mask,
@@ -1787,7 +1786,7 @@ static bool allocate_ul_retransmission(gNB_MAC_INST *nrmac,
   }
 
   /* Find a free CCE */
-  int CCEIndex = get_cce_index(nrmac,
+  int CCEIndex = get_cce_index(nr_mac,
                                CC_id,
                                slot,
                                UE->rnti,
@@ -1804,8 +1803,8 @@ static bool allocate_ul_retransmission(gNB_MAC_INST *nrmac,
   }
 
   sched_ctrl->cce_index = CCEIndex;
-  fill_pdcch_vrb_map(nrmac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam_idx);
-  int slots_frame = nrmac->frame_structure.numb_slots_frame;
+  fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam_idx);
+  int slots_frame = nr_mac->frame_structure.numb_slots_frame;
   retInfo->frame = (frame + (slot + tda_info.k2 + get_NTN_Koffset(scc)) / slots_frame) % MAX_FRAME_NUMBER;
   retInfo->slot = (slot + tda_info.k2 + get_NTN_Koffset(scc)) % slots_frame;
   /* Get previous PSUCH field info */
@@ -1842,7 +1841,7 @@ static int comparator(const void *p, const void *q) {
   return ((UEsched_t*)p)->coef < ((UEsched_t*)q)->coef;
 }
 
-static void pf_ul(module_id_t module_id,
+static void pf_ul(gNB_MAC_INST *nr_mac,
                   frame_t frame,
                   int slot,
                   frame_t sched_frame,
@@ -1853,10 +1852,9 @@ static void pf_ul(module_id_t module_id,
                   int n_rb_sched[num_beams])
 {
   const int CC_id = 0;
-  gNB_MAC_INST *nrmac = RC.nrmac[module_id];
-  NR_ServingCellConfigCommon_t *scc = nrmac->common_channels[CC_id].ServingCellConfigCommon;
-  int slots_per_frame = nrmac->frame_structure.numb_slots_frame;
-  const int min_rb = nrmac->min_grant_prb;
+  NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels[CC_id].ServingCellConfigCommon;
+  int slots_per_frame = nr_mac->frame_structure.numb_slots_frame;
+  const int min_rb = nr_mac->min_grant_prb;
   // UEs that could be scheduled
   UEsched_t UE_sched[MAX_MOBILES_PER_GNB + 1] = {0};
   int remainUEs[num_beams];
@@ -1888,28 +1886,28 @@ static void pf_ul(module_id_t module_id,
     if (total_rem_ues == 0)
       continue;
 
-    NR_beam_alloc_t dci_beam = beam_allocation_procedure(&nrmac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame);
+    NR_beam_alloc_t dci_beam = beam_allocation_procedure(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame);
     if (dci_beam.idx < 0) {
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] Beam could not be allocated\n", UE->rnti, frame, slot);
       continue;
     }
 
-    NR_beam_alloc_t beam = beam_allocation_procedure(&nrmac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame);
+    NR_beam_alloc_t beam = beam_allocation_procedure(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame);
     if (beam.idx < 0) {
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] Beam could not be allocated\n", UE->rnti, frame, slot);
-      reset_beam_status(&nrmac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
       continue;
     }
-    const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nrmac->vrb_map_UL_size);
-    uint16_t *rballoc_mask = &nrmac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+    const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
+    uint16_t *rballoc_mask = &nr_mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
     /* Check if retransmission is necessary */
     sched_pusch->ul_harq_pid = sched_ctrl->retrans_ul_harq.head;
     LOG_D(NR_MAC,"pf_ul: UE %04x harq_pid %d\n", UE->rnti, sched_pusch->ul_harq_pid);
     if (sched_pusch->ul_harq_pid >= 0) {
       /* Allocate retransmission*/
-      const int tda = get_ul_tda(nrmac, sched_frame, sched_slot);
-      bool r = allocate_ul_retransmission(nrmac,
+      const int tda = get_ul_tda(nr_mac, sched_frame, sched_slot);
+      bool r = allocate_ul_retransmission(nr_mac,
                                           frame,
                                           slot,
                                           rballoc_mask,
@@ -1921,8 +1919,8 @@ static void pf_ul(module_id_t module_id,
                                           tda);
       if (!r) {
         LOG_D(NR_MAC, "[UE %04x][%4d.%2d] UL retransmission could not be allocated\n", UE->rnti, frame, slot);
-        reset_beam_status(&nrmac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
-        reset_beam_status(&nrmac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+        reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
+        reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
         continue;
       }
       else
@@ -1937,28 +1935,28 @@ static void pf_ul(module_id_t module_id,
      * if the UE disconnected in L2sim, in which case the gNB is not notified
      * (this can be considered a design flaw) */
     if (sched_ctrl->available_ul_harq.head < 0) {
-      reset_beam_status(&nrmac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
-      reset_beam_status(&nrmac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] has no free UL HARQ process, skipping\n", UE->rnti, frame, slot);
       continue;
     }
 
     const int B = max(0, sched_ctrl->estimated_ul_buffer - sched_ctrl->sched_ul_bytes);
     /* preprocessor computed sched_frame/sched_slot */
-    const bool do_sched = nr_UE_is_to_be_scheduled(&nrmac->frame_structure,
+    const bool do_sched = nr_UE_is_to_be_scheduled(&nr_mac->frame_structure,
                                                    UE,
                                                    sched_frame,
                                                    sched_slot,
-                                                   nrmac->ulsch_max_frame_inactivity);
+                                                   nr_mac->ulsch_max_frame_inactivity);
 
     LOG_D(NR_MAC,"pf_ul: do_sched UE %04x => %s\n", UE->rnti, do_sched ? "yes" : "no");
     if ((B == 0 && !do_sched) || nr_timer_is_active(&sched_ctrl->transm_interrupt)) {
-      reset_beam_status(&nrmac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
-      reset_beam_status(&nrmac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
       continue;
     }
 
-    const NR_bler_options_t *bo = &nrmac->ul_bler;
+    const NR_bler_options_t *bo = &nr_mac->ul_bler;
     const int max_mcs_table = (current_BWP->mcs_table == 0 || current_BWP->mcs_table == 2) ? 28 : 27;
     const int max_mcs = min(bo->max_mcs, max_mcs_table); /* no per-user maximum MCS yet */
     if (bo->harq_round_max == 1) {
@@ -1973,7 +1971,7 @@ static void pf_ul(module_id_t module_id,
     if (B == 0 && do_sched) {
       /* if no data, pre-allocate 5RB */
       /* Find a free CCE */
-      int CCEIndex = get_cce_index(nrmac,
+      int CCEIndex = get_cce_index(nr_mac,
                                    CC_id, slot, UE->rnti,
                                    &sched_ctrl->aggregation_level,
                                    dci_beam.idx,
@@ -1984,13 +1982,13 @@ static void pf_ul(module_id_t module_id,
                                    sched_ctrl->pdcch_cl_adjust);
       if (CCEIndex < 0) {
         LOG_D(NR_MAC, "[UE %04x][%4d.%2d] no free CCE for UL DCI (BSR 0)\n", UE->rnti, frame, slot);
-        reset_beam_status(&nrmac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
-        reset_beam_status(&nrmac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+        reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
+        reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
         continue;
       }
 
       sched_pusch->nrOfLayers = get_ul_nrOfLayers(sched_ctrl, current_BWP->dci_format);
-      sched_pusch->time_domain_allocation = get_ul_tda(nrmac, sched_frame, sched_slot);
+      sched_pusch->time_domain_allocation = get_ul_tda(nr_mac, sched_frame, sched_slot);
       sched_pusch->tda_info = get_ul_tda_info(current_BWP,
                                               sched_ctrl->coreset->controlResourceSetId,
                                               sched_ctrl->search_space->searchSpaceType->present,
@@ -2020,13 +2018,13 @@ static void pf_ul(module_id_t module_id,
               rbStart,
               min_rb,
               bwpSize);
-        reset_beam_status(&nrmac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
-        reset_beam_status(&nrmac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+        reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
+        reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
         continue;
       }
 
       sched_ctrl->cce_index = CCEIndex;
-      fill_pdcch_vrb_map(nrmac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx);
+      fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx);
 
       NR_sched_pusch_t *sched_pusch = &sched_ctrl->sched_pusch;
       update_ul_ue_R_Qm(sched_pusch->mcs, current_BWP->mcs_table, current_BWP->pusch_Config, &sched_pusch->R, &sched_pusch->Qm);
@@ -2098,7 +2096,7 @@ static void pf_ul(module_id_t module_id,
     NR_UE_sched_ctrl_t *sched_ctrl = &iterator->UE->UE_sched_ctrl;
     NR_sched_pusch_t *sched_pusch = &sched_ctrl->sched_pusch;
 
-    NR_beam_alloc_t beam = beam_allocation_procedure(&nrmac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame);
+    NR_beam_alloc_t beam = beam_allocation_procedure(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame);
     if (beam.idx < 0) {
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] Beam could not be allocated\n", iterator->UE->rnti, frame, slot);
       iterator++;
@@ -2106,20 +2104,20 @@ static void pf_ul(module_id_t module_id,
     }
 
     if (remainUEs[beam.idx] == 0 || n_rb_sched[beam.idx] < min_rb) {
-      reset_beam_status(&nrmac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
       iterator++;
       continue;
     }
 
-    NR_beam_alloc_t dci_beam = beam_allocation_procedure(&nrmac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame);
+    NR_beam_alloc_t dci_beam = beam_allocation_procedure(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame);
     if (dci_beam.idx < 0) {
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] Beam could not be allocated\n", iterator->UE->rnti, frame, slot);
-      reset_beam_status(&nrmac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
       iterator++;
       continue;
     }
 
-    int CCEIndex = get_cce_index(nrmac,
+    int CCEIndex = get_cce_index(nr_mac,
                                  CC_id, slot, iterator->UE->rnti,
                                  &sched_ctrl->aggregation_level,
                                  dci_beam.idx,
@@ -2130,8 +2128,8 @@ static void pf_ul(module_id_t module_id,
                                  sched_ctrl->pdcch_cl_adjust);
 
     if (CCEIndex < 0) {
-      reset_beam_status(&nrmac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
-      reset_beam_status(&nrmac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] no free CCE for UL DCI\n", iterator->UE->rnti, frame, slot);
       iterator++;
       continue;
@@ -2142,7 +2140,7 @@ static void pf_ul(module_id_t module_id,
 
 
     sched_pusch->nrOfLayers = get_ul_nrOfLayers(sched_ctrl, current_BWP->dci_format);
-    sched_pusch->time_domain_allocation = get_ul_tda(nrmac, sched_frame, sched_slot);
+    sched_pusch->time_domain_allocation = get_ul_tda(nr_mac, sched_frame, sched_slot);
     sched_pusch->tda_info = get_ul_tda_info(current_BWP,
                                             sched_ctrl->coreset->controlResourceSetId,
                                             sched_ctrl->search_space->searchSpaceType->present,
@@ -2151,8 +2149,8 @@ static void pf_ul(module_id_t module_id,
     AssertFatal(sched_pusch->tda_info.valid_tda, "Invalid TDA from get_ul_tda_info\n");
     sched_pusch->dmrs_info = get_ul_dmrs_params(scc, current_BWP, &sched_pusch->tda_info, sched_pusch->nrOfLayers);
 
-    const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nrmac->vrb_map_UL_size);
-    uint16_t *rballoc_mask = &nrmac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+    const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
+    uint16_t *rballoc_mask = &nr_mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
     int rbStart = 0;
     const uint16_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
@@ -2167,8 +2165,8 @@ static void pf_ul(module_id_t module_id,
       max_rbSize++;
 
     if (rbStart + min_rb > bwpSize || max_rbSize < min_rb) {
-      reset_beam_status(&nrmac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
-      reset_beam_status(&nrmac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] could not allocate UL data: no resources (rbStart %d, min_rb %d, bwpSize %d)\n",
             iterator->UE->rnti,
             frame,
@@ -2244,7 +2242,7 @@ static void pf_ul(module_id_t module_id,
     /* Mark the corresponding RBs as used */
 
     sched_ctrl->cce_index = CCEIndex;
-    fill_pdcch_vrb_map(nrmac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx);
+    fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx);
 
     n_rb_sched[beam.idx] -= sched_pusch->rbSize;
     for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
@@ -2356,9 +2354,8 @@ nfapi_nr_pusch_pdu_t *prepare_pusch_pdu(nfapi_nr_ul_tti_request_t *future_ul_tti
   return pusch_pdu;
 }
 
-static bool nr_ulsch_preprocessor(module_id_t module_id, frame_t frame, slot_t slot)
+static bool nr_ulsch_preprocessor(gNB_MAC_INST *nr_mac, frame_t frame, slot_t slot)
 {
-  gNB_MAC_INST *nr_mac = RC.nrmac[module_id];
   // no UEs
   if (nr_mac->UE_info.connected_ue_list[0] == NULL)
     return false;
@@ -2389,7 +2386,7 @@ static bool nr_ulsch_preprocessor(module_id_t module_id, frame_t frame, slot_t s
   max_sched_ues = min(max_sched_ues, MAX_DCI_CORESET);
 
   /* proportional fair scheduling algorithm */
-  pf_ul(module_id, frame, slot, sched_frame, sched_slot, nr_mac->UE_info.connected_ue_list, max_sched_ues, num_beams, len);
+  pf_ul(nr_mac, frame, slot, sched_frame, sched_slot, nr_mac->UE_info.connected_ue_list, max_sched_ues, num_beams, len);
   return true;
 }
 
@@ -2424,9 +2421,8 @@ nr_pp_impl_ul nr_init_ulsch_preprocessor(int CC_id)
   return nr_ulsch_preprocessor;
 }
 
-void nr_schedule_ulsch(module_id_t module_id, frame_t frame, slot_t slot, nfapi_nr_ul_dci_request_t *ul_dci_req)
+void nr_schedule_ulsch(gNB_MAC_INST *nr_mac, frame_t frame, slot_t slot, nfapi_nr_ul_dci_request_t *ul_dci_req)
 {
-  gNB_MAC_INST *nr_mac = RC.nrmac[module_id];
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
   NR_SCHED_ENSURE_LOCKED(&nr_mac->sched_lock);
 
@@ -2436,7 +2432,7 @@ void nr_schedule_ulsch(module_id_t module_id, frame_t frame, slot_t slot, nfapi_
     LOG_D(NR_MAC, "Current slot %d is NOT DL slot, cannot schedule DCI0 for UL data\n", slot);
     return;
   }
-  bool do_sched = nr_mac->pre_processor_ul(module_id, frame, slot);
+  bool do_sched = nr_mac->pre_processor_ul(nr_mac, frame, slot);
   if (!do_sched)
     return;
 
@@ -2452,7 +2448,7 @@ void nr_schedule_ulsch(module_id_t module_id, frame_t frame, slot_t slot, nfapi_
   NR_UEs_t *UE_info = &nr_mac->UE_info;
   UE_iterator(UE_info->connected_ue_list, UE) {
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
-    if (sched_ctrl->ul_failure && !get_softmodem_params()->phy_test)
+    if (sched_ctrl->ul_failure)
       continue;
 
     NR_UE_UL_BWP_t *current_BWP = &UE->current_UL_BWP;

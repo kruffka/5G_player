@@ -318,7 +318,7 @@ int nr_write_ce_dlsch_pdu(gNB_MAC_INST *gNB,
   return offset;
 }
 
-static void nr_store_dlsch_buffer(module_id_t module_id, frame_t frame, slot_t slot)
+static void nr_store_dlsch_buffer(gNB_MAC_INST *mac, frame_t frame, slot_t slot)
 {
   // UE_iterator(RC.nrmac[module_id]->UE_info.connected_ue_list, UE) {
   //   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
@@ -995,7 +995,7 @@ nfapi_nr_dl_tti_pdsch_pdu_rel15_t *prepare_pdsch_pdu(nfapi_nr_dl_tti_request_pdu
   return pdsch_pdu;
 }
 
-void nr_schedule_ue_spec(module_id_t module_id,
+void nr_schedule_ue_spec(gNB_MAC_INST *mac,
                          frame_t frame,
                          slot_t slot,
                          nfapi_nr_dl_tti_request_t *DL_req,

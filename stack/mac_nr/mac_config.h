@@ -36,7 +36,7 @@ typedef struct {
     uint32_t absoluteFrequencySSB;
     uint8_t dl_frequencyBand;
     uint32_t dl_absoluteFrequencyPointA;
-    uint16_t dl_offstToCarrier;
+    uint16_t dl_offsetToCarrier;
     uint8_t dl_subcarrierSpacing;
     uint8_t dl_carrierBandwidth;
     uint16_t initialDLBWPlocationAndBandwidth;
@@ -44,7 +44,8 @@ typedef struct {
     uint8_t initialDLBWPcontrolResourceSetZero;
     uint8_t initialDLBWPsearchSpaceZero;
     uint8_t ul_frequencyBand;
-    uint16_t ul_offstToCarrier;
+    uint32_t ul_absoluteFrequencyPointA;
+    uint16_t ul_offsetToCarrier;
     uint8_t ul_subcarrierSpacing;
     uint8_t ul_carrierBandwidth;
     int8_t pMax;
@@ -110,4 +111,12 @@ typedef struct mac_config_s {
     bool do_SINR;
 
 } gnb_mac_config_t;
+
+
+typedef struct ue_mac_config_s {
+    uint32_t id;
+    int numerology; // scs
+    int minRXTXTIME;
+} ue_mac_config_t;
+
 #endif // _MAC_CONFIG_H_

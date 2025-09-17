@@ -100,23 +100,23 @@ static void dl_tick(nr_model_t *model) {
     
     nr_model_config_t *cfg = model->cfg;
     size_t size[cfg->num_gNBs];
-    uint8_t data[cfg->num_gNBs][8192];
+    uint8_t data[cfg->num_gNBs][32768];
 
     for (int i = 0; i < cfg->num_gNBs; i++) {
         nr_gnb_t *gNB = model->gNBs[i];
-        if (gNB->tx == NULL)  {
+        if (gNB->tx_tick == NULL)  {
             continue;
         }
 
         // Recv data from gNB
-        size[i] = gNB->tx(gNB->data, data[i], sizeof(data[i]));
+        size[i] = gNB->tx_tick(gNB->data, data[i], sizeof(data[i]));
 
         // Send to UEs in same cell id
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_ue_t *UE = model->UEs[j];
-            if (model->comm_matrix[i][j] && UE->rx) {
+            if (model->comm_matrix[i][j] && UE->rx_tick) {
                 LOG_D(MODEL, "from gnb#%d to ue#%d with data size %lu\n", i, j, size[i]);
-                UE->rx(UE->data, data[i], size[i]);
+                UE->rx_tick(UE->data, data[i], size[i]);
             }
         }
     }
@@ -131,8 +131,8 @@ static void ul_tick(nr_model_t *model) {
     // Recv from all UEs
     for (int i = 0; i < cfg->num_UEs; i++) {
         nr_ue_t *UE = model->UEs[i];
-        if (UE->tx) {
-            size[i] = UE->tx(UE->data, data[i], sizeof(data[i]));
+        if (UE->tx_tick) {
+            size[i] = UE->tx_tick(UE->data, data[i], sizeof(data[i]));
         } else {
             size[i] = 0;
         }
@@ -143,9 +143,9 @@ static void ul_tick(nr_model_t *model) {
     for (int i = 0; i < cfg->num_gNBs; i++) {
         nr_gnb_t *gNB = model->gNBs[i];
         for (int j = 0; j < cfg->num_UEs; j++) {
-            if (model->comm_matrix[i][j] && gNB->rx) {
+            if (model->comm_matrix[i][j] && gNB->rx_tick) {
                 LOG_D(MODEL, "to gnb#%d from ue#%d with data size %lu\n", i, j, size[i]);
-                gNB->rx(gNB->data, data[i], size[i]);
+                gNB->rx_tick(gNB->data, data[i], size[i]);
             }        
         }
     }

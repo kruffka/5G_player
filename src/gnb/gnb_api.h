@@ -28,8 +28,8 @@ typedef struct nr_gNB_s {
     uint32_t cell_id;
     uint32_t gNB_id;
     nr_gNB_stack_t stack;
-    rx_func rx;
-    tx_func tx;
+    rx_func rx_tick;
+    tx_func tx_tick;
     void *data;
 } nr_gnb_t;
 

@@ -109,6 +109,14 @@ rlc_config_t *parse_rlc_config(cJSON *rlc_config) {
     return rlc;
 }
 
+ue_mac_config_t *parse_ue_mac_config(cJSON *mac_config) {
+
+    ue_mac_config_t *mac = calloc(1, sizeof(ue_mac_config_t));
+    if (mac == NULL) {
+        return NULL;
+    }
+
+}
 static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
     
     cJSON *UEs = cJSON_GetObjectItem(root, "UEs");
@@ -154,12 +162,12 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
         }
         cJSON *mac_config = cJSON_GetObjectItem(ue_item, "mac_config");
         if (mac_config) {
-            config->UEs[i].mac = NULL;
-            // if (config->UEs[i].mac == NULL) {
-            //     free(config);
-            //     LOG_E(CONFIG, "Error calloc UE%d MAC config\n", i);
-            //     return -1;
-            // }
+            config->UEs[i].mac = parse_ue_mac_config(mac_config);
+            if (config->UEs[i].mac == NULL) {
+                free(config);
+                LOG_E(CONFIG, "Error calloc UE%d MAC config\n", i);
+                return -1;
+            }
         }
 
         cJSON *phy_config = cJSON_GetObjectItem(ue_item, "phy_config");
@@ -178,7 +186,7 @@ static void parse_serving_cell_config(cJSON* scc_json, NRconfig_servingCellConfi
     scc->absoluteFrequencySSB = cJSON_GetObjectItem(scc_json, "absoluteFrequencySSB")->valueint;
     scc->dl_frequencyBand = cJSON_GetObjectItem(scc_json, "dl_frequencyBand")->valueint;
     scc->dl_absoluteFrequencyPointA = cJSON_GetObjectItem(scc_json, "dl_absoluteFrequencyPointA")->valueint;
-    scc->dl_offstToCarrier = cJSON_GetObjectItem(scc_json, "dl_offstToCarrier")->valueint;
+    scc->dl_offsetToCarrier = cJSON_GetObjectItem(scc_json, "dl_offsetToCarrier")->valueint;
     scc->dl_subcarrierSpacing = cJSON_GetObjectItem(scc_json, "dl_subcarrierSpacing")->valueint;
     scc->dl_carrierBandwidth = cJSON_GetObjectItem(scc_json, "dl_carrierBandwidth")->valueint;
     scc->initialDLBWPlocationAndBandwidth = cJSON_GetObjectItem(scc_json, "initialDLBWPlocationAndBandwidth")->valueint;
@@ -186,7 +194,8 @@ static void parse_serving_cell_config(cJSON* scc_json, NRconfig_servingCellConfi
     scc->initialDLBWPcontrolResourceSetZero = cJSON_GetObjectItem(scc_json, "initialDLBWPcontrolResourceSetZero")->valueint;
     scc->initialDLBWPsearchSpaceZero = cJSON_GetObjectItem(scc_json, "initialDLBWPsearchSpaceZero")->valueint;
     scc->ul_frequencyBand = cJSON_GetObjectItem(scc_json, "ul_frequencyBand")->valueint;
-    scc->ul_offstToCarrier = cJSON_GetObjectItem(scc_json, "ul_offstToCarrier")->valueint;
+    scc->ul_absoluteFrequencyPointA = cJSON_GetObjectItem(scc_json, "ul_absoluteFrequencyPointA")->valueint;
+    scc->ul_offsetToCarrier = cJSON_GetObjectItem(scc_json, "ul_offsetToCarrier")->valueint;
     scc->ul_subcarrierSpacing = cJSON_GetObjectItem(scc_json, "ul_subcarrierSpacing")->valueint;
     scc->ul_carrierBandwidth = cJSON_GetObjectItem(scc_json, "ul_carrierBandwidth")->valueint;
     scc->pMax = cJSON_GetObjectItem(scc_json, "pMax")->valueint;
@@ -532,16 +541,15 @@ nr_model_config_t *parse_json_file(const char *filename) {
         LOG_E(CONFIG, "Error calloc config\n");
         return NULL;
     }
-    
-    if (parse_ues_cfg(config, root) < 0) {
-        LOG_E(CONFIG, "Error parse UEs from config\n");
-        return NULL;
-    }
 
     if (parse_gnbs_cfg(config, root) < 0) {
         LOG_E(CONFIG, "Error parse gNBs from config\n");
     }
 
+    if (parse_ues_cfg(config, root) < 0) {
+        LOG_E(CONFIG, "Error parse UEs from config\n");
+        return NULL;
+    }
     cJSON_Delete(root);
     return config;
 }

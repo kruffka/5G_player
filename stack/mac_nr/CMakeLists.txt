@@ -46,12 +46,12 @@ set(MAC_NR_SRC_GNB
   # ${NR_GNB_MAC_DIR}/gNB_scheduler.c
   ${NR_GNB_MAC_DIR}/gNB_scheduler_bch.c
   ${NR_GNB_MAC_DIR}/gNB_scheduler_dlsch.c
-  # ${NR_GNB_MAC_DIR}/gNB_scheduler_ulsch.c
+  ${NR_GNB_MAC_DIR}/gNB_scheduler_ulsch.c
   ${NR_GNB_MAC_DIR}/gNB_scheduler_primitives.c
   # ${NR_GNB_MAC_DIR}/gNB_scheduler_phytest.c
   # ${NR_GNB_MAC_DIR}/gNB_scheduler_uci.c
   # ${NR_GNB_MAC_DIR}/gNB_scheduler_srs.c
-  # ${NR_GNB_MAC_DIR}/gNB_scheduler_RA.c
+  ${NR_GNB_MAC_DIR}/gNB_scheduler_RA.c
   # ${NR_GNB_MAC_DIR}/mac_rrc_dl_handler.c
   # ${NR_GNB_MAC_DIR}/mac_rrc_ul_direct.c
   # ${NR_GNB_MAC_DIR}/mac_rrc_ul_f1ap.c

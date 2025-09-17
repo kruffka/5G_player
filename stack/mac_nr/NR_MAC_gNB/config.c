@@ -390,7 +390,7 @@ int get_ul_slot_offset(const frame_structure_t *fs, int idx, bool count_mixed)
   return ul_slot_idxs[ul_slot_idx_in_period] + period_idx * fs->numb_slots_period;
 }
 
-static void config_common(gNB_MAC_INST *nrmac,
+static void config_common(nr_mac_gnb_t *nrmac,
                           const gnb_mac_config_t *config,
                           NR_ServingCellConfigCommon_t *scc)
 {
@@ -750,7 +750,7 @@ static void initialize_beam_information(NR_beam_info_t *beam_info, int mu, int s
   }
 }
 
-static void config_sched_ctrlCommon(gNB_MAC_INST *nr_mac)
+static void config_sched_ctrlCommon(nr_mac_gnb_t *nr_mac)
 {
   const NR_MIB_t *mib = nr_mac->common_channels[0].mib->message.choice.mib;
   NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels[0].ServingCellConfigCommon;
@@ -794,11 +794,13 @@ static void config_sched_ctrlCommon(gNB_MAC_INST *nr_mac)
   nr_mac->cset0_bwp_size = type0_PDCCH_CSS_config.num_rbs;
 }
 
-void nr_mac_config_scc(gNB_MAC_INST *nrmac, NR_ServingCellConfigCommon_t *scc, const gnb_mac_config_t *config)
+void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config)
 {
-  DevAssert(nrmac != NULL);
-  DevAssert(scc != NULL);
+  
+  DevAssert(mac != NULL);
   DevAssert(config != NULL);
+  NR_ServingCellConfigCommon_t *scc = mac->common_channels[0].ServingCellConfigCommon;
+  DevAssert(scc != NULL);
 
   AssertFatal(scc->ssb_PositionsInBurst->present > 0 && scc->ssb_PositionsInBurst->present < 4,
               "SSB Bitmap type %d is not valid\n",
@@ -807,38 +809,40 @@ void nr_mac_config_scc(gNB_MAC_INST *nrmac, NR_ServingCellConfigCommon_t *scc, c
   const int NTN_gNB_Koffset = get_NTN_Koffset(scc);
   const int n = get_slots_per_frame_from_scs(*scc->ssbSubcarrierSpacing);
   const int size = n << (int)ceil(log2((NTN_gNB_Koffset + 13) / n + 1)); // 13 is upper limit for max_fb_time
-  nrmac->vrb_map_UL_size = size;
+  // mac->vrb_map_UL_size = size;
 
   int num_beams = 1;
-  if(nrmac->beam_info.beam_allocation)
-    num_beams = nrmac->beam_info.beams_per_period;
+  if(mac->beam_info.beam_allocation)
+    num_beams = mac->beam_info.beams_per_period;
   for (int i = 0; i < num_beams; i++) {
-    nrmac->common_channels[0].vrb_map_UL[i] = calloc(size * MAX_BWP_SIZE, sizeof(uint16_t));
-    AssertFatal(nrmac->common_channels[0].vrb_map_UL[i],
-                "could not allocate memory for RC.nrmac[]->common_channels[0].vrb_map_UL[%d]\n", i);
+    mac->common_channels[0].vrb_map_UL[i] = calloc(size * MAX_BWP_SIZE, sizeof(uint16_t));
+    AssertFatal(mac->common_channels[0].vrb_map_UL[i],
+                "could not allocate memory for RC.mac[]->common_channels[0].vrb_map_UL[%d]\n", i);
   }
 
-  nrmac->UL_tti_req_ahead_size = size;
-  nrmac->UL_tti_req_ahead[0] = calloc(size, sizeof(nfapi_nr_ul_tti_request_t));
-  AssertFatal(nrmac->UL_tti_req_ahead[0], "could not allocate memory for nrmac->UL_tti_req_ahead[0]\n");
+  // mac->UL_tti_req_ahead_size = size;
+  // mac->UL_tti_req_ahead[0] = calloc(size, sizeof(nfapi_nr_ul_tti_request_t));
+  // AssertFatal(mac->UL_tti_req_ahead[0], "could not allocate memory for mac->UL_tti_req_ahead[0]\n");
 
-  initialize_beam_information(&nrmac->beam_info, *scc->ssbSubcarrierSpacing, n);
+  initialize_beam_information(&mac->beam_info, *scc->ssbSubcarrierSpacing, n);
 
   LOG_D(NR_MAC, "Configuring common parameters from NR ServingCellConfig\n");
 
-  config_common(nrmac, config, scc);
-  fapi_beam_index_allocation(scc, nrmac);
+  config_common(mac, config, scc);
+  fapi_beam_index_allocation(scc, mac);
 
-  if (NFAPI_MODE == NFAPI_MONOLITHIC) {
-    // nothing to be sent in the other cases
-    NR_PHY_Config_t phycfg = {.Mod_id = 0, .CC_id = 0, .cfg = &nrmac->config[0]};
-    DevAssert(nrmac->if_inst->NR_PHY_config_req);
-    nrmac->if_inst->NR_PHY_config_req(&phycfg);
-  }
+  // if (NFAPI_MODE == NFAPI_MONOLITHIC) {
+  //   // nothing to be sent in the other cases
+  //   NR_PHY_Config_t phycfg = {.Mod_id = 0, .CC_id = 0, .cfg = &mac->config[0]};
+  //   if (mac->if_inst) {
+  //     DevAssert(mac->if_inst->NR_PHY_config_req);
+  //     mac->if_inst->NR_PHY_config_req(&phycfg);
+  //   }
+  // }
 
-  // find_SSB_and_RO_available(nrmac);
+  find_SSB_and_RO_available(mac);
 
-  config_sched_ctrlCommon(nrmac);
+  config_sched_ctrlCommon(mac);
 }
 
 bool nr_mac_configure_other_sib(gNB_MAC_INST *nrmac, int num_cu_sib, const f1ap_sib_msg_t cu_sib[num_cu_sib])

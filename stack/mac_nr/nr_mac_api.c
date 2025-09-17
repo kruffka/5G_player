@@ -5,6 +5,7 @@
 #include "src/gnb/gnb_api.h"
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_radio_config.h"
+#include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
 
 nr_mac_ue_t *new_nr_ue_mac_entity(gnb_mac_config_t *mac_cfg) {
 
@@ -59,6 +60,22 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   ALLOC_AND_SET(scc, config, ssb_periodicityServingCell);
   ALLOC_AND_SET(scc, config, ssbSubcarrierSpacing);
 
+  if (config->dl_absoluteFrequencyPointA == config->ul_absoluteFrequencyPointA) { // TDD
+    scc->tdd_UL_DL_ConfigurationCommon = calloc_or_fail(1, sizeof(*scc->tdd_UL_DL_ConfigurationCommon));
+    
+    struct NR_TDD_UL_DL_ConfigCommon *tdd = scc->tdd_UL_DL_ConfigurationCommon;
+    tdd->pattern1.ext1 = calloc_or_fail(1, sizeof(*tdd->pattern1.ext1));
+    tdd->pattern1.ext1->dl_UL_TransmissionPeriodicity_v1530 =
+        calloc_or_fail(1, sizeof(*tdd->pattern1.ext1->dl_UL_TransmissionPeriodicity_v1530));
+
+    tdd->pattern1.dl_UL_TransmissionPeriodicity = config->dl_UL_TransmissionPeriodicity;
+    tdd->pattern1.nrofDownlinkSlots = config->nrofDownlinkSlots;
+    tdd->pattern1.nrofDownlinkSymbols = config->nrofDownlinkSymbols;
+    tdd->pattern1.nrofUplinkSlots = config->nrofUplinkSlots;
+    tdd->pattern1.nrofUplinkSymbols = config->nrofUplinkSymbols;
+  }
+  
+
   scc->ssb_PositionsInBurst = calloc_or_fail(1, sizeof(*scc->ssb_PositionsInBurst));
 
   scc->downlinkConfigCommon = calloc_or_fail(1, sizeof(*scc->downlinkConfigCommon));
@@ -74,7 +91,8 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
 
   NR_SCS_SpecificCarrier_t *dl_subcarrierSpacing = calloc_or_fail(1, sizeof(*dl_subcarrierSpacing));
   dl_subcarrierSpacing->subcarrierSpacing = config->dl_subcarrierSpacing;
-
+  dl_subcarrierSpacing->carrierBandwidth = config->dl_carrierBandwidth;
+  dl_subcarrierSpacing->offsetToCarrier = config->dl_offsetToCarrier;
   asn1cSeqAdd(&frequencyInfoDL->scs_SpecificCarrierList.list, dl_subcarrierSpacing);
   frequencyInfoDL->absoluteFrequencyPointA = config->dl_absoluteFrequencyPointA;
 
@@ -95,21 +113,29 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   scc->uplinkConfigCommon->initialUplinkBWP = calloc_or_fail(1, sizeof(*scc->uplinkConfigCommon->initialUplinkBWP));
 
   NR_FrequencyInfoUL_t *frequencyInfoUL = scc->uplinkConfigCommon->frequencyInfoUL;
-  NR_FreqBandIndicatorNR_t *ul_frequencyBandList = calloc_or_fail(1, sizeof(*ul_frequencyBandList));
-  frequencyInfoUL->frequencyBandList = calloc_or_fail(1, sizeof(*frequencyInfoUL->frequencyBandList));
-  asn1cSeqAdd(&frequencyInfoUL->frequencyBandList->list, ul_frequencyBandList);
-  frequencyInfoUL->absoluteFrequencyPointA = calloc_or_fail(1, sizeof(*frequencyInfoUL->absoluteFrequencyPointA));
 
+  NR_FreqBandIndicatorNR_t *ul_frequencyBand = NULL;
+  ALLOC_AND_SET_ELEM(ul_frequencyBand, config->ul_frequencyBand);
+  frequencyInfoUL->frequencyBandList = calloc_or_fail(1, sizeof(*frequencyInfoUL->frequencyBandList));
+  asn1cSeqAdd(&frequencyInfoUL->frequencyBandList->list, ul_frequencyBand);
+
+  ALLOC_AND_SET_ELEM(frequencyInfoUL->absoluteFrequencyPointA, config->ul_absoluteFrequencyPointA);
   frequencyInfoUL->p_Max = calloc_or_fail(1, sizeof(*frequencyInfoUL->p_Max));
 
-  struct NR_SCS_SpecificCarrier *ul_scs_SpecificCarrierList = calloc_or_fail(1, sizeof(*ul_scs_SpecificCarrierList));
-  asn1cSeqAdd(&frequencyInfoUL->scs_SpecificCarrierList.list, ul_scs_SpecificCarrierList);
+  struct NR_SCS_SpecificCarrier *ul_subcarrierSpacing = calloc_or_fail(1, sizeof(*ul_subcarrierSpacing));
+  ul_subcarrierSpacing->subcarrierSpacing = config->ul_subcarrierSpacing;
+  ul_subcarrierSpacing->carrierBandwidth = config->ul_carrierBandwidth;
+  ul_subcarrierSpacing->offsetToCarrier = config->ul_offsetToCarrier;
+  asn1cSeqAdd(&frequencyInfoUL->scs_SpecificCarrierList.list, ul_subcarrierSpacing);
 
   INIT_SETUP_RELEASE(RACH_ConfigCommon, scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon);
   NR_SetupRelease_RACH_ConfigCommon_t *rach_ConfigCommon = scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon;
   struct NR_RACH_ConfigCommon *rachCCSetup = rach_ConfigCommon->choice.setup;
   rachCCSetup->ssb_perRACH_OccasionAndCB_PreamblesPerSSB =
       calloc_or_fail(1, sizeof(*rachCCSetup->ssb_perRACH_OccasionAndCB_PreamblesPerSSB));
+  rachCCSetup->ssb_perRACH_OccasionAndCB_PreamblesPerSSB->present = config->ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR;
+  rach_ConfigCommon->choice.setup->ssb_perRACH_OccasionAndCB_PreamblesPerSSB->choice.one = config->ssb_perRACH_OccasionAndCB_PreamblesPerSSB;
+      
   rachCCSetup->rsrp_ThresholdSSB = calloc_or_fail(1, sizeof(*rachCCSetup->rsrp_ThresholdSSB));
   rachCCSetup->msg1_SubcarrierSpacing = calloc_or_fail(1, sizeof(*rachCCSetup->msg1_SubcarrierSpacing));
   rachCCSetup->msg3_transformPrecoder = calloc_or_fail(1, sizeof(*rachCCSetup->msg3_transformPrecoder));
@@ -471,33 +497,69 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
 
   mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
   mac->common_channels[0].mib = get_new_MIB_NR(mac->common_channels[0].ServingCellConfigCommon);
+  
+  nr_mac_config_scc(mac, mac_cfg);
+
   return mac;
 }
 
 void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
-  LOG_I(MAC_UE, "rx tick\n");
+
+  nr_mac_ue_t *UE = (nr_mac_ue_t *)arg;
+
+  LOG_I(MAC_UE, "mac rx tick\n");
+  nfapi_nr_dl_tti_request_t *dl_req = (nfapi_nr_dl_tti_request_t *)data_in;
+
+  if (size_in < sizeof(*dl_req)) {
+    LOG_W(MAC_UE, "Got invalid data in rx\n");
+    return;
+  }
+
+  for (int pdu = 0; pdu < dl_req->dl_tti_request_body.nPDUs; pdu++) {
+    LOG_D(MAC_UE, "Process pdu %d out of %d\n", pdu + 1, dl_req->dl_tti_request_body.nPDUs);
+    switch (dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].PDUType) {
+      case NFAPI_NR_DL_TTI_SSB_PDU_TYPE:
+        nfapi_nr_dl_tti_ssb_pdu_rel15_t *ssb_pdu = &dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].ssb_pdu.ssb_pdu_rel15;
+
+        LOG_I(MAC_UE, "[%d.%d] Got SSB: BCH 0x%x, PhysCellId %d, SSB idx %d, RSRP %d\n", 
+                      dl_req->SFN, dl_req->Slot, 
+                      ssb_pdu->bchPayload, ssb_pdu->PhysCellId,
+                      ssb_pdu->SsbBlockIndex, ssb_pdu->ssbRsrp);
+          
+        break;
+      default:
+        LOG_E(MAC_UE, "Got unknown PDUtype %d\n", dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].PDUType);
+    }
+
+  }
 
 }
 
 size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
-  LOG_I(MAC_UE, "tx tick\n");
+  LOG_I(MAC_UE, "mac tx tick\n");
 
   return 0;
 }
 
 void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
-  LOG_I(MAC_gNB, "rx tick\n");
+  LOG_I(MAC_gNB, "mac rx tick\n");
+
 
 }
 
 size_t mac_gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
+  LOG_I(MAC_gNB, "mac tx tick\n");
 
-  // где-то тут будет scheduler()?
-  LOG_I(MAC_gNB, "tx tick\n");
-
-  nr_mac_gnb_t *gNB = (nr_mac_gnb_t *)arg;
   NR_Sched_Rsp_t sched_info = {}; // sched response (todo maybe take from pool)
+
+  if (sizeof(sched_info.DL_req) > size_out) {
+    LOG_W(MAC_gNB, "Cannot copy sched info into tx buffer\n");
+    return -1;
+  }
+  // clear_sched info
+  nr_mac_gnb_t *gNB = (nr_mac_gnb_t *)arg;
   gNB_dlsch_scheduler(gNB, 0, 0, &sched_info);
 
-  return 0;
+  memcpy(data_out, (void *)&sched_info.DL_req, sizeof(sched_info.DL_req)); // todo play with pointers instead of copy
+  return sizeof(sched_info.DL_req);
 }
