@@ -15,6 +15,8 @@ nr_mac_ue_t *new_nr_ue_mac_entity(gnb_mac_config_t *mac_cfg) {
     return NULL;
   }
 
+  pthread_mutex_init(&mac->dl_if, NULL);
+  pthread_mutex_init(&mac->ul_if, NULL);
   // mac->id = mac_cfg->id;
   // nr_ue_init_mac(&mac->mac_inst);
   // mac->mac_inst.numerology = mac_cfg->numerology;
@@ -100,6 +102,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   NR_SetupRelease_PDCCH_ConfigCommon_t *pdcch_ConfigCommon = scc->downlinkConfigCommon->initialDownlinkBWP->pdcch_ConfigCommon;
   struct NR_PDCCH_ConfigCommon *pdcchCCSetup = pdcch_ConfigCommon->choice.setup;
   pdcchCCSetup->controlResourceSetZero = calloc_or_fail(1, sizeof(*pdcchCCSetup->controlResourceSetZero));
+  *pdcchCCSetup->controlResourceSetZero = config->initialDLBWPcontrolResourceSetZero;
   pdcchCCSetup->searchSpaceZero = calloc_or_fail(1, sizeof(*pdcchCCSetup->searchSpaceZero));
   pdcchCCSetup->commonControlResourceSet = NULL;
 
@@ -506,9 +509,191 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
   return mac;
 }
 
+static void handle_ssb_meas(NR_SSB_meas_t *ssb_measurements, uint8_t ssb_index, int16_t rsrp_dbm, float_t sinr_dB)
+{
+  ssb_measurements->ssb_index = ssb_index;
+  ssb_measurements->ssb_rsrp_dBm = rsrp_dbm;
+  ssb_measurements->ssb_sinr_dB = sinr_dB;
+}
+
+
+typedef struct nr_rrc_ue_s {
+
+  int phyCellID;
+
+  void *stack_p;
+
+} nr_rrc_ue_t;
+
+
+static void my_nr_ue_decode_mib(nr_mac_ue_t *mac)
+{
+  LOG_D(MAC,"[L2][MAC] decode mib\n");
+
+  if (mac->mib->cellBarred == NR_MIB__cellBarred_barred) {
+    LOG_W(MAC, "Cell is barred. Going back to sync mode.\n");
+    // mac->synch_request.Mod_id = mac->ue_id;
+    // mac->synch_request.synch_req.target_Nid_cell = -1;
+    // mac->if_module->synch_request(&mac->synch_request);
+    return;
+  }
+
+  uint16_t frame = (mac->mib->systemFrameNumber.buf[0] >> mac->mib->systemFrameNumber.bits_unused);
+  uint16_t frame_number_4lsb = 0;
+
+  int extra_bits = mac->mib_additional_bits;
+  for (int i = 0; i < 4; i++)
+    frame_number_4lsb |= ((extra_bits >> i) & 1) << (3 - i);
+
+  uint8_t ssb_subcarrier_offset_msb = (extra_bits >> 5) & 0x1;    //	extra bits[5]
+  uint8_t ssb_subcarrier_offset = (uint8_t)mac->mib->ssb_SubcarrierOffset;
+
+  frame = frame << 4;
+  mac->mib_frame = frame | frame_number_4lsb;
+  if (mac->frequency_range == FR2) {
+    for (int i = 0; i < 3; i++)
+      mac->mib_ssb += (((extra_bits >> (7 - i)) & 0x01) << (3 + i));
+  } else{
+    if(ssb_subcarrier_offset_msb)
+      ssb_subcarrier_offset = ssb_subcarrier_offset | 0x10;
+  }
+
+#ifdef DEBUG_MIB
+  uint8_t half_frame_bit = (extra_bits >> 4) & 0x1; //	extra bits[4]
+  LOG_I(MAC,"system frame number(6 MSB bits): %d\n",  mac->mib->systemFrameNumber.buf[0]);
+  LOG_I(MAC,"system frame number(with LSB): %d\n", (int) mac->mib_frame);
+  LOG_I(MAC,"subcarrier spacing (0=15or60, 1=30or120): %d\n", (int)mac->mib->subCarrierSpacingCommon);
+  LOG_I(MAC,"ssb carrier offset(with MSB):  %d\n", (int)ssb_subcarrier_offset);
+  LOG_I(MAC,"dmrs type A position (0=pos2,1=pos3): %d\n", (int)mac->mib->dmrs_TypeA_Position);
+  LOG_I(MAC,"controlResourceSetZero: %d\n", (int)mac->mib->pdcch_ConfigSIB1.controlResourceSetZero);
+  LOG_I(MAC,"searchSpaceZero: %d\n", (int)mac->mib->pdcch_ConfigSIB1.searchSpaceZero);
+  LOG_I(MAC,"cell barred (0=barred,1=notBarred): %d\n", (int)mac->mib->cellBarred);
+  LOG_I(MAC,"intra frequency reselection (0=allowed,1=notAllowed): %d\n", (int)mac->mib->intraFreqReselection);
+  LOG_I(MAC,"half frame bit(extra bits):    %d\n", (int)half_frame_bit);
+  LOG_I(MAC,"ssb index(extra bits):         %d\n", (int)mac->mib_ssb);
+#endif
+
+  mac->ssb_subcarrier_offset = ssb_subcarrier_offset;
+  mac->dmrs_TypeA_Position = mac->mib->dmrs_TypeA_Position;
+
+}
+
+static void update_mib_conf(NR_MIB_t *target, NR_MIB_t *source)
+{
+  target->systemFrameNumber.size = source->systemFrameNumber.size;
+  target->systemFrameNumber.bits_unused = source->systemFrameNumber.bits_unused;
+  if (!target->systemFrameNumber.buf)
+    target->systemFrameNumber.buf = calloc(target->systemFrameNumber.size, sizeof(*target->systemFrameNumber.buf));
+  for (int i = 0; i < target->systemFrameNumber.size; i++)
+    target->systemFrameNumber.buf[i] = source->systemFrameNumber.buf[i];
+  target->subCarrierSpacingCommon = source->subCarrierSpacingCommon;
+  target->ssb_SubcarrierOffset = source->ssb_SubcarrierOffset;
+  target->dmrs_TypeA_Position = source->dmrs_TypeA_Position;
+  target->pdcch_ConfigSIB1 = source->pdcch_ConfigSIB1;
+  target->cellBarred = source->cellBarred;
+  target->intraFreqReselection = source->intraFreqReselection;
+}
+
+
+static void my_nr_rrc_mac_config_req_mib(nr_mac_ue_t *mac, NR_MIB_t *mib,  bool barred)
+{
+  int ret = pthread_mutex_lock(&mac->dl_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+  AssertFatal(mib, "MIB should not be NULL\n");
+  if (!mac->mib)
+    mac->mib = calloc(1, sizeof(*mac->mib));
+  if (barred)
+    mac->state = UE_BARRED;
+  else if (mac->state == UE_BARRED) {
+    // it is synched as we received MIB
+    // my_nr_ue_decode_mib is transitionining to the correct state
+    mac->state = UE_NOT_SYNC;
+  }
+  update_mib_conf(mac->mib, mib);
+
+  my_nr_ue_decode_mib(mac);
+
+  if (mac->state == UE_NOT_SYNC) {
+      mac->state = UE_RECEIVING_SIB;
+  }
+
+  ret = pthread_mutex_unlock(&mac->dl_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+}
+
+
+/*brief decode BCCH-BCH (MIB) message*/
+static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(nr_rrc_ue_t *rrc,
+                                                 const uint32_t phycellid,
+                                                 uint8_t *const bufferP,
+                                                 const uint8_t buffer_len)
+{
+  NR_BCCH_BCH_Message_t *bcch_message = NULL;
+  rrc->phyCellID = phycellid;
+
+  asn_dec_rval_t dec_rval = uper_decode_complete(NULL,
+                                                 &asn_DEF_NR_BCCH_BCH_Message,
+                                                 (void **)&bcch_message,
+                                                 (const void *)bufferP,
+                                                 buffer_len);
+
+  if ((dec_rval.code != RC_OK) || (dec_rval.consumed == 0)) {
+    LOG_E(NR_RRC, "NR_BCCH_BCH decode error\n");
+    return;
+  }
+  if (1)
+    xer_fprint(stdout, &asn_DEF_NR_BCCH_BCH_Message, (void *)bcch_message);
+    
+  bool barred = bcch_message->message.choice.mib->cellBarred == NR_MIB__cellBarred_barred;
+
+  if (bcch_message->message.present == NR_BCCH_BCH_MessageType_PR_mib) {
+          my_nr_rrc_mac_config_req_mib(rrc->stack_p,
+                                bcch_message->message.choice.mib,
+                                barred);
+  } else {
+    LOG_E(NR_RRC, "RRC-received BCCH message is not a MIB\n");
+    ASN_STRUCT_FREE(asn_DEF_NR_BCCH_BCH_Message, bcch_message);
+  }
+  return;
+}
+// mac -> rrc
+int8_t nr_mac_rrc_data_ind_ue(const void *stack_p,
+                              const uint32_t physCellId,
+                              const uint8_t *pduP,
+                              const sdu_size_t pdu_len)
+{
+
+  nr_rrc_ue_t rrc_ue = {.stack_p = stack_p};
+
+  nr_rrc_ue_decode_NR_BCCH_BCH_Message(&rrc_ue, physCellId, pduP, pdu_len);
+  return 0;
+}
+
+//  L2 Abstraction Layer
+static int handle_bcch_bch(nr_mac_ue_t *mac,
+                           uint8_t *pduP,
+                           unsigned int additional_bits,
+                           uint32_t ssb_index,
+                           uint16_t ssb_start_subcarrier,
+                           uint16_t physCellId)
+{
+  mac->mib_ssb = ssb_index;
+  mac->physCellId = physCellId;
+  mac->mib_additional_bits = additional_bits;
+  mac->ssb_start_subcarrier = ssb_start_subcarrier;
+  // if(ssb_length == 64) // lmax
+  //   mac->frequency_range = FR2;
+  // else
+    mac->frequency_range = FR1;
+
+  //  fixed 3 bytes MIB PDU
+  nr_mac_rrc_data_ind_ue(mac, physCellId, (uint8_t *)pduP, 3);
+  return 0;
+}
+
 void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 
-  nr_mac_ue_t *UE = (nr_mac_ue_t *)arg;
+  nr_mac_ue_t *mac = (nr_mac_ue_t *)arg;
 
   // LOG_D(MAC_UE, "mac rx tick\n");
   nfapi_nr_dl_tti_request_t *dl_req = (nfapi_nr_dl_tti_request_t *)data_in;
@@ -517,6 +702,7 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
     LOG_W(MAC_UE, "Got invalid data in rx\n");
     return;
   }
+  uint32_t ret_mask = 0x0;
 
   for (int pdu = 0; pdu < dl_req->dl_tti_request_body.nPDUs; pdu++) {
     LOG_D(MAC_UE, "Process pdu %d out of %d\n", pdu + 1, dl_req->dl_tti_request_body.nPDUs);
@@ -553,6 +739,19 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
                       dl_req->SFN, dl_req->Slot, 
                       ssb_pdu->bchPayload, ssb_pdu->PhysCellId,
                       ssb_pdu->SsbBlockIndex, ssb_pdu->ssbRsrp);
+          // handle_rlm(rx_indication_body.ssb_pdu.radiolink_monitoring,
+          //  dl_info->frame,
+          //  mac);
+          handle_ssb_meas(&mac->ssb_measurements,
+                            ssb_pdu->SsbBlockIndex,
+                            ssb_pdu->ssbRsrp,
+                            123); // sinr_dB
+          ret_mask |= (handle_bcch_bch(mac,
+                                        &ssb_pdu->bchPayload,
+                                        ssb_pdu->bchPayloadFlag,
+                                        ssb_pdu->SsbBlockIndex,
+                                        ssb_pdu->SsbSubcarrierOffset,
+                                        ssb_pdu->PhysCellId)) << FAPI_NR_RX_PDU_TYPE_SSB;
           
         break;
       default:
@@ -565,6 +764,9 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 
 size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
   // LOG_D(MAC_UE, "mac tx tick\n");
+  // ue_ul_scheduler();
+
+
 
   return 0;
 }

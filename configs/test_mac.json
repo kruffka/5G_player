@@ -29,7 +29,7 @@
                 "dl_carrierBandwidth": 106,
                 "initialDLBWPlocationAndBandwidth": 6368,
                 "initialDLBWPsubcarrierSpacing": 1,
-                "initialDLBWPcontrolResourceSetZero": 0,
+                "initialDLBWPcontrolResourceSetZero": 12,
                 "initialDLBWPsearchSpaceZero": 0,
                 "ul_frequencyBand": 78,
                 "ul_absoluteFrequencyPointA": 620040,
