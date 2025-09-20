@@ -38,6 +38,8 @@ typedef struct nr_mac_gnb_s {
     int sib1_tda;
     uint16_t pdu_index[NFAPI_CC_MAX];
 
+    gnb_mac_config_t* mac_config;
+
 } nr_mac_gnb_t;
 
 

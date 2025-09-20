@@ -34,6 +34,7 @@
 #include "nr_mac_gNB.h"
 #include "NR_TAG-Id.h"
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
+#include "stack/mac_nr/NR_MAC_gNB/f1ap_messages_types.h"
 // #include "common/ngran_types.h"
 // #include "nr_pdcp/nr_pdcp_configuration.h"
 
@@ -60,7 +61,7 @@ void mac_top_destroy_gNB(gNB_MAC_INST *mac);
 void nr_mac_send_f1_setup_req(void);
 
 void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config);
-// void nr_mac_configure_sib1(gNB_MAC_INST *nrmac, const plmn_id_t *plmn, uint64_t cellID, int tac);
+void nr_mac_configure_sib1(nr_mac_gnb_t *nrmac, const plmn_id_t *plmn, uint64_t cellID, int tac);
 // bool nr_mac_configure_other_sib(gNB_MAC_INST *nrmac, int num_cu_sib, const f1ap_sib_msg_t cu_sib[num_cu_sib]);
 bool nr_mac_add_test_ue(gNB_MAC_INST *nrmac, uint32_t rnti, NR_CellGroupConfig_t *CellGroup);
 void nr_mac_prepare_ra_ue(gNB_MAC_INST *nrmac, NR_UE_info_t *UE);

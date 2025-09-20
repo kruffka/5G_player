@@ -64,6 +64,10 @@ check_option(${ASN1C_EXEC} -no-gen-JER ASN1C_EXEC)
 check_option(${ASN1C_EXEC} -no-gen-BER ASN1C_EXEC)
 check_option(${ASN1C_EXEC} -no-gen-OER ASN1C_EXEC)
 
+if (ASN_DEBUG)
+  add_definitions(-DASN_EMIT_DEBUG=1)
+endif()
+
 
 # IMGUI
 if (${ENABLE_GUI})

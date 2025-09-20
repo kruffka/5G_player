@@ -20,7 +20,7 @@
         "mac_config": {
             "id": 12345,
             "numerology": 1,
-            "minRXTXTIME": 100,
+            "minRXTXTIME": 6,
             "scc": {
                 "physCellId": 123,
                 "n_TimingAdvanceOffset": 0,
@@ -33,7 +33,7 @@
                 "dl_carrierBandwidth": 106,
                 "initialDLBWPlocationAndBandwidth": 6368,
                 "initialDLBWPsubcarrierSpacing": 1,
-                "initialDLBWPcontrolResourceSetZero": 0,
+                "initialDLBWPcontrolResourceSetZero": 12,
                 "initialDLBWPsearchSpaceZero": 0,
                 "ul_frequencyBand": 78,
                 "ul_absoluteFrequencyPointA": 620040,
@@ -75,7 +75,7 @@
                 "nrofUplinkSymbols": 4,
                 "ssPBCH_BlockPower": -25
             },
-            "sib1_tda": 5,
+            "sib1_tda": 1,
             "pdsch_AntennaPorts": {
             "N1": 1,
             "N2": 1,
@@ -90,16 +90,16 @@
             "maxMIMO_layers": 4,
             "disable_harq": false,
             "timer_config": {
-            "sr_ProhibitTimer": 50,
-            "sr_TransMax": 64,
-            "sr_ProhibitTimer_v1700": 60,
-            "t300": 1000,
-            "t301": 1000,
-            "t310": 1000,
-            "n310": 1,
-            "t311": 30000,
-            "n311": 1,
-            "t319": 1000
+                "sr_ProhibitTimer": 50,
+                "sr_TransMax": 64,
+                "sr_ProhibitTimer_v1700": 60,
+                "t300": 1000,
+                "t301": 1000,
+                "t310": 1000,
+                "n310": 1,
+                "t311": 30000,
+                "n311": 1,
+                "t319": 1000
             },
             "num_dlharq": 8,
             "num_ulharq": 8,

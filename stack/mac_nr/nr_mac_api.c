@@ -21,7 +21,7 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
   mac->get_sib1 = true;
 
   // Предположим что ssb посередине полосы.. assume ssb in middle
-  mac->ssb_start_subcarrier = mac->N_RB_DL / 2 - 10; // 10 - половина блока SSB
+  mac->ssb_start_subcarrier = (mac->N_RB_DL / 2 - 10) * 12; // 10 - половина блока SSB, 12 - число поднесущих в rb
 
   int ret = pthread_mutex_init(&mac->dl_if, NULL);
   AssertFatal(ret == 0, "Mutex init failed\n");
@@ -119,6 +119,11 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   NR_SetupRelease_PDSCH_ConfigCommon_t *pdsch_ConfigCommon = scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon;
   pdsch_ConfigCommon->choice.setup->pdsch_TimeDomainAllocationList =
       calloc_or_fail(1, sizeof(*pdsch_ConfigCommon->choice.setup->pdsch_TimeDomainAllocationList));
+  
+  NR_PDSCH_TimeDomainResourceAllocation_t *pdsch_TimeDomainAllocationList = calloc_or_fail(1, sizeof(*pdsch_TimeDomainAllocationList));
+  pdsch_TimeDomainAllocationList->startSymbolAndLength = 27; // 0:13
+  asn1cSeqAdd(&pdsch_ConfigCommon->choice.setup->pdsch_TimeDomainAllocationList->list, pdsch_TimeDomainAllocationList);
+
 
   scc->uplinkConfigCommon = calloc_or_fail(1, sizeof(*scc->uplinkConfigCommon));
   scc->uplinkConfigCommon->frequencyInfoUL = calloc_or_fail(1, sizeof(*scc->uplinkConfigCommon->frequencyInfoUL));
@@ -147,7 +152,12 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
       calloc_or_fail(1, sizeof(*rachCCSetup->ssb_perRACH_OccasionAndCB_PreamblesPerSSB));
   rachCCSetup->ssb_perRACH_OccasionAndCB_PreamblesPerSSB->present = config->ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR;
   rach_ConfigCommon->choice.setup->ssb_perRACH_OccasionAndCB_PreamblesPerSSB->choice.one = config->ssb_perRACH_OccasionAndCB_PreamblesPerSSB;
-      
+
+  rachCCSetup->rach_ConfigGeneric.preambleReceivedTargetPower = config->preambleReceivedTargetPower;
+  rachCCSetup->rach_ConfigGeneric.zeroCorrelationZoneConfig = config->zeroCorrelationZoneConfig;
+  rachCCSetup->prach_RootSequenceIndex.present = NR_RACH_ConfigCommon__prach_RootSequenceIndex_PR_l839;
+  rachCCSetup->prach_RootSequenceIndex.choice.l839 = 1;
+
   rachCCSetup->rsrp_ThresholdSSB = calloc_or_fail(1, sizeof(*rachCCSetup->rsrp_ThresholdSSB));
   rachCCSetup->msg1_SubcarrierSpacing = calloc_or_fail(1, sizeof(*rachCCSetup->msg1_SubcarrierSpacing));
   rachCCSetup->msg3_transformPrecoder = calloc_or_fail(1, sizeof(*rachCCSetup->msg3_transformPrecoder));
@@ -350,6 +360,7 @@ void fix_scc(NR_ServingCellConfigCommon_t *scc, uint64_t ssbmap)
   }
 
   NR_RACH_ConfigCommon_t *rach_ConfigCommon = scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup;
+  
   long config_index = rach_ConfigCommon->rach_ConfigGeneric.prach_ConfigurationIndex;
   frequency_range_t freq_range = get_freq_range_from_arfcn(dlcc->frequencyInfoDL->absoluteFrequencyPointA);
   frame_type_t frame_type = get_frame_type((int)*dlcc->frequencyInfoDL->frequencyBandList.list.array[0], *scc->ssbSubcarrierSpacing);
@@ -506,12 +517,19 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
 nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
 
   nr_mac_gnb_t *mac = calloc(1, sizeof(nr_mac_gnb_t));
+  mac->mac_config = mac_cfg;
   mac->cur_frame = 0; 
   mac->cur_slot = 0;
 
   mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
   mac->common_channels[0].mib = get_new_MIB_NR(mac->common_channels[0].ServingCellConfigCommon);
-  
+
+  f1ap_served_cell_info_t info = {};
+  info.tac = malloc(sizeof(*info.tac));
+
+  nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
+
+
   mac->sib1_tda = mac_cfg->sib1_tda;
   nr_mac_config_scc(mac, mac_cfg);
 
@@ -767,7 +785,11 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 
           --dl_dci_cnt;
         
-         // TODO TX req
+        uint8_t *payload = ((uint8_t *)data_in) + sizeof(nfapi_nr_dl_tti_request_t);
+        for (int i = 0; i < pdsch_pdu->TBSize[0]; i++) {
+          printf("0x%02x, ", payload[i]);
+        }
+        printf("\n");
 
       break;
 
@@ -815,10 +837,10 @@ void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
 
 }
 
+NR_Sched_Rsp_t sched_info = {}; // sched response (todo maybe take from pool)
 size_t mac_gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
   // LOG_I(MAC_gNB, "mac tx tick\n");
 
-  NR_Sched_Rsp_t sched_info = {}; // sched response (todo maybe take from pool)
 
   if (sizeof(sched_info.DL_req) > size_out) {
     LOG_W(MAC_gNB, "Cannot copy sched info into tx buffer\n");
@@ -828,7 +850,17 @@ size_t mac_gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
   nr_mac_gnb_t *gNB = (nr_mac_gnb_t *)arg;
   gNB_dlsch_scheduler(gNB, gNB->cur_frame, gNB->cur_slot, &sched_info);
 
-  memcpy(data_out, (void *)&sched_info.DL_req, sizeof(sched_info.DL_req)); // todo play with pointers instead of copy
+  memcpy(data_out, (void *)&sched_info.DL_req, sizeof(nfapi_nr_dl_tti_request_t )); // todo play with pointers instead of copy
+
+  if (sched_info.TX_req.Number_of_PDUs > 0 && sched_info.TX_req.pdu_list[0].num_TLV > 0) {
+    memcpy(((uint8_t *)data_out) + sizeof(nfapi_nr_dl_tti_request_t), (void *)sched_info.TX_req.pdu_list[0].TLVs[0].value.direct, sched_info.TX_req.pdu_list[0].TLVs[0].length); // todo play with pointers instead of copy
+    LOG_D(MAC_gNB, "Copying tx req from gnb pdu len %d\n", sched_info.TX_req.pdu_list[0].TLVs[0].length);
+    for (int i = 0; i < sched_info.TX_req.pdu_list[0].TLVs[0].length; i++) {
+      printf("0x%02x, ", ((uint8_t *)sched_info.TX_req.pdu_list[0].TLVs[0].value.direct)[i]);
+    }
+    printf("\n");
+  }
+
 
   // slot ind
   gNB->cur_frame = (gNB->cur_frame + 1) % 1024;
