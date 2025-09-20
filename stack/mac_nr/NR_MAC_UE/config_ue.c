@@ -48,228 +48,227 @@
 #include "stack/mac_nr/nr_mac_api.h"
 
 
-// #define ASIGN_P_VAL(dst, src) \
-//   do {                        \
-//     if (src)                  \
-//       dst = *src;             \
-//     else                      \
-//       dst = -1;               \
-//   } while (0)
+#define ASIGN_P_VAL(dst, src) \
+  do {                        \
+    if (src)                  \
+      dst = *src;             \
+    else                      \
+      dst = -1;               \
+  } while (0)
 
 // // Build the list of all the valid/transmitted SSBs according to the config
-// static void build_ssb_list(NR_UE_MAC_INST_t *mac)
-// {
-//   // Create the list of transmitted SSBs
-//   memset(&mac->ssb_list, 0, sizeof(ssb_list_info_t));
-//   ssb_list_info_t *ssb_list = &mac->ssb_list;
-//   fapi_nr_config_request_t *cfg = &mac->phy_config.config_req;
-//   ssb_list->nb_tx_ssb = 0;
+static void build_ssb_list(nr_mac_ue_t *mac)
+{
+  // Create the list of transmitted SSBs
+  memset(&mac->ssb_list, 0, sizeof(ssb_list_info_t));
+  ssb_list_info_t *ssb_list = &mac->ssb_list;
+  fapi_nr_config_request_t *cfg = &mac->phy_config.config_req;
+  ssb_list->nb_tx_ssb = 0;
 
-//   for (int ssb_index = 0; ssb_index < MAX_NB_SSB; ssb_index++) {
-//     uint32_t curr_mask = cfg->ssb_table.ssb_mask_list[ssb_index / 32].ssb_mask;
-//     // check if if current SSB is transmitted
-//     if ((curr_mask >> (31 - (ssb_index % 32))) & 0x01) {
-//       ssb_list->nb_ssb_per_index[ssb_index] = ssb_list->nb_tx_ssb;
-//       ssb_list->nb_tx_ssb++;
-//     } else
-//       ssb_list->nb_ssb_per_index[ssb_index] = -1;
-//   }
-// }
+  for (int ssb_index = 0; ssb_index < MAX_NB_SSB; ssb_index++) {
+    uint32_t curr_mask = cfg->ssb_table.ssb_mask_list[ssb_index / 32].ssb_mask;
+    // check if if current SSB is transmitted
+    if ((curr_mask >> (31 - (ssb_index % 32))) & 0x01) {
+      ssb_list->nb_ssb_per_index[ssb_index] = ssb_list->nb_tx_ssb;
+      ssb_list->nb_tx_ssb++;
+    } else
+      ssb_list->nb_ssb_per_index[ssb_index] = -1;
+  }
+}
 
-// static int get_ta_offset(long *n_TimingAdvanceOffset)
-// {
-//   if (!n_TimingAdvanceOffset)
-//     return -1;
+static int get_ta_offset(long *n_TimingAdvanceOffset)
+{
+  if (!n_TimingAdvanceOffset)
+    return -1;
 
-//   switch (*n_TimingAdvanceOffset) {
-//     case NR_ServingCellConfigCommonSIB__n_TimingAdvanceOffset_n0 :
-//       return 0;
-//     case NR_ServingCellConfigCommonSIB__n_TimingAdvanceOffset_n25600 :
-//       return 25600;
-//     case NR_ServingCellConfigCommonSIB__n_TimingAdvanceOffset_n39936 :
-//       return 39936;
-//     default :
-//       AssertFatal(false, "Invalid n-TimingAdvanceOffset\n");
-//   }
-//   return -1;
-// }
+  switch (*n_TimingAdvanceOffset) {
+    case NR_ServingCellConfigCommonSIB__n_TimingAdvanceOffset_n0 :
+      return 0;
+    case NR_ServingCellConfigCommonSIB__n_TimingAdvanceOffset_n25600 :
+      return 25600;
+    case NR_ServingCellConfigCommonSIB__n_TimingAdvanceOffset_n39936 :
+      return 39936;
+    default :
+      AssertFatal(false, "Invalid n-TimingAdvanceOffset\n");
+  }
+  return -1;
+}
 
-// static void set_tdd_config_nr_ue(fapi_nr_tdd_table_t *tdd_table, const frame_structure_t *fs)
-// {
-//   tdd_table->tdd_period_in_slots = fs->numb_slots_period;
-//   tdd_table->max_tdd_periodicity_list = malloc(fs->numb_slots_period * sizeof(*tdd_table->max_tdd_periodicity_list));
+static void set_tdd_config_nr_ue(fapi_nr_tdd_table_t *tdd_table, const frame_structure_t *fs)
+{
+  tdd_table->tdd_period_in_slots = fs->numb_slots_period;
+  tdd_table->max_tdd_periodicity_list = malloc(fs->numb_slots_period * sizeof(*tdd_table->max_tdd_periodicity_list));
 
-//   const tdd_period_config_t *pc = &fs->period_cfg;
-//   for (int i = 0; i < fs->numb_slots_period; i++) {
-//     fapi_nr_max_tdd_periodicity_t *period_list = &tdd_table->max_tdd_periodicity_list[i];
-//     period_list->max_num_of_symbol_per_slot_list =
-//       malloc(NR_NUMBER_OF_SYMBOLS_PER_SLOT * sizeof(*period_list->max_num_of_symbol_per_slot_list));
-//     if (pc->tdd_slot_bitmap[i].slot_type == TDD_NR_DOWNLINK_SLOT) {
-//       for (int s = 0; s < NR_NUMBER_OF_SYMBOLS_PER_SLOT; s++) {
-//         period_list->max_num_of_symbol_per_slot_list[s].slot_config = 0;
-//       }
-//     }
-//     if (pc->tdd_slot_bitmap[i].slot_type == TDD_NR_UPLINK_SLOT) {
-//       for (int s = 0; s < NR_NUMBER_OF_SYMBOLS_PER_SLOT; s++) {
-//         period_list->max_num_of_symbol_per_slot_list[s].slot_config = 1;
-//       }
-//     }
-//     if (pc->tdd_slot_bitmap[i].slot_type == TDD_NR_MIXED_SLOT) {
-//       int dl_symb = pc->tdd_slot_bitmap[i].num_dl_symbols;
-//       int ul_symb = pc->tdd_slot_bitmap[i].num_ul_symbols;
-//       int g_symb = NR_NUMBER_OF_SYMBOLS_PER_SLOT - dl_symb - ul_symb;
-//       for (int s = 0; s < dl_symb; s++) {
-//         period_list->max_num_of_symbol_per_slot_list[s].slot_config = 0;
-//       }
-//       for (int s = dl_symb; s < dl_symb + g_symb; s++) {
-//         period_list->max_num_of_symbol_per_slot_list[s].slot_config = 2;
-//       }
-//       for (int s = dl_symb + g_symb; s < NR_NUMBER_OF_SYMBOLS_PER_SLOT; s++) {
-//         period_list->max_num_of_symbol_per_slot_list[s].slot_config = 1;
-//       }
-//     }
-//   }
-// }
+  const tdd_period_config_t *pc = &fs->period_cfg;
+  for (int i = 0; i < fs->numb_slots_period; i++) {
+    fapi_nr_max_tdd_periodicity_t *period_list = &tdd_table->max_tdd_periodicity_list[i];
+    period_list->max_num_of_symbol_per_slot_list =
+      malloc(NR_NUMBER_OF_SYMBOLS_PER_SLOT * sizeof(*period_list->max_num_of_symbol_per_slot_list));
+    if (pc->tdd_slot_bitmap[i].slot_type == TDD_NR_DOWNLINK_SLOT) {
+      for (int s = 0; s < NR_NUMBER_OF_SYMBOLS_PER_SLOT; s++) {
+        period_list->max_num_of_symbol_per_slot_list[s].slot_config = 0;
+      }
+    }
+    if (pc->tdd_slot_bitmap[i].slot_type == TDD_NR_UPLINK_SLOT) {
+      for (int s = 0; s < NR_NUMBER_OF_SYMBOLS_PER_SLOT; s++) {
+        period_list->max_num_of_symbol_per_slot_list[s].slot_config = 1;
+      }
+    }
+    if (pc->tdd_slot_bitmap[i].slot_type == TDD_NR_MIXED_SLOT) {
+      int dl_symb = pc->tdd_slot_bitmap[i].num_dl_symbols;
+      int ul_symb = pc->tdd_slot_bitmap[i].num_ul_symbols;
+      int g_symb = NR_NUMBER_OF_SYMBOLS_PER_SLOT - dl_symb - ul_symb;
+      for (int s = 0; s < dl_symb; s++) {
+        period_list->max_num_of_symbol_per_slot_list[s].slot_config = 0;
+      }
+      for (int s = dl_symb; s < dl_symb + g_symb; s++) {
+        period_list->max_num_of_symbol_per_slot_list[s].slot_config = 2;
+      }
+      for (int s = dl_symb + g_symb; s < NR_NUMBER_OF_SYMBOLS_PER_SLOT; s++) {
+        period_list->max_num_of_symbol_per_slot_list[s].slot_config = 1;
+      }
+    }
+  }
+}
 
-// static void config_common_ue_sa(NR_UE_MAC_INST_t *mac, NR_ServingCellConfigCommonSIB_t *scc, int cc_idP)
-// {
-//   fapi_nr_config_request_t *cfg = &mac->phy_config.config_req;
-//   mac->phy_config.Mod_id = mac->ue_id;
-//   mac->phy_config.CC_id = cc_idP;
+static void config_common_ue_sa(nr_mac_ue_t *mac, NR_ServingCellConfigCommonSIB_t *scc)
+{
+  fapi_nr_config_request_t *cfg = &mac->phy_config.config_req;
+  mac->phy_config.Mod_id = mac->id;
 
-//   LOG_D(MAC, "Entering SA UE Config Common\n");
+  LOG_D(MAC, "Entering SA UE Config Common\n");
 
-//   // carrier config
-//   NR_FrequencyInfoDL_SIB_t *frequencyInfoDL = &scc->downlinkConfigCommon.frequencyInfoDL;
-//   AssertFatal(frequencyInfoDL->frequencyBandList.list.array[0]->freqBandIndicatorNR, "Field mandatory present for DL in SIB1\n");
-//   mac->nr_band = *frequencyInfoDL->frequencyBandList.list.array[0]->freqBandIndicatorNR;
+  // carrier config
+  NR_FrequencyInfoDL_SIB_t *frequencyInfoDL = &scc->downlinkConfigCommon.frequencyInfoDL;
+  AssertFatal(frequencyInfoDL->frequencyBandList.list.array[0]->freqBandIndicatorNR, "Field mandatory present for DL in SIB1\n");
+  mac->nr_band = *frequencyInfoDL->frequencyBandList.list.array[0]->freqBandIndicatorNR;
 
-//   int bw_index = get_supported_band_index(frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing,
-//                                           mac->frequency_range,
-//                                           frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth);
-//   cfg->carrier_config.dl_bandwidth = get_supported_bw_mhz(mac->frequency_range, bw_index);
+  int bw_index = get_supported_band_index(frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing,
+                                          mac->frequency_range,
+                                          frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth);
+  cfg->carrier_config.dl_bandwidth = get_supported_bw_mhz(mac->frequency_range, bw_index);
 
-//   uint64_t dl_bw_khz = (12 * frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth) *
-//                        (15 << frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing);
-//   cfg->carrier_config.dl_frequency = (mac->downlink_frequency[cc_idP][0]/1000) - (dl_bw_khz>>1);
+  uint64_t dl_bw_khz = (12 * frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth) *
+                       (15 << frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing);
+  cfg->carrier_config.dl_frequency = (mac->dl_frequency/1000) - (dl_bw_khz>>1);
 
-//   for (int i = 0; i < 5; i++) {
-//     if (i == frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing) {
-//       cfg->carrier_config.dl_grid_size[i] = frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
-//       cfg->carrier_config.dl_k0[i] = frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->offsetToCarrier;
-//     }
-//     else {
-//       cfg->carrier_config.dl_grid_size[i] = 0;
-//       cfg->carrier_config.dl_k0[i] = 0;
-//     }
-//   }
+  for (int i = 0; i < 5; i++) {
+    if (i == frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing) {
+      cfg->carrier_config.dl_grid_size[i] = frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
+      cfg->carrier_config.dl_k0[i] = frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->offsetToCarrier;
+    }
+    else {
+      cfg->carrier_config.dl_grid_size[i] = 0;
+      cfg->carrier_config.dl_k0[i] = 0;
+    }
+  }
 
-//   NR_FrequencyInfoUL_SIB_t *frequencyInfoUL = &scc->uplinkConfigCommon->frequencyInfoUL;
-//   mac->p_Max = frequencyInfoUL->p_Max ? *frequencyInfoUL->p_Max : INT_MIN;
+  NR_FrequencyInfoUL_SIB_t *frequencyInfoUL = &scc->uplinkConfigCommon->frequencyInfoUL;
+  mac->p_Max = frequencyInfoUL->p_Max ? *frequencyInfoUL->p_Max : INT_MIN;
 
-//   bw_index = get_supported_band_index(frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing,
-//                                       mac->frequency_range,
-//                                       frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth);
-//   cfg->carrier_config.uplink_bandwidth = get_supported_bw_mhz(mac->frequency_range, bw_index);
+  bw_index = get_supported_band_index(frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing,
+                                      mac->frequency_range,
+                                      frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth);
+  cfg->carrier_config.uplink_bandwidth = get_supported_bw_mhz(mac->frequency_range, bw_index);
 
-//   if (frequencyInfoUL->absoluteFrequencyPointA == NULL)
-//     cfg->carrier_config.uplink_frequency = cfg->carrier_config.dl_frequency;
-//   else
-//     cfg->carrier_config.uplink_frequency = cfg->carrier_config.dl_frequency + (mac->uplink_frequency_offset[cc_idP][0] / 1000);
+  if (frequencyInfoUL->absoluteFrequencyPointA == NULL)
+    cfg->carrier_config.uplink_frequency = cfg->carrier_config.dl_frequency;
+  else
+    cfg->carrier_config.uplink_frequency = mac->ul_frequency / 1000;
 
-//   for (int i = 0; i < 5; i++) {
-//     if (i == frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing) {
-//       cfg->carrier_config.ul_grid_size[i] = frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
-//       cfg->carrier_config.ul_k0[i] = frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->offsetToCarrier;
-//     }
-//     else {
-//       cfg->carrier_config.ul_grid_size[i] = 0;
-//       cfg->carrier_config.ul_k0[i] = 0;
-//     }
-//   }
+  for (int i = 0; i < 5; i++) {
+    if (i == frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing) {
+      cfg->carrier_config.ul_grid_size[i] = frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
+      cfg->carrier_config.ul_k0[i] = frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->offsetToCarrier;
+    }
+    else {
+      cfg->carrier_config.ul_grid_size[i] = 0;
+      cfg->carrier_config.ul_k0[i] = 0;
+    }
+  }
 
-//   frame_type_t frame_type = get_frame_type(mac->nr_band, mac->numerology);
-//   // cell config
-//   cfg->cell_config.phy_cell_id = mac->physCellId;
-//   cfg->cell_config.frame_duplex_type = frame_type;
-//   cfg->cell_config.N_TA_offset = get_ta_offset(scc->n_TimingAdvanceOffset);
+  frame_type_t frame_type = get_frame_type(mac->nr_band, mac->numerology);
+  // cell config
+  cfg->cell_config.phy_cell_id = mac->physCellId;
+  cfg->cell_config.frame_duplex_type = frame_type;
+  cfg->cell_config.N_TA_offset = get_ta_offset(scc->n_TimingAdvanceOffset);
 
-//   // SSB config
-//   cfg->ssb_config.ss_pbch_power = scc->ss_PBCH_BlockPower;
-//   cfg->ssb_config.scs_common = mac->numerology;
+  // SSB config
+  cfg->ssb_config.ss_pbch_power = scc->ss_PBCH_BlockPower;
+  cfg->ssb_config.scs_common = mac->numerology;
 
-//   // SSB Table config
-//   cfg->ssb_table.ssb_offset_point_a = frequencyInfoDL->offsetToPointA;
-//   cfg->ssb_table.ssb_period = scc->ssb_PeriodicityServingCell;
-//   cfg->ssb_table.ssb_subcarrier_offset = mac->ssb_subcarrier_offset;
+  // SSB Table config
+  cfg->ssb_table.ssb_offset_point_a = frequencyInfoDL->offsetToPointA;
+  cfg->ssb_table.ssb_period = scc->ssb_PeriodicityServingCell;
+  cfg->ssb_table.ssb_subcarrier_offset = mac->ssb_subcarrier_offset;
 
-//   if (mac->frequency_range == FR1){
-//     cfg->ssb_table.ssb_mask_list[0].ssb_mask = ((uint32_t) scc->ssb_PositionsInBurst.inOneGroup.buf[0]) << 24;
-//     cfg->ssb_table.ssb_mask_list[1].ssb_mask = 0;
-//   }
-//   else{
-//     for (int i=0; i<8; i++){
-//       if ((scc->ssb_PositionsInBurst.groupPresence->buf[0]>>(7-i))&0x01)
-//         cfg->ssb_table.ssb_mask_list[i>>2].ssb_mask |= ((uint32_t)scc->ssb_PositionsInBurst.inOneGroup.buf[0])<<(24-8*(i%4));
-//     }
-//   }
+  if (mac->frequency_range == FR1){
+    cfg->ssb_table.ssb_mask_list[0].ssb_mask = ((uint32_t) scc->ssb_PositionsInBurst.inOneGroup.buf[0]) << 24;
+    cfg->ssb_table.ssb_mask_list[1].ssb_mask = 0;
+  }
+  else{
+    for (int i=0; i<8; i++){
+      if ((scc->ssb_PositionsInBurst.groupPresence->buf[0]>>(7-i))&0x01)
+        cfg->ssb_table.ssb_mask_list[i>>2].ssb_mask |= ((uint32_t)scc->ssb_PositionsInBurst.inOneGroup.buf[0])<<(24-8*(i%4));
+    }
+  }
 
-//   int period_idx = mac->tdd_UL_DL_ConfigurationCommon ? get_tdd_period_idx(mac->tdd_UL_DL_ConfigurationCommon) : 0;
-//   config_frame_structure(mac->numerology,
-//                          mac->tdd_UL_DL_ConfigurationCommon,
-//                          period_idx,
-//                          frame_type,
-//                          &mac->frame_structure);
+  int period_idx = mac->tdd_UL_DL_ConfigurationCommon ? get_tdd_period_idx(mac->tdd_UL_DL_ConfigurationCommon) : 0;
+  config_frame_structure(mac->numerology,
+                         mac->tdd_UL_DL_ConfigurationCommon,
+                         period_idx,
+                         frame_type,
+                         &mac->frame_structure);
 
-//   // TDD Table Configuration
-//   if (cfg->cell_config.frame_duplex_type == TDD)
-//     set_tdd_config_nr_ue(&cfg->tdd_table, &mac->frame_structure);
+  // TDD Table Configuration
+  if (cfg->cell_config.frame_duplex_type == TDD)
+    set_tdd_config_nr_ue(&cfg->tdd_table, &mac->frame_structure);
 
-//   // PRACH configuration
-//   uint8_t nb_preambles = 64;
-//   NR_RACH_ConfigCommon_t *rach_ConfigCommon = scc->uplinkConfigCommon->initialUplinkBWP.rach_ConfigCommon->choice.setup;
-//   if(rach_ConfigCommon->totalNumberOfRA_Preambles != NULL)
-//      nb_preambles = *rach_ConfigCommon->totalNumberOfRA_Preambles;
+  // PRACH configuration
+  uint8_t nb_preambles = 64;
+  NR_RACH_ConfigCommon_t *rach_ConfigCommon = scc->uplinkConfigCommon->initialUplinkBWP.rach_ConfigCommon->choice.setup;
+  if(rach_ConfigCommon->totalNumberOfRA_Preambles != NULL)
+     nb_preambles = *rach_ConfigCommon->totalNumberOfRA_Preambles;
 
-//   cfg->prach_config.prach_sequence_length = rach_ConfigCommon->prach_RootSequenceIndex.present-1;
+  cfg->prach_config.prach_sequence_length = rach_ConfigCommon->prach_RootSequenceIndex.present-1;
 
-//   if (rach_ConfigCommon->msg1_SubcarrierSpacing)
-//     cfg->prach_config.prach_sub_c_spacing = *rach_ConfigCommon->msg1_SubcarrierSpacing;
-//   else {
-//     // If absent, the UE applies the SCS as derived from the prach-ConfigurationIndex (for 839)
-//     int config_index = rach_ConfigCommon->rach_ConfigGeneric.prach_ConfigurationIndex;
-//     int format = get_format0(config_index, frame_type, mac->frequency_range);
-//     cfg->prach_config.prach_sub_c_spacing = get_delta_f_RA_long(format);
-//   }
+  if (rach_ConfigCommon->msg1_SubcarrierSpacing)
+    cfg->prach_config.prach_sub_c_spacing = *rach_ConfigCommon->msg1_SubcarrierSpacing;
+  else {
+    // If absent, the UE applies the SCS as derived from the prach-ConfigurationIndex (for 839)
+    int config_index = rach_ConfigCommon->rach_ConfigGeneric.prach_ConfigurationIndex;
+    int format = get_format0(config_index, frame_type, mac->frequency_range);
+    cfg->prach_config.prach_sub_c_spacing = get_delta_f_RA_long(format);
+  }
 
-//   cfg->prach_config.restricted_set_config = rach_ConfigCommon->restrictedSetConfig;
+  cfg->prach_config.restricted_set_config = rach_ConfigCommon->restrictedSetConfig;
 
-//   AssertFatal(rach_ConfigCommon->rach_ConfigGeneric.msg1_FDM < 4,
-//               "msg1 FDM identifier %ld undefined (0,1,2,3)\n", rach_ConfigCommon->rach_ConfigGeneric.msg1_FDM);
-//   cfg->prach_config.num_prach_fd_occasions = 1 << rach_ConfigCommon->rach_ConfigGeneric.msg1_FDM;
+  AssertFatal(rach_ConfigCommon->rach_ConfigGeneric.msg1_FDM < 4,
+              "msg1 FDM identifier %ld undefined (0,1,2,3)\n", rach_ConfigCommon->rach_ConfigGeneric.msg1_FDM);
+  cfg->prach_config.num_prach_fd_occasions = 1 << rach_ConfigCommon->rach_ConfigGeneric.msg1_FDM;
 
 
-//   cfg->prach_config.num_prach_fd_occasions_list = (fapi_nr_num_prach_fd_occasions_t *) malloc(cfg->prach_config.num_prach_fd_occasions*sizeof(fapi_nr_num_prach_fd_occasions_t));
-//   for (int i=0; i<cfg->prach_config.num_prach_fd_occasions; i++) {
-//     fapi_nr_num_prach_fd_occasions_t *prach_fd_occasion = &cfg->prach_config.num_prach_fd_occasions_list[i];
-//     prach_fd_occasion->num_prach_fd_occasions = i;
-//     if (cfg->prach_config.prach_sequence_length)
-//       prach_fd_occasion->prach_root_sequence_index = rach_ConfigCommon->prach_RootSequenceIndex.choice.l139;
-//     else
-//       prach_fd_occasion->prach_root_sequence_index = rach_ConfigCommon->prach_RootSequenceIndex.choice.l839;
-//     prach_fd_occasion->k1 = NRRIV2PRBOFFSET(scc->uplinkConfigCommon->initialUplinkBWP.genericParameters.locationAndBandwidth, MAX_BWP_SIZE) +
-//                                             rach_ConfigCommon->rach_ConfigGeneric.msg1_FrequencyStart +
-//                                             (get_N_RA_RB(cfg->prach_config.prach_sub_c_spacing, frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing ) * i);
-//     prach_fd_occasion->prach_zero_corr_conf = rach_ConfigCommon->rach_ConfigGeneric.zeroCorrelationZoneConfig;
-//     prach_fd_occasion->num_root_sequences = compute_nr_root_seq(rach_ConfigCommon,
-//                                                                 nb_preambles,
-//                                                                 frame_type,
-//                                                                 mac->frequency_range);
-//     //prach_fd_occasion->num_unused_root_sequences = ???
-//   }
-//   cfg->prach_config.ssb_per_rach = rach_ConfigCommon->ssb_perRACH_OccasionAndCB_PreamblesPerSSB->present-1;
+  cfg->prach_config.num_prach_fd_occasions_list = (fapi_nr_num_prach_fd_occasions_t *) malloc(cfg->prach_config.num_prach_fd_occasions*sizeof(fapi_nr_num_prach_fd_occasions_t));
+  for (int i=0; i<cfg->prach_config.num_prach_fd_occasions; i++) {
+    fapi_nr_num_prach_fd_occasions_t *prach_fd_occasion = &cfg->prach_config.num_prach_fd_occasions_list[i];
+    prach_fd_occasion->num_prach_fd_occasions = i;
+    if (cfg->prach_config.prach_sequence_length)
+      prach_fd_occasion->prach_root_sequence_index = rach_ConfigCommon->prach_RootSequenceIndex.choice.l139;
+    else
+      prach_fd_occasion->prach_root_sequence_index = rach_ConfigCommon->prach_RootSequenceIndex.choice.l839;
+    prach_fd_occasion->k1 = NRRIV2PRBOFFSET(scc->uplinkConfigCommon->initialUplinkBWP.genericParameters.locationAndBandwidth, MAX_BWP_SIZE) +
+                                            rach_ConfigCommon->rach_ConfigGeneric.msg1_FrequencyStart +
+                                            (get_N_RA_RB(cfg->prach_config.prach_sub_c_spacing, frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->subcarrierSpacing ) * i);
+    prach_fd_occasion->prach_zero_corr_conf = rach_ConfigCommon->rach_ConfigGeneric.zeroCorrelationZoneConfig;
+    prach_fd_occasion->num_root_sequences = compute_nr_root_seq(rach_ConfigCommon,
+                                                                nb_preambles,
+                                                                frame_type,
+                                                                mac->frequency_range);
+    //prach_fd_occasion->num_unused_root_sequences = ???
+  }
+  cfg->prach_config.ssb_per_rach = rach_ConfigCommon->ssb_perRACH_OccasionAndCB_PreamblesPerSSB->present-1;
 
-// }
+}
 
 // // computes round-trip-time between ue and sat based on SIB19 ephemeris data
 // #if 0
@@ -374,7 +373,7 @@
 // }
 // #endif
 
-// static void config_common_ue(NR_UE_MAC_INST_t *mac, NR_ServingCellConfigCommon_t *scc, int cc_idP)
+// static void config_common_ue(nr_mac_ue_t *mac, NR_ServingCellConfigCommon_t *scc, int cc_idP)
 // {
 //   fapi_nr_config_request_t *cfg = &mac->phy_config.config_req;
 
@@ -557,34 +556,34 @@
 //   }
 // }
 
-// static void release_common_ss_cset(NR_BWP_PDCCH_t *pdcch)
-// {
-//   pdcch->otherSI_SS_id = -1;
-//   pdcch->ra_SS_id = -1;
-//   pdcch->paging_SS_id = -1;
-//   asn1cFreeSeq(asn_DEF_NR_SearchSpace, pdcch->list_common_SS);
-//   asn1cFreeStruc(asn_DEF_NR_ControlResourceSet, pdcch->commonControlResourceSet);
-// }
+static void release_common_ss_cset(NR_BWP_PDCCH_t *pdcch)
+{
+  pdcch->otherSI_SS_id = -1;
+  pdcch->ra_SS_id = -1;
+  pdcch->paging_SS_id = -1;
+  asn1cFreeSeq(asn_DEF_NR_SearchSpace, pdcch->list_common_SS);
+  asn1cFreeStruc(asn_DEF_NR_ControlResourceSet, pdcch->commonControlResourceSet);
+}
 
-// static void modlist_ss(NR_SearchSpace_t *source, NR_SearchSpace_t *target)
-// {
-//   target->searchSpaceId = source->searchSpaceId;
-//   if (source->controlResourceSetId)
-//     UPDATE_IE(target->controlResourceSetId, source->controlResourceSetId, NR_ControlResourceSetId_t);
-//   if (source->monitoringSlotPeriodicityAndOffset)
-//     UPDATE_IE(target->monitoringSlotPeriodicityAndOffset,
-//               source->monitoringSlotPeriodicityAndOffset,
-//               struct NR_SearchSpace__monitoringSlotPeriodicityAndOffset);
-//   UPDATE_IE(target->duration, source->duration, long);
-//   if (source->monitoringSymbolsWithinSlot)
-//     UPDATE_IE(target->monitoringSymbolsWithinSlot, source->monitoringSymbolsWithinSlot, BIT_STRING_t);
-//   if (source->nrofCandidates)
-//     UPDATE_IE(target->nrofCandidates, source->nrofCandidates, struct NR_SearchSpace__nrofCandidates);
-//   if (source->searchSpaceType)
-//     UPDATE_IE(target->searchSpaceType, source->searchSpaceType, struct NR_SearchSpace__searchSpaceType);
-// }
+static void modlist_ss(NR_SearchSpace_t *source, NR_SearchSpace_t *target)
+{
+  target->searchSpaceId = source->searchSpaceId;
+  if (source->controlResourceSetId)
+    UPDATE_IE(target->controlResourceSetId, source->controlResourceSetId, NR_ControlResourceSetId_t);
+  if (source->monitoringSlotPeriodicityAndOffset)
+    UPDATE_IE(target->monitoringSlotPeriodicityAndOffset,
+              source->monitoringSlotPeriodicityAndOffset,
+              struct NR_SearchSpace__monitoringSlotPeriodicityAndOffset);
+  UPDATE_IE(target->duration, source->duration, long);
+  if (source->monitoringSymbolsWithinSlot)
+    UPDATE_IE(target->monitoringSymbolsWithinSlot, source->monitoringSymbolsWithinSlot, BIT_STRING_t);
+  if (source->nrofCandidates)
+    UPDATE_IE(target->nrofCandidates, source->nrofCandidates, struct NR_SearchSpace__nrofCandidates);
+  if (source->searchSpaceType)
+    UPDATE_IE(target->searchSpaceType, source->searchSpaceType, struct NR_SearchSpace__searchSpaceType);
+}
 
-NR_SearchSpace_t *get_common_search_space(const NR_UE_MAC_INST_t *mac, const NR_SearchSpaceId_t ss_id)
+NR_SearchSpace_t *get_common_search_space(const nr_mac_ue_t *mac, const NR_SearchSpaceId_t ss_id)
 {
   if (ss_id == 0)
     return mac->search_space_zero;
@@ -602,159 +601,159 @@ NR_SearchSpace_t *get_common_search_space(const NR_UE_MAC_INST_t *mac, const NR_
   return css;
 }
 
-// static void update_ss(void *ue_ss_in, void *nw_ss_in)
-// {
-//   if (!nw_ss_in || !ue_ss_in)
-//     return;
+static void update_ss(void *ue_ss_in, void *nw_ss_in)
+{
+  if (!nw_ss_in || !ue_ss_in)
+    return;
 
-//   asn_anonymous_sequence_ *ue_ss = _A_SEQUENCE_FROM_VOID(ue_ss_in);
-//   asn_anonymous_sequence_ *nw_ss = _A_SEQUENCE_FROM_VOID(nw_ss_in);
-//   for (int i = 0; i < nw_ss->count; i++) {
-//     NR_SearchSpace_t *source_ss = (NR_SearchSpace_t *)nw_ss->array[i];
-//     NR_SearchSpace_t *target_ss = NULL;
-//     for (int j = 0; j < ue_ss->count; j++) {
-//       NR_SearchSpace_t **s = (NR_SearchSpace_t **)ue_ss->array;
-//       if (s[j]->searchSpaceId == source_ss->searchSpaceId) {
-//         target_ss = s[j];
-//         break;
-//       }
-//     }
-//     if (!target_ss) {
-//       target_ss = calloc(1, sizeof(*target_ss));
-//       ASN_SEQUENCE_ADD(ue_ss, target_ss);
-//     }
-//     modlist_ss(source_ss, target_ss);
-//   }
-// }
+  asn_anonymous_sequence_ *ue_ss = _A_SEQUENCE_FROM_VOID(ue_ss_in);
+  asn_anonymous_sequence_ *nw_ss = _A_SEQUENCE_FROM_VOID(nw_ss_in);
+  for (int i = 0; i < nw_ss->count; i++) {
+    NR_SearchSpace_t *source_ss = (NR_SearchSpace_t *)nw_ss->array[i];
+    NR_SearchSpace_t *target_ss = NULL;
+    for (int j = 0; j < ue_ss->count; j++) {
+      NR_SearchSpace_t **s = (NR_SearchSpace_t **)ue_ss->array;
+      if (s[j]->searchSpaceId == source_ss->searchSpaceId) {
+        target_ss = s[j];
+        break;
+      }
+    }
+    if (!target_ss) {
+      target_ss = calloc(1, sizeof(*target_ss));
+      ASN_SEQUENCE_ADD(ue_ss, target_ss);
+    }
+    modlist_ss(source_ss, target_ss);
+  }
+}
 
-// static void configure_common_ss_coreset(const NR_UE_MAC_INST_t *mac,
-//                                         NR_BWP_PDCCH_t *pdcch,
-//                                         NR_PDCCH_ConfigCommon_t *pdcch_ConfigCommon)
-// {
-//   if (!pdcch_ConfigCommon)
-//     return;
+static void configure_common_ss_coreset(const nr_mac_ue_t *mac,
+                                        NR_BWP_PDCCH_t *pdcch,
+                                        NR_PDCCH_ConfigCommon_t *pdcch_ConfigCommon)
+{
+  if (!pdcch_ConfigCommon)
+    return;
 
-//   if (pdcch_ConfigCommon->commonSearchSpaceList)
-//     update_ss((void *)&pdcch->list_common_SS, (void *)&pdcch_ConfigCommon->commonSearchSpaceList->list);
+  if (pdcch_ConfigCommon->commonSearchSpaceList)
+    update_ss((void *)&pdcch->list_common_SS, (void *)&pdcch_ConfigCommon->commonSearchSpaceList->list);
 
-//   ASIGN_P_VAL(pdcch->otherSI_SS_id, pdcch_ConfigCommon->searchSpaceOtherSystemInformation);
-//   ASIGN_P_VAL(pdcch->ra_SS_id, pdcch_ConfigCommon->ra_SearchSpace);
-//   ASIGN_P_VAL(pdcch->paging_SS_id, pdcch_ConfigCommon->pagingSearchSpace);
+  ASIGN_P_VAL(pdcch->otherSI_SS_id, pdcch_ConfigCommon->searchSpaceOtherSystemInformation);
+  ASIGN_P_VAL(pdcch->ra_SS_id, pdcch_ConfigCommon->ra_SearchSpace);
+  ASIGN_P_VAL(pdcch->paging_SS_id, pdcch_ConfigCommon->pagingSearchSpace);
 
-//   UPDATE_IE(pdcch->commonControlResourceSet, pdcch_ConfigCommon->commonControlResourceSet, NR_ControlResourceSet_t);
-// }
+  UPDATE_IE(pdcch->commonControlResourceSet, pdcch_ConfigCommon->commonControlResourceSet, NR_ControlResourceSet_t);
+}
 
-// static void modlist_coreset(NR_ControlResourceSet_t *source, NR_ControlResourceSet_t *target)
-// {
-//   target->controlResourceSetId = source->controlResourceSetId;
-//   target->frequencyDomainResources.size = source->frequencyDomainResources.size;
-//   if (!target->frequencyDomainResources.buf)
-//     target->frequencyDomainResources.buf =
-//         calloc(target->frequencyDomainResources.size, sizeof(*target->frequencyDomainResources.buf));
-//   for (int i = 0; i < source->frequencyDomainResources.size; i++)
-//     target->frequencyDomainResources.buf[i] = source->frequencyDomainResources.buf[i];
-//   target->duration = source->duration;
-//   target->precoderGranularity = source->precoderGranularity;
-//   long *shiftIndex = NULL;
-//   if (target->cce_REG_MappingType.present == NR_ControlResourceSet__cce_REG_MappingType_PR_interleaved)
-//     shiftIndex = target->cce_REG_MappingType.choice.interleaved->shiftIndex;
-//   if (source->cce_REG_MappingType.present == NR_ControlResourceSet__cce_REG_MappingType_PR_interleaved) {
-//     target->cce_REG_MappingType.present = NR_ControlResourceSet__cce_REG_MappingType_PR_interleaved;
-//     target->cce_REG_MappingType.choice.interleaved->reg_BundleSize = source->cce_REG_MappingType.choice.interleaved->reg_BundleSize;
-//     target->cce_REG_MappingType.choice.interleaved->interleaverSize =
-//         source->cce_REG_MappingType.choice.interleaved->interleaverSize;
-//     UPDATE_IE(target->cce_REG_MappingType.choice.interleaved->shiftIndex,
-//               source->cce_REG_MappingType.choice.interleaved->shiftIndex,
-//               long);
-//   } else {
-//     free(shiftIndex);
-//     target->cce_REG_MappingType = source->cce_REG_MappingType;
-//   }
-//   UPDATE_IE(target->tci_PresentInDCI, source->tci_PresentInDCI, long);
-//   UPDATE_IE(target->pdcch_DMRS_ScramblingID, source->pdcch_DMRS_ScramblingID, long);
-//   // TCI States
-//   if (source->tci_StatesPDCCH_ToReleaseList) {
-//     for (int i = 0; i < source->tci_StatesPDCCH_ToReleaseList->list.count; i++) {
-//       long id = *source->tci_StatesPDCCH_ToReleaseList->list.array[i];
-//       int j;
-//       for (j = 0; j < target->tci_StatesPDCCH_ToAddList->list.count; j++) {
-//         if (id == *target->tci_StatesPDCCH_ToAddList->list.array[j])
-//           break;
-//       }
-//       if (j < target->tci_StatesPDCCH_ToAddList->list.count)
-//         asn_sequence_del(&target->tci_StatesPDCCH_ToAddList->list, j, 1);
-//       else
-//         LOG_E(NR_MAC, "Element not present in the list, impossible to release\n");
-//     }
-//   }
-//   if (source->tci_StatesPDCCH_ToAddList) {
-//     if (target->tci_StatesPDCCH_ToAddList) {
-//       for (int i = 0; i < source->tci_StatesPDCCH_ToAddList->list.count; i++) {
-//         long id = *source->tci_StatesPDCCH_ToAddList->list.array[i];
-//         int j;
-//         for (j = 0; j < target->tci_StatesPDCCH_ToAddList->list.count; j++) {
-//           if (id == *target->tci_StatesPDCCH_ToAddList->list.array[j])
-//             break;
-//         }
-//         if (j == target->tci_StatesPDCCH_ToAddList->list.count)
-//           ASN_SEQUENCE_ADD(&target->tci_StatesPDCCH_ToAddList->list, source->tci_StatesPDCCH_ToAddList->list.array[i]);
-//       }
-//     } else
-//       UPDATE_IE(target->tci_StatesPDCCH_ToAddList,
-//                 source->tci_StatesPDCCH_ToAddList,
-//                 struct NR_ControlResourceSet__tci_StatesPDCCH_ToAddList);
-//   }
-//   // end TCI States
-// }
+static void modlist_coreset(NR_ControlResourceSet_t *source, NR_ControlResourceSet_t *target)
+{
+  target->controlResourceSetId = source->controlResourceSetId;
+  target->frequencyDomainResources.size = source->frequencyDomainResources.size;
+  if (!target->frequencyDomainResources.buf)
+    target->frequencyDomainResources.buf =
+        calloc(target->frequencyDomainResources.size, sizeof(*target->frequencyDomainResources.buf));
+  for (int i = 0; i < source->frequencyDomainResources.size; i++)
+    target->frequencyDomainResources.buf[i] = source->frequencyDomainResources.buf[i];
+  target->duration = source->duration;
+  target->precoderGranularity = source->precoderGranularity;
+  long *shiftIndex = NULL;
+  if (target->cce_REG_MappingType.present == NR_ControlResourceSet__cce_REG_MappingType_PR_interleaved)
+    shiftIndex = target->cce_REG_MappingType.choice.interleaved->shiftIndex;
+  if (source->cce_REG_MappingType.present == NR_ControlResourceSet__cce_REG_MappingType_PR_interleaved) {
+    target->cce_REG_MappingType.present = NR_ControlResourceSet__cce_REG_MappingType_PR_interleaved;
+    target->cce_REG_MappingType.choice.interleaved->reg_BundleSize = source->cce_REG_MappingType.choice.interleaved->reg_BundleSize;
+    target->cce_REG_MappingType.choice.interleaved->interleaverSize =
+        source->cce_REG_MappingType.choice.interleaved->interleaverSize;
+    UPDATE_IE(target->cce_REG_MappingType.choice.interleaved->shiftIndex,
+              source->cce_REG_MappingType.choice.interleaved->shiftIndex,
+              long);
+  } else {
+    free(shiftIndex);
+    target->cce_REG_MappingType = source->cce_REG_MappingType;
+  }
+  UPDATE_IE(target->tci_PresentInDCI, source->tci_PresentInDCI, long);
+  UPDATE_IE(target->pdcch_DMRS_ScramblingID, source->pdcch_DMRS_ScramblingID, long);
+  // TCI States
+  if (source->tci_StatesPDCCH_ToReleaseList) {
+    for (int i = 0; i < source->tci_StatesPDCCH_ToReleaseList->list.count; i++) {
+      long id = *source->tci_StatesPDCCH_ToReleaseList->list.array[i];
+      int j;
+      for (j = 0; j < target->tci_StatesPDCCH_ToAddList->list.count; j++) {
+        if (id == *target->tci_StatesPDCCH_ToAddList->list.array[j])
+          break;
+      }
+      if (j < target->tci_StatesPDCCH_ToAddList->list.count)
+        asn_sequence_del(&target->tci_StatesPDCCH_ToAddList->list, j, 1);
+      else
+        LOG_E(NR_MAC, "Element not present in the list, impossible to release\n");
+    }
+  }
+  if (source->tci_StatesPDCCH_ToAddList) {
+    if (target->tci_StatesPDCCH_ToAddList) {
+      for (int i = 0; i < source->tci_StatesPDCCH_ToAddList->list.count; i++) {
+        long id = *source->tci_StatesPDCCH_ToAddList->list.array[i];
+        int j;
+        for (j = 0; j < target->tci_StatesPDCCH_ToAddList->list.count; j++) {
+          if (id == *target->tci_StatesPDCCH_ToAddList->list.array[j])
+            break;
+        }
+        if (j == target->tci_StatesPDCCH_ToAddList->list.count)
+          ASN_SEQUENCE_ADD(&target->tci_StatesPDCCH_ToAddList->list, source->tci_StatesPDCCH_ToAddList->list.array[i]);
+      }
+    } else
+      UPDATE_IE(target->tci_StatesPDCCH_ToAddList,
+                source->tci_StatesPDCCH_ToAddList,
+                struct NR_ControlResourceSet__tci_StatesPDCCH_ToAddList);
+  }
+  // end TCI States
+}
 
-// static void configure_ss_coreset(NR_BWP_PDCCH_t *pdcch, NR_PDCCH_Config_t *pdcch_Config)
-// {
-//   if (!pdcch_Config)
-//     return;
-//   if (pdcch_Config->controlResourceSetToAddModList) {
-//     for (int i = 0; i < pdcch_Config->controlResourceSetToAddModList->list.count; i++) {
-//       NR_ControlResourceSet_t *source_coreset = pdcch_Config->controlResourceSetToAddModList->list.array[i];
-//       NR_ControlResourceSet_t *target_coreset = NULL;
-//       for (int j = 0; j < pdcch->list_Coreset.count; j++) {
-//         if (pdcch->list_Coreset.array[j]->controlResourceSetId == source_coreset->controlResourceSetId) {
-//           target_coreset = pdcch->list_Coreset.array[j];
-//           break;
-//         }
-//       }
-//       if (!target_coreset) {
-//         target_coreset = calloc(1, sizeof(*target_coreset));
-//         ASN_SEQUENCE_ADD(&pdcch->list_Coreset, target_coreset);
-//       }
-//       modlist_coreset(source_coreset, target_coreset);
-//     }
-//   }
-//   if (pdcch_Config->controlResourceSetToReleaseList) {
-//     for (int i = 0; i < pdcch_Config->controlResourceSetToReleaseList->list.count; i++) {
-//       NR_ControlResourceSetId_t id = *pdcch_Config->controlResourceSetToReleaseList->list.array[i];
-//       for (int j = 0; j < pdcch->list_Coreset.count; j++) {
-//         if (id == pdcch->list_Coreset.array[j]->controlResourceSetId) {
-//           asn_sequence_del(&pdcch->list_Coreset, j, 1);
-//           break;
-//         }
-//       }
-//     }
-//   }
+static void configure_ss_coreset(NR_BWP_PDCCH_t *pdcch, NR_PDCCH_Config_t *pdcch_Config)
+{
+  if (!pdcch_Config)
+    return;
+  if (pdcch_Config->controlResourceSetToAddModList) {
+    for (int i = 0; i < pdcch_Config->controlResourceSetToAddModList->list.count; i++) {
+      NR_ControlResourceSet_t *source_coreset = pdcch_Config->controlResourceSetToAddModList->list.array[i];
+      NR_ControlResourceSet_t *target_coreset = NULL;
+      for (int j = 0; j < pdcch->list_Coreset.count; j++) {
+        if (pdcch->list_Coreset.array[j]->controlResourceSetId == source_coreset->controlResourceSetId) {
+          target_coreset = pdcch->list_Coreset.array[j];
+          break;
+        }
+      }
+      if (!target_coreset) {
+        target_coreset = calloc(1, sizeof(*target_coreset));
+        ASN_SEQUENCE_ADD(&pdcch->list_Coreset, target_coreset);
+      }
+      modlist_coreset(source_coreset, target_coreset);
+    }
+  }
+  if (pdcch_Config->controlResourceSetToReleaseList) {
+    for (int i = 0; i < pdcch_Config->controlResourceSetToReleaseList->list.count; i++) {
+      NR_ControlResourceSetId_t id = *pdcch_Config->controlResourceSetToReleaseList->list.array[i];
+      for (int j = 0; j < pdcch->list_Coreset.count; j++) {
+        if (id == pdcch->list_Coreset.array[j]->controlResourceSetId) {
+          asn_sequence_del(&pdcch->list_Coreset, j, 1);
+          break;
+        }
+      }
+    }
+  }
 
-//   if (pdcch_Config->searchSpacesToAddModList)
-//     update_ss((void *)&pdcch->list_SS, (void *)&pdcch_Config->searchSpacesToAddModList->list);
+  if (pdcch_Config->searchSpacesToAddModList)
+    update_ss((void *)&pdcch->list_SS, (void *)&pdcch_Config->searchSpacesToAddModList->list);
 
-//   if (pdcch_Config->searchSpacesToReleaseList) {
-//     for (int i = 0; i < pdcch_Config->searchSpacesToReleaseList->list.count; i++) {
-//       NR_ControlResourceSetId_t id = *pdcch_Config->searchSpacesToReleaseList->list.array[i];
-//       for (int j = 0; j < pdcch->list_SS.count; j++) {
-//         if (id == pdcch->list_SS.array[j]->searchSpaceId) {
-//           asn_sequence_del(&pdcch->list_SS, j, 1);
-//           break;
-//         }
-//       }
-//     }
-//   }
-// }
+  if (pdcch_Config->searchSpacesToReleaseList) {
+    for (int i = 0; i < pdcch_Config->searchSpacesToReleaseList->list.count; i++) {
+      NR_ControlResourceSetId_t id = *pdcch_Config->searchSpacesToReleaseList->list.array[i];
+      for (int j = 0; j < pdcch->list_SS.count; j++) {
+        if (id == pdcch->list_SS.array[j]->searchSpaceId) {
+          asn_sequence_del(&pdcch->list_SS, j, 1);
+          break;
+        }
+      }
+    }
+  }
+}
 
 // static int lcid_cmp(const void *a, const void *b)
 // {
@@ -873,7 +872,7 @@ NR_SearchSpace_t *get_common_search_space(const NR_UE_MAC_INST_t *mac, const NR_
 //   lc_info->bucket_size = UINT_MAX;
 // }
 
-// static void nr_configure_lc_config(NR_UE_MAC_INST_t *mac,
+// static void nr_configure_lc_config(nr_mac_ue_t *mac,
 //                                    nr_lcordered_info_t *lc_info,
 //                                    NR_LogicalChannelConfig_t *mac_lc_config,
 //                                    nr_lcid_rb_t rb)
@@ -923,7 +922,7 @@ NR_SearchSpace_t *get_common_search_space(const NR_UE_MAC_INST_t *mac, const NR_
 //   return rb;
 // }
 
-// static void configure_logicalChannelBearer(NR_UE_MAC_INST_t *mac,
+// static void configure_logicalChannelBearer(nr_mac_ue_t *mac,
 //                                            struct NR_CellGroupConfig__rlc_BearerToAddModList *rlc_toadd_list,
 //                                            struct NR_CellGroupConfig__rlc_BearerToReleaseList *rlc_torelease_list)
 // {
@@ -1017,7 +1016,7 @@ void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 
 // void nr_rrc_mac_config_req_mib(module_id_t module_id, int cc_idP, NR_MIB_t *mib, int sched_sib, bool barred)
 // {
-//   NR_UE_MAC_INST_t *mac = get_mac_inst(module_id);
+//   nr_mac_ue_t *mac = get_mac_inst(module_id);
 //   int ret = pthread_mutex_lock(&mac->if_mutex);
 //   AssertFatal(!ret, "mutex failed %d\n", ret);
 //   AssertFatal(mib, "MIB should not be NULL\n");
@@ -1056,7 +1055,7 @@ void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 //   AssertFatal(!ret, "mutex failed %d\n", ret);
 // }
 
-// static void setup_puschpowercontrol(NR_UE_MAC_INST_t *mac, NR_PUSCH_PowerControl_t *source, NR_PUSCH_PowerControl_t *target)
+// static void setup_puschpowercontrol(nr_mac_ue_t *mac, NR_PUSCH_PowerControl_t *source, NR_PUSCH_PowerControl_t *target)
 // {
 //   UPDATE_IE(target->tpc_Accumulation, source->tpc_Accumulation, long);
 //   UPDATE_IE(target->msg3_Alpha, source->msg3_Alpha, NR_Alpha_t);
@@ -1102,7 +1101,7 @@ void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 //   }
 // }
 
-// static void setup_puschconfig(NR_UE_MAC_INST_t *mac, NR_PUSCH_Config_t *source, NR_PUSCH_Config_t *target)
+// static void setup_puschconfig(nr_mac_ue_t *mac, NR_PUSCH_Config_t *source, NR_PUSCH_Config_t *target)
 // {
 //   UPDATE_IE(target->dataScramblingIdentityPUSCH, source->dataScramblingIdentityPUSCH, long);
 //   UPDATE_IE(target->txConfig, source->txConfig, long);
@@ -1540,55 +1539,55 @@ void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 //   }
 // }
 
-// NR_UE_DL_BWP_t *get_dl_bwp_structure(NR_UE_MAC_INST_t *mac, int bwp_id, bool setup)
-// {
-//   NR_UE_DL_BWP_t *bwp = NULL;
-//   for (int i = 0; i < mac->dl_BWPs.count; i++) {
-//     if (bwp_id == mac->dl_BWPs.array[i]->bwp_id) {
-//       bwp = mac->dl_BWPs.array[i];
-//       break;
-//     }
-//   }
-//   if (!bwp && setup) {
-//     bwp = calloc(1, sizeof(*bwp));
-//     ASN_SEQUENCE_ADD(&mac->dl_BWPs, bwp);
-//   }
-//   if (!setup) {
-//     mac->sc_info.n_dl_bwp = mac->dl_BWPs.count - 1;
-//     mac->sc_info.dl_bw_tbslbrm = 0;
-//     for (int i = 0; i < mac->dl_BWPs.count; i++) {
-//       if (mac->dl_BWPs.array[i]->BWPSize > mac->sc_info.dl_bw_tbslbrm)
-//         mac->sc_info.dl_bw_tbslbrm = mac->dl_BWPs.array[i]->BWPSize;
-//     }
-//   }
-//   return bwp;
-// }
+NR_UE_DL_BWP_t *get_dl_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup)
+{
+  NR_UE_DL_BWP_t *bwp = NULL;
+  for (int i = 0; i < mac->dl_BWPs.count; i++) {
+    if (bwp_id == mac->dl_BWPs.array[i]->bwp_id) {
+      bwp = mac->dl_BWPs.array[i];
+      break;
+    }
+  }
+  if (!bwp && setup) {
+    bwp = calloc(1, sizeof(*bwp));
+    ASN_SEQUENCE_ADD(&mac->dl_BWPs, bwp);
+  }
+  if (!setup) {
+    mac->sc_info.n_dl_bwp = mac->dl_BWPs.count - 1;
+    mac->sc_info.dl_bw_tbslbrm = 0;
+    for (int i = 0; i < mac->dl_BWPs.count; i++) {
+      if (mac->dl_BWPs.array[i]->BWPSize > mac->sc_info.dl_bw_tbslbrm)
+        mac->sc_info.dl_bw_tbslbrm = mac->dl_BWPs.array[i]->BWPSize;
+    }
+  }
+  return bwp;
+}
 
-// NR_UE_UL_BWP_t *get_ul_bwp_structure(NR_UE_MAC_INST_t *mac, int bwp_id, bool setup)
-// {
-//   NR_UE_UL_BWP_t *bwp = NULL;
-//   for (int i = 0; i < mac->ul_BWPs.count; i++) {
-//     if (bwp_id == mac->ul_BWPs.array[i]->bwp_id) {
-//       bwp = mac->ul_BWPs.array[i];
-//       break;
-//     }
-//   }
-//   if (!bwp && setup) {
-//     bwp = calloc(1, sizeof(*bwp));
-//     ASN_SEQUENCE_ADD(&mac->ul_BWPs, bwp);
-//   }
-//   if (!setup) {
-//     mac->sc_info.n_ul_bwp = mac->ul_BWPs.count - 1;
-//     mac->sc_info.ul_bw_tbslbrm = 0;
-//     for (int i = 0; i < mac->ul_BWPs.count; i++) {
-//       if (mac->ul_BWPs.array[i]->BWPSize > mac->sc_info.ul_bw_tbslbrm)
-//         mac->sc_info.ul_bw_tbslbrm = mac->ul_BWPs.array[i]->BWPSize;
-//     }
-//   }
-//   return bwp;
-// }
+NR_UE_UL_BWP_t *get_ul_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup)
+{
+  NR_UE_UL_BWP_t *bwp = NULL;
+  for (int i = 0; i < mac->ul_BWPs.count; i++) {
+    if (bwp_id == mac->ul_BWPs.array[i]->bwp_id) {
+      bwp = mac->ul_BWPs.array[i];
+      break;
+    }
+  }
+  if (!bwp && setup) {
+    bwp = calloc(1, sizeof(*bwp));
+    ASN_SEQUENCE_ADD(&mac->ul_BWPs, bwp);
+  }
+  if (!setup) {
+    mac->sc_info.n_ul_bwp = mac->ul_BWPs.count - 1;
+    mac->sc_info.ul_bw_tbslbrm = 0;
+    for (int i = 0; i < mac->ul_BWPs.count; i++) {
+      if (mac->ul_BWPs.array[i]->BWPSize > mac->sc_info.ul_bw_tbslbrm)
+        mac->sc_info.ul_bw_tbslbrm = mac->ul_BWPs.array[i]->BWPSize;
+    }
+  }
+  return bwp;
+}
 
-// static void configure_dedicated_BWP_dl(NR_UE_MAC_INST_t *mac, int bwp_id, NR_BWP_DownlinkDedicated_t *dl_dedicated)
+// static void configure_dedicated_BWP_dl(nr_mac_ue_t *mac, int bwp_id, NR_BWP_DownlinkDedicated_t *dl_dedicated)
 // {
 //   if (dl_dedicated) {
 //     NR_UE_DL_BWP_t *bwp = get_dl_bwp_structure(mac, bwp_id, true);
@@ -1617,7 +1616,7 @@ void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 //   }
 // }
 
-// static void configure_dedicated_BWP_ul(NR_UE_MAC_INST_t *mac, int bwp_id, NR_BWP_UplinkDedicated_t *ul_dedicated)
+// static void configure_dedicated_BWP_ul(nr_mac_ue_t *mac, int bwp_id, NR_BWP_UplinkDedicated_t *ul_dedicated)
 // {
 //   if (ul_dedicated) {
 //     NR_UE_UL_BWP_t *bwp = get_ul_bwp_structure(mac, bwp_id, true);
@@ -1653,134 +1652,134 @@ void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 //   }
 // }
 
-// static void configure_common_BWP_dl(NR_UE_MAC_INST_t *mac, int bwp_id, NR_BWP_DownlinkCommon_t *dl_common)
-// {
-//   if (dl_common) {
-//     NR_UE_DL_BWP_t *bwp = get_dl_bwp_structure(mac, bwp_id, true);
-//     bwp->bwp_id = bwp_id;
-//     NR_BWP_t *dl_genericParameters = &dl_common->genericParameters;
-//     bwp->scs = dl_genericParameters->subcarrierSpacing;
-//     bwp->cyclicprefix = dl_genericParameters->cyclicPrefix;
-//     bwp->BWPSize = NRRIV2BW(dl_genericParameters->locationAndBandwidth, MAX_BWP_SIZE);
-//     bwp->BWPStart = NRRIV2PRBOFFSET(dl_genericParameters->locationAndBandwidth, MAX_BWP_SIZE);
-//     if (bwp_id == 0) {
-//       mac->sc_info.initial_dl_BWPSize = bwp->BWPSize;
-//       mac->sc_info.initial_dl_BWPStart = bwp->BWPStart;
-//     }
-//     if (dl_common->pdsch_ConfigCommon) {
-//       if (dl_common->pdsch_ConfigCommon->present == NR_SetupRelease_PDSCH_ConfigCommon_PR_setup)
-//         UPDATE_IE(bwp->tdaList_Common,
-//                   dl_common->pdsch_ConfigCommon->choice.setup->pdsch_TimeDomainAllocationList,
-//                   NR_PDSCH_TimeDomainResourceAllocationList_t);
-//       if (dl_common->pdsch_ConfigCommon->present == NR_SetupRelease_PDSCH_ConfigCommon_PR_release)
-//         asn1cFreeStruc(asn_DEF_NR_PDSCH_TimeDomainResourceAllocationList, bwp->tdaList_Common);
-//     }
-//     NR_BWP_PDCCH_t *pdcch = &mac->config_BWP_PDCCH[bwp_id];
-//     if (dl_common->pdcch_ConfigCommon) {
-//       if (dl_common->pdcch_ConfigCommon->present == NR_SetupRelease_PDCCH_ConfigCommon_PR_setup)
-//         configure_common_ss_coreset(mac, pdcch, dl_common->pdcch_ConfigCommon->choice.setup);
-//       if (dl_common->pdcch_ConfigCommon->present == NR_SetupRelease_PDCCH_ConfigCommon_PR_release)
-//         release_common_ss_cset(pdcch);
-//     }
-//   }
-// }
+static void configure_common_BWP_dl(nr_mac_ue_t *mac, int bwp_id, NR_BWP_DownlinkCommon_t *dl_common)
+{
+  if (dl_common) {
+    NR_UE_DL_BWP_t *bwp = get_dl_bwp_structure(mac, bwp_id, true);
+    bwp->bwp_id = bwp_id;
+    NR_BWP_t *dl_genericParameters = &dl_common->genericParameters;
+    bwp->scs = dl_genericParameters->subcarrierSpacing;
+    bwp->cyclicprefix = dl_genericParameters->cyclicPrefix;
+    bwp->BWPSize = NRRIV2BW(dl_genericParameters->locationAndBandwidth, MAX_BWP_SIZE);
+    bwp->BWPStart = NRRIV2PRBOFFSET(dl_genericParameters->locationAndBandwidth, MAX_BWP_SIZE);
+    if (bwp_id == 0) {
+      mac->sc_info.initial_dl_BWPSize = bwp->BWPSize;
+      mac->sc_info.initial_dl_BWPStart = bwp->BWPStart;
+    }
+    if (dl_common->pdsch_ConfigCommon) {
+      if (dl_common->pdsch_ConfigCommon->present == NR_SetupRelease_PDSCH_ConfigCommon_PR_setup)
+        UPDATE_IE(bwp->tdaList_Common,
+                  dl_common->pdsch_ConfigCommon->choice.setup->pdsch_TimeDomainAllocationList,
+                  NR_PDSCH_TimeDomainResourceAllocationList_t);
+      if (dl_common->pdsch_ConfigCommon->present == NR_SetupRelease_PDSCH_ConfigCommon_PR_release)
+        asn1cFreeStruc(asn_DEF_NR_PDSCH_TimeDomainResourceAllocationList, bwp->tdaList_Common);
+    }
+    NR_BWP_PDCCH_t *pdcch = &mac->config_BWP_PDCCH[bwp_id];
+    if (dl_common->pdcch_ConfigCommon) {
+      if (dl_common->pdcch_ConfigCommon->present == NR_SetupRelease_PDCCH_ConfigCommon_PR_setup)
+        configure_common_ss_coreset(mac, pdcch, dl_common->pdcch_ConfigCommon->choice.setup);
+      if (dl_common->pdcch_ConfigCommon->present == NR_SetupRelease_PDCCH_ConfigCommon_PR_release)
+        release_common_ss_cset(pdcch);
+    }
+  }
+}
 
-// static void configure_common_BWP_ul(NR_UE_MAC_INST_t *mac, int bwp_id, NR_BWP_UplinkCommon_t *ul_common)
-// {
-//   if (ul_common) {
-//     NR_UE_UL_BWP_t *bwp = get_ul_bwp_structure(mac, bwp_id, true);
-//     bwp->bwp_id = bwp_id;
-//     NR_BWP_t *ul_genericParameters = &ul_common->genericParameters;
-//     bwp->scs = ul_genericParameters->subcarrierSpacing;
-//     bwp->cyclicprefix = ul_genericParameters->cyclicPrefix;
-//     bwp->BWPSize = NRRIV2BW(ul_genericParameters->locationAndBandwidth, MAX_BWP_SIZE);
-//     bwp->BWPStart = NRRIV2PRBOFFSET(ul_genericParameters->locationAndBandwidth, MAX_BWP_SIZE);
-//     // For power calculations assume the UE channel is the smallest channel that can support the BWP
-//     int bw_index = get_smallest_supported_bandwidth_index(bwp->scs, mac->frequency_range, bwp->BWPSize);
-//     bwp->channel_bandwidth = get_supported_bw_mhz(mac->frequency_range, bw_index);
-//     // Minumum transmission power depends on bandwidth, precalculate it here
-//     bwp->P_CMIN = nr_get_Pcmin(bw_index);
-//     bwp->srs_power_control_initialized = false;
-//     if (bwp_id == 0) {
-//       mac->sc_info.initial_ul_BWPSize = bwp->BWPSize;
-//       mac->sc_info.initial_ul_BWPStart = bwp->BWPStart;
-//     }
-//     if (ul_common->rach_ConfigCommon) {
-//       HANDLE_SETUPRELEASE_DIRECT(bwp->rach_ConfigCommon,
-//                                  ul_common->rach_ConfigCommon,
-//                                  NR_RACH_ConfigCommon_t,
-//                                  asn_DEF_NR_RACH_ConfigCommon);
-//     }
-//     if (ul_common->ext1 && ul_common->ext1->msgA_ConfigCommon_r16) {
-//       HANDLE_SETUPRELEASE_DIRECT(bwp->msgA_ConfigCommon_r16,
-//                                  ul_common->ext1->msgA_ConfigCommon_r16,
-//                                  NR_MsgA_ConfigCommon_r16_t,
-//                                  asn_DEF_NR_MsgA_ConfigCommon_r16);
-//     }
-//     if (ul_common->pucch_ConfigCommon)
-//       HANDLE_SETUPRELEASE_DIRECT(bwp->pucch_ConfigCommon,
-//                                  ul_common->pucch_ConfigCommon,
-//                                  NR_PUCCH_ConfigCommon_t,
-//                                  asn_DEF_NR_PUCCH_ConfigCommon);
-//     if (ul_common->pusch_ConfigCommon) {
-//       if (ul_common->pusch_ConfigCommon->present == NR_SetupRelease_PUSCH_ConfigCommon_PR_setup) {
-//         UPDATE_IE(bwp->tdaList_Common,
-//                   ul_common->pusch_ConfigCommon->choice.setup->pusch_TimeDomainAllocationList,
-//                   NR_PUSCH_TimeDomainResourceAllocationList_t);
-//         UPDATE_IE(bwp->msg3_DeltaPreamble, ul_common->pusch_ConfigCommon->choice.setup->msg3_DeltaPreamble, long);
-//         UPDATE_IE(bwp->p0_NominalWithGrant, ul_common->pusch_ConfigCommon->choice.setup->p0_NominalWithGrant, long);
-//       }
-//       if (ul_common->pusch_ConfigCommon->present == NR_SetupRelease_PUSCH_ConfigCommon_PR_release) {
-//         asn1cFreeStruc(asn_DEF_NR_PUSCH_TimeDomainResourceAllocationList, bwp->tdaList_Common);
-//         free_and_zero(bwp->msg3_DeltaPreamble);
-//         free_and_zero(bwp->p0_NominalWithGrant);
-//       }
-//     }
-//   }
-// }
+static void configure_common_BWP_ul(nr_mac_ue_t *mac, int bwp_id, NR_BWP_UplinkCommon_t *ul_common)
+{
+  if (ul_common) {
+    NR_UE_UL_BWP_t *bwp = get_ul_bwp_structure(mac, bwp_id, true);
+    bwp->bwp_id = bwp_id;
+    NR_BWP_t *ul_genericParameters = &ul_common->genericParameters;
+    bwp->scs = ul_genericParameters->subcarrierSpacing;
+    bwp->cyclicprefix = ul_genericParameters->cyclicPrefix;
+    bwp->BWPSize = NRRIV2BW(ul_genericParameters->locationAndBandwidth, MAX_BWP_SIZE);
+    bwp->BWPStart = NRRIV2PRBOFFSET(ul_genericParameters->locationAndBandwidth, MAX_BWP_SIZE);
+    // For power calculations assume the UE channel is the smallest channel that can support the BWP
+    int bw_index = get_smallest_supported_bandwidth_index(bwp->scs, mac->frequency_range, bwp->BWPSize);
+    bwp->channel_bandwidth = get_supported_bw_mhz(mac->frequency_range, bw_index);
+    // Minumum transmission power depends on bandwidth, precalculate it here
+    bwp->P_CMIN = nr_get_Pcmin(bw_index);
+    bwp->srs_power_control_initialized = false;
+    if (bwp_id == 0) {
+      mac->sc_info.initial_ul_BWPSize = bwp->BWPSize;
+      mac->sc_info.initial_ul_BWPStart = bwp->BWPStart;
+    }
+    if (ul_common->rach_ConfigCommon) {
+      HANDLE_SETUPRELEASE_DIRECT(bwp->rach_ConfigCommon,
+                                 ul_common->rach_ConfigCommon,
+                                 NR_RACH_ConfigCommon_t,
+                                 asn_DEF_NR_RACH_ConfigCommon);
+    }
+    if (ul_common->ext1 && ul_common->ext1->msgA_ConfigCommon_r16) {
+      HANDLE_SETUPRELEASE_DIRECT(bwp->msgA_ConfigCommon_r16,
+                                 ul_common->ext1->msgA_ConfigCommon_r16,
+                                 NR_MsgA_ConfigCommon_r16_t,
+                                 asn_DEF_NR_MsgA_ConfigCommon_r16);
+    }
+    if (ul_common->pucch_ConfigCommon)
+      HANDLE_SETUPRELEASE_DIRECT(bwp->pucch_ConfigCommon,
+                                 ul_common->pucch_ConfigCommon,
+                                 NR_PUCCH_ConfigCommon_t,
+                                 asn_DEF_NR_PUCCH_ConfigCommon);
+    if (ul_common->pusch_ConfigCommon) {
+      if (ul_common->pusch_ConfigCommon->present == NR_SetupRelease_PUSCH_ConfigCommon_PR_setup) {
+        UPDATE_IE(bwp->tdaList_Common,
+                  ul_common->pusch_ConfigCommon->choice.setup->pusch_TimeDomainAllocationList,
+                  NR_PUSCH_TimeDomainResourceAllocationList_t);
+        UPDATE_IE(bwp->msg3_DeltaPreamble, ul_common->pusch_ConfigCommon->choice.setup->msg3_DeltaPreamble, long);
+        UPDATE_IE(bwp->p0_NominalWithGrant, ul_common->pusch_ConfigCommon->choice.setup->p0_NominalWithGrant, long);
+      }
+      if (ul_common->pusch_ConfigCommon->present == NR_SetupRelease_PUSCH_ConfigCommon_PR_release) {
+        asn1cFreeStruc(asn_DEF_NR_PUSCH_TimeDomainResourceAllocationList, bwp->tdaList_Common);
+        free_and_zero(bwp->msg3_DeltaPreamble);
+        free_and_zero(bwp->p0_NominalWithGrant);
+      }
+    }
+  }
+}
 
-// static void configure_timeAlignmentTimer(NR_timer_t *time_alignment_timer, NR_TimeAlignmentTimer_t timer_config, int scs)
-// {
-//   uint32_t timer_ms = 0;
-//   switch (timer_config) {
-//     case NR_TimeAlignmentTimer_ms500 :
-//       timer_ms = 500;
-//       break;
-//     case NR_TimeAlignmentTimer_ms750 :
-//       timer_ms = 750;
-//       break;
-//     case NR_TimeAlignmentTimer_ms1280 :
-//       timer_ms = 1280;
-//       break;
-//     case NR_TimeAlignmentTimer_ms1920 :
-//       timer_ms = 1920;
-//       break;
-//     case NR_TimeAlignmentTimer_ms2560 :
-//       timer_ms = 2560;
-//       break;
-//     case NR_TimeAlignmentTimer_ms5120 :
-//       timer_ms = 5120;
-//       break;
-//     case NR_TimeAlignmentTimer_ms10240 :
-//       timer_ms = 10240;
-//       break;
-//     case NR_TimeAlignmentTimer_infinity :
-//       timer_ms = UINT_MAX;
-//       break;
-//     default :
-//       AssertFatal(false, "Invalid timeAlignmentTimer\n");
-//   }
-//   // length of slot is (1/2^scs)ms
-//   uint32_t n_slots = timer_ms != UINT_MAX ? (timer_ms << scs) : UINT_MAX;
-//   bool timer_was_active = nr_timer_is_active(time_alignment_timer);
-//   nr_timer_setup(time_alignment_timer, n_slots, 1); // 1 slot update rate
-//   if (timer_was_active)
-//     nr_timer_start(time_alignment_timer);
-// }
+static void configure_timeAlignmentTimer(NR_timer_t *time_alignment_timer, NR_TimeAlignmentTimer_t timer_config, int scs)
+{
+  uint32_t timer_ms = 0;
+  switch (timer_config) {
+    case NR_TimeAlignmentTimer_ms500 :
+      timer_ms = 500;
+      break;
+    case NR_TimeAlignmentTimer_ms750 :
+      timer_ms = 750;
+      break;
+    case NR_TimeAlignmentTimer_ms1280 :
+      timer_ms = 1280;
+      break;
+    case NR_TimeAlignmentTimer_ms1920 :
+      timer_ms = 1920;
+      break;
+    case NR_TimeAlignmentTimer_ms2560 :
+      timer_ms = 2560;
+      break;
+    case NR_TimeAlignmentTimer_ms5120 :
+      timer_ms = 5120;
+      break;
+    case NR_TimeAlignmentTimer_ms10240 :
+      timer_ms = 10240;
+      break;
+    case NR_TimeAlignmentTimer_infinity :
+      timer_ms = UINT_MAX;
+      break;
+    default :
+      AssertFatal(false, "Invalid timeAlignmentTimer\n");
+  }
+  // length of slot is (1/2^scs)ms
+  uint32_t n_slots = timer_ms != UINT_MAX ? (timer_ms << scs) : UINT_MAX;
+  bool timer_was_active = nr_timer_is_active(time_alignment_timer);
+  nr_timer_setup(time_alignment_timer, n_slots, 1); // 1 slot update rate
+  if (timer_was_active)
+    nr_timer_start(time_alignment_timer);
+}
 
 // void nr_rrc_mac_config_req_reset(module_id_t module_id, NR_UE_MAC_reset_cause_t cause)
 // {
-//   NR_UE_MAC_INST_t *mac = get_mac_inst(module_id);
+//   nr_mac_ue_t *mac = get_mac_inst(module_id);
 //   int ret = pthread_mutex_lock(&mac->if_mutex);
 //   AssertFatal(!ret, "mutex failed %d\n", ret);
 //   fapi_nr_synch_request_t sync_req = {.target_Nid_cell = -1, .ssb_bw_scan = true};
@@ -1849,7 +1848,7 @@ void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 int get_softmodem_params() {
   abort();
 }
-bool is_lcid_suspended(NR_UE_MAC_INST_t *mac, int lcid)
+bool is_lcid_suspended(nr_mac_ue_t *mac, int lcid)
 {
   for (int j = 0; j < mac->lc_ordered_list.count; j++) {
     nr_lcordered_info_t *lc = mac->lc_ordered_list.array[j];
@@ -1862,7 +1861,7 @@ bool is_lcid_suspended(NR_UE_MAC_INST_t *mac, int lcid)
 
 // void nr_rrc_mac_resume_rb(module_id_t module_id, bool is_srb, int rb_id)
 // {
-//   NR_UE_MAC_INST_t *mac = get_mac_inst(module_id);
+//   nr_mac_ue_t *mac = get_mac_inst(module_id);
 //   for (int j = 0; j < mac->lc_ordered_list.count; j++) {
 //     nr_lcordered_info_t *lc = mac->lc_ordered_list.array[j];
 //     if (is_srb && lc->rb.type == NR_LCID_SRB && lc->rb.choice.srb_id == rb_id)
@@ -1872,81 +1871,80 @@ bool is_lcid_suspended(NR_UE_MAC_INST_t *mac, int lcid)
 //   }
 // }
 
-// static void configure_si_schedulingInfo(NR_UE_MAC_INST_t *mac,
-//                                         NR_SI_SchedulingInfo_t *si_SchedulingInfo,
-//                                         NR_SI_SchedulingInfo_v1700_t *si_SchedulingInfo_v1700)
-// {
-//   asn_sequence_empty(&mac->si_SchedInfo.si_SchedInfo_list);
-//   if (si_SchedulingInfo) {
-//     mac->si_SchedInfo.si_WindowLength = si_SchedulingInfo->si_WindowLength;
-//     for (int i = 0; i < si_SchedulingInfo->schedulingInfoList.list.count; i++) {
-//       si_schedinfo_config_t *config = calloc_or_fail(1, sizeof(*config));
-//       config->type = NR_SI_INFO;
-//       config->si_WindowPosition = i + 1;
-//       config->si_Periodicity = si_SchedulingInfo->schedulingInfoList.list.array[i]->si_Periodicity;
-//       ASN_SEQUENCE_ADD(&mac->si_SchedInfo.si_SchedInfo_list, config);
-//     }
-//   }
-//   if (si_SchedulingInfo_v1700) {
-//     for (int i = 0; i < si_SchedulingInfo_v1700->schedulingInfoList2_r17.list.count; i++) {
-//       si_schedinfo_config_t *config = calloc_or_fail(1, sizeof(*config));
-//       config->type = NR_SI_INFO_v1700;
-//       config->si_WindowPosition = si_SchedulingInfo_v1700->schedulingInfoList2_r17.list.array[i]->si_WindowPosition_r17;
-//       config->si_Periodicity = si_SchedulingInfo_v1700->schedulingInfoList2_r17.list.array[i]->si_Periodicity_r17;
-//       ASN_SEQUENCE_ADD(&mac->si_SchedInfo.si_SchedInfo_list, config);
-//     }
-//   }
-// }
+static void configure_si_schedulingInfo(nr_mac_ue_t *mac,
+                                        NR_SI_SchedulingInfo_t *si_SchedulingInfo,
+                                        NR_SI_SchedulingInfo_v1700_t *si_SchedulingInfo_v1700)
+{
+  asn_sequence_empty(&mac->si_SchedInfo.si_SchedInfo_list);
+  if (si_SchedulingInfo) {
+    mac->si_SchedInfo.si_WindowLength = si_SchedulingInfo->si_WindowLength;
+    for (int i = 0; i < si_SchedulingInfo->schedulingInfoList.list.count; i++) {
+      si_schedinfo_config_t *config = calloc_or_fail(1, sizeof(*config));
+      config->type = NR_SI_INFO;
+      config->si_WindowPosition = i + 1;
+      config->si_Periodicity = si_SchedulingInfo->schedulingInfoList.list.array[i]->si_Periodicity;
+      ASN_SEQUENCE_ADD(&mac->si_SchedInfo.si_SchedInfo_list, config);
+    }
+  }
+  if (si_SchedulingInfo_v1700) {
+    for (int i = 0; i < si_SchedulingInfo_v1700->schedulingInfoList2_r17.list.count; i++) {
+      si_schedinfo_config_t *config = calloc_or_fail(1, sizeof(*config));
+      config->type = NR_SI_INFO_v1700;
+      config->si_WindowPosition = si_SchedulingInfo_v1700->schedulingInfoList2_r17.list.array[i]->si_WindowPosition_r17;
+      config->si_Periodicity = si_SchedulingInfo_v1700->schedulingInfoList2_r17.list.array[i]->si_Periodicity_r17;
+      ASN_SEQUENCE_ADD(&mac->si_SchedInfo.si_SchedInfo_list, config);
+    }
+  }
+}
 
-// void nr_rrc_mac_config_req_sib1(module_id_t module_id, int cc_idP, NR_SIB1_t *sib1, bool can_start_ra)
-// {
-//   NR_UE_MAC_INST_t *mac = get_mac_inst(module_id);
-//   int ret = pthread_mutex_lock(&mac->if_mutex);
-//   AssertFatal(!ret, "mutex failed %d\n", ret);
-//   NR_SI_SchedulingInfo_t *si_SchedulingInfo = sib1->si_SchedulingInfo;
-//   NR_SI_SchedulingInfo_v1700_t *si_SchedulingInfo_v1700 = NULL;
-//   if (sib1->nonCriticalExtension && sib1->nonCriticalExtension->nonCriticalExtension
-//       && sib1->nonCriticalExtension->nonCriticalExtension->nonCriticalExtension) {
-//     si_SchedulingInfo_v1700 = sib1->nonCriticalExtension->nonCriticalExtension->nonCriticalExtension->si_SchedulingInfo_v1700;
-//   }
-//   NR_ServingCellConfigCommonSIB_t *scc = sib1->servingCellConfigCommon;
-//   AssertFatal(scc, "SIB1 SCC should not be NULL\n");
-//   UPDATE_IE(mac->tdd_UL_DL_ConfigurationCommon, scc->tdd_UL_DL_ConfigurationCommon, NR_TDD_UL_DL_ConfigCommon_t);
-//   configure_si_schedulingInfo(mac, si_SchedulingInfo, si_SchedulingInfo_v1700);
+void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_start_ra)
+{
+  int ret = pthread_mutex_lock(&mac->dl_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+  NR_SI_SchedulingInfo_t *si_SchedulingInfo = sib1->si_SchedulingInfo;
+  NR_SI_SchedulingInfo_v1700_t *si_SchedulingInfo_v1700 = NULL;
+  if (sib1->nonCriticalExtension && sib1->nonCriticalExtension->nonCriticalExtension
+      && sib1->nonCriticalExtension->nonCriticalExtension->nonCriticalExtension) {
+    si_SchedulingInfo_v1700 = sib1->nonCriticalExtension->nonCriticalExtension->nonCriticalExtension->si_SchedulingInfo_v1700;
+  }
+  NR_ServingCellConfigCommonSIB_t *scc = sib1->servingCellConfigCommon;
+  AssertFatal(scc, "SIB1 SCC should not be NULL\n");
+  UPDATE_IE(mac->tdd_UL_DL_ConfigurationCommon, scc->tdd_UL_DL_ConfigurationCommon, NR_TDD_UL_DL_ConfigCommon_t);
+  configure_si_schedulingInfo(mac, si_SchedulingInfo, si_SchedulingInfo_v1700);
 
-//   config_common_ue_sa(mac, scc, cc_idP);
+  config_common_ue_sa(mac, scc);
 
-//   // Build the list of all the valid/transmitted SSBs according to the config
-//   LOG_D(NR_MAC, "Build SSB list\n");
-//   build_ssb_list(mac);
+  // Build the list of all the valid/transmitted SSBs according to the config
+  LOG_D(NR_MAC, "Build SSB list\n");
+  build_ssb_list(mac);
 
-//   int bwp_id = 0;
-//   configure_common_BWP_dl(mac, bwp_id, &scc->downlinkConfigCommon.initialDownlinkBWP);
-//   if (scc->uplinkConfigCommon) {
-//     mac->timeAlignmentTimerCommon = scc->uplinkConfigCommon->timeAlignmentTimerCommon;
-//     configure_common_BWP_ul(mac, bwp_id, &scc->uplinkConfigCommon->initialUplinkBWP);
-//   }
-//   // set current BWP only if coming from non-connected state
-//   // otherwise it is just a periodically update of the SIB1 content
-//   if (mac->state < UE_CONNECTED) {
-//     mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
-//     AssertFatal(mac->current_DL_BWP, "Couldn't find DL-BWP0\n");
-//     mac->current_UL_BWP = get_ul_bwp_structure(mac, 0, false);
-//     AssertFatal(mac->current_UL_BWP, "Couldn't find DL-BWP0\n");
-//     configure_timeAlignmentTimer(&mac->time_alignment_timer, mac->timeAlignmentTimerCommon, mac->current_UL_BWP->scs);
-//   }
-//   if (mac->state == UE_RECEIVING_SIB && can_start_ra)
-//     mac->state = UE_PERFORMING_RA;
+  int bwp_id = 0;
+  configure_common_BWP_dl(mac, bwp_id, &scc->downlinkConfigCommon.initialDownlinkBWP);
+  if (scc->uplinkConfigCommon) {
+    mac->timeAlignmentTimerCommon = scc->uplinkConfigCommon->timeAlignmentTimerCommon;
+    configure_common_BWP_ul(mac, bwp_id, &scc->uplinkConfigCommon->initialUplinkBWP);
+  }
+  // set current BWP only if coming from non-connected state
+  // otherwise it is just a periodically update of the SIB1 content
+  if (mac->state < UE_CONNECTED) {
+    mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
+    AssertFatal(mac->current_DL_BWP, "Couldn't find DL-BWP0\n");
+    mac->current_UL_BWP = get_ul_bwp_structure(mac, 0, false);
+    AssertFatal(mac->current_UL_BWP, "Couldn't find DL-BWP0\n");
+    configure_timeAlignmentTimer(&mac->time_alignment_timer, mac->timeAlignmentTimerCommon, mac->current_UL_BWP->scs);
+  }
+  if (mac->state == UE_RECEIVING_SIB && can_start_ra)
+    mac->state = UE_PERFORMING_RA;
 
-//   // if (!get_softmodem_params()->emulate_l1)
-//   mac->if_module->phy_config_request(&mac->phy_config);
-//   ret = pthread_mutex_unlock(&mac->if_mutex);
-//   AssertFatal(!ret, "mutex failed %d\n", ret);
-// }
+  // if (!get_softmodem_params()->emulate_l1)
+  // mac->if_module->phy_config_request(&mac->phy_config);
+  ret = pthread_mutex_unlock(&mac->dl_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+}
 
 // void nr_rrc_mac_config_other_sib(module_id_t module_id, NR_SIB19_r17_t *sib19, bool can_start_ra)
 // {
-//   NR_UE_MAC_INST_t *mac = get_mac_inst(module_id);
+//   nr_mac_ue_t *mac = get_mac_inst(module_id);
 //   int ret = pthread_mutex_lock(&mac->if_mutex);
 //   AssertFatal(!ret, "mutex failed %d\n", ret);
 
@@ -1961,7 +1959,7 @@ bool is_lcid_suspended(NR_UE_MAC_INST_t *mac, int lcid)
 //   AssertFatal(!ret, "mutex failed %d\n", ret);
 // }
 
-// static void handle_reconfiguration_with_sync(NR_UE_MAC_INST_t *mac,
+// static void handle_reconfiguration_with_sync(nr_mac_ue_t *mac,
 //                                              int cc_idP,
 //                                              const NR_ReconfigurationWithSync_t *reconfWithSync)
 // {
@@ -2007,7 +2005,7 @@ bool is_lcid_suspended(NR_UE_MAC_INST_t *mac, int lcid)
 //   // }
 // }
 
-// static void configure_physicalcellgroup(NR_UE_MAC_INST_t *mac,
+// static void configure_physicalcellgroup(nr_mac_ue_t *mac,
 //                                         const NR_PhysicalCellGroupConfig_t *phyConfig)
 // {
 //   mac->pdsch_HARQ_ACK_Codebook = phyConfig->pdsch_HARQ_ACK_Codebook;
@@ -2212,7 +2210,7 @@ bool is_lcid_suspended(NR_UE_MAC_INST_t *mac, int lcid)
 //   return timer_s;
 // }
 
-// static void configure_maccellgroup(NR_UE_MAC_INST_t *mac, const NR_MAC_CellGroupConfig_t *mcg)
+// static void configure_maccellgroup(nr_mac_ue_t *mac, const NR_MAC_CellGroupConfig_t *mcg)
 // {
 //   NR_UE_SCHEDULING_INFO *si = &mac->scheduling_info;
 //   int scs = mac->current_UL_BWP->scs;
@@ -2488,7 +2486,7 @@ bool is_lcid_suspended(NR_UE_MAC_INST_t *mac, int lcid)
 //   // }
 // }
 
-// static void configure_servingcell_info(NR_UE_MAC_INST_t *mac, NR_ServingCellConfig_t *scd)
+// static void configure_servingcell_info(nr_mac_ue_t *mac, NR_ServingCellConfig_t *scd)
 // {
 //   NR_UE_ServingCell_Info_t *sc_info = &mac->sc_info;
 //   if (scd->csi_MeasConfig) {
@@ -2591,7 +2589,7 @@ bool is_lcid_suspended(NR_UE_MAC_INST_t *mac, int lcid)
 // }
 
 // /// This function implements 38.331 Section 5.3.12: UE actions upon PUCCH/SRS release request
-void release_PUCCH_SRS(NR_UE_MAC_INST_t *mac)
+void release_PUCCH_SRS(nr_mac_ue_t *mac)
 {
 //   // release PUCCH-CSI-Resources configured in CSI-ReportConfig
 //   NR_UE_ServingCell_Info_t *sc_info = &mac->sc_info;
@@ -2633,7 +2631,7 @@ void release_PUCCH_SRS(NR_UE_MAC_INST_t *mac)
 //   }
 }
 
-// void release_dl_BWP(NR_UE_MAC_INST_t *mac, int index)
+// void release_dl_BWP(nr_mac_ue_t *mac, int index)
 // {
 //   NR_UE_DL_BWP_t *bwp = mac->dl_BWPs.array[index];
 //   int bwp_id = bwp->bwp_id;
@@ -2652,7 +2650,7 @@ void release_PUCCH_SRS(NR_UE_MAC_INST_t *mac)
 //     asn_sequence_del(&pdcch->list_SS, i - 1, 1);
 // }
 
-// void release_ul_BWP(NR_UE_MAC_INST_t *mac, int index)
+// void release_ul_BWP(nr_mac_ue_t *mac, int index)
 // {
 //   NR_UE_UL_BWP_t *bwp = mac->ul_BWPs.array[index];
 //   asn_sequence_del(&mac->ul_BWPs, index, 0);
@@ -2670,7 +2668,7 @@ void release_PUCCH_SRS(NR_UE_MAC_INST_t *mac)
 //   free(bwp);
 // }
 
-// static void configure_BWPs(NR_UE_MAC_INST_t *mac, NR_ServingCellConfig_t *scd)
+// static void configure_BWPs(nr_mac_ue_t *mac, NR_ServingCellConfig_t *scd)
 // {
 //   configure_dedicated_BWP_dl(mac, 0, scd->initialDownlinkBWP);
 //   if (scd->downlinkBWP_ToReleaseList) {
@@ -2717,7 +2715,7 @@ void release_PUCCH_SRS(NR_UE_MAC_INST_t *mac)
 //   }
 // }
 
-// static void handle_mac_uecap_info(NR_UE_MAC_INST_t *mac, NR_UE_NR_Capability_t *ue_Capability)
+// static void handle_mac_uecap_info(nr_mac_ue_t *mac, NR_UE_NR_Capability_t *ue_Capability)
 // {
 //   if (!ue_Capability->featureSets)
 //     return;
@@ -2757,7 +2755,7 @@ void release_PUCCH_SRS(NR_UE_MAC_INST_t *mac)
 //                               NR_UE_NR_Capability_t *ue_Capability)
 // {
 //   LOG_I(MAC,"[UE %d] Applying CellGroupConfig from gNodeB\n", module_id);
-//   NR_UE_MAC_INST_t *mac = get_mac_inst(module_id);
+//   nr_mac_ue_t *mac = get_mac_inst(module_id);
 //   int ret = pthread_mutex_lock(&mac->if_mutex);
 //   AssertFatal(!ret, "mutex failed %d\n", ret);
 //   AssertFatal(cell_group_config, "CellGroupConfig should not be NULL\n");

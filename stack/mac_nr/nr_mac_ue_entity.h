@@ -5,12 +5,15 @@
 
 typedef struct nr_mac_ue_s {
     int id;
+    uint64_t dl_frequency;
+    uint64_t ul_frequency;
 
     NR_SSB_meas_t ssb_measurements;
     int ssb_start_subcarrier;
     frequency_range_t frequency_range;
     int dmrs_TypeA_Position;
-
+    int p_Max;
+    int p_Max_alt;
     uint8_t ssb_subcarrier_offset;
 
     ue_mac_stats_t stats;
@@ -50,7 +53,9 @@ typedef struct nr_mac_ue_s {
     uint8_t mib_ssb;
     uint32_t mib_additional_bits;
     int mib_frame;
-
+    NR_TDD_UL_DL_ConfigCommon_t *tdd_UL_DL_ConfigurationCommon;
+    NR_TimeAlignmentTimer_t timeAlignmentTimerCommon;
+    NR_timer_t time_alignment_timer;
 
     frame_structure_t frame_structure;
     ntn_timing_advance_componets_t ntn_ta;
@@ -64,6 +69,11 @@ typedef struct nr_mac_ue_s {
     fapi_nr_dl_config_request_t *dl_config_request;
     fapi_nr_ul_config_request_t *ul_config_request;
 
+    ///     Interface module instances
+    // nr_ue_if_module_t       *if_module;
+    nr_phy_config_t         phy_config;
+    // nr_synch_request_t      synch_request;
+    A_SEQUENCE_OF(nr_lcordered_info_t) lc_ordered_list;
 
 } nr_mac_ue_t;
 

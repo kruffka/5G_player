@@ -2743,10 +2743,10 @@ NR_BCCH_DL_SCH_Message_t *get_SIB1_NR(const NR_ServingCellConfigCommon_t *scc,
   }
 
   ServCellCom->ssb_PeriodicityServingCell = *scc->ssb_periodicityServingCell;
-  // if (scc->tdd_UL_DL_ConfigurationCommon) {
-  //   int copy_result = asn_copy(&asn_DEF_NR_TDD_UL_DL_ConfigCommon, (void **)&ServCellCom->tdd_UL_DL_ConfigurationCommon, scc->tdd_UL_DL_ConfigurationCommon);
-  //   AssertFatal(copy_result == 0, "Was unable to copy tdd_UL_DL_ConfigurationCommon from scc to SIB19 structure\n");
-  // }
+  if (scc->tdd_UL_DL_ConfigurationCommon) {
+    int copy_result = asn_copy(&asn_DEF_NR_TDD_UL_DL_ConfigCommon, (void **)&ServCellCom->tdd_UL_DL_ConfigurationCommon, scc->tdd_UL_DL_ConfigurationCommon);
+    AssertFatal(copy_result == 0, "Was unable to copy tdd_UL_DL_ConfigurationCommon from scc to SIB19 structure\n");
+  }
   ServCellCom->ss_PBCH_BlockPower = scc->ss_PBCH_BlockPower;
 
   // ims-EmergencySupport

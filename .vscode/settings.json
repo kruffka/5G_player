@@ -124,6 +124,7 @@
         "nr_measurementtimingconfiguration.h": "c",
         "nr_radio_config.h": "c",
         "oai_asn1.h": "c",
-        "stdio.h": "c"
+        "stdio.h": "c",
+        "nr_sib1.h": "c"
     }
 }

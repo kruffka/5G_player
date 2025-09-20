@@ -526,12 +526,10 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
 
   f1ap_served_cell_info_t info = {};
   info.tac = malloc(sizeof(*info.tac));
-
-  nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
-
-
+  
   mac->sib1_tda = mac_cfg->sib1_tda;
   nr_mac_config_scc(mac, mac_cfg);
+  nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
 
   return mac;
 }
@@ -544,14 +542,7 @@ static void handle_ssb_meas(NR_SSB_meas_t *ssb_measurements, uint8_t ssb_index, 
 }
 
 
-typedef struct nr_rrc_ue_s {
 
-  int ue_id;
-  int phyCellID;
-
-  void *stack_p;
-
-} nr_rrc_ue_t;
 typedef struct UE_RRC_SI_INFO_NR_r17_s {
   bool sib15_validity;
   NR_timer_t sib15_timer;
@@ -606,7 +597,14 @@ typedef struct UE_RRC_SI_INFO_NR_s {
   int sib19_windowposition;
   int si_windowlength;
 } NR_UE_RRC_SI_INFO;
+typedef struct nr_rrc_ue_s {
 
+  int ue_id;
+  int phyCellID;
+
+  void *stack_p;
+  NR_UE_RRC_SI_INFO SInfo;
+} nr_rrc_ue_t;
 static void my_nr_ue_decode_mib(nr_mac_ue_t *mac)
 {
   LOG_D(MAC,"[L2][MAC] decode mib\n");
@@ -743,14 +741,47 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(nr_rrc_ue_t *rrc,
 }
 
 
+static void nr_rrc_configure_default_SI(NR_UE_RRC_SI_INFO *SI_info,
+                                        NR_SI_SchedulingInfo_t *si_SchedulingInfo,
+                                        NR_SI_SchedulingInfo_v1700_t *si_SchedulingInfo_v1700)
+{
+  for (int i = 0; i < MAX_SI_GROUPS; i++)
+    SI_info->default_otherSI_map[i] = 0;
+  int nb_groups = 0;
+  if (si_SchedulingInfo) {
+    nb_groups = si_SchedulingInfo->schedulingInfoList.list.count;
+    AssertFatal(nb_groups <= MAX_SI_GROUPS, "Exceeding max number of SI groups configured\n");
+    for (int i = 0; i < nb_groups; i++) {
+      NR_SchedulingInfo_t *schedulingInfo = si_SchedulingInfo->schedulingInfoList.list.array[i];
+      for (int j = 0; j < schedulingInfo->sib_MappingInfo.list.count; j++) {
+        NR_SIB_TypeInfo_t *sib_Type = schedulingInfo->sib_MappingInfo.list.array[j];
+        SI_info->default_otherSI_map[i] |= 1 << sib_Type->type;
+      }
+    }
+  }
 
+  if (si_SchedulingInfo_v1700) {
+    int start_idx = nb_groups;
+    nb_groups += si_SchedulingInfo_v1700->schedulingInfoList2_r17.list.count;
+    AssertFatal(nb_groups <= MAX_SI_GROUPS, "Exceeding max number of SI groups configured\n");
+    for (int i = 0; i < si_SchedulingInfo_v1700->schedulingInfoList2_r17.list.count; i++) {
+      NR_SchedulingInfo2_r17_t *schedulingInfo2 = si_SchedulingInfo_v1700->schedulingInfoList2_r17.list.array[i];
+      for (int j = 0; j < schedulingInfo2->sib_MappingInfo_r17.list.count; j++) {
+        NR_SIB_TypeInfo_v1700_t *sib_TypeInfo_v1700 = schedulingInfo2->sib_MappingInfo_r17.list.array[j];
+        if (sib_TypeInfo_v1700->sibType_r17.present == NR_SIB_TypeInfo_v1700__sibType_r17_PR_type1_r17) {
+          SI_info->default_otherSI_map[start_idx + i] |= 1 << (sib_TypeInfo_v1700->sibType_r17.choice.type1_r17 + 13);
+        }
+      }
+    }
+  }
+}
 static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR_SIB1_t *sib1)
 {
   // if(g_log->log_component[NR_RRC].level >= OAILOG_DEBUG)
     xer_fprint(stdout, &asn_DEF_NR_SIB1, (const void *) sib1);
-  // LOG_A(NR_RRC, "SIB1 decoded\n");
+  LOG_D(NR_RRC, "SIB1 decoded\n");
   // nr_timer_start(&SI_info->sib1_timer);
-  // SI_info->sib1_validity = true;
+  SI_info->sib1_validity = true;
   // if (rrc->nrRrcState == RRC_STATE_IDLE_NR) {
   //   rrc->ra_trigger = RRC_CONNECTION_SETUP;
   // }
@@ -768,7 +799,7 @@ static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR
   SI_info->scs = sib1->servingCellConfigCommon->downlinkConfigCommon.initialDownlinkBWP.genericParameters.subcarrierSpacing;
   SI_info->si_windowlength = (sib1->si_SchedulingInfo) ? sib1->si_SchedulingInfo->si_WindowLength : 0;
   // configure default SI
-  // nr_rrc_configure_default_SI(SI_info, sib1->si_SchedulingInfo, si_SchedInfo_v1700);
+  nr_rrc_configure_default_SI(SI_info, sib1->si_SchedulingInfo, si_SchedInfo_v1700);
   // rrc->is_NTN_UE = verify_NTN_access(SI_info, sib1_v1700);
   // if (rrc->is_NTN_UE)
   //   get_sib19_schedinfo(SI_info, si_SchedInfo_v1700);
@@ -777,18 +808,17 @@ static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR
   // nr_rrc_set_sib1_timers_and_constants(&rrc->timers_and_constants, sib1);
   // RRC storage of SIB1 timers and constants (eg needed in re-establishment)
   // UPDATE_IE(rrc->timers_and_constants.sib1_TimersAndConstants, sib1->ue_TimersAndConstants, NR_UE_TimersAndConstants_t);
-  // MessageDef *msg = itti_alloc_new_message(TASK_RRC_NRUE, 0, NR_MAC_RRC_CONFIG_SIB1);
-  // NR_MAC_RRC_CONFIG_SIB1(msg).sib1 = sib1;
-  // NR_MAC_RRC_CONFIG_SIB1(msg).can_start_ra = !rrc->is_NTN_UE;
-  // itti_send_msg_to_task(TASK_MAC_UE, rrc->ue_id, msg);
+  nr_rrc_mac_config_req_sib1(rrc->stack_p, sib1, true /* can start ra? */);
+
+
 }
 
 static void nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(nr_rrc_ue_t *rrc,
                                                     uint8_t *const Sdu,
                                                     const uint8_t Sdu_len)
 {
-  // NR_UE_RRC_SI_INFO *SI_info = &rrc->perNB[gNB_index].SInfo;
-  // SI_info->sib_pending = false;
+  NR_UE_RRC_SI_INFO *SI_info = &rrc->SInfo;
+  SI_info->sib_pending = false;
   if (Sdu_len == 0) // decoding failed in L2
     return;
 
@@ -814,7 +844,7 @@ static void nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(nr_rrc_ue_t *rrc,
   if (bcch_message->message.present == NR_BCCH_DL_SCH_MessageType_PR_c1) {
     switch (bcch_message->message.choice.c1->present) {
       case NR_BCCH_DL_SCH_MessageType__c1_PR_systemInformationBlockType1:
-        // nr_rrc_process_sib1(rrc, SI_info, bcch_message->message.choice.c1->choice.systemInformationBlockType1);
+        nr_rrc_process_sib1(rrc, SI_info, bcch_message->message.choice.c1->choice.systemInformationBlockType1);
         // mac layer will free after usage the sib1
         bcch_message->message.choice.c1->choice.systemInformationBlockType1 = NULL;
         break;
