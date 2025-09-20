@@ -343,7 +343,7 @@ fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(NR_UE_MAC_INST_t *mac, fram
  * This function returns the DL config corresponding to a given DL slot
  * from MAC instance .
  */
-fapi_nr_dl_config_request_t *get_dl_config_request(NR_UE_MAC_INST_t *mac, int slot)
+fapi_nr_dl_config_request_t *get_dl_config_request(nr_mac_ue_t *mac, int slot)
 {
   AssertFatal(mac->dl_config_request != NULL, "mac->dl_config_request not initialized, logic bug\n");
   return &mac->dl_config_request[slot];

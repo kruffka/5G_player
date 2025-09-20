@@ -103,7 +103,7 @@ NR_ControlResourceSet_t *ue_get_coreset(const NR_BWP_PDCCH_t *config, const int 
   return coreset;
 }
 
-static void config_dci_pdu(NR_UE_MAC_INST_t *mac,
+static void config_dci_pdu(nr_mac_ue_t *mac,
                            fapi_nr_dl_config_request_t *dl_config,
                            const int rnti_type,
                            const int slot,
@@ -423,7 +423,7 @@ static bool monitor_dci_for_other_SI(NR_UE_MAC_INST_t *mac,
   return false;
 }
 
-void ue_dci_configuration(NR_UE_MAC_INST_t *mac, fapi_nr_dl_config_request_t *dl_config, const frame_t frame, const int slot)
+void ue_dci_configuration(nr_mac_ue_t *mac, fapi_nr_dl_config_request_t *dl_config, const frame_t frame, const int slot)
 {
   const NR_UE_DL_BWP_t *current_DL_BWP = mac->current_DL_BWP;
   NR_BWP_Id_t dl_bwp_id = current_DL_BWP ? current_DL_BWP->bwp_id : 0;

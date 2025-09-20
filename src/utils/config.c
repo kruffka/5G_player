@@ -115,7 +115,12 @@ ue_mac_config_t *parse_ue_mac_config(cJSON *mac_config) {
     if (mac == NULL) {
         return NULL;
     }
+    
+    mac->dl_CarrierFreq = cJSON_GetObjectItem(mac_config, "dl_CarrierFreq")->valueint;
+    mac->N_RB_DL = cJSON_GetObjectItem(mac_config, "N_RB_DL")->valueint;
+    mac->numerology = cJSON_GetObjectItem(mac_config, "numerology")->valueint;
 
+    return mac;
 }
 static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
     

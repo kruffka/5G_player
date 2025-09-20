@@ -122,6 +122,8 @@
         "byte_array.h": "c",
         "nr_mac_gnb_entity.h": "c",
         "nr_measurementtimingconfiguration.h": "c",
-        "nr_radio_config.h": "c"
+        "nr_radio_config.h": "c",
+        "oai_asn1.h": "c",
+        "stdio.h": "c"
     }
 }

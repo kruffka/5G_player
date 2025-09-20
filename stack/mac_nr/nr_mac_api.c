@@ -7,7 +7,7 @@
 #include "stack/mac_nr/NR_MAC_gNB/nr_radio_config.h"
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
 
-nr_mac_ue_t *new_nr_ue_mac_entity(gnb_mac_config_t *mac_cfg) {
+nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 
   nr_mac_ue_t *mac = calloc(1, sizeof(nr_mac_ue_t));
   if (mac == NULL) {
@@ -15,15 +15,24 @@ nr_mac_ue_t *new_nr_ue_mac_entity(gnb_mac_config_t *mac_cfg) {
     return NULL;
   }
 
-  pthread_mutex_init(&mac->dl_if, NULL);
-  pthread_mutex_init(&mac->ul_if, NULL);
-  // mac->id = mac_cfg->id;
-  // nr_ue_init_mac(&mac->mac_inst);
-  // mac->mac_inst.numerology = mac_cfg->numerology;
-  // int ret = pthread_mutex_init(&mac->mac_inst.if_mutex, NULL);
-  // AssertFatal(ret == 0, "Mutex init failed\n");
+  mac->N_RB_DL = mac_cfg->N_RB_DL;
+  mac->numerology = mac_cfg->numerology;
+
+  mac->get_sib1 = true;
+
+  // Предположим что ssb посередине полосы.. assume ssb in middle
+  mac->ssb_start_subcarrier = mac->N_RB_DL / 2 - 10; // 10 - половина блока SSB
+
+  int ret = pthread_mutex_init(&mac->dl_if, NULL);
+  AssertFatal(ret == 0, "Mutex init failed\n");
+  ret = pthread_mutex_init(&mac->ul_if, NULL);
+  AssertFatal(ret == 0, "Mutex init failed\n");
+
+
+  mac->id = mac_cfg->id;
+  // nr_ue_init_mac(mac);
+  ue_init_config_request(mac, mac_cfg->numerology);
   // nr_ue_mac_default_configs(mac);
-  // ue_init_config_request(mac, mac_cfg->numerology);
 
   return mac;
 }
@@ -576,6 +585,10 @@ static void my_nr_ue_decode_mib(nr_mac_ue_t *mac)
   mac->ssb_subcarrier_offset = ssb_subcarrier_offset;
   mac->dmrs_TypeA_Position = mac->mib->dmrs_TypeA_Position;
 
+  if (mac->get_sib1) {
+    fapi_nr_dl_config_request_t dl_config = {};
+    ue_dci_configuration(mac, &dl_config, mac->mib_frame, 0);
+  }
 }
 
 static void update_mib_conf(NR_MIB_t *target, NR_MIB_t *source)
@@ -674,13 +687,11 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
                            uint8_t *pduP,
                            unsigned int additional_bits,
                            uint32_t ssb_index,
-                           uint16_t ssb_start_subcarrier,
                            uint16_t physCellId)
 {
   mac->mib_ssb = ssb_index;
   mac->physCellId = physCellId;
   mac->mib_additional_bits = additional_bits;
-  mac->ssb_start_subcarrier = ssb_start_subcarrier;
   // if(ssb_length == 64) // lmax
   //   mac->frequency_range = FR2;
   // else
@@ -689,6 +700,20 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
   //  fixed 3 bytes MIB PDU
   nr_mac_rrc_data_ind_ue(mac, physCellId, (uint8_t *)pduP, 3);
   return 0;
+}
+
+
+
+static int handle_dci(nr_mac_ue_t *mac, int frame, int slot, int dci_idx, nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu) {
+
+    fapi_nr_dci_indication_pdu_t dci = {.coreset_type = pdcch_pdu->CoreSetType, .cset_start = 0, .dci_format = 0,
+     .N_CCE = pdcch_pdu->dci_pdu[dci_idx].AggregationLevel, .n_CCE = pdcch_pdu->dci_pdu[dci_idx].CceIndex,
+      .payloadSize = pdcch_pdu->dci_pdu[dci_idx].PayloadSizeBits, .rnti = pdcch_pdu->dci_pdu[dci_idx].RNTI, .ss_type = NR_SearchSpace__searchSpaceType_PR_common,
+    };
+    memcpy(dci.payloadBits, pdcch_pdu->dci_pdu[dci_idx].Payload, 8);
+    int ret = nr_ue_process_dci_indication_pdu(mac, frame, slot, &dci);
+
+    return ret;
 }
 
 void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
@@ -703,6 +728,7 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
     return;
   }
   uint32_t ret_mask = 0x0;
+  int dl_dci_cnt = 0;
 
   for (int pdu = 0; pdu < dl_req->dl_tti_request_body.nPDUs; pdu++) {
     LOG_D(MAC_UE, "Process pdu %d out of %d\n", pdu + 1, dl_req->dl_tti_request_body.nPDUs);
@@ -716,6 +742,16 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
                       pdcch_pdu->dci_pdu[dci].RNTI,
                       pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
                       *((uint64_t *)pdcch_pdu->dci_pdu[dci].Payload), pdcch_pdu->dci_pdu[dci].PayloadSizeBits);
+
+          nr_dci_format_t dci_format = handle_dci(mac,
+                                                  dl_req->SFN,
+                                                  dl_req->Slot,
+                                                  dci,
+                                                  pdcch_pdu);
+
+          if (dci_format <= NR_DL_DCI_FORMAT_2_3) {
+            ++dl_dci_cnt;
+          }
         }
 
       break;
@@ -728,7 +764,11 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
                       pdsch_pdu->rbStart, pdsch_pdu->rbSize,
                       pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
                       pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
-        // TODO TX req
+
+          pdsch_pdu.
+          --dl_dci_cnt;
+        
+         // TODO TX req
 
       break;
 
@@ -750,7 +790,6 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
                                         &ssb_pdu->bchPayload,
                                         ssb_pdu->bchPayloadFlag,
                                         ssb_pdu->SsbBlockIndex,
-                                        ssb_pdu->SsbSubcarrierOffset,
                                         ssb_pdu->PhysCellId)) << FAPI_NR_RX_PDU_TYPE_SSB;
           
         break;

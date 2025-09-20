@@ -7,23 +7,63 @@ typedef struct nr_mac_ue_s {
     int id;
 
     NR_SSB_meas_t ssb_measurements;
-    uint8_t mib_ssb;
-    uint16_t physCellId;
-    uint32_t mib_additional_bits;
     int ssb_start_subcarrier;
     frequency_range_t frequency_range;
     int dmrs_TypeA_Position;
 
-    NR_UE_L2_STATE_t state;
-
-    NR_MIB_t *mib;
-
-    int mib_frame;
     uint8_t ssb_subcarrier_offset;
 
+    ue_mac_stats_t stats;
+    dci_pdu_rel15_t def_dci_pdu_rel15[NR_MAX_SLOTS_PER_FRAME][8];
+
+    NR_UE_L2_STATE_t state;
+    int servCellIndex;
+    long physCellId;
+    bool get_sib1;
+    bool get_otherSI[MAX_SI_GROUPS];
+    NR_MIB_t *mib;
+
+    si_schedInfo_t si_SchedInfo;
+    ssb_list_info_t ssb_list;
+
+    NR_UE_ServingCell_Info_t sc_info;
+    A_SEQUENCE_OF(NR_UE_DL_BWP_t) dl_BWPs;
+    A_SEQUENCE_OF(NR_UE_UL_BWP_t) ul_BWPs;
+    NR_BWP_PDCCH_t config_BWP_PDCCH[MAX_NUM_BWP_UE];
+    NR_ControlResourceSet_t *coreset0;
+    NR_SearchSpace_t *search_space_zero;
+    NR_UE_DL_BWP_t *current_DL_BWP;
+    NR_UE_UL_BWP_t *current_UL_BWP;
+    NR_Type0_PDCCH_CSS_config_t type0_PDCCH_CSS_config;
+    int numerology;
+    int nr_band;
+    int N_RB_DL;
+
+    long pdsch_HARQ_ACK_Codebook;
+
+    /* Random Access */
+    /// CRNTI
+    uint16_t crnti;
+    /// RA configuration
+    RA_config_t ra;
+    /// SSB index from MIB decoding
+    uint8_t mib_ssb;
+    uint32_t mib_additional_bits;
+    int mib_frame;
+
+
+    frame_structure_t frame_structure;
+    ntn_timing_advance_componets_t ntn_ta;
+    NR_UE_DL_HARQ_STATUS_t dl_harq_info[NR_MAX_HARQ_PROCESSES];
+    NR_UE_UL_HARQ_INFO_t ul_harq_info[NR_MAX_HARQ_PROCESSES];
 
     pthread_mutex_t dl_if;
     pthread_mutex_t ul_if;
+
+    ////	FAPI-like interface message
+    fapi_nr_dl_config_request_t *dl_config_request;
+    fapi_nr_ul_config_request_t *ul_config_request;
+
 
 } nr_mac_ue_t;
 

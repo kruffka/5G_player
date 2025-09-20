@@ -45,6 +45,8 @@
 #include "NR_CSI-AperiodicTriggerStateList.h"
 #include "NR_RACH-ConfigDedicated.h"
 #include "NR_UplinkConfig.h"
+#include "stack/mac_nr/nr_mac_api.h"
+
 
 // #define ASIGN_P_VAL(dst, src) \
 //   do {                        \
@@ -982,7 +984,7 @@ NR_SearchSpace_t *get_common_search_space(const NR_UE_MAC_INST_t *mac, const NR_
 //   }
 // }
 
-void ue_init_config_request(NR_UE_MAC_INST_t *mac, int slots_per_frame)
+void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 {
   LOG_I(NR_MAC, "Initializing dl and ul config_request. num_slots = %d\n", slots_per_frame);
   mac->dl_config_request = calloc(slots_per_frame, sizeof(*mac->dl_config_request));

@@ -37,6 +37,8 @@
 #include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "stack/mac_nr/NR_UE_PHY_INTERFACE/NR_IF_Module.h"
 #include "oai_asn1.h"
+#include "stack/mac_nr/nr_mac_ue_entity.h"
+
 // #include "RRC/NR_UE/rrc_defs.h"
 // #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
 
@@ -115,7 +117,7 @@ void nr_ue_dl_scheduler(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info
 
 csi_payload_t nr_ue_aperiodic_csi_reporting(NR_UE_MAC_INST_t *mac, dci_field_t csi_request, int tda, long *K2);
 
-nr_dci_format_t nr_ue_process_dci_indication_pdu(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, fapi_nr_dci_indication_pdu_t *dci);
+nr_dci_format_t nr_ue_process_dci_indication_pdu(nr_mac_ue_t *mac, frame_t frame, int slot, fapi_nr_dci_indication_pdu_t *dci);
 
 int8_t nr_ue_process_csirs_measurements(NR_UE_MAC_INST_t *mac,
                                         frame_t frame,
@@ -158,7 +160,7 @@ int nr_write_ce_ulsch_pdu(uint8_t *mac_ce,
                           const type_bsr_t *bsr,
                           uint8_t *mac_ce_end);
 
-void ue_dci_configuration(NR_UE_MAC_INST_t *mac, fapi_nr_dl_config_request_t *dl_config, const frame_t frame, const int slot);
+void ue_dci_configuration(nr_mac_ue_t *mac, fapi_nr_dl_config_request_t *dl_config, const frame_t frame, const int slot);
 void set_precoding_information_parameters(nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
                                           int n_antenna_port,
                                           long transformPrecoder,
@@ -282,9 +284,9 @@ int8_t nr_ue_process_dci_freq_dom_resource_assignment(nfapi_nr_ue_pusch_pdu_t *p
                                                       int start_DLBWP,
                                                       dci_field_t frequency_domain_assignment);
 
-void ue_init_config_request(NR_UE_MAC_INST_t *mac, int scs);
+void ue_init_config_request(nr_mac_ue_t *mac, int scs);
 
-fapi_nr_dl_config_request_t *get_dl_config_request(NR_UE_MAC_INST_t *mac, int slot);
+fapi_nr_dl_config_request_t *get_dl_config_request(nr_mac_ue_t *mac, int slot);
 
 fapi_nr_ul_config_request_pdu_t *lockGet_ul_config(NR_UE_MAC_INST_t *mac, frame_t frame_tx, int slot_tx, uint8_t pdu_type);
 void remove_ul_config_last_item(fapi_nr_ul_config_request_pdu_t *pdu);

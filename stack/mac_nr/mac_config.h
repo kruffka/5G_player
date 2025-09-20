@@ -117,6 +117,9 @@ typedef struct ue_mac_config_s {
     uint32_t id;
     int numerology; // scs
     int minRXTXTIME;
+
+    uint64_t dl_CarrierFreq;
+    int N_RB_DL;
 } ue_mac_config_t;
 
 #endif // _MAC_CONFIG_H_

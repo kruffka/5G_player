@@ -5,7 +5,7 @@
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
 #include "stack/mac_nr/nr_mac_ue_entity.h"
 
-nr_mac_ue_t *new_nr_ue_mac_entity(gnb_mac_config_t *mac_cfg);
+nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg);
 nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg);
 
 void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in);

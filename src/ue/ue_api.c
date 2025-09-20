@@ -39,7 +39,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
     if (ue_cfg->mac) {
         LOG_I(UE_APP, "MAC enabled\n");
 
-        ue->stack.mac = new_nr_ue_mac_entity(ue_cfg->rlc);
+        ue->stack.mac = new_nr_ue_mac_entity(ue_cfg->mac);
         if (ue->stack.mac == NULL) {
             LOG_E(UE_APP, "Error calloc MAC vars\n");
             goto exit;
@@ -62,13 +62,13 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
     // Select channel model
     switch (channel_mode) {
         case RLC_TRX:
-            LOG_D(UE_APP, "Select RLC_TRX mode\n")
+            LOG_D(UE_APP, "Select RLC_TRX mode\n");
             ue->rx_tick = rlc_rx_tick;
             ue->tx_tick = rlc_tx_tick;
             ue->data = (void *)ue->stack.rlc;
         break;
         case MAC_TRX:
-            LOG_D(UE_APP, "Select MAC_TRX mode\n")
+            LOG_D(UE_APP, "Select MAC_TRX mode\n");
             ue->rx_tick = mac_ue_rx_tick;
             ue->tx_tick = mac_ue_tx_tick;
             ue->data = (void *)ue->stack.mac;

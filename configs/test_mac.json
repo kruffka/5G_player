@@ -4,7 +4,11 @@
         "ue_id": 1,
         "cell_id": 123,
         "rlc_config": {},
-        "mac_config": {},
+        "mac_config": {
+            "dl_CarrierFreq": 3300600000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
         "phy_config": {}
     }
     ],
@@ -29,7 +33,7 @@
                 "dl_carrierBandwidth": 106,
                 "initialDLBWPlocationAndBandwidth": 6368,
                 "initialDLBWPsubcarrierSpacing": 1,
-                "initialDLBWPcontrolResourceSetZero": 12,
+                "initialDLBWPcontrolResourceSetZero": 0,
                 "initialDLBWPsearchSpaceZero": 0,
                 "ul_frequencyBand": 78,
                 "ul_absoluteFrequencyPointA": 620040,

@@ -182,7 +182,7 @@ const initial_pucch_resource_t initial_pucch_resource[16] = {
 /* 15  */ {  1,       0,                 14,                   0,            4,       {    0,   3,    6,    9  }   },
 };
 
-static nr_dci_format_t nr_extract_dci_info(NR_UE_MAC_INST_t *mac,
+static nr_dci_format_t nr_extract_dci_info(nr_mac_ue_t *mac,
                                            const nfapi_nr_dci_formats_e dci_format,
                                            const uint8_t dci_size,
                                            const uint16_t rnti,
@@ -657,7 +657,7 @@ static int nr_ue_process_dci_ul_01(NR_UE_MAC_INST_t *mac,
   return ret;
 }
 
-static int nr_ue_process_dci_dl_10(NR_UE_MAC_INST_t *mac,
+static int nr_ue_process_dci_dl_10(nr_mac_ue_t *mac,
                                    frame_t frame,
                                    int slot,
                                    dci_pdu_rel15_t *dci,
@@ -1384,7 +1384,7 @@ static int nr_ue_process_dci_dl_11(NR_UE_MAC_INST_t *mac,
   return 0;
 }
 
-static int8_t nr_ue_process_dci(NR_UE_MAC_INST_t *mac,
+static int8_t nr_ue_process_dci(nr_mac_ue_t *mac,
                                 frame_t frame,
                                 int slot,
                                 dci_pdu_rel15_t *dci,
@@ -1433,7 +1433,7 @@ static int8_t nr_ue_process_dci(NR_UE_MAC_INST_t *mac,
   return -1;
 }
 
-nr_dci_format_t nr_ue_process_dci_indication_pdu(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, fapi_nr_dci_indication_pdu_t *dci)
+nr_dci_format_t nr_ue_process_dci_indication_pdu(nr_mac_ue_t *mac, frame_t frame, int slot, fapi_nr_dci_indication_pdu_t *dci)
 {
   LOG_D(NR_MAC,
         "Received dci indication (rnti %x, dci format %d, n_CCE %d, payloadSize %d, payload %llx)\n",
@@ -3421,7 +3421,7 @@ static void extract_01_c_rnti(dci_pdu_rel15_t *dci_pdu_rel15, const uint8_t *dci
   */
 }
 
-static int get_nrb_for_dci(NR_UE_MAC_INST_t *mac, nr_dci_format_t dci_format, int ss_type)
+static int get_nrb_for_dci(nr_mac_ue_t *mac, nr_dci_format_t dci_format, int ss_type)
 {
   NR_UE_DL_BWP_t *current_DL_BWP = mac->current_DL_BWP;
   NR_UE_UL_BWP_t *current_UL_BWP = mac->current_UL_BWP;
@@ -3443,7 +3443,7 @@ static int get_nrb_for_dci(NR_UE_MAC_INST_t *mac, nr_dci_format_t dci_format, in
   return N_RB;
 }
 
-static nr_dci_format_t nr_extract_dci_00_10(NR_UE_MAC_INST_t *mac,
+static nr_dci_format_t nr_extract_dci_00_10(nr_mac_ue_t *mac,
                                             int pos,
                                             const int rnti_type,
                                             const uint8_t *dci_pdu,
@@ -3523,7 +3523,7 @@ static nr_dci_format_t nr_extract_dci_00_10(NR_UE_MAC_INST_t *mac,
   return format;
 }
 
-static nr_dci_format_t nr_extract_dci_info(NR_UE_MAC_INST_t *mac,
+static nr_dci_format_t nr_extract_dci_info(nr_mac_ue_t *mac,
                                            const nfapi_nr_dci_formats_e dci_format,
                                            const uint8_t dci_size,
                                            const uint16_t rnti,
