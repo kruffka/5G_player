@@ -765,7 +765,6 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
                       pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
                       pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
 
-          pdsch_pdu.
           --dl_dci_cnt;
         
          // TODO TX req
