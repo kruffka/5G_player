@@ -546,12 +546,66 @@ static void handle_ssb_meas(NR_SSB_meas_t *ssb_measurements, uint8_t ssb_index, 
 
 typedef struct nr_rrc_ue_s {
 
+  int ue_id;
   int phyCellID;
 
   void *stack_p;
 
 } nr_rrc_ue_t;
-
+typedef struct UE_RRC_SI_INFO_NR_r17_s {
+  bool sib15_validity;
+  NR_timer_t sib15_timer;
+  bool sib16_validity;
+  NR_timer_t sib16_timer;
+  bool sib17_validity;
+  NR_timer_t sib17_timer;
+  bool sib18_validity;
+  NR_timer_t sib18_timer;
+  bool sib19_validity;
+  NR_timer_t sib19_timer;
+  bool sib20_validity;
+  NR_timer_t sib20_timer;
+  bool sib21_validity;
+  NR_timer_t sib21_timer;
+} NR_UE_RRC_SI_INFO_r17;
+typedef struct UE_RRC_SI_INFO_NR_s {
+  bool sib_pending;
+  uint32_t default_otherSI_map[MAX_SI_GROUPS];
+  bool sib1_validity;
+  NR_timer_t sib1_timer;
+  bool sib2_validity;
+  NR_timer_t sib2_timer;
+  bool sib3_validity;
+  NR_timer_t sib3_timer;
+  bool sib4_validity;
+  NR_timer_t sib4_timer;
+  bool sib5_validity;
+  NR_timer_t sib5_timer;
+  bool sib6_validity;
+  NR_timer_t sib6_timer;
+  bool sib7_validity;
+  NR_timer_t sib7_timer;
+  bool sib8_validity;
+  NR_timer_t sib8_timer;
+  bool sib9_validity;
+  NR_timer_t sib9_timer;
+  bool sib10_validity;
+  NR_timer_t sib10_timer;
+  bool sib11_validity;
+  NR_timer_t sib11_timer;
+  bool sib12_validity;
+  NR_timer_t sib12_timer;
+  bool sib13_validity;
+  NR_timer_t sib13_timer;
+  bool sib14_validity;
+  NR_timer_t sib14_timer;
+  NR_UE_RRC_SI_INFO_r17 SInfo_r17;
+  // Extracted from SIB1
+  int scs;
+  int sib19_periodicity;
+  int sib19_windowposition;
+  int si_windowlength;
+} NR_UE_RRC_SI_INFO;
 
 static void my_nr_ue_decode_mib(nr_mac_ue_t *mac)
 {
@@ -687,16 +741,116 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(nr_rrc_ue_t *rrc,
   }
   return;
 }
+
+
+
+static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR_SIB1_t *sib1)
+{
+  // if(g_log->log_component[NR_RRC].level >= OAILOG_DEBUG)
+    xer_fprint(stdout, &asn_DEF_NR_SIB1, (const void *) sib1);
+  // LOG_A(NR_RRC, "SIB1 decoded\n");
+  // nr_timer_start(&SI_info->sib1_timer);
+  // SI_info->sib1_validity = true;
+  // if (rrc->nrRrcState == RRC_STATE_IDLE_NR) {
+  //   rrc->ra_trigger = RRC_CONNECTION_SETUP;
+  // }
+
+  NR_SIB1_v1700_IEs_t *sib1_v1700 = NULL;
+  NR_SI_SchedulingInfo_v1700_t *si_SchedInfo_v1700 = NULL;
+  if (sib1->nonCriticalExtension
+      && sib1->nonCriticalExtension->nonCriticalExtension
+      && sib1->nonCriticalExtension->nonCriticalExtension->nonCriticalExtension) {
+    sib1_v1700 = sib1->nonCriticalExtension->nonCriticalExtension->nonCriticalExtension;
+    si_SchedInfo_v1700 = sib1_v1700->si_SchedulingInfo_v1700;
+  }
+
+  AssertFatal(sib1->servingCellConfigCommon, "configuration issue in SIB1\n");
+  SI_info->scs = sib1->servingCellConfigCommon->downlinkConfigCommon.initialDownlinkBWP.genericParameters.subcarrierSpacing;
+  SI_info->si_windowlength = (sib1->si_SchedulingInfo) ? sib1->si_SchedulingInfo->si_WindowLength : 0;
+  // configure default SI
+  // nr_rrc_configure_default_SI(SI_info, sib1->si_SchedulingInfo, si_SchedInfo_v1700);
+  // rrc->is_NTN_UE = verify_NTN_access(SI_info, sib1_v1700);
+  // if (rrc->is_NTN_UE)
+  //   get_sib19_schedinfo(SI_info, si_SchedInfo_v1700);
+
+  // configure timers and constant
+  // nr_rrc_set_sib1_timers_and_constants(&rrc->timers_and_constants, sib1);
+  // RRC storage of SIB1 timers and constants (eg needed in re-establishment)
+  // UPDATE_IE(rrc->timers_and_constants.sib1_TimersAndConstants, sib1->ue_TimersAndConstants, NR_UE_TimersAndConstants_t);
+  // MessageDef *msg = itti_alloc_new_message(TASK_RRC_NRUE, 0, NR_MAC_RRC_CONFIG_SIB1);
+  // NR_MAC_RRC_CONFIG_SIB1(msg).sib1 = sib1;
+  // NR_MAC_RRC_CONFIG_SIB1(msg).can_start_ra = !rrc->is_NTN_UE;
+  // itti_send_msg_to_task(TASK_MAC_UE, rrc->ue_id, msg);
+}
+
+static void nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(nr_rrc_ue_t *rrc,
+                                                    uint8_t *const Sdu,
+                                                    const uint8_t Sdu_len)
+{
+  // NR_UE_RRC_SI_INFO *SI_info = &rrc->perNB[gNB_index].SInfo;
+  // SI_info->sib_pending = false;
+  if (Sdu_len == 0) // decoding failed in L2
+    return;
+
+  NR_BCCH_DL_SCH_Message_t *bcch_message = NULL;
+  asn_dec_rval_t dec_rval = uper_decode_complete(NULL,
+                                                 &asn_DEF_NR_BCCH_DL_SCH_Message,
+                                                 (void **)&bcch_message,
+                                                 (const void *)Sdu,
+                                                 Sdu_len);
+
+  if ((dec_rval.code != RC_OK) && (dec_rval.consumed == 0)) {
+    LOG_E(NR_RRC, "[UE %ld] Failed to decode BCCH_DLSCH_MESSAGE (%zu bits)\n", rrc->ue_id, dec_rval.consumed);
+    // log_dump(NR_RRC, Sdu, Sdu_len, LOG_DUMP_CHAR,"   Received bytes:\n");
+    // free the memory
+    SEQUENCE_free(&asn_DEF_NR_BCCH_DL_SCH_Message, (void *)bcch_message, 1);
+    return;
+  }
+
+  // if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
+    xer_fprint(stdout, &asn_DEF_NR_BCCH_DL_SCH_Message,(void *)bcch_message);
+  // }
+
+  if (bcch_message->message.present == NR_BCCH_DL_SCH_MessageType_PR_c1) {
+    switch (bcch_message->message.choice.c1->present) {
+      case NR_BCCH_DL_SCH_MessageType__c1_PR_systemInformationBlockType1:
+        // nr_rrc_process_sib1(rrc, SI_info, bcch_message->message.choice.c1->choice.systemInformationBlockType1);
+        // mac layer will free after usage the sib1
+        bcch_message->message.choice.c1->choice.systemInformationBlockType1 = NULL;
+        break;
+      case NR_BCCH_DL_SCH_MessageType__c1_PR_systemInformation:
+        LOG_E(NR_RRC, "[UE %ld] Decoding SI TODO\n", rrc->ue_id);
+        // NR_SystemInformation_t *si = bcch_message->message.choice.c1->choice.systemInformation;
+        // nr_decode_SI(SI_info, si, rrc);
+        break;
+      case NR_BCCH_DL_SCH_MessageType__c1_PR_NOTHING:
+      default:
+        break;
+    }
+  }
+  SEQUENCE_free(&asn_DEF_NR_BCCH_DL_SCH_Message, bcch_message, ASFM_FREE_EVERYTHING);
+}
+
 // mac -> rrc
 int8_t nr_mac_rrc_data_ind_ue(const void *stack_p,
-                              const uint32_t physCellId,
+                              const int channel,
                               const uint8_t *pduP,
                               const sdu_size_t pdu_len)
 {
 
   nr_rrc_ue_t rrc_ue = {.stack_p = stack_p};
+  switch (channel) {
+    case NR_BCCH_BCH:
+        nr_rrc_ue_decode_NR_BCCH_BCH_Message(&rrc_ue, ((nr_mac_ue_t*)rrc_ue.stack_p)->physCellId, pduP, pdu_len);
+      break;
+    case NR_BCCH_DL_SCH:
+        nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(&rrc_ue, pduP, pdu_len);
+      break;
 
-  nr_rrc_ue_decode_NR_BCCH_BCH_Message(&rrc_ue, physCellId, pduP, pdu_len);
+    default:
+      LOG_W(NR_RRC, "Unknown channel %d\n", channel);
+
+  }
   return 0;
 }
 
@@ -716,7 +870,7 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
     mac->frequency_range = FR1;
 
   //  fixed 3 bytes MIB PDU
-  nr_mac_rrc_data_ind_ue(mac, physCellId, (uint8_t *)pduP, 3);
+  nr_mac_rrc_data_ind_ue(mac, NR_BCCH_BCH, (uint8_t *)pduP, 3);
   return 0;
 }
 
@@ -732,6 +886,44 @@ static int handle_dci(nr_mac_ue_t *mac, int frame, int slot, int dci_idx, nfapi_
     int ret = nr_ue_process_dci_indication_pdu(mac, frame, slot, &dci);
 
     return ret;
+}
+
+
+void nr_ue_decode_BCCH_DL_SCH(nr_mac_ue_t *mac,
+                              uint8_t ack_nack,
+                              uint8_t *pduP,
+                              uint32_t pdu_len)
+{
+  if(ack_nack) {
+    LOG_D(NR_MAC, "Decoding NR-BCCH-DL-SCH-Message (SIB1 or SI)\n");
+    nr_mac_rrc_data_ind_ue(mac, NR_BCCH_DL_SCH, pduP, pdu_len);
+    if (mac->get_sib1)
+      mac->get_sib1 = false;
+    for (int i = 0; i < MAX_SI_GROUPS; i++) {
+      if (mac->get_otherSI[i])
+        mac->get_otherSI[i] = false;
+    }
+    mac->si_SchedInfo.si_window_start = -1;
+    // T(T_NRUE_MAC_DL_PDU_WITH_DATA,
+    //   T_INT(SI_RNTI),
+    //   T_INT(-1 /* frame, unavailable here */),
+    //   T_INT(-1 /* slot, unavailable here */),
+    //   T_INT(0 /* harq_pid */),
+    //   T_BUFFER(pduP, pdu_len));
+  }
+  else {
+    LOG_E(NR_MAC, "Got NACK on NR-BCCH-DL-SCH-Message (%s)\n", mac->get_sib1 ? "SIB1" : "other SI");
+  }
+}
+
+//  L2 Abstraction Layer (SIB and SI)
+static int handle_bcch_dlsch(nr_mac_ue_t *mac,
+                             uint8_t ack_nack,
+                             uint8_t *pduP,
+                             uint32_t pdu_len)
+{
+  nr_ue_decode_BCCH_DL_SCH(mac, ack_nack, pduP, pdu_len);
+  return 0;
 }
 
 void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
@@ -790,6 +982,15 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
           printf("0x%02x, ", payload[i]);
         }
         printf("\n");
+
+        if (pdsch_pdu->rnti == 0xffff) {
+          ret_mask |= (handle_bcch_dlsch(mac,
+                                         1, // ack_nack,
+                                         payload,
+                                         pdsch_pdu->TBSize[0])) << FAPI_NR_RX_PDU_TYPE_SIB;
+        }
+
+          break;
 
       break;
 
