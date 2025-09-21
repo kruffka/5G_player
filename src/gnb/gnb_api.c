@@ -91,12 +91,20 @@ exit:
 
 }
 
-void gNB_dlsch_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info)
+void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info)
 {
     NR_SCHED_LOCK(&gNB->sched_lock);
     
     sched_info->DL_req.SFN = frame;
     sched_info->DL_req.Slot = slot;
+
+    // clear vrb_maps
+    NR_COMMON_channels_t *cc = gNB->common_channels;
+    int num_beams = 1;
+    if(gNB->beam_info.beam_allocation)
+      num_beams = gNB->beam_info.beams_per_period;
+    for (int i = 0; i < num_beams; i++)
+      memset(cc[0].vrb_map[i], 0, sizeof(uint16_t) * MAX_BWP_SIZE);
 
     // This schedules MIB
     schedule_nr_mib(gNB, frame, slot, &sched_info->DL_req);

@@ -42,7 +42,7 @@
 #include <math.h>
 
 
-int16_t get_prach_tx_power(NR_UE_MAC_INST_t *mac)
+int16_t get_prach_tx_power(nr_mac_ue_t *mac)
 {
   RA_config_t *ra = &mac->ra;
   int16_t pathloss = compute_nr_SSB_PL(mac, mac->ssb_measurements.ssb_rsrp_dBm);
@@ -165,7 +165,7 @@ static int get_messagePowerOffsetGroupB(long messagePowerOffsetGroupB)
   return pow_offset;
 }
 
-static void select_preamble_group(NR_UE_MAC_INST_t *mac)
+static void select_preamble_group(nr_mac_ue_t *mac)
 {
   RA_config_t *ra = &mac->ra;
   // TODO if the RA_TYPE is switched from 2-stepRA to 4-stepRA
@@ -278,17 +278,17 @@ static ssb_ro_preambles_t get_ssb_ro_preambles_2step(struct NR_RACH_ConfigCommon
   return ret;
 }
 
-static void config_preamble_index(NR_UE_MAC_INST_t *mac)
+static void config_preamble_index(nr_mac_ue_t *mac)
 {
   RA_config_t *ra = &mac->ra;
   // Random seed generation
   unsigned int seed;
   // if (IS_SOFTMODEM_IQPLAYER || IS_SOFTMODEM_IQRECORDER) {
   //   // Overwrite seed with non-random seed for IQ player/recorder
-    seed = 1;
+    // seed = 1;
   // } else {
-  //   // & to truncate the int64_t and keep only the LSB bits, up to sizeof(int)
-  //   seed = (unsigned int)(rdtsc_oai() & ~0);
+    // & to truncate the int64_t and keep only the LSB bits, up to sizeof(int)
+    seed = (unsigned int)(rdtsc_oai() & ~0);
   // }
 
   NR_RACH_ConfigCommon_t *nr_rach_ConfigCommon = mac->current_UL_BWP->rach_ConfigCommon;
@@ -349,7 +349,7 @@ static void config_preamble_index(NR_UE_MAC_INST_t *mac)
   }
 }
 
-static void configure_ra_preamble(NR_UE_MAC_INST_t *mac)
+static void configure_ra_preamble(nr_mac_ue_t *mac)
 {
   RA_config_t *ra = &mac->ra;
   int ssb = -1; // init as not selected
@@ -473,7 +473,7 @@ static void select_prach_occasion(RA_config_t *ra,
   ra->sched_ro_info.association_period_idx = ass_period_idx;
 }
 
-static void configure_prach_occasions(NR_UE_MAC_INST_t *mac, int scs)
+static void configure_prach_occasions(nr_mac_ue_t *mac, int scs)
 {
   RA_config_t *ra = &mac->ra;
   int num_ra_occasions_period = 0;
@@ -633,7 +633,7 @@ static void ra_preamble_msga_transmission(RA_config_t *ra, int scs)
 }
 
 // 38.321 Section 5.1.2 Random Access Resource selection
-void ra_resource_selection(NR_UE_MAC_INST_t *mac)
+void ra_resource_selection(nr_mac_ue_t *mac)
 {
   configure_ra_preamble(mac);
   const NR_UE_UL_BWP_t *current_UL_BWP = mac->current_UL_BWP;
@@ -830,7 +830,7 @@ static void setup_ra_response_window(RA_config_t *ra,
 
 // Random Access procedure initialization as per 5.1.1 and initialization of variables specific
 // to Random Access type as specified in clause 5.1.1a (3GPP TS 38.321 version 16.2.1 Release 16)
-bool init_RA(NR_UE_MAC_INST_t *mac, int frame)
+bool init_RA(nr_mac_ue_t *mac)
 {
   RA_config_t *ra = &mac->ra;
   LOG_D(NR_MAC, "Initialization of RA\n");

@@ -22,7 +22,7 @@ int main(int argc, char *argv[]) {
     }
     
 
-    for (int i = 0; i < 1; i++) { // 10000
+    for (int i = 0; i < 100; i++) { // 10000
         nr_model_tick(model);
     }
     // print_nr_mac_entity_stats("UE SRB1", &model->UEs[0]->stack.mac->srb[1]->stats);

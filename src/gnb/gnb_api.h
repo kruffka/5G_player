@@ -39,6 +39,6 @@ void nr_gnb_app_deinit(nr_gnb_t *gNB);
 nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gNB_cfg);
 
 // MAC
-void gNB_dlsch_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info);
+void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info);
 
 #endif // _GNB_API_H_

@@ -477,7 +477,7 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
                                      *frequencyInfoDL->absoluteFrequencySSB);
   LOG_I(RRC, "absoluteFrequencySSB %ld corresponds to %lu Hz\n", *frequencyInfoDL->absoluteFrequencySSB, ssb_freq);
   check_ssb_raster(ssb_freq, *frequencyInfoDL->frequencyBandList.list.array[0], *scc->ssbSubcarrierSpacing);
-  fix_scc(scc, 0xff);
+  fix_scc(scc, mac_cfg->ssb_bitmap);
   
   nr_rrc_config_ul_tda(scc, mac_cfg->minRXTXTIME);
 
@@ -518,8 +518,8 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
 
   nr_mac_gnb_t *mac = calloc(1, sizeof(nr_mac_gnb_t));
   mac->mac_config = mac_cfg;
-  mac->cur_frame = 0; 
-  mac->cur_slot = 0;
+  mac->tx_frame = 0; 
+  mac->tx_slot = 0;
 
   mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
   mac->common_channels[0].mib = get_new_MIB_NR(mac->common_channels[0].ServingCellConfigCommon);
@@ -528,6 +528,7 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
   info.tac = malloc(sizeof(*info.tac));
   
   mac->sib1_tda = mac_cfg->sib1_tda;
+  mac->ssb_bitmap = mac_cfg->ssb_bitmap;
   nr_mac_config_scc(mac, mac_cfg);
   nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
 
@@ -724,7 +725,7 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(nr_rrc_ue_t *rrc,
     LOG_E(NR_RRC, "NR_BCCH_BCH decode error\n");
     return;
   }
-  if (1)
+  if (0)
     xer_fprint(stdout, &asn_DEF_NR_BCCH_BCH_Message, (void *)bcch_message);
     
   bool barred = bcch_message->message.choice.mib->cellBarred == NR_MIB__cellBarred_barred;
@@ -777,7 +778,7 @@ static void nr_rrc_configure_default_SI(NR_UE_RRC_SI_INFO *SI_info,
 }
 static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR_SIB1_t *sib1)
 {
-  // if(g_log->log_component[NR_RRC].level >= OAILOG_DEBUG)
+  if(0)
     xer_fprint(stdout, &asn_DEF_NR_SIB1, (const void *) sib1);
   LOG_D(NR_RRC, "SIB1 decoded\n");
   // nr_timer_start(&SI_info->sib1_timer);
@@ -837,9 +838,9 @@ static void nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(nr_rrc_ue_t *rrc,
     return;
   }
 
-  // if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
+  if (0) {
     xer_fprint(stdout, &asn_DEF_NR_BCCH_DL_SCH_Message,(void *)bcch_message);
-  // }
+  }
 
   if (bcch_message->message.present == NR_BCCH_DL_SCH_MessageType_PR_c1) {
     switch (bcch_message->message.choice.c1->present) {
@@ -963,6 +964,10 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
   // LOG_D(MAC_UE, "mac rx tick\n");
   nfapi_nr_dl_tti_request_t *dl_req = (nfapi_nr_dl_tti_request_t *)data_in;
 
+  // slot ind
+  mac->frame = dl_req->SFN;
+  mac->slot = dl_req->Slot;
+
   if (size_in < sizeof(*dl_req)) {
     LOG_W(MAC_UE, "Got invalid data in rx\n");
     return;
@@ -1053,38 +1058,158 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 
 }
 
+enum {
+  NR_MODEL_MAC_PRACH_PDU = 0,
+};
+
+typedef struct ul_request_pdu_s {
+  uint16_t PDUType;
+  uint32_t PDUSize;
+  union {
+    nfapi_nr_prach_indication_pdu_t prach_pdu;
+  };
+} ul_request_pdu_t;
+
+#define NRMODEL_NR_MAX_UL_PDUS (1)
+#define NRMODEL_MAGIC (0xC0FFEE)
+typedef struct ul_model_request_s {
+  uint32_t header;
+  /// System Frame Number (0-1023)
+  uint16_t SFN;
+  /// Slot number (0-19)
+  uint16_t Slot;
+    /// Number of PDUs that are included in this message. All PDUs in the message are numbered in order. Value 0 -> 255
+  uint8_t nPDUs;
+  /// List containing PDUs
+  ul_request_pdu_t ul_req_body[NRMODEL_NR_MAX_UL_PDUS];
+} ul_model_request_t;
+
+ul_model_request_t ul_model_req = {};
+
 size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
+
   // LOG_D(MAC_UE, "mac tx tick\n");
-  // ue_ul_scheduler();
+  nr_mac_ue_t *mac = (nr_mac_ue_t *)arg;
+  if (sizeof(ul_model_req) > size_out) {
+    LOG_W(MAC_gNB, "Cannot copy sched info into tx buffer\n");
+    return -1;
+  }
 
+  ul_model_req.header = NRMODEL_MAGIC; // magic
+  ul_model_req.nPDUs = 0; // вместо memset пока что так
+  ul_model_req.SFN = mac->frame;
+  ul_model_req.Slot = mac->slot;
 
+  if (mac->ra.RA_active) {
+    LOG_D(MAC_UE, "[UE %d] RA is active\n", mac->id);
 
-  return 0;
+    bool is_prach_in_slot = nr_ue_prach_scheduler(mac, ul_model_req.SFN, ul_model_req.Slot);
+    if (is_prach_in_slot) {
+      
+      fapi_nr_ul_config_request_t *ul_config_req = &mac->ul_config_request[ul_model_req.Slot];
+
+      ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUType = NR_MODEL_MAC_PRACH_PDU;
+      ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUSize = sizeof(nfapi_nr_prach_indication_pdu_t);
+      nfapi_nr_prach_indication_pdu_t *prach_pdu = &ul_model_req.ul_req_body[ul_model_req.nPDUs].prach_pdu;
+      ++ul_model_req.nPDUs;
+
+      fapi_nr_ul_config_prach_pdu *ue_prach_pdu = &ul_config_req->ul_config_list[0].prach_config_pdu;
+
+      prach_pdu->avg_rssi = 0; // todo in channel
+      prach_pdu->avg_snr = 0; // todo in channel
+      prach_pdu->freq_index = ue_prach_pdu->freq_msg1;
+      prach_pdu->num_preamble = 1;
+      prach_pdu->phy_cell_id = ue_prach_pdu->phys_cell_id;
+      prach_pdu->slot_index = ue_prach_pdu->prach_slot;
+      prach_pdu->symbol_index = ue_prach_pdu->prach_start_symbol;
+      prach_pdu->preamble_list[0].preamble_index = ue_prach_pdu->ra_PreambleIndex;
+      prach_pdu->preamble_list[0].preamble_pwr = 0; // todo in channel
+      prach_pdu->preamble_list[0].timing_advance = 0; // todo in channel
+
+      LOG_I(MAC_UE, "[UE %d] Send prach with preamble %d in slot %d, PhysCellId %d, rnti 0x%x\n", mac->id, ue_prach_pdu->ra_PreambleIndex, ue_prach_pdu->prach_slot, ue_prach_pdu->phys_cell_id, mac->ra.ra_rnti);
+
+    }
+  }
+
+  memcpy(data_out, (void *)&ul_model_req, sizeof(ul_model_req)); // todo play with pointers instead of copy
+
+  return sizeof(ul_model_req);
+}
+
+static void handle_nr_rach(nr_mac_gnb_t *gNB, nfapi_nr_prach_indication_pdu_t *rach, int sfn, int slot) {
+    LOG_D(MAC_gNB, "Calling initiate_ra_proc RACH:SFN/SLOT:%d/%d\n", sfn, slot);
+
+      if (rach->num_preamble > 1) {
+        LOG_E(MAC_gNB, "Not more than 1 preamble per RACH PDU supported, ignoring the rest\n");
+      }
+      nr_initiate_ra_proc(gNB,
+                          sfn,
+                          slot,
+                          rach->preamble_list[0].preamble_index,
+                          rach->freq_index,
+                          rach->symbol_index,
+                          rach->preamble_list[0].timing_advance,
+                          rach->preamble_list[0].preamble_pwr);
 }
 
 void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
   // LOG_I(MAC_gNB, "mac rx tick\n");
+  ul_model_request_t *ul_req = (ul_model_request_t *)data_in;
 
+  if (ul_model_req.header != NRMODEL_MAGIC) {
+    LOG_W(MAC_gNB, "Something went wrong with ul request to gNB\n");
+    return;
+  }
+  
+  nr_mac_gnb_t *gNB = (nr_mac_gnb_t *)arg;
+  if (gNB->rx_frame != ul_req->SFN || gNB->rx_slot != ul_req->Slot) {
+    LOG_I(MAC_gNB, "Not syncd! gNB cur frame.slot [%d.%d] is not equal to ul req frame.slot [%d.%d]\n", gNB->rx_frame, gNB->rx_slot, ul_req->SFN, ul_req->Slot);
+    return;
+  }
 
+  for (int pdu = 0; pdu < ul_req->nPDUs; pdu++) {
+    switch (ul_req->ul_req_body[pdu].PDUType)
+    {
+    case NR_MODEL_MAC_PRACH_PDU:
+      nfapi_nr_prach_indication_pdu_t *prach = &ul_req->ul_req_body[pdu].prach_pdu;
+      LOG_I(MAC_gNB, "Got prach with preamble idx %d\n", prach->preamble_list[0].preamble_index);
+      handle_nr_rach(gNB, prach, gNB->rx_frame, gNB->rx_slot);
+      break;
+    
+    default:
+      LOG_W(MAC_gNB, "Got unknown pdu type %d\n", ul_req->ul_req_body[pdu].PDUType);
+      break;
+    }
+  }
+
+  // slot ind rx
+  gNB->rx_slot = (gNB->rx_slot + 1) % gNB->frame_structure.numb_slots_frame;
+  if (gNB->rx_slot == 0) {
+      gNB->rx_frame = (gNB->rx_frame + 1) % 1024;
+  } else {
+      gNB->rx_frame = gNB->rx_frame;
+  }
 }
 
 NR_Sched_Rsp_t sched_info = {}; // sched response (todo maybe take from pool)
 size_t mac_gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
   // LOG_I(MAC_gNB, "mac tx tick\n");
 
-
   if (sizeof(sched_info.DL_req) > size_out) {
     LOG_W(MAC_gNB, "Cannot copy sched info into tx buffer\n");
     return -1;
   }
-  // clear_sched info
   nr_mac_gnb_t *gNB = (nr_mac_gnb_t *)arg;
-  gNB_dlsch_scheduler(gNB, gNB->cur_frame, gNB->cur_slot, &sched_info);
+  sched_info.DL_req.dl_tti_request_body.nPDUs = 0;
+  sched_info.TX_req.Number_of_PDUs = 0;
 
-  memcpy(data_out, (void *)&sched_info.DL_req, sizeof(nfapi_nr_dl_tti_request_t )); // todo play with pointers instead of copy
+  // clear_sched info
+  gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, &sched_info);
+
+  memcpy(data_out, (void *)&sched_info.DL_req, sizeof(sched_info.DL_req)); // todo play with pointers instead of copy
 
   if (sched_info.TX_req.Number_of_PDUs > 0 && sched_info.TX_req.pdu_list[0].num_TLV > 0) {
-    memcpy(((uint8_t *)data_out) + sizeof(nfapi_nr_dl_tti_request_t), (void *)sched_info.TX_req.pdu_list[0].TLVs[0].value.direct, sched_info.TX_req.pdu_list[0].TLVs[0].length); // todo play with pointers instead of copy
+    memcpy(((uint8_t *)data_out) + sizeof(sched_info.DL_req), (void *)sched_info.TX_req.pdu_list[0].TLVs[0].value.direct, sched_info.TX_req.pdu_list[0].TLVs[0].length); // todo play with pointers instead of copy
     LOG_D(MAC_gNB, "Copying tx req from gnb pdu len %d\n", sched_info.TX_req.pdu_list[0].TLVs[0].length);
     for (int i = 0; i < sched_info.TX_req.pdu_list[0].TLVs[0].length; i++) {
       printf("0x%02x, ", ((uint8_t *)sched_info.TX_req.pdu_list[0].TLVs[0].value.direct)[i]);
@@ -1092,10 +1217,13 @@ size_t mac_gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
     printf("\n");
   }
 
-
-  // slot ind
-  gNB->cur_frame = (gNB->cur_frame + 1) % 1024;
-  gNB->cur_slot = (gNB->cur_slot + 1) % gNB->frame_structure.numb_slots_frame;
+  // slot ind tx
+  gNB->tx_slot = (gNB->tx_slot + 1) % gNB->frame_structure.numb_slots_frame;
+  if (gNB->tx_slot == 0) {
+      gNB->tx_frame = (gNB->tx_frame + 1) % 1024;
+  } else {
+      gNB->tx_frame = gNB->tx_frame;
+  }
 
   return sizeof(sched_info.DL_req);
 }

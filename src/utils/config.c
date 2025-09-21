@@ -316,6 +316,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->num_dlharq = cJSON_GetObjectItem(mac_config, "num_dlharq")->valueint;
     mac->num_ulharq = cJSON_GetObjectItem(mac_config, "num_ulharq")->valueint;
     mac->do_SINR = cJSON_GetObjectItem(mac_config, "do_SINR")->valueint;
+    mac->ssb_bitmap = cJSON_GetObjectItem(mac_config, "ssb_bitmap")->valueint;
 
     // Парсинг вложенных структур
     parse_serving_cell_config(cJSON_GetObjectItem(mac_config, "scc"), &mac->scc);

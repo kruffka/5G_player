@@ -21,6 +21,7 @@
             "id": 12345,
             "numerology": 1,
             "minRXTXTIME": 6,
+            "ssb_bitmap": 1,
             "scc": {
                 "physCellId": 123,
                 "n_TimingAdvanceOffset": 0,

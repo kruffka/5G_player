@@ -1933,8 +1933,12 @@ void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_star
     AssertFatal(mac->current_UL_BWP, "Couldn't find DL-BWP0\n");
     configure_timeAlignmentTimer(&mac->time_alignment_timer, mac->timeAlignmentTimerCommon, mac->current_UL_BWP->scs);
   }
-  if (mac->state == UE_RECEIVING_SIB && can_start_ra)
+  if (mac->state == UE_RECEIVING_SIB && can_start_ra) {
     mac->state = UE_PERFORMING_RA;
+    init_RA(mac);
+    // perform the Random Access Resource selection procedure (see clause 5.1.2 and .2a)
+    ra_resource_selection(mac);
+  }
 
   // if (!get_softmodem_params()->emulate_l1)
   // mac->if_module->phy_config_request(&mac->phy_config);

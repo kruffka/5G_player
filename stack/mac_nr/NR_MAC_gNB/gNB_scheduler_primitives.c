@@ -361,7 +361,7 @@ NR_pdsch_dmrs_t get_dl_dmrs_params(const NR_ServingCellConfigCommon_t *scc,
   return dmrs;
 }
 
-NR_ControlResourceSet_t *get_coreset(gNB_MAC_INST *nrmac,
+NR_ControlResourceSet_t *get_coreset(nr_mac_gnb_t *nrmac,
                                      NR_ServingCellConfigCommon_t *scc,
                                      NR_BWP_DownlinkDedicated_t *bwp_dedicated,
                                      NR_ControlResourceSetId_t coreset_id)
@@ -2385,7 +2385,7 @@ static void create_ul_harq_list(NR_UE_sched_ctrl_t *sched_ctrl, const NR_UE_Serv
 }
 
 // main function to configure parameters of current BWP
-void configure_UE_BWP(gNB_MAC_INST *nr_mac,
+void configure_UE_BWP(nr_mac_gnb_t *nr_mac,
                       NR_ServingCellConfigCommon_t *scc,
                       NR_UE_info_t *UE,
                       bool is_RA,
@@ -2676,24 +2676,24 @@ static void init_bler_stats(const NR_bler_options_t *bler_options, NR_bler_stats
  * error handling). Remove with delete_nr_ue_data().  */
 NR_UE_info_t *get_new_nr_ue_inst(uid_allocator_t *uia, rnti_t rnti, NR_CellGroupConfig_t *CellGroup)
 {
-//   NR_UE_info_t *UE = calloc_or_fail(1, sizeof(NR_UE_info_t));
-//   UE->uid = uid_linear_allocator_new(uia);
-//   UE->rnti = rnti;
-//   UE->CellGroup = CellGroup;
-//   UE->ra = calloc(1, sizeof(*UE->ra));
-//   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
-//   sched_ctrl->ta_update = 31;
+  NR_UE_info_t *UE = calloc_or_fail(1, sizeof(NR_UE_info_t));
+  UE->uid = uid_linear_allocator_new(uia);
+  UE->rnti = rnti;
+  UE->CellGroup = CellGroup;
+  UE->ra = calloc(1, sizeof(*UE->ra));
+  NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
+  sched_ctrl->ta_update = 31;
 
-//   /* set illegal time domain allocation to force recomputation of all fields */
-//   sched_ctrl->sched_pdsch.time_domain_allocation = -1;
-//   sched_ctrl->sched_pusch.time_domain_allocation = -1;
+  /* set illegal time domain allocation to force recomputation of all fields */
+  sched_ctrl->sched_pdsch.time_domain_allocation = -1;
+  sched_ctrl->sched_pusch.time_domain_allocation = -1;
 
-//   /* Set default BWPs */
-//   AssertFatal(UE->sc_info.n_ul_bwp <= NR_MAX_NUM_BWP, "uplinkBWP_ToAddModList has %d BWP!\n", UE->sc_info.n_ul_bwp);
+  /* Set default BWPs */
+  AssertFatal(UE->sc_info.n_ul_bwp <= NR_MAX_NUM_BWP, "uplinkBWP_ToAddModList has %d BWP!\n", UE->sc_info.n_ul_bwp);
 
-//   // initialize LCID structure
-//   seq_arr_init(&sched_ctrl->lc_config, sizeof(nr_lc_config_t));
-//   return UE;
+  // initialize LCID structure
+  seq_arr_init(&sched_ctrl->lc_config, sizeof(nr_lc_config_t));
+  return UE;
 }
 
 bool add_UE_to_list(int list_size, NR_UE_info_t *list[list_size], NR_UE_info_t *UE)
@@ -3330,7 +3330,7 @@ void UL_tti_req_ahead_initialization(gNB_MAC_INST *gNB, int n, int CCid, frame_t
   }
 }
 
-int get_fapi_beamforming_index(gNB_MAC_INST *mac, int ssb_idx)
+int get_fapi_beamforming_index(nr_mac_gnb_t *mac, int ssb_idx)
 {
   int beam_idx = mac->fapi_beam_index[ssb_idx];
   AssertFatal(beam_idx >= 0, "Invalid beamforming index %d\n", beam_idx);

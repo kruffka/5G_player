@@ -46,15 +46,14 @@ static void nr_fill_rar(uint8_t Mod_idP, NR_UE_info_t *UE, uint8_t *dlsch_buffer
 
 static const float ssb_per_rach_occasion[8] = {0.125, 0.25, 0.5, 1, 2, 4, 8};
 
-static int16_t ssb_index_from_prach(gNB_MAC_INST *mac,
+static int16_t ssb_index_from_prach(nr_mac_gnb_t *mac,
                                     frame_t frameP,
                                     slot_t slotP,
                                     uint16_t preamble_index,
                                     uint8_t freq_index,
                                     uint8_t symbol)
 {
-  gNB_MAC_INST *gNB = mac;
-  NR_COMMON_channels_t *cc = &gNB->common_channels[0];
+  NR_COMMON_channels_t *cc = &mac->common_channels[0];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
   nfapi_nr_config_request_scf_t *cfg = &mac->config[0];
   NR_RACH_ConfigCommon_t *rach_ConfigCommon = scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup;
@@ -623,7 +622,7 @@ int nr_fill_successrar(const NR_UE_sched_ctrl_t *ue_sched_ctl,
 }
 
 /** @brief find UE with RA process for given preamble */
-static NR_UE_info_t *get_existing_ra(gNB_MAC_INST *nr_mac, uint16_t preamble_index)
+static NR_UE_info_t *get_existing_ra(nr_mac_gnb_t *nr_mac, uint16_t preamble_index)
 {
   UE_iterator(nr_mac->UE_info.access_ue_list, UE) {
     NR_RA_t *ra = UE->ra;
@@ -638,7 +637,7 @@ static NR_UE_info_t *get_existing_ra(gNB_MAC_INST *nr_mac, uint16_t preamble_ind
 /** @brief add UE to list of UEs doing RA.
  *
  * Remove with nr_release_ra_UE(). */
-bool add_new_UE_RA(gNB_MAC_INST *nr_mac, NR_UE_info_t *UE)
+bool add_new_UE_RA(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
 {
   DevAssert(UE->ra); // a UE in the acess_ue_list needs to have an RA process
   return add_UE_to_list(NR_NB_RA_PROC_MAX, nr_mac->UE_info.access_ue_list, UE);
@@ -675,8 +674,7 @@ static unsigned int get_slot_RA(const NR_ServingCellConfigCommon_t *scc,
   return slot_RA;
 }
 
-void nr_initiate_ra_proc(gNB_MAC_INST *mac,
-                         int CC_id,
+void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
                          frame_t frame,
                          int slot,
                          uint16_t preamble_index,
@@ -686,7 +684,6 @@ void nr_initiate_ra_proc(gNB_MAC_INST *mac,
                          uint32_t preamble_power)
 {
 
-  gNB_MAC_INST *nr_mac = mac;
   NR_SCHED_LOCK(&nr_mac->sched_lock);
 
   /* check if preamble exists (NSA, HO cases) */
@@ -725,7 +722,7 @@ void nr_initiate_ra_proc(gNB_MAC_INST *mac,
   ra->timing_offset = timing_offset;
   ra->msg3_TPC = nr_get_msg3_tpc(preamble_power);
 
-  NR_COMMON_channels_t *cc = &nr_mac->common_channels[CC_id];
+  NR_COMMON_channels_t *cc = &nr_mac->common_channels[0];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
   // 3GPP TS 38.321 Section 5.1.3(a) says t_id for RA-RNTI depends on mu as specified in clause 5.3.2 in TS 38.211
   // so mu = 0 for prach format < 4.
@@ -750,7 +747,7 @@ void nr_initiate_ra_proc(gNB_MAC_INST *mac,
   // Configure RA BWP
   configure_UE_BWP(nr_mac, scc, UE, true, NR_SearchSpace__searchSpaceType_PR_common, -1, -1);
   // return current SSB order in the list of tranmitted SSBs
-  int n_ssb = ssb_index_from_prach(mac, frame, slot, preamble_index, freq_index, symbol);
+  int n_ssb = ssb_index_from_prach(nr_mac, frame, slot, preamble_index, freq_index, symbol);
   UE->UE_beam_index = get_fapi_beamforming_index(nr_mac, cc->ssb_index[n_ssb]);
 
   NR_SCHED_UNLOCK(&nr_mac->sched_lock);

@@ -75,6 +75,8 @@ typedef struct nr_mac_ue_s {
     // nr_synch_request_t      synch_request;
     A_SEQUENCE_OF(nr_lcordered_info_t) lc_ordered_list;
 
+    int frame;
+    int slot;
 } nr_mac_ue_t;
 
 #endif // _NR_MAC_UE_ENTITY_H_

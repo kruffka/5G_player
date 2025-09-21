@@ -33,12 +33,16 @@ typedef struct nr_mac_gnb_s {
 
     nfapi_nr_config_request_scf_t config[NFAPI_CC_MAX];
 
-    int cur_frame;
-    int cur_slot;
+    int rx_frame;
+    int rx_slot;
+    int tx_frame;
+    int tx_slot;
     int sib1_tda;
     uint16_t pdu_index[NFAPI_CC_MAX];
+    uint64_t ssb_bitmap;
 
-    gnb_mac_config_t* mac_config;
+    gnb_mac_config_t *mac_config;
+    NR_UEs_t UE_info;
 
 } nr_mac_gnb_t;
 

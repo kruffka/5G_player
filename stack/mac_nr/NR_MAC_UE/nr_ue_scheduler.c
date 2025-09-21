@@ -57,7 +57,6 @@
     AssertFatal(ret == 0, "Failure in mutex management ret=%d\n", a); \
   }
 
-static void nr_ue_prach_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, slot_t slotP);
 static void schedule_ta_command(fapi_nr_dl_config_request_t *dl_config, NR_UE_MAC_INST_t *mac);
 static void schedule_ntn_config_command(fapi_nr_dl_config_request_t *dl_config, NR_UE_MAC_INST_t *mac);
 
@@ -93,7 +92,7 @@ static void clear_ul_config_request(NR_UE_MAC_INST_t *mac)
   }
 }
 
-fapi_nr_ul_config_request_pdu_t *lockGet_ul_config(NR_UE_MAC_INST_t *mac, frame_t frame_tx, int slot_tx, uint8_t pdu_type)
+fapi_nr_ul_config_request_pdu_t *lockGet_ul_config(nr_mac_ue_t *mac, frame_t frame_tx, int slot_tx, uint8_t pdu_type)
 {
   // Check if requested on the right slot
   if (!is_ul_slot(slot_tx, &mac->frame_structure)) {
@@ -1355,7 +1354,7 @@ void nr_ue_ul_scheduler(NR_UE_MAC_INST_t *mac, nr_uplink_indication_t *ul_info)
   RA_config_t *ra = &mac->ra;
 
   if (mac->state == UE_PERFORMING_RA && ra->ra_state == nrRA_UE_IDLE) {
-    init_RA(mac, frame_tx);
+    init_RA(mac);
     // perform the Random Access Resource selection procedure (see clause 5.1.2 and .2a)
     ra_resource_selection(mac);
   }
@@ -2098,22 +2097,24 @@ static bool is_prach_frame(frame_t frame, prach_occasion_info_t *prach_occasion_
 // PRACH formats 9, 10, 11 are corresponding to dual PRACH format configurations A1/B1, A2/B2, A3/B3.
 // - todo:
 // - Partial configuration is actually already stored in (fapi_nr_prach_config_t) &mac->phy_config.config_req->prach_config
-static void nr_ue_prach_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, slot_t slotP)
+bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
 {
+
+  bool is_prach_in_slot = false;
   RA_config_t *ra = &mac->ra;
 
   // Get any valid PRACH occasion in the current slot for the selected SSB index
   prach_occasion_info_t *prach_occasion_info = &ra->sched_ro_info;
 
   if (!is_prach_frame(frameP, prach_occasion_info, ra->association_periods))
-    return;
+    return is_prach_in_slot;
 
   if (is_ul_slot(slotP, &mac->frame_structure)) {
     if (slotP == prach_occasion_info->slot) {
       fapi_nr_ul_config_request_pdu_t *pdu = lockGet_ul_config(mac, frameP, slotP, FAPI_NR_UL_CONFIG_TYPE_PRACH);
       if (!pdu) {
         LOG_E(NR_MAC, "Error in PRACH allocation\n");
-        return;
+        return is_prach_in_slot;
       }
 
       int format = prach_occasion_info->format;
@@ -2177,12 +2178,13 @@ static void nr_ue_prach_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, slot_t 
       pdu->prach_config_pdu.ra_PreambleIndex = ra->ra_PreambleIndex;
       pdu->prach_config_pdu.prach_tx_power = get_prach_tx_power(mac);
       release_ul_config(pdu, false);
-      nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + slotP,
-                                                    .mac = mac,
-                                                    .module_id = mac->ue_id,
-                                                    .CC_id = 0 /*TBR fix*/};
-      if(mac->if_module != NULL && mac->if_module->scheduled_response != NULL)
-        mac->if_module->scheduled_response(&scheduled_response);
+      is_prach_in_slot = true;
+      // nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + slotP,
+      //                                               .mac = mac,
+      //                                               .module_id = mac->id,
+      //                                               .CC_id = 0 /*TBR fix*/};
+      // if(mac->if_module != NULL && mac->if_module->scheduled_response != NULL)
+      //   mac->if_module->scheduled_response(&scheduled_response);
 
       const int n_slots_frame = mac->frame_structure.numb_slots_frame;
       if (ra->ra_type == RA_4_STEP) {
@@ -2217,7 +2219,7 @@ static void nr_ue_prach_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, slot_t 
         fapi_nr_ul_config_request_pdu_t *pdu =
             lockGet_ul_config(mac, msgA_pusch_frame, msgA_pusch_slot, FAPI_NR_UL_CONFIG_TYPE_PUSCH);
         if (!pdu)
-          return;
+          return is_prach_in_slot;
 
         // Config Msg3/MsgA-PUSCH PDU
         NR_tda_info_t tda_info = {0};
@@ -2248,6 +2250,8 @@ static void nr_ue_prach_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, slot_t 
       }
     } // is_nr_prach_slot
   } // if is_nr_UL_slot
+
+  return is_prach_in_slot;
 }
 
 typedef struct {

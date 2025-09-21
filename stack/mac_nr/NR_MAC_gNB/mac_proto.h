@@ -65,7 +65,7 @@ void nr_mac_configure_sib1(nr_mac_gnb_t *nrmac, const plmn_id_t *plmn, uint64_t 
 // bool nr_mac_configure_other_sib(gNB_MAC_INST *nrmac, int num_cu_sib, const f1ap_sib_msg_t cu_sib[num_cu_sib]);
 bool nr_mac_add_test_ue(gNB_MAC_INST *nrmac, uint32_t rnti, NR_CellGroupConfig_t *CellGroup);
 void nr_mac_prepare_ra_ue(gNB_MAC_INST *nrmac, NR_UE_info_t *UE);
-bool add_new_UE_RA(gNB_MAC_INST *nr_mac, NR_UE_info_t *UE);
+bool add_new_UE_RA(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE);
 int nr_mac_get_reconfig_delay_slots(NR_SubcarrierSpacing_t scs);
 
 int nr_mac_interrupt_ue_transmission(gNB_MAC_INST *mac, NR_UE_info_t *UE, interrupt_followup_action_t action, int slots);
@@ -128,10 +128,9 @@ void nr_schedule_RA(gNB_MAC_INST *mac,
                     nfapi_nr_dl_tti_request_t *DL_req,
                     nfapi_nr_tx_data_request_t *TX_req);
 
-void nr_initiate_ra_proc(gNB_MAC_INST *mac,
-                         int CC_id,
-                         frame_t frameP,
-                         int slotP,
+void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
+                         frame_t frame,
+                         int slot,
                          uint16_t preamble_index,
                          uint8_t freq_index,
                          uint8_t symbol,
@@ -283,7 +282,7 @@ void set_r_pucch_parms(int rsetindex,
                        int *start_symbol_index);
 
 /* find coreset within the search space */
-NR_ControlResourceSet_t *get_coreset(gNB_MAC_INST *nrmac,
+NR_ControlResourceSet_t *get_coreset(nr_mac_gnb_t *nrmac,
                                      NR_ServingCellConfigCommon_t *scc,
                                      NR_BWP_DownlinkDedicated_t *bwp_dedicated,
                                      NR_ControlResourceSetId_t coreset_id);
@@ -324,7 +323,7 @@ void nr_release_ra_UE(gNB_MAC_INST *mac, rnti_t rnti);
 NR_UE_info_t * find_nr_UE(NR_UEs_t* UEs, rnti_t rntiP);
 NR_UE_info_t *find_ra_UE(NR_UEs_t *UEs, rnti_t rntiP);
 // void delete_nr_ue_data(NR_UE_info_t *UE, NR_COMMON_channels_t *ccPtr, uid_allocator_t *uia);
-void configure_UE_BWP(gNB_MAC_INST *nr_mac,
+void configure_UE_BWP(nr_mac_gnb_t *nr_mac,
                       NR_ServingCellConfigCommon_t *scc,
                       NR_UE_info_t *UE,
                       bool is_RA,
@@ -454,7 +453,7 @@ int get_mcs_from_bler(const NR_bler_options_t *bler_options,
 int ul_buffer_index(int frame, int slot, int slots_per_frame, int size);
 void UL_tti_req_ahead_initialization(gNB_MAC_INST *gNB, int n, int CCid, frame_t frameP, int slotP);
 void fapi_beam_index_allocation(NR_ServingCellConfigCommon_t *scc, nr_mac_gnb_t *mac);
-int get_fapi_beamforming_index(gNB_MAC_INST *mac, int ssb_idx);
+int get_fapi_beamforming_index(nr_mac_gnb_t *mac, int ssb_idx);
 NR_beam_alloc_t beam_allocation_procedure(NR_beam_info_t *beam_info, int frame, int slot, int beam_index, int slots_per_frame);
 void reset_beam_status(NR_beam_info_t *beam_info, int frame, int slot, int beam_index, int slots_per_frame, bool new_beam);
 void beam_selection_procedures(gNB_MAC_INST *mac, NR_UE_info_t *UE);
