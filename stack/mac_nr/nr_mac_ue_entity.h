@@ -94,6 +94,7 @@ typedef struct nr_mac_ue_s {
     bool pusch_power_control_initialized;
     int delta_msg2;
     bool msg3_C_RNTI;
+    NR_TAG_Id_t tag_Id;
 
     int frame;
     int slot;

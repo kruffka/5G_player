@@ -113,9 +113,8 @@ static uint8_t get_rsrp_index(int rsrp);
 
 static uint8_t get_rsrp_diff_index(int best_rsrp, int current_rsrp);
 
-static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, int pdu_id);
 
-static void set_harq_status(NR_UE_MAC_INST_t *mac,
+static void set_harq_status(nr_mac_ue_t *mac,
                             uint8_t pucch_id,
                             uint8_t harq_id,
                             int8_t delta_pucch,
@@ -1418,7 +1417,7 @@ int8_t nr_ue_process_csirs_measurements(NR_UE_MAC_INST_t *mac,
   return 0;
 }
 
-static void set_harq_status(NR_UE_MAC_INST_t *mac,
+static void set_harq_status(nr_mac_ue_t *mac,
                             uint8_t pucch_id,
                             uint8_t harq_id,
                             int8_t delta_pucch,
@@ -1488,7 +1487,7 @@ initial_pucch_resource_t get_initial_pucch_resource(const int idx)
   return initial_pucch_resource[idx];
 }
 
-int nr_ue_configure_pucch(NR_UE_MAC_INST_t *mac,
+int nr_ue_configure_pucch(nr_mac_ue_t *mac,
                            int slot,
                            frame_t frame,
                            uint16_t rnti,
@@ -3670,15 +3669,15 @@ static int nr_ue_validate_successrar(uint8_t *pduP,
 //  F:    lenght of L is 0:8 or 1:16 bits wide
 //  R:    Reserved bit, set to zero.
 ////////////////////////////////
-static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
+void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, uint8_t *pduP, uint32_t pdu_len)
 {
-  frame_t frameP = dl_info->frame;
-  int slot = dl_info->slot;
-  fapi_nr_pdsch_pdu_t *pdsch_pdu = &(dl_info->rx_ind->rx_indication_body + pdu_id)->pdsch_pdu;
-  uint8_t *pduP = pdsch_pdu->pdu;
-  int32_t pdu_len = (int32_t)pdsch_pdu->pdu_length;
-  uint8_t gNB_index = dl_info->gNB_index;
-  uint8_t CC_id = dl_info->cc_id;
+  frame_t frameP = mac->frame;
+  int slot = mac->slot;
+  // fapi_nr_pdsch_pdu_t *pdsch_pdu = &(dl_info->rx_ind->rx_indication_body + pdu_id)->pdsch_pdu;
+  // uint8_t *pduP = pdsch_pdu->pdu;
+  // int32_t pdu_len = (int32_t)pdsch_pdu->pdu_length;
+  // uint8_t gNB_index = dl_info->gNB_index;
+  // uint8_t CC_id = dl_info->cc_id;
   uint8_t done = 0;
   RA_config_t *ra = &mac->ra;
 
@@ -3687,15 +3686,13 @@ static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_
   }
 
   LOG_D(MAC,
-        "[%d.%d]: processing PDU %d (with length %d) of %d total number of PDUs...\n",
+        "[%d.%d]: processing PDU (with length %d)\n",
         frameP,
         slot,
-        pdu_id,
-        pdu_len,
-        dl_info->rx_ind->number_pdus);
+         pdu_len);
 
   if (ra->ra_type == RA_2_STEP && ra->ra_state == nrRA_WAIT_MSGB) {
-    int n = nr_ue_validate_successrar(pduP, pdu_len, mac, gNB_index, frameP, slot);
+    int n = nr_ue_validate_successrar(pduP, pdu_len, mac, 0, frameP, slot);
     pduP += n;
     pdu_len -= n;
   }
@@ -3801,9 +3798,9 @@ static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_
         set_time_alignment(mac, ta, adjustment_ta, frameP, slot);
 
         if (ta == 31) {
-          LOG_D(NR_MAC, "[%d.%d] Received TA_COMMAND %u TAGID %u CC_id %d \n", frameP, slot, ta, tag, CC_id);
+          LOG_D(NR_MAC, "[%d.%d] Received TA_COMMAND %u TAGID %u CC_id %d \n", frameP, slot, ta, tag, 0);
         }else{
-          LOG_I(NR_MAC, "[%d.%d] Received TA_COMMAND %u TAGID %u CC_id %d \n", frameP, slot, ta, tag, CC_id);
+          LOG_I(NR_MAC, "[%d.%d] Received TA_COMMAND %u TAGID %u CC_id %d \n", frameP, slot, ta, tag, 0);
         }
         break;
       case DL_SCH_LCID_CON_RES_ID:
@@ -3815,7 +3812,7 @@ static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_
         if (ra->ra_state == nrRA_WAIT_CONTENTION_RESOLUTION) {
           LOG_D(NR_MAC,
                 "[UE %d]Frame %d Contention resolution identity: 0x%02x%02x%02x%02x%02x%02x Terminating RA procedure\n",
-                mac->ue_id,
+                mac->id,
                 frameP,
                 pduP[1],
                 pduP[2],
@@ -3860,7 +3857,7 @@ static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_
     pduP += (mac_subheader_len + mac_len);
     pdu_len -= (mac_subheader_len + mac_len);
     if (pdu_len < 0)
-      LOG_E(MAC, "[UE %d][%d.%d] nr_ue_process_mac_pdu, residual mac pdu length %d < 0!\n", mac->ue_id, frameP, slot, pdu_len);
+      LOG_E(MAC, "[UE %d][%d.%d] nr_ue_process_mac_pdu, residual mac pdu length %d < 0!\n", mac->id, frameP, slot, pdu_len);
   }
 }
 
@@ -4123,7 +4120,7 @@ void nr_ue_process_rar(nr_mac_ue_t *mac, uint8_t *dlsch_buffer, uint32_t pdu_len
   ra->t_crnti = 0;
   uint8_t n_subPDUs  = 0;  // number of RAR payloads
   uint8_t n_subheaders = 0;  // number of MAC RAR subheaders
-  NR_RA_HEADER_RAPID *rarh = (NR_RA_HEADER_RAPID *) dlsch_buffer; // RAR subheader pointer
+  NR_RA_HEADER_RAPID *rarh = (NR_RA_HEADER_RAPID *)dlsch_buffer; // RAR subheader pointer
   NR_MAC_RAR *rar = (NR_MAC_RAR *) (dlsch_buffer + 1);   // RAR subPDU pointer
   uint8_t preamble_index = ra->ra_PreambleIndex;
   uint16_t rnti = mac->ra.ra_rnti;

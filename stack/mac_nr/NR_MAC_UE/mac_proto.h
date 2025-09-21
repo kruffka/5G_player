@@ -189,7 +189,7 @@ int get_srs_tx_power_ue(NR_UE_MAC_INST_t *mac,
                         int delta_srs,
                         bool is_configured_for_pusch_on_current_bwp);
 
-int nr_ue_configure_pucch(NR_UE_MAC_INST_t *mac,
+int nr_ue_configure_pucch(nr_mac_ue_t *mac,
                            int slot,
                            frame_t frame,
                            uint16_t rnti,
@@ -235,11 +235,11 @@ void configure_csi_resource_mapping(fapi_nr_dl_config_csirs_pdu_rel15_t *csirs_c
                                     uint32_t bwp_start);
 
 bool is_lcid_suspended(nr_mac_ue_t *mac, int lcid);
-void nr_ra_contention_resolution_failed(NR_UE_MAC_INST_t *mac);
+void nr_ra_contention_resolution_failed(nr_mac_ue_t *mac);
 void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot);
 void nr_ra_backoff_setting(RA_config_t *ra);
 void nr_get_RA_window(NR_UE_MAC_INST_t *mac);
-void prepare_msg4_msgb_feedback(NR_UE_MAC_INST_t *mac, int pid, int ack_nack);
+void prepare_msg4_msgb_feedback(nr_mac_ue_t *mac, int pid, int ack_nack);
 void configure_initial_pucch(PUCCH_sched_t *pucch, int res_ind);
 void release_PUCCH_SRS(nr_mac_ue_t *mac);
 void nr_ue_reset_sync_state(NR_UE_MAC_INST_t *mac);
@@ -319,6 +319,7 @@ random-access procedure
 @returns timing advance or 0xffff if preamble doesn't match
 */
 void nr_ue_process_rar(nr_mac_ue_t *mac, uint8_t *dlsch_buffer, uint32_t pdu_len);
+void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, uint8_t *dlsch_buffer, uint32_t pdu_len);
 
 int get_rnti_type(const nr_mac_ue_t *mac, const uint16_t rnti);
 

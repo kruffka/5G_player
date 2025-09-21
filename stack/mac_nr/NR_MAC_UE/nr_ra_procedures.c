@@ -1166,9 +1166,9 @@ void nr_ra_backoff_setting(RA_config_t *ra)
   nr_timer_start(&ra->RA_backoff_timer);
 }
 
-void nr_ra_contention_resolution_failed(NR_UE_MAC_INST_t *mac)
+void nr_ra_contention_resolution_failed(nr_mac_ue_t *mac)
 {
-  LOG_W(MAC, "[UE %d] Contention resolution failed\n", mac->ue_id);
+  LOG_W(MAC, "[UE %d] Contention resolution failed\n", mac->id);
   RA_config_t *ra = &mac->ra;
   // discard the TEMPORARY_C-RNTI
   ra->t_crnti = 0;
@@ -1227,12 +1227,12 @@ void trigger_MAC_UE_RA(NR_UE_MAC_INST_t *mac, dci_pdu_rel15_t *pdcch_order)
   }
 }
 
-void prepare_msg4_msgb_feedback(NR_UE_MAC_INST_t *mac, int pid, int ack_nack)
+void prepare_msg4_msgb_feedback(nr_mac_ue_t *mac, int pid, int ack_nack)
 {
   NR_UE_DL_HARQ_STATUS_t *current_harq = &mac->dl_harq_info[pid];
   int sched_slot = current_harq->ul_slot;
   int sched_frame = current_harq->ul_frame;
-  mac->nr_ue_emul_l1.num_harqs = 1;
+  // mac->nr_ue_emul_l1.num_harqs = 1;
   PUCCH_sched_t pucch = {.n_CCE = current_harq->n_CCE,
                          .N_CCE = current_harq->N_CCE,
                          .ack_payload = ack_nack,

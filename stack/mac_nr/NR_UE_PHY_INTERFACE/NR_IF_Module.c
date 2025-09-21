@@ -1081,7 +1081,7 @@ static int8_t handle_csirs_measurements(NR_UE_MAC_INST_t *mac,
   return nr_ue_process_csirs_measurements(mac, frame, slot, csirs_measurements);
 }
 
-void update_harq_status(NR_UE_MAC_INST_t *mac, uint8_t harq_pid, uint8_t ack_nack)
+void update_harq_status(nr_mac_ue_t *mac, uint8_t harq_pid, uint8_t ack_nack)
 {
   NR_UE_DL_HARQ_STATUS_t *current_harq = &mac->dl_harq_info[harq_pid];
 

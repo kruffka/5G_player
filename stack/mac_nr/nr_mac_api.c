@@ -70,6 +70,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   ALLOC_AND_SET(scc, config, n_TimingAdvanceOffset);
   ALLOC_AND_SET(scc, config, ssb_periodicityServingCell);
   ALLOC_AND_SET(scc, config, ssbSubcarrierSpacing);
+  scc->dmrs_TypeA_Position = config->dmrs_TypeA_Position;
 
   if (config->dl_absoluteFrequencyPointA == config->ul_absoluteFrequencyPointA) { // TDD
     scc->tdd_UL_DL_ConfigurationCommon = calloc_or_fail(1, sizeof(*scc->tdd_UL_DL_ConfigurationCommon));
@@ -88,7 +89,6 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   
 
   scc->ssb_PositionsInBurst = calloc_or_fail(1, sizeof(*scc->ssb_PositionsInBurst));
-
   scc->downlinkConfigCommon = calloc_or_fail(1, sizeof(*scc->downlinkConfigCommon));
   scc->downlinkConfigCommon->frequencyInfoDL = calloc_or_fail(1, sizeof(*scc->downlinkConfigCommon->frequencyInfoDL));
   scc->downlinkConfigCommon->initialDownlinkBWP = calloc_or_fail(1, sizeof(*scc->downlinkConfigCommon->initialDownlinkBWP));
@@ -981,6 +981,27 @@ static int handle_rar(nr_mac_ue_t *mac,
   return 0;
 }
 
+
+// L2 Abstraction Layer
+// Note: sdu should always be processed because data and timing advance updates are transmitted by the UE
+static int8_t handle_dlsch(nr_mac_ue_t *mac,
+                          int harq_pid,
+                          uint8_t ack_nack,
+                          uint8_t *pduP,
+                          uint32_t pdu_len)
+{
+    update_harq_status(mac,
+                       harq_pid,
+                       ack_nack);
+  if (!ack_nack) {
+    return 0;
+  }
+
+  nr_ue_process_mac_pdu(mac, pduP, pdu_len);
+
+  return 0;
+}
+
 void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 
   nr_mac_ue_t *mac = (nr_mac_ue_t *)arg;
@@ -1056,6 +1077,8 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
               LOG_I(PHY, "Got RAR-MSG2\n");
             // }
             ret_mask |= (handle_rar(mac, 1 /* ack_nack */, payload, pdsch_pdu->TBSize[0])) << FAPI_NR_RX_PDU_TYPE_RAR;
+          } else {
+            ret_mask |= (handle_dlsch(mac, 0 /* harq_pid TODO*/, 1 /* ack_nack */, payload, pdsch_pdu->TBSize[0])) << FAPI_NR_RX_PDU_TYPE_DLSCH;
           }
 
           break;
