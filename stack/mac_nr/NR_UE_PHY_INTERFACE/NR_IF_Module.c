@@ -702,7 +702,7 @@ void check_and_process_dci(nfapi_nr_dl_tti_request_t *dl_tti_request,
       // If we filled dl_info AFTER we got the slot indication, we want to check if we should fill tx_req:
       nr_uplink_indication_t ul_info = {.slot = (slot + slot_ahead) % slots_per_frame,
                                         .frame = slot + slot_ahead >= slots_per_frame ? (frame + 1) % 1024 : frame};
-      nr_ue_ul_scheduler(mac, &ul_info);
+      // nr_ue_ul_scheduler(mac, &ul_info);
     }
 }
 
@@ -1111,8 +1111,8 @@ int nr_ue_ul_indication(nr_uplink_indication_t *ul_info)
 
   LOG_D(NR_MAC, "Not calling scheduler mac->ra.ra_state = %d\n", mac->ra.ra_state);
 
-  if (is_ul_slot(ul_info->slot, &mac->frame_structure))
-    nr_ue_ul_scheduler(mac, ul_info);
+  // if (is_ul_slot(ul_info->slot, &mac->frame_structure))
+    // nr_ue_ul_scheduler(mac, ul_info);
   ret = pthread_mutex_unlock(&mac->if_mutex);
   AssertFatal(!ret, "mutex failed %d\n", ret);
   return 0;

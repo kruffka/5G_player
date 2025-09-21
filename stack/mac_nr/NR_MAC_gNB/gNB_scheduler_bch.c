@@ -113,7 +113,7 @@ static int encode_mib(NR_BCCH_BCH_Message_t *mib, frame_t frame, uint8_t *buffer
 
 void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_dl_tti_request_t *DL_req)
 {
-  /* already mutex protected: held in gNB_dl_scheduler() */
+  /* already mutex protected: held in gNB_dlsch_scheduler() */
   nfapi_nr_dl_tti_request_body_t *dl_req;
 
   for (int CC_id = 0; CC_id < MAX_NUM_CCs; CC_id++) {

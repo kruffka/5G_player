@@ -254,10 +254,19 @@ bool is_ss_monitor_occasion(const int frame, const int slot, const int slots_per
 NR_UE_L2_STATE_t nr_ue_get_sync_state(module_id_t mod_id);
 bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP);
 int16_t get_prach_tx_power(nr_mac_ue_t *mac);
+uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
+                             frame_t frame,
+                             slot_t slot,
+                             uint8_t *ulsch_buffer,
+                             const uint32_t buflen,
+                             int tx_power,
+                             int P_MAX,
+                             bool *BSRsent);
+void nr_ue_schedule_msg3(nr_mac_ue_t *mac, int frame_tx, int slot_tx);
 void schedule_RA_after_SR_failure(NR_UE_MAC_INST_t *mac);
 void nr_rar_not_successful(NR_UE_MAC_INST_t *mac);
 void ra_resource_selection(nr_mac_ue_t *mac);
-void nr_Msg3_transmitted(NR_UE_MAC_INST_t *mac, uint8_t CC_id, frame_t frameP, slot_t slotP, uint8_t gNB_id);
+void nr_Msg3_transmitted(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP);
 void trigger_MAC_UE_RA(NR_UE_MAC_INST_t *mac, dci_pdu_rel15_t *pdcch_order);
 void nr_get_Msg3_MsgA_PUSCH_payload(NR_UE_MAC_INST_t *mac, uint8_t *buf, int TBS_max);
 void handle_time_alignment_timer_expired(nr_mac_ue_t *mac);

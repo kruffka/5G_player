@@ -197,8 +197,12 @@ int nr_mac_rlc_data_req(const int  module_idP,
 
 mac_rlc_status_resp_t nr_mac_rlc_status_ind(nr_rlc_t *ue, const uint32_t frame, const unsigned int channel_idP)
 {
-  mac_rlc_status_resp_t ret;
-abort();
+  mac_rlc_status_resp_t ret = {};
+  if (ue == NULL) {
+    return ret;
+  }
+  abort();
+
   // nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(ue, channel_idP);
 
   // if (rb != NULL) {

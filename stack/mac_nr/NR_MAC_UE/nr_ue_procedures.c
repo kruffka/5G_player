@@ -4072,6 +4072,9 @@ static void handle_rar_reception(nr_mac_ue_t *mac, NR_MAC_RAR *rar, frame_t fram
                                   rnti,
                                   NR_SearchSpace__searchSpaceType_PR_common,
                                   NR_DCI_NONE);
+
+    nr_ue_schedule_msg3(mac, frame_tx, slot_tx);
+
     if (ret != 0)
       remove_ul_config_last_item(pdu);
     release_ul_config(pdu, false);

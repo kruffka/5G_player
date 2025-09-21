@@ -1673,12 +1673,12 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
     logical_chan_id_t lcid = DL_SCH_LCID_CCCH;
     if (current_harq_pid < 0) {
       // Check for data on SRB0 (RRCSetup)
-      mac_rlc_status_resp_t srb_status = nr_mac_rlc_status_ind(UE->rnti, frameP, lcid);
+      mac_rlc_status_resp_t srb_status = nr_mac_rlc_status_ind(NULL, frameP, lcid); // UE->rnti
 
       if (srb_status.bytes_in_buffer == 0) {
         lcid = DL_SCH_LCID_DCCH;
         // Check for data on SRB1 (RRCReestablishment, RRCReconfiguration)
-        srb_status = nr_mac_rlc_status_ind(UE->rnti, frameP, lcid);
+        srb_status = nr_mac_rlc_status_ind(NULL, frameP, lcid); // UE->rnti
       }
 
       // Need to wait until data for Msg4 is ready

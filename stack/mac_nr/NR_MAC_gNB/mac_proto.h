@@ -373,7 +373,6 @@ int nr_write_ce_dlsch_pdu(nr_mac_gnb_t *gNB,
 @param ul_cqi Uplink CQI estimate after this pdu (SNR quantized to 8 bits, -64 ... 63.5 dB in .5dB steps)
 */
 void nr_rx_sdu(nr_mac_gnb_t *gNB,
-               const int CC_idP,
                const frame_t frameP,
                const slot_t subframeP,
                const rnti_t rntiP,

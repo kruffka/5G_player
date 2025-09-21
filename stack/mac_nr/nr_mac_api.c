@@ -1090,6 +1090,7 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 
 enum {
   NR_MODEL_MAC_PRACH_PDU = 0,
+  NR_MODEL_MAC_RX_IND_PDU = 1,
 };
 
 typedef struct ul_request_pdu_s {
@@ -1097,6 +1098,7 @@ typedef struct ul_request_pdu_s {
   uint32_t PDUSize;
   union {
     nfapi_nr_prach_indication_pdu_t prach_pdu;
+    nfapi_nr_rx_data_pdu_t rx_ind;
   };
 } ul_request_pdu_t;
 
@@ -1116,6 +1118,7 @@ typedef struct ul_model_request_s {
 
 ul_model_request_t ul_model_req = {};
 
+
 size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
 
   // LOG_D(MAC_UE, "mac tx tick\n");
@@ -1127,7 +1130,7 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
 
   ul_model_req.header = NRMODEL_MAGIC; // magic
   ul_model_req.nPDUs = 0; // вместо memset пока что так
-  ul_model_req.SFN = mac->frame;
+  ul_model_req.SFN = mac->frame; // rx == tx пока что (не на перед планируем)
   ul_model_req.Slot = mac->slot;
 
   if (mac->ra.RA_active) {
@@ -1135,7 +1138,6 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
 
     bool is_prach_in_slot = nr_ue_prach_scheduler(mac, ul_model_req.SFN, ul_model_req.Slot);
     if (is_prach_in_slot) {
-      
       fapi_nr_ul_config_request_t *ul_config_req = &mac->ul_config_request[ul_model_req.Slot];
 
       ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUType = NR_MODEL_MAC_PRACH_PDU;
@@ -1159,7 +1161,32 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
       LOG_I(MAC_UE, "[UE %d] Send prach with preamble %d in slot %d, PhysCellId %d, rnti 0x%x\n", mac->id, ue_prach_pdu->ra_PreambleIndex, ue_prach_pdu->prach_slot, ue_prach_pdu->phys_cell_id, mac->ra.ra_rnti);
 
     }
+    if (mac->ulsch_pdus_to_send > 0) {
+      fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(nr_mac_ue_t *mac, frame_t frame_tx, int slot_tx);
+      fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, mac->frame, mac->slot);
+      while (ulcfg_pdu && ulcfg_pdu->pdu_type != FAPI_NR_END) {
+        if (ulcfg_pdu->pdu_type == FAPI_NR_UL_CONFIG_TYPE_PUSCH) {
+          nfapi_nr_ue_pusch_pdu_t *pdu = &ulcfg_pdu->pusch_config_pdu;
+          LOG_I(MAC_UE, "Send ULSCH with pdu len %d\n", pdu->tx_request_body.pdu_length);
+          
+          ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUType = NR_MODEL_MAC_RX_IND_PDU;
+          ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUSize = sizeof(nfapi_nr_rx_data_pdu_t);
+          nfapi_nr_rx_data_pdu_t *rx = &ul_model_req.ul_req_body[ul_model_req.nPDUs].rx_ind;
+          ++ul_model_req.nPDUs;
+  
+          rx->handle = 0; // not used?
+          rx->rnti = pdu->rnti;
+          rx->pdu_length = pdu->tx_request_body.pdu_length;
+          rx->pdu = pdu->tx_request_body.fapiTxPdu;
+
+          release_ul_config(ulcfg_pdu, true);
+        }
+        ulcfg_pdu++;
+      }
+    }
+
   }
+
 
   memcpy(data_out, (void *)&ul_model_req, sizeof(ul_model_req)); // todo play with pointers instead of copy
 
@@ -1182,6 +1209,22 @@ static void handle_nr_rach(nr_mac_gnb_t *gNB, nfapi_nr_prach_indication_pdu_t *r
                           rach->preamble_list[0].preamble_pwr);
 }
 
+static void handle_nr_ulsch(nr_mac_gnb_t *gNB, nfapi_nr_rx_data_pdu_t *rx, int sfn, int slot)
+{
+      LOG_D(NR_MAC, "%4d.%2d Calling rx_sdu\n", sfn, slot);
+
+      /* if CRC passes, pass PDU, otherwise pass NULL as error indication */
+      nr_rx_sdu(gNB,
+                sfn,
+                slot,
+                rx->rnti,
+                rx->pdu ? rx->pdu : NULL,
+                rx->pdu_length,
+                rx->harq_id,
+                rx->timing_advance,
+                rx->ul_cqi,
+                rx->rssi);
+}
 void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
   // LOG_I(MAC_gNB, "mac rx tick\n");
   ul_model_request_t *ul_req = (ul_model_request_t *)data_in;
@@ -1201,12 +1244,18 @@ void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
     switch (ul_req->ul_req_body[pdu].PDUType)
     {
     case NR_MODEL_MAC_PRACH_PDU:
-      // TODO check if scheduled..
       nfapi_nr_prach_indication_pdu_t *prach = &ul_req->ul_req_body[pdu].prach_pdu;
       LOG_I(MAC_gNB, "Got prach with preamble idx %d\n", prach->preamble_list[0].preamble_index);
       handle_nr_rach(gNB, prach, gNB->rx_frame, gNB->rx_slot);
       break;
     
+    case NR_MODEL_MAC_RX_IND_PDU:
+      // TODO check if scheduled..
+      nfapi_nr_rx_data_pdu_t *rx_ind = &ul_req->ul_req_body[pdu].rx_ind;
+      LOG_I(MAC_gNB, "Got rx indication with crc status %s\n", rx_ind->pdu == NULL ? "NOK" : "OK");
+      handle_nr_ulsch(gNB, rx_ind, gNB->rx_frame, gNB->rx_slot);
+      break;
+  
     default:
       LOG_W(MAC_gNB, "Got unknown pdu type %d\n", ul_req->ul_req_body[pdu].PDUType);
       break;

@@ -66,16 +66,6 @@ static void nr_ue_fill_phr(NR_UE_MAC_INST_t *mac,
                            float tx_power,
                            frame_t frame,
                            slot_t slot);
-static uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
-                             int cc_id,
-                             frame_t frame,
-                             slot_t slot,
-                             uint8_t gNB_index,
-                             uint8_t *ulsch_buffer,
-                             const uint32_t buflen,
-                             int tx_power,
-                             int P_MAX,
-                             bool *BSRsent);
 
 static void nr_ue_pucch_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, int slotP);
 static void nr_schedule_csirs_reception(NR_UE_MAC_INST_t *mac, int frame, int slot);
@@ -303,23 +293,24 @@ void release_ul_config(fapi_nr_ul_config_request_pdu_t *configPerSlot, bool clea
 
 fapi_nr_ul_config_request_pdu_t *fapiLockIterator(fapi_nr_ul_config_request_t *ul_config, frame_t frame_tx, int slot_tx)
 {
-  verifyMutex(pthread_mutex_lock(&ul_config->mutex_ul_config));
-  if (ul_config->number_pdus >= FAPI_NR_UL_CONFIG_LIST_NUM) {
-    LOG_E(NR_MAC, "Error in ul config in slot %d no memory\n", ul_config->slot);
-    verifyMutex(pthread_mutex_unlock(&ul_config->mutex_ul_config));
-    return NULL;
-  }
-  if (ul_config->number_pdus != 0 && (ul_config->frame != frame_tx || ul_config->slot != slot_tx)) {
-    LOG_E(NR_MAC, "Error in ul config consistency, clearing it slot %d\n", slot_tx);
-    ul_config->number_pdus = 0;
-    verifyMutex(pthread_mutex_unlock(&ul_config->mutex_ul_config));
-    return NULL;
-  }
-  if (ul_config->number_pdus >= FAPI_NR_UL_CONFIG_LIST_NUM) {
-    LOG_E(NR_MAC, "Error in ul config for slot %d, no memory\n", slot_tx);
-    verifyMutex(pthread_mutex_unlock(&ul_config->mutex_ul_config));
-    return NULL;
-  }
+  // TODO убрать mutex заменив на ul_if
+  // verifyMutex(pthread_mutex_lock(&ul_config->mutex_ul_config));
+  // if (ul_config->number_pdus >= FAPI_NR_UL_CONFIG_LIST_NUM) {
+  //   LOG_E(NR_MAC, "Error in ul config in slot %d no memory\n", ul_config->slot);
+  //   verifyMutex(pthread_mutex_unlock(&ul_config->mutex_ul_config));
+  //   return NULL;
+  // }
+  // if (ul_config->number_pdus != 0 && (ul_config->frame != frame_tx || ul_config->slot != slot_tx)) {
+  //   LOG_E(NR_MAC, "Error in ul config consistency, clearing it slot %d\n", slot_tx);
+  //   ul_config->number_pdus = 0;
+  //   verifyMutex(pthread_mutex_unlock(&ul_config->mutex_ul_config));
+  //   return NULL;
+  // }
+  // if (ul_config->number_pdus >= FAPI_NR_UL_CONFIG_LIST_NUM) {
+  //   LOG_E(NR_MAC, "Error in ul config for slot %d, no memory\n", slot_tx);
+  //   verifyMutex(pthread_mutex_unlock(&ul_config->mutex_ul_config));
+  //   return NULL;
+  // }
   fapi_nr_ul_config_request_pdu_t *pdu = ul_config->ul_config_list + ul_config->number_pdus;
   pdu->pdu_type = FAPI_NR_END;
   pdu->lock = &ul_config->mutex_ul_config;
@@ -327,7 +318,7 @@ fapi_nr_ul_config_request_pdu_t *fapiLockIterator(fapi_nr_ul_config_request_t *u
   return ul_config->ul_config_list;
 }
 
-fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(NR_UE_MAC_INST_t *mac, frame_t frame_tx, int slot_tx)
+fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(nr_mac_ue_t *mac, frame_t frame_tx, int slot_tx)
 {
   //Check if requested on the right slot
   if (!is_ul_slot(slot_tx, &mac->frame_structure)) {
@@ -1344,158 +1335,6 @@ static void nr_update_bsr(NR_UE_MAC_INST_t *mac, uint32_t *LCG_bytes)
   }
 }
 
-void nr_ue_ul_scheduler(NR_UE_MAC_INST_t *mac, nr_uplink_indication_t *ul_info)
-{
-  int cc_id = ul_info->cc_id;
-  frame_t frame_tx = ul_info->frame;
-  slot_t slot_tx = ul_info->slot;
-  uint32_t gNB_index = ul_info->gNB_index;
-
-  RA_config_t *ra = &mac->ra;
-
-  if (mac->state == UE_PERFORMING_RA && ra->ra_state == nrRA_UE_IDLE) {
-    init_RA(mac);
-    // perform the Random Access Resource selection procedure (see clause 5.1.2 and .2a)
-    ra_resource_selection(mac);
-  }
-
-  if (mac->state == UE_PERFORMING_RA && ra->ra_state == nrRA_GENERATE_PREAMBLE)
-    nr_ue_prach_scheduler(mac, frame_tx, slot_tx);
-
-  bool BSRsent = false;
-  if (mac->state == UE_CONNECTED) {
-    nr_ue_periodic_srs_scheduling(mac, frame_tx, slot_tx);
-    nr_update_rlc_buffers_status(mac, frame_tx, slot_tx, gNB_index);
-  }
-
-  // Schedule ULSCH only if the current frame and slot match those in ul_config_req
-  // AND if a UL grant (UL DCI or Msg3) has been received (as indicated by num_pdus)
-  uint8_t ulsch_input_buffer_array[NFAPI_MAX_NUM_UL_PDU][MAX_ULSCH_PAYLOAD_BYTES];
-  int number_of_pdus = 0;
-
-  fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, frame_tx, slot_tx);
-  if (!ulcfg_pdu)
-    return;
-  LOG_D(NR_MAC, "number of UL PDUs: %d with UL transmission in sfn [%d.%d]\n", *ulcfg_pdu->privateNBpdus, frame_tx, slot_tx);
-
-  while (ulcfg_pdu->pdu_type != FAPI_NR_END) {
-    uint8_t *ulsch_input_buffer = ulsch_input_buffer_array[number_of_pdus];
-    if (ulcfg_pdu->pdu_type == FAPI_NR_UL_CONFIG_TYPE_PUSCH) {
-      nfapi_nr_ue_pusch_pdu_t *pdu = &ulcfg_pdu->pusch_config_pdu;
-      uint32_t TBS_bytes = pdu->pusch_data.tb_size;
-      LOG_D(NR_MAC,
-            "harq_id %d, new_data_indicator %d, TBS_bytes %d (ra_state %d)\n",
-            pdu->pusch_data.harq_process_id,
-            pdu->pusch_data.new_data_indicator,
-            TBS_bytes,
-            ra->ra_state);
-      pdu->tx_request_body.fapiTxPdu = NULL;
-      if ((ra->ra_state == nrRA_WAIT_RAR || ra->ra_state == nrRA_WAIT_MSGB) && !ra->cfra) {
-        nr_get_Msg3_MsgA_PUSCH_payload(mac, ulsch_input_buffer, TBS_bytes);
-        for (int k = 0; k < TBS_bytes; k++) {
-          LOG_D(NR_MAC, "(%i): 0x%x\n", k, ulsch_input_buffer[k]);
-        }
-        pdu->tx_request_body.fapiTxPdu = ulsch_input_buffer;
-        pdu->tx_request_body.pdu_length = TBS_bytes;
-        number_of_pdus++;
-      } else {
-        if (ulcfg_pdu->pusch_config_pdu.pusch_data.new_data_indicator
-            && (mac->state == UE_CONNECTED || (ra->ra_state == nrRA_WAIT_RAR && ra->cfra))) {
-          if (!nr_timer_is_active(&mac->time_alignment_timer) && mac->state == UE_CONNECTED) {
-            // UL data arrival during RRC_CONNECTED when UL synchronisation status is "non-synchronised"
-            trigger_MAC_UE_RA(mac, NULL);
-            return;
-          }
-          // Getting IP traffic to be transmitted
-          int tx_power = pdu->tx_power;
-          int P_CMAX = nr_get_Pcmax(mac->p_Max,
-                                    mac->nr_band,
-                                    mac->frame_structure.frame_type,
-                                    mac->frequency_range,
-                                    mac->current_UL_BWP->channel_bandwidth,
-                                    pdu->qam_mod_order,
-                                    false,
-                                    mac->current_UL_BWP->scs,
-                                    mac->current_UL_BWP->BWPSize,
-                                    pdu->transform_precoding,
-                                    pdu->rb_size,
-                                    pdu->rb_start);
-
-          nr_ue_get_sdu(mac, cc_id, frame_tx, slot_tx, gNB_index, ulsch_input_buffer, TBS_bytes, tx_power, P_CMAX, &BSRsent);
-          pdu->tx_request_body.fapiTxPdu = ulsch_input_buffer;
-          pdu->tx_request_body.pdu_length = TBS_bytes;
-          number_of_pdus++;
-        
-          // start or restart dataInactivityTimer  if any MAC entity transmits a MAC SDU for DTCH logical channel,
-          // or DCCH logical channel
-          if (mac->data_inactivity_timer)
-            nr_timer_start(mac->data_inactivity_timer);
-        }
-      }
-
-      if (ra->ra_state == nrRA_WAIT_CONTENTION_RESOLUTION && !ra->cfra) {
-        LOG_I(NR_MAC, "[RAPROC][%d.%d] RA-Msg3 retransmitted\n", frame_tx, slot_tx);
-        // 38.321 restart the ra-ContentionResolutionTimer at each HARQ retransmission in the first symbol after the end of the Msg3
-        // transmission
-        nr_Msg3_transmitted(mac, cc_id, frame_tx, slot_tx, gNB_index);
-      }
-      if (ra->ra_state == nrRA_WAIT_RAR && !ra->cfra) {
-        LOG_D(NR_MAC, "[RAPROC][%d.%d] RA-Msg3 transmitted\n", frame_tx, slot_tx);
-        nr_Msg3_transmitted(mac, cc_id, frame_tx, slot_tx, gNB_index);
-      }
-      if (ra->ra_state == nrRA_WAIT_MSGB && !ra->cfra) {
-        LOG_D(NR_MAC, "[RAPROC][%d.%d] RA-MsgA-PUSCH transmitted\n", frame_tx, slot_tx);
-      }
-    }
-    ulcfg_pdu++;
-  }
-  release_ul_config(ulcfg_pdu, false);
-
-  if(mac->state >= UE_PERFORMING_RA && mac->state < UE_DETACHING)
-    nr_ue_pucch_scheduler(mac, frame_tx, slot_tx);
-
-  if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL) {
-    LOG_D(NR_MAC, "3# scheduled_response transmitted,%d, %d\n", frame_tx, slot_tx);
-    nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + slot_tx,
-                                                  .mac = mac,
-                                                  .module_id = mac->ue_id,
-                                                  .CC_id = cc_id,
-                                                  .phy_data = ul_info->phy_data};
-    mac->if_module->scheduled_response(&scheduled_response);
-  }
-
-  if(mac->state == UE_CONNECTED)
-    nr_update_sr(mac, BSRsent);
-  // Global variables implicit logic
-  // far away, BSR_reporting_active is set
-  mac->scheduling_info.BSR_reporting_active = NR_BSR_TRIGGER_NONE;
-
-  // update Bj for all active lcids before LCP procedure
-  if (mac->current_UL_BWP) {
-    LOG_D(NR_MAC, "%4d.%2d Logical Channel Prioritization\n", frame_tx, slot_tx);
-    for (int i = 0; i < mac->lc_ordered_list.count; i++) {
-      nr_lcordered_info_t *lc_info = mac->lc_ordered_list.array[i];
-      int lcid = lc_info->lcid;
-      // max amount of data that can be buffered/accumulated in a logical channel buffer
-      uint32_t bucketSize_max = lc_info->bucket_size;
-      //  measure Bj increment the value of Bj by product PBR  * T
-      NR_LC_SCHEDULING_INFO *sched_info = get_scheduling_info_from_lcid(mac, lcid);
-      int32_t bj = sched_info->Bj;
-      if (lc_info->pbr < UINT_MAX) {
-        uint32_t slots_elapsed = nr_timer_elapsed_time(&sched_info->Bj_timer); // slots elapsed since Bj was last incremented
-        // it is safe to divide by 1k since pbr in lc_info is computed multiplying by 1000 the RRC value to convert kB/s to B/s
-        uint32_t pbr_ms = lc_info->pbr / 1000;
-        bj += ((pbr_ms * slots_elapsed) >> mac->current_UL_BWP->scs); // each slot length is 1/scs ms
-      }
-      else
-        bj = INT_MAX;
-      // bj > max bucket size, set bj to max bucket size, as in ts38.321 5.4.3.1 Logical Channel Prioritization
-      sched_info->Bj = min(bj, bucketSize_max);
-      // reset bj timer
-      nr_timer_start(&sched_info->Bj_timer);
-    }
-  }
-}
 
 static uint8_t nr_locate_BsrIndexByBufferSize(int size, int value)
 {
@@ -1595,6 +1434,149 @@ int nr_ue_pusch_scheduler(const nr_mac_ue_t *mac,
 
   LOG_D(NR_MAC, "[%04d.%02d] UL transmission in [%04d.%02d] (k2 %ld delta %d)\n", current_frame, current_slot, *frame_tx, *slot_tx, k2, delta);
   return 0;
+}
+
+void nr_ue_schedule_msg3(nr_mac_ue_t *mac, int frame_tx, int slot_tx) {
+
+  RA_config_t *ra = &mac->ra;
+  // Schedule ULSCH only if the current frame and slot match those in ul_config_req
+  // AND if a UL grant (UL DCI or Msg3) has been received (as indicated by num_pdus)
+  uint8_t ulsch_input_buffer_array[NFAPI_MAX_NUM_UL_PDU][MAX_ULSCH_PAYLOAD_BYTES];
+  int number_of_pdus = 0;
+
+  fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, frame_tx, slot_tx);
+  if (!ulcfg_pdu)
+    return;
+
+  LOG_D(NR_MAC, "number of UL PDUs: %d with UL transmission in sfn [%d.%d]\n", *ulcfg_pdu->privateNBpdus, frame_tx, slot_tx);
+
+  while (ulcfg_pdu->pdu_type != FAPI_NR_END) {
+    uint8_t *ulsch_input_buffer = ulsch_input_buffer_array[number_of_pdus];
+    if (ulcfg_pdu->pdu_type == FAPI_NR_UL_CONFIG_TYPE_PUSCH) {
+      nfapi_nr_ue_pusch_pdu_t *pdu = &ulcfg_pdu->pusch_config_pdu;
+      uint32_t TBS_bytes = pdu->pusch_data.tb_size;
+      LOG_D(NR_MAC,
+            "harq_id %d, new_data_indicator %d, TBS_bytes %d (ra_state %d)\n",
+            pdu->pusch_data.harq_process_id,
+            pdu->pusch_data.new_data_indicator,
+            TBS_bytes,
+            ra->ra_state);
+      pdu->tx_request_body.fapiTxPdu = NULL;
+      if ((ra->ra_state == nrRA_WAIT_RAR || ra->ra_state == nrRA_WAIT_MSGB) && !ra->cfra) {
+        nr_get_Msg3_MsgA_PUSCH_payload(mac, ulsch_input_buffer, TBS_bytes);
+        for (int k = 0; k < TBS_bytes; k++) {
+          LOG_D(NR_MAC, "(%i): 0x%x\n", k, ulsch_input_buffer[k]);
+        }
+        pdu->tx_request_body.fapiTxPdu = ulsch_input_buffer;
+        pdu->tx_request_body.pdu_length = TBS_bytes;
+        number_of_pdus++;
+        // T(T_NRUE_MAC_UL_PDU_WITH_DATA, T_INT(mac->crnti), T_INT(frame_tx), T_INT(slot_tx),
+        //   T_INT(ulcfg_pdu->pusch_config_pdu.pusch_data.harq_process_id), T_BUFFER(ulsch_input_buffer, TBS_bytes));
+      }
+      if (ra->ra_state == nrRA_WAIT_CONTENTION_RESOLUTION && !ra->cfra) {
+        LOG_I(NR_MAC, "[RAPROC][%d.%d] RA-Msg3 retransmitted\n", frame_tx, slot_tx);
+        // 38.321 restart the ra-ContentionResolutionTimer at each HARQ retransmission in the first symbol after the end of the Msg3
+        // transmission
+        nr_Msg3_transmitted(mac, frame_tx, slot_tx);
+      }
+      if (ra->ra_state == nrRA_WAIT_RAR && !ra->cfra) {
+        LOG_I(NR_MAC, "[RAPROC][%d.%d] RA-Msg3 transmitted\n", frame_tx, slot_tx);
+        nr_Msg3_transmitted(mac, frame_tx, slot_tx);
+      }
+      if (ra->ra_state == nrRA_WAIT_MSGB && !ra->cfra) {
+        LOG_I(NR_MAC, "[RAPROC][%d.%d] RA-MsgA-PUSCH transmitted\n", frame_tx, slot_tx);
+      }
+    }
+    ulcfg_pdu++;
+  }
+  release_ul_config(ulcfg_pdu, false);
+  
+  mac->ulsch_pdus_to_send = number_of_pdus;
+
+}
+
+
+void nr_ue_schedule_ulsch(nr_mac_ue_t *mac, int frame_tx, int slot_tx) {
+
+  RA_config_t *ra = &mac->ra;
+  // Schedule ULSCH only if the current frame and slot match those in ul_config_req
+  // AND if a UL grant (UL DCI or Msg3) has been received (as indicated by num_pdus)
+  uint8_t ulsch_input_buffer_array[NFAPI_MAX_NUM_UL_PDU][MAX_ULSCH_PAYLOAD_BYTES];
+  int number_of_pdus = 0;
+
+  fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, frame_tx, slot_tx);
+  if (!ulcfg_pdu)
+    return;
+
+  LOG_D(NR_MAC, "number of UL PDUs: %d with UL transmission in sfn [%d.%d]\n", *ulcfg_pdu->privateNBpdus, frame_tx, slot_tx);
+  bool BSRsent = false;
+
+  while (ulcfg_pdu->pdu_type != FAPI_NR_END) {
+    uint8_t *ulsch_input_buffer = ulsch_input_buffer_array[number_of_pdus];
+    if (ulcfg_pdu->pdu_type == FAPI_NR_UL_CONFIG_TYPE_PUSCH) {
+      nfapi_nr_ue_pusch_pdu_t *pdu = &ulcfg_pdu->pusch_config_pdu;
+      uint32_t TBS_bytes = pdu->pusch_data.tb_size;
+      LOG_D(NR_MAC,
+            "harq_id %d, new_data_indicator %d, TBS_bytes %d (ra_state %d)\n",
+            pdu->pusch_data.harq_process_id,
+            pdu->pusch_data.new_data_indicator,
+            TBS_bytes,
+            ra->ra_state);
+      pdu->tx_request_body.fapiTxPdu = NULL;
+
+      if (ulcfg_pdu->pusch_config_pdu.pusch_data.new_data_indicator
+            && (mac->state == UE_CONNECTED || (ra->ra_state == nrRA_WAIT_RAR && ra->cfra))) {
+          if (!nr_timer_is_active(&mac->time_alignment_timer) && mac->state == UE_CONNECTED) {
+            // UL data arrival during RRC_CONNECTED when UL synchronisation status is "non-synchronised"
+            trigger_MAC_UE_RA(mac, NULL);
+            return;
+          }
+          // Getting IP traffic to be transmitted
+          int tx_power = pdu->tx_power;
+          int P_CMAX = nr_get_Pcmax(mac->p_Max,
+                                    mac->nr_band,
+                                    mac->frame_structure.frame_type,
+                                    mac->frequency_range,
+                                    mac->current_UL_BWP->channel_bandwidth,
+                                    pdu->qam_mod_order,
+                                    false,
+                                    mac->current_UL_BWP->scs,
+                                    mac->current_UL_BWP->BWPSize,
+                                    pdu->transform_precoding,
+                                    pdu->rb_size,
+                                    pdu->rb_start);
+
+          nr_ue_get_sdu(mac, frame_tx, slot_tx, ulsch_input_buffer, TBS_bytes, tx_power, P_CMAX, &BSRsent);
+          pdu->tx_request_body.fapiTxPdu = ulsch_input_buffer;
+          pdu->tx_request_body.pdu_length = TBS_bytes;
+          number_of_pdus++;
+          // T(T_NRUE_MAC_UL_PDU_WITH_DATA, T_INT(mac->crnti), T_INT(frame_tx), T_INT(slot_tx),
+          //   T_INT(ulcfg_pdu->pusch_config_pdu.pusch_data.harq_process_id), T_BUFFER(ulsch_input_buffer, TBS_bytes));
+          // start or restart dataInactivityTimer  if any MAC entity transmits a MAC SDU for DTCH logical channel,
+          // or DCCH logical channel
+          if (mac->data_inactivity_timer)
+            nr_timer_start(mac->data_inactivity_timer);
+      }
+      
+
+      if (ra->ra_state == nrRA_WAIT_CONTENTION_RESOLUTION && !ra->cfra) {
+        LOG_I(NR_MAC, "[RAPROC][%d.%d] RA-Msg3 retransmitted\n", frame_tx, slot_tx);
+        // 38.321 restart the ra-ContentionResolutionTimer at each HARQ retransmission in the first symbol after the end of the Msg3
+        // transmission
+        nr_Msg3_transmitted(mac, frame_tx, slot_tx);
+      }
+      if (ra->ra_state == nrRA_WAIT_RAR && !ra->cfra) {
+        LOG_I(NR_MAC, "[RAPROC][%d.%d] RA-Msg3 transmitted\n", frame_tx, slot_tx);
+        nr_Msg3_transmitted(mac, frame_tx, slot_tx);
+      }
+      if (ra->ra_state == nrRA_WAIT_MSGB && !ra->cfra) {
+        LOG_I(NR_MAC, "[RAPROC][%d.%d] RA-MsgA-PUSCH transmitted\n", frame_tx, slot_tx);
+      }
+    }
+    ulcfg_pdu++;
+  }
+    release_ul_config(ulcfg_pdu, false);
+
 }
 
 static bool schedule_uci_on_pusch(NR_UE_MAC_INST_t *mac,
@@ -2269,11 +2251,9 @@ typedef struct {
   uint32_t lcp_allocation_counter;
 } NR_UE_MAC_CE_INFO;
 
-static void nr_ue_get_sdu_mac_ce_pre(NR_UE_MAC_INST_t *mac,
-                                     int CC_id,
+void nr_ue_get_sdu_mac_ce_pre(NR_UE_MAC_INST_t *mac,
                                      frame_t frame,
                                      slot_t slot,
-                                     uint8_t gNB_index,
                                      uint8_t *ulsch_buffer,
                                      uint32_t buflen,
                                      uint32_t *LCG_bytes,
@@ -2552,10 +2532,9 @@ static uint select_logical_channels(NR_UE_MAC_INST_t *mac, nr_lcordered_info_t *
   return nb;
 }
 
-static bool fill_mac_sdu(NR_UE_MAC_INST_t *mac,
+static bool fill_mac_sdu(nr_mac_ue_t *mac,
                          frame_t frame,
                          slot_t slot,
-                         uint8_t gNB_index,
                          int lcid,
                          uint count_same_priority_lcids,
                          uint32_t buflen_ep,
@@ -2570,7 +2549,7 @@ static bool fill_mac_sdu(NR_UE_MAC_INST_t *mac,
   uint usable = mac_ce_p->end_for_tailer - mac_ce_p->cur_ptr;
   LOG_D(NR_MAC,
         "[UE %d] [%d.%d] lcp round = %d, remaining mac pdu length before BSR = %d, lcid buffer remaining = %d, lcid = %d \n",
-        mac->ue_id,
+        mac->id,
         frame,
         slot,
         mac_ce_p->lcp_allocation_counter,
@@ -2601,8 +2580,8 @@ static bool fill_mac_sdu(NR_UE_MAC_INST_t *mac,
                                                 &target);
   header_sz = bytes_requested < 256 ? sizeof(NR_MAC_SUBHEADER_SHORT) : sizeof(NR_MAC_SUBHEADER_LONG);
 
-  uint16_t sdu_length = nr_mac_rlc_data_req(mac->ue_id,
-                                            mac->ue_id,
+  uint16_t sdu_length = nr_mac_rlc_data_req(mac,
+                                            mac->id,
                                             false,
                                             lcid,
                                             bytes_requested,
@@ -2632,7 +2611,7 @@ static bool fill_mac_sdu(NR_UE_MAC_INST_t *mac,
     LOG_D(NR_MAC,
           "[UE %d] [%d.%d] UL-DXCH -> ULSCH, Generating UL MAC sub-PDU for SDU %d, length %d bytes, RB with LCID "
           "0x%02x (buflen (TBS) %ld bytes)\n",
-          mac->ue_id,
+          mac->id,
           frame,
           slot,
           mac_ce_p->num_sdus,
@@ -2661,7 +2640,7 @@ static bool fill_mac_sdu(NR_UE_MAC_INST_t *mac,
   LCG_bytes[sched_info->LCGID] -= sdu_length;
   LOG_D(NR_MAC,
         "[UE %d] Update BSR [%d.%d] LCG_bytes for LCG%ld = %d\n",
-        mac->ue_id,
+        mac->id,
         frame,
         slot,
         sched_info->LCGID,
@@ -2696,11 +2675,9 @@ static bool fill_mac_sdu(NR_UE_MAC_INST_t *mac,
  * @ulsch_buffer  Pointer to ULSCH PDU
  * @buflen        TBS
  */
-static uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
-                             int CC_id,
+uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
                              frame_t frame,
                              slot_t slot,
-                             uint8_t gNB_index,
                              uint8_t *ulsch_buffer,
                              const uint32_t buflen,
                              int tx_power,
@@ -2719,7 +2696,7 @@ static uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
   uint32_t LCG_bytes[NR_MAX_NUM_LCGID] = {0};
   nr_update_bsr(mac, LCG_bytes);
 
-  nr_ue_get_sdu_mac_ce_pre(mac, CC_id, frame, slot, gNB_index, ulsch_buffer, buflen, LCG_bytes, &mac_ce_info, tx_power, P_CMAX);
+  nr_ue_get_sdu_mac_ce_pre(mac, frame, slot, ulsch_buffer, buflen, LCG_bytes, &mac_ce_info, tx_power, P_CMAX);
 
   LOG_D(NR_MAC,
         "[UE %d] [%d.%d] process UL transport block with size TBS = %d bytes, number of existing LCids %d \n",
@@ -2793,7 +2770,6 @@ static uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
         if (!fill_mac_sdu(mac,
                           frame,
                           slot,
-                          gNB_index,
                           lcid,
                           count_same_priority_lcids,
                           buflen_ep,

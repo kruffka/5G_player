@@ -188,7 +188,6 @@ static void handle_nr_ulsch(NR_UL_IND_t *UL_info)
 
       /* if CRC passes, pass PDU, otherwise pass NULL as error indication */
       nr_rx_sdu(UL_info->module_id,
-                UL_info->CC_id,
                 UL_info->rx_ind.sfn,
                 UL_info->rx_ind.slot,
                 crc->rnti,

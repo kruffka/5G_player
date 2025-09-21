@@ -3,6 +3,11 @@
 
 #include "stack/mac_nr/NR_MAC_UE/mac_defs.h"
 
+#define MAX_NUM_DLSCH_SEGMENTS 13
+#define MAX_NUM_ULSCH_SEGMENTS MAX_NUM_DLSCH_SEGMENTS
+#define MAX_DLSCH_PAYLOAD_BYTES (MAX_NUM_DLSCH_SEGMENTS*768)
+#define MAX_ULSCH_PAYLOAD_BYTES (MAX_NUM_ULSCH_SEGMENTS*768)
+
 typedef struct nr_mac_ue_s {
     int id;
     uint64_t dl_frequency;
@@ -67,9 +72,6 @@ typedef struct nr_mac_ue_s {
     NR_UE_DL_HARQ_STATUS_t dl_harq_info[NR_MAX_HARQ_PROCESSES];
     NR_UE_UL_HARQ_INFO_t ul_harq_info[NR_MAX_HARQ_PROCESSES];
 
-    pthread_mutex_t dl_if;
-    pthread_mutex_t ul_if;
-
     ////	FAPI-like interface message
     fapi_nr_dl_config_request_t *dl_config_request;
     fapi_nr_ul_config_request_t *ul_config_request;
@@ -95,6 +97,10 @@ typedef struct nr_mac_ue_s {
 
     int frame;
     int slot;
+
+    int ulsch_pdus_to_send;
+    pthread_mutex_t dl_if;
+    pthread_mutex_t ul_if;
 } nr_mac_ue_t;
 
 #endif // _NR_MAC_UE_ENTITY_H_
