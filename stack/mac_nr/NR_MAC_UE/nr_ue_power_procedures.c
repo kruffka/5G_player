@@ -447,7 +447,7 @@ int16_t compute_nr_SSB_PL(NR_UE_MAC_INST_t *mac, short ssb_rsrp_dBm)
 }
 
 // PUSCH transmission power according to 38.213 7.1
-int get_pusch_tx_power_ue(NR_UE_MAC_INST_t *mac,
+int get_pusch_tx_power_ue(nr_mac_ue_t *mac,
                           int num_rb,
                           int start_prb,
                           uint16_t nb_symb_sch,

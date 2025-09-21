@@ -48,7 +48,7 @@
 
 /**\brief initialize the field in nr_mac instance
    \param mac      MAC pointer */
-void nr_ue_init_mac(NR_UE_MAC_INST_t *mac);
+void nr_ue_init_mac(nr_mac_ue_t *mac);
 
 NR_UE_DL_BWP_t *get_dl_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup);
 NR_UE_UL_BWP_t *get_ul_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup);
@@ -89,7 +89,7 @@ NR_UE_MAC_INST_t * nr_l2_init_ue(int nb_inst);
    \param module_id index of MAC instance(s)*/
 NR_UE_MAC_INST_t *get_mac_inst(module_id_t module_id);
 
-void reset_mac_inst(NR_UE_MAC_INST_t *nr_mac);
+void reset_mac_inst(nr_mac_ue_t *nr_mac);
 void reset_ra(NR_UE_MAC_INST_t *nr_mac, bool free_prach);
 void release_mac_configuration(NR_UE_MAC_INST_t *mac,
                                NR_UE_MAC_reset_cause_t cause);
@@ -169,7 +169,7 @@ int16_t get_pucch_tx_power_ue(NR_UE_MAC_INST_t *mac,
                               int O_uci,
                               uint16_t start_prb);
 int get_pusch_tx_power_ue(
-  NR_UE_MAC_INST_t *mac,
+  nr_mac_ue_t *mac,
   int num_rb,
   int start_prb,
   uint16_t nb_symb_sch,
@@ -236,7 +236,7 @@ void configure_csi_resource_mapping(fapi_nr_dl_config_csirs_pdu_rel15_t *csirs_c
 
 bool is_lcid_suspended(nr_mac_ue_t *mac, int lcid);
 void nr_ra_contention_resolution_failed(NR_UE_MAC_INST_t *mac);
-void nr_ra_succeeded(NR_UE_MAC_INST_t *mac, const uint8_t gNB_index, const frame_t frame, const int slot);
+void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot);
 void nr_ra_backoff_setting(RA_config_t *ra);
 void nr_get_RA_window(NR_UE_MAC_INST_t *mac);
 void prepare_msg4_msgb_feedback(NR_UE_MAC_INST_t *mac, int pid, int ack_nack);
@@ -260,7 +260,7 @@ void ra_resource_selection(nr_mac_ue_t *mac);
 void nr_Msg3_transmitted(NR_UE_MAC_INST_t *mac, uint8_t CC_id, frame_t frameP, slot_t slotP, uint8_t gNB_id);
 void trigger_MAC_UE_RA(NR_UE_MAC_INST_t *mac, dci_pdu_rel15_t *pdcch_order);
 void nr_get_Msg3_MsgA_PUSCH_payload(NR_UE_MAC_INST_t *mac, uint8_t *buf, int TBS_max);
-void handle_time_alignment_timer_expired(NR_UE_MAC_INST_t *mac);
+void handle_time_alignment_timer_expired(nr_mac_ue_t *mac);
 void handle_ulsync_loss(NR_UE_MAC_INST_t *mac);
 int8_t nr_ue_process_dci_freq_dom_resource_assignment(nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
                                                       fapi_nr_dl_config_dlsch_pdu_rel15_t *dlsch_config_pdu,
@@ -287,7 +287,7 @@ int16_t compute_nr_SSB_PL(NR_UE_MAC_INST_t *mac, short ssb_rsrp_dBm);
 // - in which ULSCH should be scheduled. K2 is configured in RRC configuration.
 // PUSCH Msg3 scheduler:
 // - scheduled by RAR UL grant according to 8.3 of TS 38.213
-int nr_ue_pusch_scheduler(const NR_UE_MAC_INST_t *mac,
+int nr_ue_pusch_scheduler(const nr_mac_ue_t *mac,
                           const uint8_t is_Msg3,
                           const frame_t current_frame,
                           const int current_slot,
@@ -295,7 +295,23 @@ int nr_ue_pusch_scheduler(const NR_UE_MAC_INST_t *mac,
                           int *slot_tx,
                           const long k2);
 
-int get_rnti_type(const NR_UE_MAC_INST_t *mac, const uint16_t rnti);
+
+/* \brief Function called by PHY to process the received RAR and check that the preamble matches what was sent by the gNB. It
+provides the timing advance and t-CRNTI.
+@param Mod_id Index of UE instance
+@param CC_id Index to a component carrier
+@param frame Frame index
+@param ra_rnti RA_RNTI value
+@param dlsch_buffer  Pointer to dlsch_buffer containing RAR PDU
+@param t_crnti Pointer to PHY variable containing the T_CRNTI
+@param preamble_index Preamble Index used by PHY to transmit the PRACH.  This should match the received RAR to trigger the rest of
+random-access procedure
+@param selected_rar_buffer the output buffer for storing the selected RAR header and RAR payload
+@returns timing advance or 0xffff if preamble doesn't match
+*/
+void nr_ue_process_rar(nr_mac_ue_t *mac, uint8_t *dlsch_buffer, uint32_t pdu_len);
+
+int get_rnti_type(const nr_mac_ue_t *mac, const uint16_t rnti);
 
 // Configuration of Msg3 PDU according to clauses:
 // - 8.3 of 3GPP TS 38.213 version 16.3.0 Release 16
@@ -305,7 +321,7 @@ int get_rnti_type(const NR_UE_MAC_INST_t *mac, const uint16_t rnti);
 // - 6.1.4.2 of TS 38.214
 // - 6.4.1.1.1 of TS 38.211
 // - 6.3.1.7 of 38.211
-int nr_config_pusch_pdu(NR_UE_MAC_INST_t *mac,
+int nr_config_pusch_pdu(nr_mac_ue_t *mac,
                         NR_tda_info_t *tda_info,
                         nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
                         dci_pdu_rel15_t *dci,

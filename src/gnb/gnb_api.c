@@ -91,21 +91,76 @@ exit:
 
 }
 
+void clear_nr_nfapi_information(nr_mac_gnb_t *gNB,
+                                int CC_idP,
+                                frame_t frameP,
+                                slot_t slotP,
+                                nfapi_nr_dl_tti_request_t *DL_req,
+                                nfapi_nr_tx_data_request_t *TX_req,
+                                nfapi_nr_ul_dci_request_t *UL_dci_req)
+{
+  /* called below and in simulators, so we assume a lock but don't require it */
+  const int num_slots = gNB->frame_structure.numb_slots_frame;
+  UL_tti_req_ahead_initialization(gNB, num_slots, CC_idP, frameP, slotP);
+
+  nfapi_nr_dl_tti_pdcch_pdu_rel15_t **pdcch = (nfapi_nr_dl_tti_pdcch_pdu_rel15_t **)gNB->pdcch_pdu_idx[CC_idP];
+
+  gNB->pdu_index[CC_idP] = 0;
+
+  DL_req[CC_idP].SFN = frameP;
+  DL_req[CC_idP].Slot = slotP;
+  DL_req[CC_idP].dl_tti_request_body.nPDUs             = 0;
+  DL_req[CC_idP].dl_tti_request_body.nGroup = 0;
+  memset(pdcch, 0, sizeof(*pdcch) * MAX_NUM_CORESET);
+
+  UL_dci_req[CC_idP].SFN = frameP;
+  UL_dci_req[CC_idP].Slot = slotP;
+  UL_dci_req[CC_idP].numPdus = 0;
+
+  /* advance last round's future UL_tti_req to be ahead of current frame/slot */
+  const int size = gNB->UL_tti_req_ahead_size;
+  const int prev_slot = frameP * num_slots + slotP + size - 1;
+  nfapi_nr_ul_tti_request_t *future_ul_tti_req = &gNB->UL_tti_req_ahead[CC_idP][prev_slot % size];
+  future_ul_tti_req->SFN = (prev_slot / num_slots) % 1024;
+  LOG_D(NR_MAC, "%d.%d UL_tti_req_ahead SFN.slot = %d.%d for index %d \n", frameP, slotP, future_ul_tti_req->SFN, future_ul_tti_req->Slot, prev_slot % size);
+  /* future_ul_tti_req->Slot is fixed! */
+  for (int i = 0; i < future_ul_tti_req->n_pdus; i++) {
+    future_ul_tti_req->pdus_list[i].pdu_type = 0;
+    future_ul_tti_req->pdus_list[i].pdu_size = 0;
+  }
+  future_ul_tti_req->n_pdus = 0;
+  future_ul_tti_req->n_ulsch = 0;
+  future_ul_tti_req->n_ulcch = 0;
+  future_ul_tti_req->n_group = 0;
+
+  TX_req[CC_idP].Number_of_PDUs = 0;
+}
 void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info)
 {
     NR_SCHED_LOCK(&gNB->sched_lock);
     
     sched_info->DL_req.SFN = frame;
     sched_info->DL_req.Slot = slot;
+    int slots_frame = gNB->frame_structure.numb_slots_frame;
 
     // clear vrb_maps
     NR_COMMON_channels_t *cc = gNB->common_channels;
-    int num_beams = 1;
-    if(gNB->beam_info.beam_allocation)
-      num_beams = gNB->beam_info.beams_per_period;
-    for (int i = 0; i < num_beams; i++)
-      memset(cc[0].vrb_map[i], 0, sizeof(uint16_t) * MAX_BWP_SIZE);
-
+    for (int CC_id = 0; CC_id < MAX_NUM_CCs; CC_id++) {
+        int num_beams = 1;
+        if(gNB->beam_info.beam_allocation)
+        num_beams = gNB->beam_info.beams_per_period;
+        // clear vrb_maps
+        for (int i = 0; i < num_beams; i++)
+        memset(cc[CC_id].vrb_map[i], 0, sizeof(uint16_t) * MAX_BWP_SIZE);
+        // clear last scheduled slot's content (only)!
+        const int size = gNB->vrb_map_UL_size;
+        const int prev_slot = frame * slots_frame + slot + size - 1;
+        for (int i = 0; i < num_beams; i++) {
+            uint16_t *vrb_map_UL = cc[CC_id].vrb_map_UL[i];
+            memcpy(&vrb_map_UL[prev_slot % size * MAX_BWP_SIZE], &gNB->ulprbbl, sizeof(uint16_t) * MAX_BWP_SIZE);
+        }
+        clear_nr_nfapi_information(gNB, CC_id, frame, slot, &sched_info->DL_req, &sched_info->TX_req, &sched_info->UL_dci_req);
+    }
     // This schedules MIB
     schedule_nr_mib(gNB, frame, slot, &sched_info->DL_req);
 
@@ -113,5 +168,23 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     // SIB19 will be scheduled if ntn_Config_r17 is initialized
     schedule_nr_sib1(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
     schedule_nr_other_sib(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
+
+    nr_schedule_RA(gNB, frame, slot, &sched_info->UL_dci_req, &sched_info->DL_req, &sched_info->TX_req);
+
+    NR_SCHED_UNLOCK(&gNB->sched_lock);
+}
+
+void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info) {
+    NR_SCHED_LOCK(&gNB->sched_lock);
+
+    // NR_COMMON_channels_t *cc = &gNB->common_channels[0];
+    // NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
+    // int slots_frame = gNB->frame_structure.numb_slots_frame;
+
+    // const int n_slots_ahead = slots_frame - cc->prach_len + get_NTN_Koffset(scc);
+    // const frame_t f = (frame + (slot + n_slots_ahead) / slots_frame) % 1024;
+    // const slot_t s = (slot + n_slots_ahead) % slots_frame;
+    // schedule_nr_prach(gNB, f, s);
+
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }

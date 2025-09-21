@@ -88,20 +88,6 @@ static const int sequence_cyclic_shift_2_harq_ack_bits[4]
 /*        HARQ-ACK Value       (0,0)  (0,1)  (1,0)  (1,1) */
 /* Sequence cyclic shift */ = {   0,     3,     9,     6 };
 
-/* \brief Function called by PHY to process the received RAR and check that the preamble matches what was sent by the gNB. It
-provides the timing advance and t-CRNTI.
-@param Mod_id Index of UE instance
-@param CC_id Index to a component carrier
-@param frame Frame index
-@param ra_rnti RA_RNTI value
-@param dlsch_buffer  Pointer to dlsch_buffer containing RAR PDU
-@param t_crnti Pointer to PHY variable containing the T_CRNTI
-@param preamble_index Preamble Index used by PHY to transmit the PRACH.  This should match the received RAR to trigger the rest of
-random-access procedure
-@param selected_rar_buffer the output buffer for storing the selected RAR header and RAR payload
-@returns timing advance or 0xffff if preamble doesn't match
-*/
-static void nr_ue_process_rar(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, int pdu_id);
 
 /*! \fn int8_t nr_ue_get_SR(NR_UE_MAC_INST_t *mac, frame_t frame, slot_t slot, NR_SchedulingRequestId_t sr_id);
    \brief This function schedules a positive or negative SR for schedulingRequestID sr_id
@@ -190,7 +176,7 @@ static nr_dci_format_t nr_extract_dci_info(nr_mac_ue_t *mac,
                                            const uint8_t *dci_pdu,
                                            const int slot);
 
-int get_rnti_type(const NR_UE_MAC_INST_t *mac, const uint16_t rnti)
+int get_rnti_type(const nr_mac_ue_t *mac, const uint16_t rnti)
 {
   const RA_config_t *ra = &mac->ra;
   nr_rnti_type_t rnti_type;
@@ -3083,7 +3069,7 @@ void nr_ue_send_sdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, in
       }
       nr_ue_process_mac_pdu(mac, dl_info, pdu_id);
       break;
-    case FAPI_NR_RX_PDU_TYPE_RAR :
+    case FAPI_NR_RX_PDU_TYPE_RAR:
       nr_ue_process_rar(mac, dl_info, pdu_id);
       break;
     default :
@@ -3541,7 +3527,7 @@ static nr_dci_format_t nr_extract_dci_info(nr_mac_ue_t *mac,
   return format;
 }
 
-static void set_time_alignment(NR_UE_MAC_INST_t *mac, int ta, ta_type_t type, int frame, int slot)
+static void set_time_alignment(nr_mac_ue_t *mac, int ta, ta_type_t type, int frame, int slot)
 {
   NR_UL_TIME_ALIGNMENT_t *ul_time_alignment = &mac->ul_time_alignment;
   ul_time_alignment->ta_command = ta;
@@ -3633,7 +3619,7 @@ static int nr_ue_validate_successrar(uint8_t *pduP,
 
         if (ra->RA_active && ra_success) {
           nr_timer_stop(&ra->response_window_timer);
-          nr_ra_succeeded(mac, gNB_index, frameP, slot);
+          nr_ra_succeeded(mac, frameP, slot);
         } else if (!ra_success) {
           nr_ra_backoff_setting(ra);
         }
@@ -3842,7 +3828,7 @@ static void nr_ue_process_mac_pdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_
           bool ra_success = check_ra_contention_resolution(&pduP[1], ra->cont_res_id);
 
           if (ra->RA_active && ra_success) {
-            nr_ra_succeeded(mac, gNB_index, frameP, slot);
+            nr_ra_succeeded(mac, frameP, slot);
           } else if (!ra_success) {
             // consider this Contention Resolution not successful and discard the successfully decoded MAC PDU
             nr_ra_contention_resolution_failed(mac);
@@ -3980,7 +3966,7 @@ int nr_write_ce_ulsch_pdu(uint8_t *mac_ce,
   return mac_ce - pdu;
 }
 
-static void handle_rar_reception(NR_UE_MAC_INST_t *mac, NR_MAC_RAR *rar, frame_t frame, int slot)
+static void handle_rar_reception(nr_mac_ue_t *mac, NR_MAC_RAR *rar, frame_t frame, int slot)
 {
   RAR_grant_t rar_grant;
   RA_config_t *ra = &mac->ra;
@@ -4125,39 +4111,33 @@ static void handle_rar_reception(NR_UE_MAC_INST_t *mac, NR_MAC_RAR *rar, frame_t
 // - b buffer
 // - ulsch power offset
 // - optimize: mu_pusch, j and table_6_1_2_1_1_2_time_dom_res_alloc_A are already defined in nr_ue_procedures
-static void nr_ue_process_rar(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
+void nr_ue_process_rar(nr_mac_ue_t *mac, uint8_t *dlsch_buffer, uint32_t pdu_len)
 {
-  frame_t frame = dl_info->frame;
-  int slot = dl_info->slot;
-
-  if(dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.ack_nack == 0) {
-    LOG_W(NR_MAC,"[UE %d][RAPROC][%d.%d] CRC check failed on RAR (NAK)\n", mac->ue_id, frame, slot);
-    return;
-  }
+  frame_t frame = mac->frame;
+  int slot = mac->slot;
 
   RA_config_t *ra = &mac->ra;
   ra->t_crnti = 0;
   uint8_t n_subPDUs  = 0;  // number of RAR payloads
   uint8_t n_subheaders = 0;  // number of MAC RAR subheaders
-  uint8_t *dlsch_buffer = dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.pdu;
   NR_RA_HEADER_RAPID *rarh = (NR_RA_HEADER_RAPID *) dlsch_buffer; // RAR subheader pointer
   NR_MAC_RAR *rar = (NR_MAC_RAR *) (dlsch_buffer + 1);   // RAR subPDU pointer
   uint8_t preamble_index = ra->ra_PreambleIndex;
   uint16_t rnti = mac->ra.ra_rnti;
 
   ra->RA_backoff_limit = 0;
-  LOG_D(NR_MAC, "[%d.%d]: [UE %d][RAPROC] MAC received RAR (current preamble %d)\n", frame, slot, mac->ue_id, preamble_index);
+  LOG_D(NR_MAC, "[%d.%d]: [UE %d][RAPROC] MAC received RAR (current preamble %d)\n", frame, slot, mac->id, preamble_index);
 
   while (1) {
     n_subheaders++;
     if (rarh->T == 1) {
       n_subPDUs++;
-      LOG_I(NR_MAC, "[UE %d][RAPROC][RA-RNTI %04x] Got RAPID RAR subPDU\n", mac->ue_id, rnti);
+      LOG_I(NR_MAC, "[UE %d][RAPROC][RA-RNTI %04x] Got RAPID RAR subPDU\n", mac->id, rnti);
     } else {
       int bi_ms = table_7_2_1[((NR_RA_HEADER_BI *)rarh)->BI] * ra->scaling_factor_bi;
       int slots_per_ms = mac->frame_structure.numb_slots_frame / 10;
       ra->RA_backoff_limit = bi_ms * slots_per_ms;
-      LOG_I(NR_MAC, "[UE %d][RAPROC][RA-RNTI %04x] Got BI RAR subPDU %d ms\n", mac->ue_id, rnti, bi_ms);
+      LOG_I(NR_MAC, "[UE %d][RAPROC][RA-RNTI %04x] Got BI RAR subPDU %d ms\n", mac->id, rnti, bi_ms);
       if (((NR_RA_HEADER_BI *)rarh)->E == 1) {
         rarh += sizeof(NR_RA_HEADER_BI);
         continue;
@@ -4170,11 +4150,11 @@ static void nr_ue_process_rar(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *d
       // successful reception of a Random Access Response containing Random Access Preamble identifiers
       // that matches the transmitted PREAMBLE_INDEX.
       nr_timer_stop(&ra->response_window_timer);
-      LOG_D(NR_MAC, "[UE %d][RAPROC][%d.%d] Found RAR with the intended RAPID %d\n", mac->ue_id, frame, slot, rarh->RAPID);
+      LOG_D(NR_MAC, "[UE %d][RAPROC][%d.%d] Found RAR with the intended RAPID %d\n", mac->id, frame, slot, rarh->RAPID);
       rar = (NR_MAC_RAR *) (dlsch_buffer + n_subheaders + (n_subPDUs - 1) * sizeof(NR_MAC_RAR));
       handle_rar_reception(mac, rar, frame, slot);
       if (ra->cfra)
-        nr_ra_succeeded(mac, dl_info->gNB_index, frame, slot);
+        nr_ra_succeeded(mac, frame, slot);
       // if (get_softmodem_params()->emulate_l1) {
       //   /* When we are emulating L1 with multiple UEs, the rx_indication will have
       //      multiple RAR PDUs. The code would previously handle each of these PDUs,
@@ -4194,7 +4174,7 @@ static void nr_ue_process_rar(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *d
     }
     if (rarh->E == 0) {
       LOG_W(NR_MAC,"[UE %d][RAPROC][%d.%d] Received RAR preamble (%d) doesn't match the intended RAPID (%d)\n",
-            mac->ue_id,
+            mac->id,
             frame,
             slot,
             rarh->RAPID,

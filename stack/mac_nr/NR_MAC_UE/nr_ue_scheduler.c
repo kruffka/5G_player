@@ -162,7 +162,7 @@ static void trigger_regular_bsr(NR_UE_MAC_INST_t *mac, NR_LogicalChannelIdentity
     nr_timer_stop(&mac->scheduling_info.sr_DelayTimer);
 }
 
-void handle_time_alignment_timer_expired(NR_UE_MAC_INST_t *mac)
+void handle_time_alignment_timer_expired(nr_mac_ue_t *mac)
 {
   // flush all HARQ buffers for all Serving Cells
   for (int k = 0; k < NR_MAX_HARQ_PROCESSES; k++) {
@@ -373,7 +373,7 @@ void ul_layers_config(NR_UE_MAC_INST_t *mac, nfapi_nr_ue_pusch_pdu_t *pusch_conf
 // - 6.1.4.2 of TS 38.214
 // - 6.4.1.1.1 of TS 38.211
 // - 6.3.1.7 of 38.211
-int nr_config_pusch_pdu(NR_UE_MAC_INST_t *mac,
+int nr_config_pusch_pdu(nr_mac_ue_t *mac,
                         NR_tda_info_t *tda_info,
                         nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
                         dci_pdu_rel15_t *dci,
@@ -1542,7 +1542,7 @@ static uint8_t nr_locate_BsrIndexByBufferSize(int size, int value)
 // PUSCH Msg3 scheduler:
 // - scheduled by RAR UL grant according to 8.3 of TS 38.213
 // Note: Msg3 tx in the uplink symbols of mixed slot
-int nr_ue_pusch_scheduler(const NR_UE_MAC_INST_t *mac,
+int nr_ue_pusch_scheduler(const nr_mac_ue_t *mac,
                           const uint8_t is_Msg3,
                           const frame_t current_frame,
                           const int current_slot,

@@ -174,7 +174,7 @@ int precoding_weigths_generation(nfapi_nr_pm_list_t *mat,
   return pmiq;
 }
 
-nfapi_nr_pm_list_t init_DL_MIMO_codebook(gNB_MAC_INST *gNB, nr_pdsch_AntennaPorts_t antenna_ports)
+nfapi_nr_pm_list_t init_DL_MIMO_codebook(nr_mac_gnb_t *gNB, nr_pdsch_AntennaPorts_t antenna_ports)
 {
   int num_antenna_ports = antenna_ports.N1 * antenna_ports.N2 * antenna_ports.XP;
   if (num_antenna_ports < 2)
@@ -810,7 +810,7 @@ void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config)
   const int NTN_gNB_Koffset = get_NTN_Koffset(scc);
   const int n = get_slots_per_frame_from_scs(*scc->ssbSubcarrierSpacing);
   const int size = n << (int)ceil(log2((NTN_gNB_Koffset + 13) / n + 1)); // 13 is upper limit for max_fb_time
-  // mac->vrb_map_UL_size = size;
+  mac->vrb_map_UL_size = size;
 
   int num_beams = 1;
   if(mac->beam_info.beam_allocation)
@@ -821,9 +821,9 @@ void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config)
                 "could not allocate memory for RC.mac[]->common_channels[0].vrb_map_UL[%d]\n", i);
   }
 
-  // mac->UL_tti_req_ahead_size = size;
-  // mac->UL_tti_req_ahead[0] = calloc(size, sizeof(nfapi_nr_ul_tti_request_t));
-  // AssertFatal(mac->UL_tti_req_ahead[0], "could not allocate memory for mac->UL_tti_req_ahead[0]\n");
+  mac->UL_tti_req_ahead_size = size;
+  mac->UL_tti_req_ahead[0] = calloc(size, sizeof(nfapi_nr_ul_tti_request_t));
+  AssertFatal(mac->UL_tti_req_ahead[0], "could not allocate memory for mac->UL_tti_req_ahead[0]\n");
 
   initialize_beam_information(&mac->beam_info, *scc->ssbSubcarrierSpacing, n);
 
@@ -846,7 +846,7 @@ void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config)
   config_sched_ctrlCommon(mac);
 }
 
-bool nr_mac_configure_other_sib(gNB_MAC_INST *nrmac, int num_cu_sib, const f1ap_sib_msg_t cu_sib[num_cu_sib])
+bool nr_mac_configure_other_sib(nr_mac_gnb_t *nrmac, int num_cu_sib, const f1ap_sib_msg_t cu_sib[num_cu_sib])
 {
   NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
   seq_arr_t *du_SIBs = nrmac->common_channels[0].du_SIBs;
@@ -920,7 +920,7 @@ bool nr_mac_configure_other_sib(gNB_MAC_INST *nrmac, int num_cu_sib, const f1ap_
 
 bool nr_update_sib19(const gnb_sat_position_update_t *sat_position)
 {
-  gNB_MAC_INST *nrmac = NULL; abort();// RC.nrmac[0];
+  nr_mac_gnb_t *nrmac = NULL; abort();// RC.nrmac[0];
   NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
 
@@ -1008,7 +1008,7 @@ bool nr_update_sib19(const gnb_sat_position_update_t *sat_position)
   return true;
 }
 
-void prepare_du_configuration_update(gNB_MAC_INST *mac,
+void prepare_du_configuration_update(nr_mac_gnb_t *mac,
                                      f1ap_served_cell_info_t *info,
                                      NR_BCCH_BCH_Message_t *mib,
                                      const NR_BCCH_DL_SCH_Message_t *sib1)
@@ -1041,7 +1041,7 @@ void nr_mac_configure_sib1(nr_mac_gnb_t *nrmac, const plmn_id_t *plmn, uint64_t 
   AssertFatal(cc->sib1_bcch_length > 0, "could not encode SIB1\n");
 }
 
-// bool nr_mac_add_test_ue(gNB_MAC_INST *nrmac, uint32_t rnti, NR_CellGroupConfig_t *CellGroup)
+// bool nr_mac_add_test_ue(nr_mac_gnb_t *nrmac, uint32_t rnti, NR_CellGroupConfig_t *CellGroup)
 // {
 //   /* ideally, instead of this function, "users" of this function should call
 //    * the ue context setup request function in mac_rrc_dl_handler.c */
@@ -1069,7 +1069,7 @@ void nr_mac_configure_sib1(nr_mac_gnb_t *nrmac, const plmn_id_t *plmn, uint64_t 
 //   return true;
 // }
 
-void nr_mac_prepare_ra_ue(gNB_MAC_INST *nrmac, NR_UE_info_t *UE)
+void nr_mac_prepare_ra_ue(nr_mac_gnb_t *nrmac, NR_UE_info_t *UE)
 {
   DevAssert(nrmac != NULL);
   NR_SCHED_ENSURE_LOCKED(&nrmac->sched_lock);

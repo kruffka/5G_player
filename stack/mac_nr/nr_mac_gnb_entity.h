@@ -43,7 +43,17 @@ typedef struct nr_mac_gnb_s {
 
     gnb_mac_config_t *mac_config;
     NR_UEs_t UE_info;
+    nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu_idx[NFAPI_CC_MAX][MAX_NUM_CORESET];
+    /// NFAPI UL TTI Request Structure for future TTIs, dynamically allocated
+    /// because length depends on number of slots
+    nfapi_nr_ul_tti_request_t        *UL_tti_req_ahead[NFAPI_CC_MAX];
+    int UL_tti_req_ahead_size;
+    int vrb_map_UL_size;
 
+    /// UL PRBs blacklist
+    uint16_t ulprbbl[MAX_BWP_SIZE];
+
+    uint64_t num_scheduled_prach_rx;
 } nr_mac_gnb_t;
 
 

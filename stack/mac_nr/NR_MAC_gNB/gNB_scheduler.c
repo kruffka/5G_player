@@ -59,50 +59,6 @@ uint8_t nr_get_rv(int rel_round)
   return nr_rv_round_map[rel_round];
 }
 
-void clear_nr_nfapi_information(gNB_MAC_INST *gNB,
-                                int CC_idP,
-                                frame_t frameP,
-                                slot_t slotP,
-                                nfapi_nr_dl_tti_request_t *DL_req,
-                                nfapi_nr_tx_data_request_t *TX_req,
-                                nfapi_nr_ul_dci_request_t *UL_dci_req)
-{
-  /* called below and in simulators, so we assume a lock but don't require it */
-  const int num_slots = gNB->frame_structure.numb_slots_frame;
-  UL_tti_req_ahead_initialization(gNB, num_slots, CC_idP, frameP, slotP);
-
-  nfapi_nr_dl_tti_pdcch_pdu_rel15_t **pdcch = (nfapi_nr_dl_tti_pdcch_pdu_rel15_t **)gNB->pdcch_pdu_idx[CC_idP];
-
-  gNB->pdu_index[CC_idP] = 0;
-
-  DL_req[CC_idP].SFN = frameP;
-  DL_req[CC_idP].Slot = slotP;
-  DL_req[CC_idP].dl_tti_request_body.nPDUs             = 0;
-  DL_req[CC_idP].dl_tti_request_body.nGroup = 0;
-  memset(pdcch, 0, sizeof(*pdcch) * MAX_NUM_CORESET);
-
-  UL_dci_req[CC_idP].SFN = frameP;
-  UL_dci_req[CC_idP].Slot = slotP;
-  UL_dci_req[CC_idP].numPdus = 0;
-
-  /* advance last round's future UL_tti_req to be ahead of current frame/slot */
-  const int size = gNB->UL_tti_req_ahead_size;
-  const int prev_slot = frameP * num_slots + slotP + size - 1;
-  nfapi_nr_ul_tti_request_t *future_ul_tti_req = &gNB->UL_tti_req_ahead[CC_idP][prev_slot % size];
-  future_ul_tti_req->SFN = (prev_slot / num_slots) % 1024;
-  LOG_D(NR_MAC, "%d.%d UL_tti_req_ahead SFN.slot = %d.%d for index %d \n", frameP, slotP, future_ul_tti_req->SFN, future_ul_tti_req->Slot, prev_slot % size);
-  /* future_ul_tti_req->Slot is fixed! */
-  for (int i = 0; i < future_ul_tti_req->n_pdus; i++) {
-    future_ul_tti_req->pdus_list[i].pdu_type = 0;
-    future_ul_tti_req->pdus_list[i].pdu_size = 0;
-  }
-  future_ul_tti_req->n_pdus = 0;
-  future_ul_tti_req->n_ulsch = 0;
-  future_ul_tti_req->n_ulcch = 0;
-  future_ul_tti_req->n_group = 0;
-
-  TX_req[CC_idP].Number_of_PDUs = 0;
-}
 
 static void clear_beam_information(NR_beam_info_t *beam_info, int frame, int slot, int slots_per_frame)
 {

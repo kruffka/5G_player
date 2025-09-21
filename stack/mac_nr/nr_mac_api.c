@@ -30,8 +30,8 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 
 
   mac->id = mac_cfg->id;
-  // nr_ue_init_mac(mac);
-  ue_init_config_request(mac, mac_cfg->numerology);
+  nr_ue_init_mac(mac);
+  ue_init_config_request(mac, get_slots_per_frame_from_scs(mac->numerology));
   // nr_ue_mac_default_configs(mac);
 
   return mac;
@@ -92,6 +92,8 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   scc->downlinkConfigCommon = calloc_or_fail(1, sizeof(*scc->downlinkConfigCommon));
   scc->downlinkConfigCommon->frequencyInfoDL = calloc_or_fail(1, sizeof(*scc->downlinkConfigCommon->frequencyInfoDL));
   scc->downlinkConfigCommon->initialDownlinkBWP = calloc_or_fail(1, sizeof(*scc->downlinkConfigCommon->initialDownlinkBWP));
+  scc->downlinkConfigCommon->initialDownlinkBWP->genericParameters.locationAndBandwidth = config->initialDLBWPlocationAndBandwidth;
+  scc->downlinkConfigCommon->initialDownlinkBWP->genericParameters.subcarrierSpacing = config->initialDLBWPsubcarrierSpacing;
 
   NR_FrequencyInfoDL_t *frequencyInfoDL = scc->downlinkConfigCommon->frequencyInfoDL;
   ALLOC_AND_SET(frequencyInfoDL, config, absoluteFrequencySSB);
@@ -128,6 +130,8 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   scc->uplinkConfigCommon = calloc_or_fail(1, sizeof(*scc->uplinkConfigCommon));
   scc->uplinkConfigCommon->frequencyInfoUL = calloc_or_fail(1, sizeof(*scc->uplinkConfigCommon->frequencyInfoUL));
   scc->uplinkConfigCommon->initialUplinkBWP = calloc_or_fail(1, sizeof(*scc->uplinkConfigCommon->initialUplinkBWP));
+  scc->uplinkConfigCommon->initialUplinkBWP->genericParameters.locationAndBandwidth = config->initialULBWPlocationAndBandwidth;
+  scc->uplinkConfigCommon->initialUplinkBWP->genericParameters.subcarrierSpacing = config->initialULBWPsubcarrierSpacing;
 
   NR_FrequencyInfoUL_t *frequencyInfoUL = scc->uplinkConfigCommon->frequencyInfoUL;
 
@@ -157,6 +161,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   rachCCSetup->rach_ConfigGeneric.zeroCorrelationZoneConfig = config->zeroCorrelationZoneConfig;
   rachCCSetup->prach_RootSequenceIndex.present = NR_RACH_ConfigCommon__prach_RootSequenceIndex_PR_l839;
   rachCCSetup->prach_RootSequenceIndex.choice.l839 = 1;
+  rachCCSetup->rach_ConfigGeneric.ra_ResponseWindow = config->ra_ResponseWindow;
 
   rachCCSetup->rsrp_ThresholdSSB = calloc_or_fail(1, sizeof(*rachCCSetup->rsrp_ThresholdSSB));
   rachCCSetup->msg1_SubcarrierSpacing = calloc_or_fail(1, sizeof(*rachCCSetup->msg1_SubcarrierSpacing));
@@ -518,8 +523,7 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
 
   nr_mac_gnb_t *mac = calloc(1, sizeof(nr_mac_gnb_t));
   mac->mac_config = mac_cfg;
-  mac->tx_frame = 0; 
-  mac->tx_slot = 0;
+  mac->tx_frame = mac->tx_slot = mac->rx_frame = mac->rx_slot = 0;
 
   mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
   mac->common_channels[0].mib = get_new_MIB_NR(mac->common_channels[0].ServingCellConfigCommon);
@@ -921,11 +925,9 @@ static int handle_dci(nr_mac_ue_t *mac, int frame, int slot, int dci_idx, nfapi_
 
 
 void nr_ue_decode_BCCH_DL_SCH(nr_mac_ue_t *mac,
-                              uint8_t ack_nack,
                               uint8_t *pduP,
                               uint32_t pdu_len)
 {
-  if(ack_nack) {
     LOG_D(NR_MAC, "Decoding NR-BCCH-DL-SCH-Message (SIB1 or SI)\n");
     nr_mac_rrc_data_ind_ue(mac, NR_BCCH_DL_SCH, pduP, pdu_len);
     if (mac->get_sib1)
@@ -941,10 +943,7 @@ void nr_ue_decode_BCCH_DL_SCH(nr_mac_ue_t *mac,
     //   T_INT(-1 /* slot, unavailable here */),
     //   T_INT(0 /* harq_pid */),
     //   T_BUFFER(pduP, pdu_len));
-  }
-  else {
-    LOG_E(NR_MAC, "Got NACK on NR-BCCH-DL-SCH-Message (%s)\n", mac->get_sib1 ? "SIB1" : "other SI");
-  }
+
 }
 
 //  L2 Abstraction Layer (SIB and SI)
@@ -953,7 +952,29 @@ static int handle_bcch_dlsch(nr_mac_ue_t *mac,
                              uint8_t *pduP,
                              uint32_t pdu_len)
 {
-  nr_ue_decode_BCCH_DL_SCH(mac, ack_nack, pduP, pdu_len);
+  if (!ack_nack) {
+    LOG_E(NR_MAC, "Got NACK on NR-BCCH-DL-SCH-Message (%s)\n", mac->get_sib1 ? "SIB1" : "other SI");
+    return 0;
+  }
+  
+  nr_ue_decode_BCCH_DL_SCH(mac, pduP, pdu_len);
+  return 0;
+}
+
+// L2 Abstraction Layer (ANY DLSCH but SIB)
+// Note: sdu should always be processed because data and timing advance updates are transmitted by the UE
+static int handle_rar(nr_mac_ue_t *mac,
+                      uint8_t ack_nack,
+                      uint8_t *pduP,
+                      uint32_t pdu_len)
+{
+  if (!ack_nack) {
+    LOG_W(NR_MAC,"[UE %d][RAPROC][%d.%d] CRC check failed on RAR (NAK)\n", mac->id, mac->frame, mac->slot);
+    return 0;
+  }
+  
+  nr_ue_process_rar(mac, pduP, pdu_len);
+
   return 0;
 }
 
@@ -1018,12 +1039,21 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
         }
         printf("\n");
 
-        if (pdsch_pdu->rnti == 0xffff) {
-          ret_mask |= (handle_bcch_dlsch(mac,
-                                         1, // ack_nack,
-                                         payload,
-                                         pdsch_pdu->TBSize[0])) << FAPI_NR_RX_PDU_TYPE_SIB;
-        }
+          if (pdsch_pdu->rnti == 0xffff) {
+            ret_mask |= (handle_bcch_dlsch(mac,
+                                          1, // ack_nack,
+                                          payload,
+                                          pdsch_pdu->TBSize[0])) << FAPI_NR_RX_PDU_TYPE_SIB;
+          } else if (pdsch_pdu->rnti == mac->ra.ra_rnti) {
+            // if (!dl_info->rx_ind->rx_indication_body[i].pdsch_pdu.ack_nack) {
+            //   LOG_W(PHY, "Received a RAR-Msg2 but LDPC decode failed\n");
+            //   // resume RAR response window timer if MSG2 decoding failed
+            //   nr_timer_suspension(&mac->ra.response_window_timer);
+            // } else {
+              LOG_I(PHY, "Got RAR-MSG2\n");
+            // }
+            ret_mask |= (handle_rar(mac, 1 /* ack_nack */, payload, pdsch_pdu->TBSize[0])) << FAPI_NR_RX_PDU_TYPE_RAR;
+          }
 
           break;
 
@@ -1101,7 +1131,7 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
   ul_model_req.Slot = mac->slot;
 
   if (mac->ra.RA_active) {
-    LOG_D(MAC_UE, "[UE %d] RA is active\n", mac->id);
+    // LOG_D(MAC_UE, "[UE %d] RA is active\n", mac->id);
 
     bool is_prach_in_slot = nr_ue_prach_scheduler(mac, ul_model_req.SFN, ul_model_req.Slot);
     if (is_prach_in_slot) {
@@ -1117,7 +1147,7 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
 
       prach_pdu->avg_rssi = 0; // todo in channel
       prach_pdu->avg_snr = 0; // todo in channel
-      prach_pdu->freq_index = ue_prach_pdu->freq_msg1;
+      prach_pdu->freq_index = 0; //ue_prach_pdu->freq_msg1;
       prach_pdu->num_preamble = 1;
       prach_pdu->phy_cell_id = ue_prach_pdu->phys_cell_id;
       prach_pdu->slot_index = ue_prach_pdu->prach_slot;
@@ -1171,6 +1201,7 @@ void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
     switch (ul_req->ul_req_body[pdu].PDUType)
     {
     case NR_MODEL_MAC_PRACH_PDU:
+      // TODO check if scheduled..
       nfapi_nr_prach_indication_pdu_t *prach = &ul_req->ul_req_body[pdu].prach_pdu;
       LOG_I(MAC_gNB, "Got prach with preamble idx %d\n", prach->preamble_list[0].preamble_index);
       handle_nr_rach(gNB, prach, gNB->rx_frame, gNB->rx_slot);
@@ -1205,6 +1236,7 @@ size_t mac_gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
 
   // clear_sched info
   gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, &sched_info);
+  // gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, &sched_info); // TODO
 
   memcpy(data_out, (void *)&sched_info.DL_req, sizeof(sched_info.DL_req)); // todo play with pointers instead of copy
 

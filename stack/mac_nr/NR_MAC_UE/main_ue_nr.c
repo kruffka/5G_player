@@ -49,9 +49,9 @@ void send_srb0_rrc(int ue_id, const uint8_t *sdu, sdu_size_t sdu_len, void *data
   // itti_send_msg_to_task(TASK_RRC_NRUE, ue_id, message_p);
 }
 
-void nr_ue_init_mac(NR_UE_MAC_INST_t *mac)
+void nr_ue_init_mac(nr_mac_ue_t *mac)
 {
-  LOG_I(NR_MAC, "[UE%d] Initializing MAC\n", mac->ue_id);
+  LOG_I(NR_MAC, "[UE%d] Initializing MAC\n", mac->id);
   nr_ue_reset_sync_state(mac);
   mac->get_sib1 = false;
   for (int i = 0; i < MAX_SI_GROUPS; i++)
@@ -156,7 +156,7 @@ NR_UE_MAC_INST_t *get_mac_inst(module_id_t module_id)
   return mac;
 }
 
-void reset_mac_inst(NR_UE_MAC_INST_t *nr_mac)
+void reset_mac_inst(nr_mac_ue_t *nr_mac)
 {
   // MAC reset according to 38.321 Section 5.12
 

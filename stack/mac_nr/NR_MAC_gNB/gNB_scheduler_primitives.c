@@ -177,7 +177,7 @@ void get_k1_k2_indices(const int layers, const int N1, const int N2, const int i
   }
 }
 
-uint16_t get_pm_index(const gNB_MAC_INST *nrmac,
+uint16_t get_pm_index(const nr_mac_gnb_t *nrmac,
                       const NR_UE_info_t *UE,
                       nr_dci_format_t dci_format,
                       int layers,
@@ -418,7 +418,7 @@ static NR_SearchSpace_t *get_searchspace(NR_ServingCellConfigCommon_t *scc,
   AssertFatal(false, "Couldn't find an adequate SearchSpace for target SearchSpace %d in ServingCellConfigCommon\n", target_ss);
 }
 
-NR_sched_pdcch_t set_pdcch_structure(gNB_MAC_INST *gNB_mac,
+NR_sched_pdcch_t set_pdcch_structure(nr_mac_gnb_t *gNB_mac,
                                      NR_SearchSpace_t *ss,
                                      NR_ControlResourceSet_t *coreset,
                                      NR_ServingCellConfigCommon_t *scc,
@@ -509,7 +509,7 @@ NR_sched_pdcch_t set_pdcch_structure(gNB_MAC_INST *gNB_mac,
   return pdcch;
 }
 
-int find_pdcch_candidate(const gNB_MAC_INST *mac,
+int find_pdcch_candidate(const nr_mac_gnb_t *mac,
                          int cc_id,
                          int aggregation,
                          int nr_of_candidates,
@@ -2726,7 +2726,7 @@ NR_UE_info_t *remove_UE_from_list(int list_size, NR_UE_info_t *list[list_size], 
 
 /** @brief Transitions a UE from access list to connected list (i.e., the RA
  * list to the "normal" UE context list. */
-bool transition_ra_connected_nr_ue(gNB_MAC_INST *nr_mac, NR_UE_info_t *UE)
+bool transition_ra_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
 {
   NR_UEs_t *UE_info = &nr_mac->UE_info;
 
@@ -2742,7 +2742,7 @@ bool transition_ra_connected_nr_ue(gNB_MAC_INST *nr_mac, NR_UE_info_t *UE)
 /** @brief Add a UE to the list of UEs in * connected mode.
  *
  * To remove the UE, use mac_remove_nr_ue(). */
-// bool add_connected_nr_ue(gNB_MAC_INST *nr_mac, NR_UE_info_t *UE)
+// bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
 // {
 //   LOG_I(NR_MAC, "Adding new UE context with RNTI 0x%04x\n", UE->rnti);
 //   NR_UEs_t *UE_info = &nr_mac->UE_info;
@@ -2818,18 +2818,18 @@ void reset_ul_harq_list(NR_UE_sched_ctrl_t *sched_ctrl) {
   }
 }
 
-void mac_remove_nr_ue(gNB_MAC_INST *nr_mac, rnti_t rnti)
+void mac_remove_nr_ue(nr_mac_gnb_t *nr_mac, rnti_t rnti)
 {
-//   /* already mutex protected */
-//   NR_SCHED_ENSURE_LOCKED(&nr_mac->sched_lock);
-//   NR_UEs_t *UE_info = &nr_mac->UE_info;
-//   NR_SCHED_LOCK(&UE_info->mutex);
-//   NR_UE_info_t *UE = remove_UE_from_list(MAX_MOBILES_PER_GNB + 1, UE_info->connected_ue_list, rnti);
-//   NR_SCHED_UNLOCK(&UE_info->mutex);
-//   if (UE)
-//     delete_nr_ue_data(UE, nr_mac->common_channels, &UE_info->uid_allocator);
-//   else
-//     nr_release_ra_UE(nr_mac, rnti);
+  /* already mutex protected */
+  NR_SCHED_ENSURE_LOCKED(&nr_mac->sched_lock);
+  NR_UEs_t *UE_info = &nr_mac->UE_info;
+  NR_SCHED_LOCK(&UE_info->mutex);
+  NR_UE_info_t *UE = remove_UE_from_list(MAX_MOBILES_PER_GNB + 1, UE_info->connected_ue_list, rnti);
+  NR_SCHED_UNLOCK(&UE_info->mutex);
+  if (UE)
+    delete_nr_ue_data(UE, nr_mac->common_channels, &UE_info->uid_allocator);
+  else
+    nr_release_ra_UE(nr_mac, rnti);
 }
 
 // all values passed to this function are in dB x10
@@ -2907,7 +2907,7 @@ void nr_csirs_scheduling(int Mod_idP, frame_t frame, slot_t slot, nfapi_nr_dl_tt
 {
   // int CC_id = 0;
   // NR_UEs_t *UE_info = &RC.nrmac[Mod_idP]->UE_info;
-  // gNB_MAC_INST *gNB_mac = RC.nrmac[Mod_idP];
+  // nr_mac_gnb_t *gNB_mac = RC.nrmac[Mod_idP];
   // int n_slots_frame = gNB_mac->frame_structure.numb_slots_frame;
   // NR_SCHED_ENSURE_LOCKED(&gNB_mac->sched_lock);
 
@@ -3144,7 +3144,7 @@ void nr_csirs_scheduling(int Mod_idP, frame_t frame, slot_t slot, nfapi_nr_dl_tt
   // }
 }
 
-void nr_measgap_scheduling(gNB_MAC_INST *nr_mac, frame_t frame, sub_frame_t slot)
+void nr_measgap_scheduling(nr_mac_gnb_t *nr_mac, frame_t frame, sub_frame_t slot)
 {
   NR_SCHED_ENSURE_LOCKED(&nr_mac->sched_lock);
 
@@ -3206,7 +3206,7 @@ int nr_mac_get_reconfig_delay_slots(NR_SubcarrierSpacing_t scs)
   return (delay_ms << scs) + sl_ahead;
 }
 
-int nr_mac_interrupt_ue_transmission(gNB_MAC_INST *mac, NR_UE_info_t *UE, interrupt_followup_action_t action, int slots)
+int nr_mac_interrupt_ue_transmission(nr_mac_gnb_t *mac, NR_UE_info_t *UE, interrupt_followup_action_t action, int slots)
 {
   DevAssert(mac != NULL);
   DevAssert(UE != NULL);
@@ -3226,7 +3226,7 @@ int nr_mac_interrupt_ue_transmission(gNB_MAC_INST *mac, NR_UE_info_t *UE, interr
   return 0;
 }
 
-int nr_transmission_action_indicator_stop(gNB_MAC_INST *mac, NR_UE_info_t *UE_info)
+int nr_transmission_action_indicator_stop(nr_mac_gnb_t *mac, NR_UE_info_t *UE_info)
 {
   int delay = nr_mac_get_reconfig_delay_slots(UE_info->current_DL_BWP.scs);
   nr_mac_interrupt_ue_transmission(mac, UE_info, FOLLOW_OUTOFSYNC, delay);
@@ -3234,7 +3234,7 @@ int nr_transmission_action_indicator_stop(gNB_MAC_INST *mac, NR_UE_info_t *UE_in
   return 0;
 }
 
-void nr_mac_trigger_release_complete(gNB_MAC_INST *mac, int rnti)
+void nr_mac_trigger_release_complete(nr_mac_gnb_t *mac, int rnti)
 {
   // the CU might not know such UE, e.g., because we never sent a message to
   // it, so there might not be a corresponding entry for such UE in the look up
@@ -3258,7 +3258,7 @@ void nr_mac_trigger_release_complete(gNB_MAC_INST *mac, int rnti)
   // NR_SCHED_LOCK(&mac->sched_lock);
 }
 
-void nr_mac_release_ue(gNB_MAC_INST *mac, int rnti)
+void nr_mac_release_ue(nr_mac_gnb_t *mac, int rnti)
 {
   NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
@@ -3266,7 +3266,7 @@ void nr_mac_release_ue(gNB_MAC_INST *mac, int rnti)
   mac_remove_nr_ue(mac, rnti);
 }
 
-void nr_mac_update_timers(gNB_MAC_INST *mac, frame_t frame, slot_t slot)
+void nr_mac_update_timers(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
 {
 
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
@@ -3313,7 +3313,7 @@ int ul_buffer_index(int frame, int slot, int slots_per_frame, int size)
   return abs_slot % size;
 }
 
-void UL_tti_req_ahead_initialization(gNB_MAC_INST *gNB, int n, int CCid, frame_t frameP, int slotP)
+void UL_tti_req_ahead_initialization(nr_mac_gnb_t *gNB, int n, int CCid, frame_t frameP, int slotP)
 {
 
   if(gNB->UL_tti_req_ahead[CCid][1].Slot == 1)
@@ -3407,7 +3407,7 @@ void reset_beam_status(NR_beam_info_t *beam_info, int frame, int slot, int beam_
   }
 }
 
-void beam_selection_procedures(gNB_MAC_INST *mac, NR_UE_info_t *UE)
+void beam_selection_procedures(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
 {
   // do not perform beam procedures if there is no beam information
   if (!mac->beam_info.beam_allocation)
@@ -3424,7 +3424,7 @@ void beam_selection_procedures(gNB_MAC_INST *mac, NR_UE_info_t *UE)
 
 void send_initial_ul_rrc_message(int rnti, const uint8_t *sdu, sdu_size_t sdu_len, void *data)
 {
-  // gNB_MAC_INST *mac = RC.nrmac[0];
+  // nr_mac_gnb_t *mac = RC.nrmac[0];
   // NR_UE_info_t *UE = (NR_UE_info_t *)data;
   // NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
@@ -3448,7 +3448,7 @@ void send_initial_ul_rrc_message(int rnti, const uint8_t *sdu, sdu_size_t sdu_le
   // mac->mac_rrc.initial_ul_rrc_message_transfer(0, &ul_rrc_msg);
 }
 
-bool prepare_initial_ul_rrc_message(gNB_MAC_INST *mac, NR_UE_info_t *UE)
+bool prepare_initial_ul_rrc_message(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
 {
   // NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
@@ -3530,7 +3530,7 @@ void nr_mac_reset_ul_failure(NR_UE_sched_ctrl_t *sched_ctrl)
 /* \brief trigger a release request towards the CU.
  * \returns true if release was requested, else false (in which case the CU
  * does not know the UE, and we can safely remove it). */
-bool nr_mac_request_release_ue(const gNB_MAC_INST *nrmac, int rnti)
+bool nr_mac_request_release_ue(const nr_mac_gnb_t *nrmac, int rnti)
 {
   // if (!du_exists_f1_ue_data(rnti)) {
   //   LOG_W(NR_MAC, "UE %04x: no CU-UE ID stored, cannot request release\n", rnti);
@@ -3544,10 +3544,10 @@ bool nr_mac_request_release_ue(const gNB_MAC_INST *nrmac, int rnti)
   //   .cause_value = F1AP_CauseRadioNetwork_rl_failure_rlc,
   // };
   // nrmac->mac_rrc.ue_context_release_request(&request);
-  // return true;
+  return true;
 }
 
-bool nr_mac_check_ul_failure(gNB_MAC_INST *nrmac, int rnti, NR_UE_sched_ctrl_t *sched_ctrl)
+bool nr_mac_check_ul_failure(nr_mac_gnb_t *nrmac, int rnti, NR_UE_sched_ctrl_t *sched_ctrl)
 {
   if (!sched_ctrl->ul_failure)
     return false;
@@ -3570,7 +3570,7 @@ bool nr_mac_check_ul_failure(gNB_MAC_INST *nrmac, int rnti, NR_UE_sched_ctrl_t *
   return false;
 }
 
-void nr_mac_trigger_reconfiguration(const gNB_MAC_INST *nrmac, const NR_UE_info_t *UE)
+void nr_mac_trigger_reconfiguration(const nr_mac_gnb_t *nrmac, const NR_UE_info_t *UE)
 {
   DevAssert(UE->CellGroup != NULL);
   uint8_t buf[2048];

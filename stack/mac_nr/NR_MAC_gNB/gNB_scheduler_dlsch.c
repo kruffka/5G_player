@@ -49,7 +49,7 @@
 #define WORD 32
 //#define SIZE_OF_POINTER sizeof (void *)
 
-int get_dl_tda(const gNB_MAC_INST *nrmac, int slot)
+int get_dl_tda(const nr_mac_gnb_t *nrmac, int slot)
 {
   /* we assume that this function is mutex-protected from outside */
   const frame_structure_t *fs = &nrmac->frame_structure;
@@ -71,7 +71,7 @@ int get_dl_tda(const gNB_MAC_INST *nrmac, int slot)
 
 // Compute and write all MAC CEs and subheaders, and return number of written
 // bytes
-int nr_write_ce_dlsch_pdu(gNB_MAC_INST *gNB,
+int nr_write_ce_dlsch_pdu(nr_mac_gnb_t *gNB,
                           const NR_UE_sched_ctrl_t *ue_sched_ctl,
                           unsigned char *mac_pdu,
                           unsigned char drx_cmd,
@@ -110,7 +110,8 @@ int nr_write_ce_dlsch_pdu(gNB_MAC_INST *gNB,
     AssertFatal(timing_advance_cmd < 64, "timing_advance_cmd %d > 63\n", timing_advance_cmd);
     ((NR_MAC_CE_TA *) ce_ptr)->TA_COMMAND = timing_advance_cmd;    //(timing_advance_cmd+31)&0x3f;
 
-    tag_id = gNB->tag->tag_Id;
+    tag_id = 0;//gNB->tag->tag_Id;
+    abort();
     ((NR_MAC_CE_TA *) ce_ptr)->TAGID = tag_id;
 
     LOG_D(NR_MAC, "NR MAC CE timing advance command = %d (%d) TAG ID = %d\n", timing_advance_cmd, ((NR_MAC_CE_TA *) ce_ptr)->TA_COMMAND, tag_id);
@@ -995,7 +996,7 @@ nfapi_nr_dl_tti_pdsch_pdu_rel15_t *prepare_pdsch_pdu(nfapi_nr_dl_tti_request_pdu
   return pdsch_pdu;
 }
 
-void nr_schedule_ue_spec(gNB_MAC_INST *mac,
+void nr_schedule_ue_spec(nr_mac_gnb_t *mac,
                          frame_t frame,
                          slot_t slot,
                          nfapi_nr_dl_tti_request_t *DL_req,

@@ -37,6 +37,9 @@ typedef struct nr_mac_ue_s {
     NR_SearchSpace_t *search_space_zero;
     NR_UE_DL_BWP_t *current_DL_BWP;
     NR_UE_UL_BWP_t *current_UL_BWP;
+
+    bool harq_ACK_SpatialBundlingPUCCH;
+    bool harq_ACK_SpatialBundlingPUSCH;
     NR_Type0_PDCCH_CSS_config_t type0_PDCCH_CSS_config;
     int numerology;
     int nr_band;
@@ -54,6 +57,8 @@ typedef struct nr_mac_ue_s {
     uint32_t mib_additional_bits;
     int mib_frame;
     NR_TDD_UL_DL_ConfigCommon_t *tdd_UL_DL_ConfigurationCommon;
+    NR_UL_TIME_ALIGNMENT_t ul_time_alignment;
+
     NR_TimeAlignmentTimer_t timeAlignmentTimerCommon;
     NR_timer_t time_alignment_timer;
 
@@ -74,6 +79,19 @@ typedef struct nr_mac_ue_s {
     nr_phy_config_t         phy_config;
     // nr_synch_request_t      synch_request;
     A_SEQUENCE_OF(nr_lcordered_info_t) lc_ordered_list;
+    NR_UE_SCHEDULING_INFO scheduling_info;
+    NR_timer_t *data_inactivity_timer;
+    
+    uint32_t uecap_maxMIMO_PDSCH_layers;
+    uint32_t uecap_maxMIMO_PUSCH_layers_cb;
+    uint32_t uecap_maxMIMO_PUSCH_layers_nocb;
+    // PUCCH closed loop power control state
+    int G_b_f_c;
+    bool pucch_power_control_initialized;
+    int f_b_f_c;
+    bool pusch_power_control_initialized;
+    int delta_msg2;
+    bool msg3_C_RNTI;
 
     int frame;
     int slot;

@@ -1026,7 +1026,7 @@ static nr_dci_format_t handle_dci(NR_UE_MAC_INST_t *mac,
   // if the C-RNTI MAC CE was included in Msg3
   // consider this Contention Resolution successful
   if (mac->msg3_C_RNTI && mac->ra.ra_state == nrRA_WAIT_CONTENTION_RESOLUTION)
-    nr_ra_succeeded(mac, gNB_index, frame, slot);
+    nr_ra_succeeded(mac, frame, slot);
 
   // suspend RAR response window timer
   // (in RFsim running multiple slot in parallel it might expire while decoding MSG2)

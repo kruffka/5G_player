@@ -209,8 +209,8 @@ void find_SSB_and_RO_available(nr_mac_gnb_t *nrmac)
 }
 
 static void schedule_nr_MsgA_pusch(NR_UplinkConfigCommon_t *uplinkConfigCommon,
-                                   gNB_MAC_INST *nr_mac,
-                                   gNB_MAC_INST *mac,
+                                   nr_mac_gnb_t *nr_mac,
+                                   nr_mac_gnb_t *mac,
                                    frame_t frameP,
                                    slot_t slotP,
                                    nfapi_nr_prach_pdu_t *prach_pdu,
@@ -331,21 +331,20 @@ static void fill_vrb(const frame_t frame,
   }
 }
 
-void schedule_nr_prach(gNB_MAC_INST *mac, frame_t frameP, slot_t slotP)
+void schedule_nr_prach(nr_mac_gnb_t *mac, frame_t frameP, slot_t slotP)
 {
-  gNB_MAC_INST *gNB = mac;
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
-  NR_SCHED_ENSURE_LOCKED(&gNB->sched_lock);
+  NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
-  NR_COMMON_channels_t *cc = gNB->common_channels;
+  NR_COMMON_channels_t *cc = mac->common_channels;
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
   NR_BWP_UplinkCommon_t *initialUplinkBWP = scc->uplinkConfigCommon->initialUplinkBWP;
   NR_RACH_ConfigCommon_t *rach_ConfigCommon = initialUplinkBWP->rach_ConfigCommon->choice.setup;
   NR_MsgA_ConfigCommon_r16_t *msgacc = NULL;
   if (initialUplinkBWP->ext1 && initialUplinkBWP->ext1->msgA_ConfigCommon_r16)
     msgacc = initialUplinkBWP->ext1->msgA_ConfigCommon_r16->choice.setup;
-  int slots_frame = gNB->frame_structure.numb_slots_frame;
-  int index = ul_buffer_index(frameP, slotP, slots_frame, gNB->UL_tti_req_ahead_size);
+  int slots_frame = mac->frame_structure.numb_slots_frame;
+  int index = ul_buffer_index(frameP, slotP, slots_frame, mac->UL_tti_req_ahead_size);
   nfapi_nr_ul_tti_request_t *UL_tti_req = &mac->UL_tti_req_ahead[0][index];
   nfapi_nr_config_request_scf_t *cfg = &mac->config[0];
 
@@ -408,17 +407,17 @@ void schedule_nr_prach(gNB_MAC_INST *mac, frame_t frameP, slot_t slotP)
             // ordered ssb number
             int n_ssb = (int) (prach_occasion_id / (int)(1 / num_ssb_per_RO)) % cc->num_active_ssb;
             // fapi beam index
-            beam_index = get_fapi_beamforming_index(gNB, cc->ssb_index[n_ssb]);
+            beam_index = get_fapi_beamforming_index(mac, cc->ssb_index[n_ssb]);
             // multi-beam allocation structure
-            beam = beam_allocation_procedure(&gNB->beam_info, frameP, slotP, beam_index, slots_frame);
+            beam = beam_allocation_procedure(&mac->beam_info, frameP, slotP, beam_index, slots_frame);
             AssertFatal(beam.idx >= 0, "Cannot allocate PRACH corresponding to %d SSB transmitted in any available beam\n", n_ssb + 1);
           } else {
             int first_ssb_index = (prach_occasion_id * (int)num_ssb_per_RO) % cc->num_active_ssb;
             for(int j = first_ssb_index; j < first_ssb_index + num_ssb_per_RO; j++) {
               // fapi beam index
-              beam_index = get_fapi_beamforming_index(gNB, cc->ssb_index[j]);
+              beam_index = get_fapi_beamforming_index(mac, cc->ssb_index[j]);
               // multi-beam allocation structure
-              beam = beam_allocation_procedure(&gNB->beam_info, frameP, slotP, beam_index, slots_frame);
+              beam = beam_allocation_procedure(&mac->beam_info, frameP, slotP, beam_index, slots_frame);
               AssertFatal(beam.idx >= 0, "Cannot allocate PRACH corresponding to SSB %d in any available beam\n", j);
             }
           }
@@ -488,9 +487,9 @@ void schedule_nr_prach(gNB_MAC_INST *mac, frame_t frameP, slot_t slotP)
               }
             }
             if (initialUplinkBWP->ext1 && initialUplinkBWP->ext1->msgA_ConfigCommon_r16) {
-              if (gNB->UE_info.connected_ue_list[0] == NULL)
+              if (mac->UE_info.connected_ue_list[0] == NULL)
                 schedule_nr_MsgA_pusch(scc->uplinkConfigCommon,
-                                       gNB,
+                                       mac,
                                        mac,
                                        frameP,
                                        slotP,
@@ -518,7 +517,7 @@ void schedule_nr_prach(gNB_MAC_INST *mac, frame_t frameP, slot_t slotP)
         if (num_td_occ == 0) // no TD PRACH occasion -> no PRACH PDU
           UL_tti_req->n_pdus -= 1;
         else
-          gNB->num_scheduled_prach_rx += num_td_occ;
+          mac->num_scheduled_prach_rx += num_td_occ;
       }
 
       // block resources in vrb_map_UL
@@ -540,7 +539,7 @@ void schedule_nr_prach(gNB_MAC_INST *mac, frame_t frameP, slot_t slotP)
                  slotP + i,
                  n_ra_rb * fdm,
                  beam.idx,
-                 gNB->vrb_map_UL_size,
+                 mac->vrb_map_UL_size,
                  slots_frame,
                  bwp_start + rach_ConfigGeneric->msg1_FrequencyStart,
                  start_symb,
@@ -768,7 +767,7 @@ static void start_ra_contention_resolution_timer(NR_RA_t *ra, const long ra_Cont
         ra->contention_resolution_timer);
 }
 
-static void nr_generate_Msg3_retransmission(gNB_MAC_INST *nr_mac,
+static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
                                             int CC_id,
                                             frame_t frame,
                                             slot_t slot,
@@ -1040,7 +1039,7 @@ static bool get_feasible_msg3_tda(const NR_ServingCellConfigCommon_t *scc,
   return false;
 }
 
-static bool nr_get_Msg3alloc(gNB_MAC_INST *mac, int CC_id, int current_slot, frame_t current_frame, NR_UE_info_t *UE)
+static bool nr_get_Msg3alloc(nr_mac_gnb_t *mac, int CC_id, int current_slot, frame_t current_frame, NR_UE_info_t *UE)
 {
   NR_RA_t *ra = UE->ra;
   DevAssert(ra->Msg3_tda_id >= 0 && ra->Msg3_tda_id < 16);
@@ -1102,7 +1101,7 @@ static bool nr_get_Msg3alloc(gNB_MAC_INST *mac, int CC_id, int current_slot, fra
   return true;
 }
 
-static void nr_add_msg3(gNB_MAC_INST *mac, int CC_id, frame_t frameP, slot_t slotP, NR_UE_info_t *UE, uint8_t *RAR_pdu)
+static void nr_add_msg3(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slotP, NR_UE_info_t *UE, uint8_t *RAR_pdu)
 {
   NR_COMMON_channels_t *cc = &mac->common_channels[CC_id];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
@@ -1272,7 +1271,7 @@ static bool msg2_in_response_window(int rach_frame,
   return in_window;
 }
 
-static void prepare_dl_pdus(gNB_MAC_INST *nr_mac,
+static void prepare_dl_pdus(nr_mac_gnb_t *nr_mac,
                             NR_UE_info_t *UE,
                             NR_sched_pdsch_t *sched_pdsch,
                             nfapi_nr_dl_tti_request_body_t *dl_req,
@@ -1402,7 +1401,7 @@ static void prepare_dl_pdus(gNB_MAC_INST *nr_mac,
   LOG_D(NR_MAC, "numDlDci: %i\n", pdcch_pdu_rel15->numDlDci);
 }
 
-static void nr_generate_Msg2(gNB_MAC_INST *nr_mac,
+static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
                              int CC_id,
                              frame_t frameP,
                              slot_t slotP,
@@ -1618,7 +1617,7 @@ static void nr_generate_Msg2(gNB_MAC_INST *nr_mac,
         ra->Msg3_frame,
         ra->Msg3_slot);
 
-  LOG_D(NR_MAC, "%d.%d Send RAR to RA-RNTI %04x\n", frameP, slotP, ra->RA_rnti);
+  LOG_I(NR_MAC, "%d.%d Send RAR to RA-RNTI %04x\n", frameP, slotP, ra->RA_rnti);
 
   tx_req->PDU_index = pduindex;
   tx_req->num_TLV = 1;
@@ -1646,7 +1645,7 @@ static void nr_generate_Msg2(gNB_MAC_INST *nr_mac,
   ra->ra_state = nrRA_WAIT_Msg3;
 }
 
-static void nr_generate_Msg4_MsgB(gNB_MAC_INST *nr_mac,
+static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
                                   int CC_id,
                                   frame_t frameP,
                                   slot_t slotP,
@@ -1937,7 +1936,7 @@ static void nr_generate_Msg4_MsgB(gNB_MAC_INST *nr_mac,
   }
 }
 
-bool nr_check_Msg4_MsgB_Ack(gNB_MAC_INST *nr_mac, frame_t frame, slot_t slot, NR_UE_info_t *UE, bool success)
+bool nr_check_Msg4_MsgB_Ack(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, NR_UE_info_t *UE, bool success)
 {
   NR_RA_t *ra = UE->ra;
   const char *ra_type_str = ra->ra_type == RA_2_STEP ? "MsgB" : "Msg4";
@@ -2104,7 +2103,7 @@ static void nr_fill_rar(uint8_t Mod_idP, NR_UE_info_t *UE, uint8_t *dlsch_buffer
 /** @brief remove the UE with RNTI rnti from list of UEs doing RA.
  *
  * The corresponding function to add is add_new_UE_RA(). */
-void nr_release_ra_UE(gNB_MAC_INST *mac, rnti_t rnti)
+void nr_release_ra_UE(nr_mac_gnb_t *mac, rnti_t rnti)
 {
   NR_UEs_t *UE_info = &mac->UE_info;
   NR_SCHED_LOCK(&UE_info->mutex);
@@ -2117,7 +2116,7 @@ void nr_release_ra_UE(gNB_MAC_INST *mac, rnti_t rnti)
   }
 }
 
-void nr_schedule_RA(gNB_MAC_INST *mac,
+void nr_schedule_RA(nr_mac_gnb_t *mac,
                     frame_t frameP,
                     slot_t slotP,
                     nfapi_nr_ul_dci_request_t *ul_dci_req,
@@ -2127,7 +2126,7 @@ void nr_schedule_RA(gNB_MAC_INST *mac,
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
   NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
-  start_meas(&mac->schedule_ra);
+  // start_meas(&mac->schedule_ra);
   for (int CC_id = 0; CC_id < MAX_NUM_CCs; CC_id++) {
     UE_iterator(mac->UE_info.access_ue_list, UE) {
       NR_RA_t *ra = UE->ra;
@@ -2164,5 +2163,5 @@ void nr_schedule_RA(gNB_MAC_INST *mac,
       }
     }
   }
-  stop_meas(&mac->schedule_ra);
+  // stop_meas(&mac->schedule_ra);
 }
