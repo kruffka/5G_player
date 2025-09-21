@@ -1645,6 +1645,8 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   ra->ra_state = nrRA_WAIT_Msg3;
 }
 
+uint8_t msg4_payload[40] = {};
+
 static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
                                   int CC_id,
                                   frame_t frameP,
@@ -1673,14 +1675,19 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
     logical_chan_id_t lcid = DL_SCH_LCID_CCCH;
     if (current_harq_pid < 0) {
       // Check for data on SRB0 (RRCSetup)
-      mac_rlc_status_resp_t srb_status = nr_mac_rlc_status_ind(NULL, frameP, lcid); // UE->rnti
+      mac_rlc_status_resp_t srb_status = {. bytes_in_buffer = 0};
+      if (nr_mac->stack_p) { // RLC
+        srb_status = nr_mac_rlc_status_ind(UE->rnti, frameP, lcid);
 
-      if (srb_status.bytes_in_buffer == 0) {
-        lcid = DL_SCH_LCID_DCCH;
-        // Check for data on SRB1 (RRCReestablishment, RRCReconfiguration)
-        srb_status = nr_mac_rlc_status_ind(NULL, frameP, lcid); // UE->rnti
+        if (srb_status.bytes_in_buffer == 0) {
+          lcid = DL_SCH_LCID_DCCH;
+          // Check for data on SRB1 (RRCReestablishment, RRCReconfiguration)
+          srb_status = nr_mac_rlc_status_ind(UE->rnti, frameP, lcid);
+        }
+      } else {
+        // only MAC
+        srb_status.bytes_in_buffer = sizeof(msg4_payload);
       }
-
       // Need to wait until data for Msg4 is ready
       if (srb_status.bytes_in_buffer == 0)
         return;
@@ -1788,13 +1795,12 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
 
     int r_pucch = nr_get_pucch_resource(coreset, UE->current_UL_BWP.pucch_Config, CCEIndex);
     LOG_D(NR_MAC, "Msg4 r_pucch %d CCEIndex %d\n", r_pucch, CCEIndex);
-    abort();// todo ack nack
-    int alloc = 0;// nr_acknack_scheduling(nr_mac, UE, frameP, slotP, UE->UE_beam_index, r_pucch, 1);
-    // if (alloc < 0) {
-    //   LOG_D(NR_MAC,"Couldn't find a pucch allocation for ack nack (msg4) in frame %d slot %d\n", frameP, slotP);
-    //   reset_beam_status(&nr_mac->beam_info, frameP, slotP, UE->UE_beam_index, n_slots_frame, beam.new_beam);
-    //   return;
-    // }
+    int alloc = nr_acknack_scheduling(nr_mac, UE, frameP, slotP, UE->UE_beam_index, r_pucch, 1);
+    if (alloc < 0) {
+      LOG_D(NR_MAC,"Couldn't find a pucch allocation for ack nack (msg4) in frame %d slot %d\n", frameP, slotP);
+      reset_beam_status(&nr_mac->beam_info, frameP, slotP, UE->UE_beam_index, n_slots_frame, beam.new_beam);
+      return;
+    }
 
     // HARQ management
     if (current_harq_pid < 0) {
@@ -1836,8 +1842,12 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
       uint8_t buffer[CCCH_SDU_SIZE];
       uint8_t mac_subheader_len = sizeof(NR_MAC_SUBHEADER_SHORT);
       // Get RLC data on the SRB (RRCSetup, RRCReestablishment)
-      mac_sdu_length = nr_mac_rlc_data_req(nr_mac, UE->rnti, true, lcid, CCCH_SDU_SIZE, (char *)buffer);
-
+      if (nr_mac->stack_p) {
+        mac_sdu_length = nr_mac_rlc_data_req(nr_mac, UE->rnti, true, lcid, CCCH_SDU_SIZE, (char *)buffer);
+      } else {
+        memcpy(buffer, msg4_payload, sizeof(msg4_payload));
+        mac_sdu_length = sizeof(msg4_payload);
+      }
       if (mac_sdu_length < 256) {
         ((NR_MAC_SUBHEADER_SHORT *)&buf[mac_pdu_length])->R = 0;
         ((NR_MAC_SUBHEADER_SHORT *)&buf[mac_pdu_length])->F = 0;

@@ -174,6 +174,7 @@ int nr_mac_rlc_data_req(const int  module_idP,
                                char *buffer_pP)
 {
   int ret;
+  LOG_I(RLC, "rlc_data_req()\n");
   // int maxsize;
 
   // nr_rlc_manager_lock(nr_rlc_ue_manager);

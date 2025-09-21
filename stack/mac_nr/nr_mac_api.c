@@ -533,8 +533,11 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
   
   mac->sib1_tda = mac_cfg->sib1_tda;
   mac->ssb_bitmap = mac_cfg->ssb_bitmap;
+  mac->minRXTXTIME = mac_cfg->minRXTXTIME;
   nr_mac_config_scc(mac, mac_cfg);
   nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
+
+  mac->stack_p = NULL;
 
   return mac;
 }

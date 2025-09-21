@@ -409,7 +409,7 @@ bwp_info_t get_pdsch_bwp_start_size(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
       bwp_info.bwpStart = dl_bwp->BWPStart + sched_ctrl->sched_pdcch.rb_start;
     }
     if (nr_mac->cset0_bwp_size > 0) {
-      bwp_info.bwpSize = min(dl_bwp->BWPSize - bwp_info.bwpStart, nr_mac->cset0_bwp_size);
+      bwp_info.bwpSize = min((uint16_t)(dl_bwp->BWPSize - bwp_info.bwpStart), nr_mac->cset0_bwp_size);
     } else {
       bwp_info.bwpSize = min(dl_bwp->BWPSize - bwp_info.bwpStart, UE->sc_info.initial_dl_BWPSize);
     }

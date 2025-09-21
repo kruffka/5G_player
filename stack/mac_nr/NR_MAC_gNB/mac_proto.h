@@ -152,11 +152,11 @@ void nr_preprocessor_phytest(nr_mac_gnb_t *mac, frame_t frame, slot_t slot);
  * fixed set of resources */
 bool nr_ul_preprocessor_phytest(nr_mac_gnb_t *mac, frame_t frame, slot_t slot);
 
-void handle_nr_uci_pucch_0_1(module_id_t mod_id,
+void handle_nr_uci_pucch_0_1(nr_mac_gnb_t *mac,
                              frame_t frame,
                              slot_t slot,
                              const nfapi_nr_uci_pucch_pdu_format_0_1_t *uci_01);
-void handle_nr_uci_pucch_2_3_4(module_id_t mod_id,
+void handle_nr_uci_pucch_2_3_4(nr_mac_gnb_t *mac,
                                frame_t frame,
                                slot_t slot,
                                const nfapi_nr_uci_pucch_pdu_format_2_3_4_t *uci_234);
@@ -202,17 +202,17 @@ void nr_schedule_srs(int module_id, frame_t frame, int slot);
 
 void nr_csirs_scheduling(int Mod_idP, frame_t frame, slot_t slot, nfapi_nr_dl_tti_request_t *DL_req);
 
-void nr_csi_meas_reporting(int Mod_idP, frame_t frameP, slot_t slotP);
+void nr_csi_meas_reporting(nr_mac_gnb_t *nr_mac, frame_t frameP, slot_t slotP);
 
 void nr_measgap_scheduling(nr_mac_gnb_t *nr_mac, frame_t frame, sub_frame_t slot);
 
 int nr_acknack_scheduling(nr_mac_gnb_t *mac,
                           NR_UE_info_t *UE,
-                          frame_t frameP,
-                          slot_t slotP,
-                          int beam_index,
+                          frame_t frame,
+                          slot_t slot,
+                          int ue_beam,
                           int r_pucch,
-                          int do_common);
+                          int is_common);
 
 int get_pdsch_to_harq_feedback(NR_PUCCH_Config_t *pucch_Config,
                                nr_dci_format_t dci_format,

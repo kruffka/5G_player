@@ -28,10 +28,10 @@
 
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
-#include "common/ran_context.h"
+// #include "common/ran_context.h"
 #include "nr_common.h"
 #include "nfapi/oai_integration/vendor_ext.h"
-static void nr_fill_nfapi_pucch(gNB_MAC_INST *nrmac, frame_t frame, slot_t slot, const NR_sched_pucch_t *pucch, NR_UE_info_t* UE)
+static void nr_fill_nfapi_pucch(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, const NR_sched_pucch_t *pucch, NR_UE_info_t* UE)
 {
 
   const int index = ul_buffer_index(pucch->frame,
@@ -170,7 +170,7 @@ static int get_pucch_index(int frame, int slot, const frame_structure_t *fs, int
   return (frame_start + ul_period_start + ul_period_slot) % sched_pucch_size;
 }
 
-static void schedule_pucch_core(gNB_MAC_INST *nrmac, NR_UE_info_t *UE, frame_t frame, slot_t slot)
+static void schedule_pucch_core(nr_mac_gnb_t *nrmac, NR_UE_info_t *UE, frame_t frame, slot_t slot)
 {
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   const int pucch_index = get_pucch_index(frame, slot, &nrmac->frame_structure, sched_ctrl->sched_pucch_size);
@@ -203,7 +203,7 @@ static void schedule_pucch_core(gNB_MAC_INST *nrmac, NR_UE_info_t *UE, frame_t f
   memset(curr_pucch, 0, sizeof(*curr_pucch));
 }
 
-void nr_schedule_pucch(gNB_MAC_INST *nrmac, frame_t frame, slot_t slot)
+void nr_schedule_pucch(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot)
 {
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
   NR_SCHED_ENSURE_LOCKED(&nrmac->sched_lock);
@@ -221,10 +221,9 @@ void nr_schedule_pucch(gNB_MAC_INST *nrmac, frame_t frame, slot_t slot)
   }
 }
 
-void nr_csi_meas_reporting(int Mod_idP,frame_t frame, slot_t slot)
+void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
 {
   const int CC_id = 0;
-  gNB_MAC_INST *nrmac = RC.nrmac[Mod_idP];
   const NR_ServingCellConfigCommon_t *scc = nrmac->common_channels[CC_id].ServingCellConfigCommon;
   const int NTN_gNB_Koffset = get_NTN_Koffset(scc);
 
@@ -235,7 +234,7 @@ void nr_csi_meas_reporting(int Mod_idP,frame_t frame, slot_t slot)
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
     NR_UE_UL_BWP_t *ul_bwp = &UE->current_UL_BWP;
     const int n_slots_frame = nrmac->frame_structure.numb_slots_frame;
-    if (nr_timer_is_active(&sched_ctrl->transm_interrupt) || (sched_ctrl->ul_failure && !get_softmodem_params()->phy_test)) {
+    if (nr_timer_is_active(&sched_ctrl->transm_interrupt) || (sched_ctrl->ul_failure)) { // && !get_softmodem_params()->phy_test
       continue;
     }
     const NR_CSI_MeasConfig_t *csi_measconfig = UE->sc_info.csi_MeasConfig;
@@ -443,7 +442,7 @@ static uint8_t pickandreverse_bits(uint8_t *payload, uint16_t bitlen, uint8_t st
   return rev_bits;
 }
 
-static void evaluate_sinr_report(gNB_MAC_INST *nrmac,
+static void evaluate_sinr_report(nr_mac_gnb_t *nrmac,
                                  NR_UE_info_t *UE,
                                  NR_UE_sched_ctrl_t *sched_ctrl,
                                  uint8_t csi_report_id,
@@ -515,7 +514,7 @@ static void evaluate_sinr_report(gNB_MAC_INST *nrmac,
   LOG_D(MAC, "Reported SSB-SINR index = %d\n", sinr_report->SINR_index[0]);
 }
 
-static void evaluate_rsrp_report(gNB_MAC_INST *nrmac,
+static void evaluate_rsrp_report(nr_mac_gnb_t *nrmac,
                                  NR_UE_info_t *UE,
                                  NR_UE_sched_ctrl_t *sched_ctrl,
                                  uint8_t csi_report_id,
@@ -707,7 +706,7 @@ static void extract_pucch_csi_report(NR_CSI_MeasConfig_t *csi_MeasConfig,
                                      frame_t frame,
                                      slot_t slot,
                                      NR_UE_info_t *UE,
-                                     gNB_MAC_INST *nrmac)
+                                     nr_mac_gnb_t *nrmac)
 {
   /** From Table 6.3.1.1.2-3: RI, LI, CQI, and CRI of codebookType=typeI-SinglePanel */
   uint8_t *payload = uci_pdu->csi_part1.csi_part1_payload;
@@ -745,10 +744,10 @@ static void extract_pucch_csi_report(NR_CSI_MeasConfig_t *csi_MeasConfig,
         evaluate_sinr_report(nrmac, UE, sched_ctrl, csi_report_id, payload, &cumul_bits, reportQuantity_type_r16);
       } else {
         // phy-test has hardcoded allocation, so no use to handle CSI reports except RSRP
-        if (get_softmodem_params()->phy_test
-            && reportQuantity_type != NR_CSI_ReportConfig__reportQuantity_PR_ssb_Index_RSRP
-            && reportQuantity_type != NR_CSI_ReportConfig__reportQuantity_PR_cri_RSRP)
-          continue;
+        // if (get_softmodem_params()->phy_test
+        //     && reportQuantity_type != NR_CSI_ReportConfig__reportQuantity_PR_ssb_Index_RSRP
+        //     && reportQuantity_type != NR_CSI_ReportConfig__reportQuantity_PR_cri_RSRP)
+        //   continue;
         switch (reportQuantity_type) {
           case NR_CSI_ReportConfig__reportQuantity_PR_cri_RSRP:
             evaluate_rsrp_report(nrmac, UE, sched_ctrl, csi_report_id, payload, &cumul_bits, reportQuantity_type);
@@ -863,9 +862,8 @@ static NR_UE_harq_t *find_harq(frame_t frame, slot_t slot, NR_UE_info_t * UE, in
   return harq;
 }
 
-void handle_nr_uci_pucch_0_1(module_id_t mod_id, frame_t frame, slot_t slot, const nfapi_nr_uci_pucch_pdu_format_0_1_t *uci_01)
+void handle_nr_uci_pucch_0_1(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, const nfapi_nr_uci_pucch_pdu_format_0_1_t *uci_01)
 {
-  gNB_MAC_INST *nrmac = RC.nrmac[mod_id];
   int rssi_threshold = nrmac->pucch_rssi_threshold;
   NR_SCHED_LOCK(&nrmac->sched_lock);
   NR_UE_info_t *UE = find_nr_UE(&nrmac->UE_info, uci_01->rnti);
@@ -899,7 +897,7 @@ void handle_nr_uci_pucch_0_1(module_id_t mod_id, frame_t frame, slot_t slot, con
       bool success = harq_value == 0 && harq_confidence == 0;
       handle_dl_harq(UE, pid, success, nrmac->dl_bler.harq_round_max);
       if (is_ra) {
-        bool ue_rejected = nr_check_Msg4_MsgB_Ack(mod_id, frame, slot, UE, success);
+        bool ue_rejected = nr_check_Msg4_MsgB_Ack(nrmac, frame, slot, UE, success);
         if (ue_rejected) {
           NR_SCHED_UNLOCK(&nrmac->sched_lock);
           return;
@@ -930,9 +928,8 @@ void handle_nr_uci_pucch_0_1(module_id_t mod_id, frame_t frame, slot_t slot, con
   NR_SCHED_UNLOCK(&nrmac->sched_lock);
 }
 
-void handle_nr_uci_pucch_2_3_4(module_id_t mod_id, frame_t frame, slot_t slot, const nfapi_nr_uci_pucch_pdu_format_2_3_4_t *uci_234)
+void handle_nr_uci_pucch_2_3_4(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, const nfapi_nr_uci_pucch_pdu_format_2_3_4_t *uci_234)
 {
-  gNB_MAC_INST *nrmac = RC.nrmac[mod_id];
   NR_SCHED_LOCK(&nrmac->sched_lock);
   int rssi_threshold = nrmac->pucch_rssi_threshold;
 
@@ -967,7 +964,7 @@ void handle_nr_uci_pucch_2_3_4(module_id_t mod_id, frame_t frame, slot_t slot, c
     // iterate over received harq bits
     for (int harq_bit = 0; harq_bit < uci_234->harq.harq_bit_len; harq_bit++) {
       const int acknack = ((uci_234->harq.harq_payload[harq_bit >> 3]) >> harq_bit) & 0x01;
-      NR_UE_harq_t *harq = find_harq(frame, slot, UE, RC.nrmac[mod_id]->dl_bler.harq_round_max);
+      NR_UE_harq_t *harq = find_harq(frame, slot, UE, nrmac->dl_bler.harq_round_max);
       if (!harq) {
         LOG_E(NR_MAC, "UE %04x: Could not find a HARQ process at %4d.%2d!\n", UE->rnti, frame, slot);
         break;
@@ -1097,7 +1094,7 @@ bool check_bits_vs_coderate_limit(NR_PUCCH_Config_t *pucch_Config, int O_uci, in
 
 // this function returns an index to NR_sched_pucch structure
 // if the function returns -1 it was not possible to schedule acknack
-int nr_acknack_scheduling(gNB_MAC_INST *mac,
+int nr_acknack_scheduling(nr_mac_gnb_t *mac,
                           NR_UE_info_t *UE,
                           frame_t frame,
                           slot_t slot,
@@ -1112,7 +1109,7 @@ int nr_acknack_scheduling(gNB_MAC_INST *mac,
   const NR_ServingCellConfigCommon_t *scc = mac->common_channels[CC_id].ServingCellConfigCommon;
   const int NTN_gNB_Koffset = get_NTN_Koffset(scc);
 
-  const int minfbtime = mac->radio_config.minRXTXTIME + NTN_gNB_Koffset;
+  const int minfbtime = mac->minRXTXTIME + NTN_gNB_Koffset;
   const NR_UE_UL_BWP_t *ul_bwp = &UE->current_UL_BWP;
   const int n_slots_frame = mac->frame_structure.numb_slots_frame;
   const frame_structure_t *fs = &mac->frame_structure;
@@ -1237,7 +1234,7 @@ int nr_acknack_scheduling(gNB_MAC_INST *mac,
 }
 
 
-void nr_sr_reporting(gNB_MAC_INST *nrmac, frame_t SFN, slot_t slot)
+void nr_sr_reporting(nr_mac_gnb_t *nrmac, frame_t SFN, slot_t slot)
 {
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
   NR_SCHED_ENSURE_LOCKED(&nrmac->sched_lock);

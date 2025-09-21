@@ -69,6 +69,10 @@ typedef struct nr_mac_gnb_s {
     /// PUSCH Failure threshold (compared to consecutive PUSCH DTX)
     int                             pusch_failure_thres;
 
+    void *stack_p;
+
+    int minRXTXTIME;
+
 } nr_mac_gnb_t;
 
 
