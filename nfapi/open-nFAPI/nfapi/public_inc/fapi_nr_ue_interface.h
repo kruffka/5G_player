@@ -231,6 +231,7 @@ typedef struct {
   uint8_t pre_dft_occ_len;
   int16_t pucch_tx_power;
   uint32_t n_bit;
+  int16_t harq_pid;
   uint64_t payload;
 } fapi_nr_ul_config_pucch_pdu;
 

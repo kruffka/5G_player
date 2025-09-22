@@ -1078,7 +1078,8 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
             // }
             ret_mask |= (handle_rar(mac, 1 /* ack_nack */, payload, pdsch_pdu->TBSize[0])) << FAPI_NR_RX_PDU_TYPE_RAR;
           } else {
-            ret_mask |= (handle_dlsch(mac, 0 /* harq_pid TODO*/, 1 /* ack_nack */, payload, pdsch_pdu->TBSize[0])) << FAPI_NR_RX_PDU_TYPE_DLSCH;
+            int harq_pid = mac->def_dci_pdu_rel15[dl_req->Slot][NR_DL_DCI_FORMAT_1_0].harq_pid.val;
+            ret_mask |= (handle_dlsch(mac, harq_pid, 1 /* ack_nack */, payload, pdsch_pdu->TBSize[0])) << FAPI_NR_RX_PDU_TYPE_DLSCH;
           }
 
           break;
@@ -1117,6 +1118,7 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 enum {
   NR_MODEL_MAC_PRACH_PDU = 0,
   NR_MODEL_MAC_RX_IND_PDU = 1,
+  NR_MODEL_MAC_UCI_IND_PDU = 2,
 };
 
 typedef struct ul_request_pdu_s {
@@ -1125,6 +1127,7 @@ typedef struct ul_request_pdu_s {
   union {
     nfapi_nr_prach_indication_pdu_t prach_pdu;
     nfapi_nr_rx_data_pdu_t rx_ind;
+    nfapi_nr_uci_pucch_pdu_format_0_1_t uci_ind;
   };
 } ul_request_pdu_t;
 
@@ -1187,11 +1190,43 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
       LOG_I(MAC_UE, "[UE %d] Send prach with preamble %d in slot %d, PhysCellId %d, rnti 0x%x\n", mac->id, ue_prach_pdu->ra_PreambleIndex, ue_prach_pdu->prach_slot, ue_prach_pdu->phys_cell_id, mac->ra.ra_rnti);
 
     }
-    if (mac->ulsch_pdus_to_send > 0) {
+  }
+
+  if (mac->ul_pdus_to_send > 0) {
       fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(nr_mac_ue_t *mac, frame_t frame_tx, int slot_tx);
       fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, mac->frame, mac->slot);
       while (ulcfg_pdu && ulcfg_pdu->pdu_type != FAPI_NR_END) {
-        if (ulcfg_pdu->pdu_type == FAPI_NR_UL_CONFIG_TYPE_PUSCH) {
+        switch (ulcfg_pdu->pdu_type)
+        {
+        case FAPI_NR_UL_CONFIG_TYPE_PUCCH: 
+        {
+          fapi_nr_ul_config_pucch_pdu *pdu = &ulcfg_pdu->pucch_config_pdu;
+          LOG_I(MAC_UE, "Send ULCCH with pdu %llu\n", pdu->payload);
+          
+          ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUType = NR_MODEL_MAC_UCI_IND_PDU;
+          ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUSize = sizeof(nfapi_nr_uci_indication_t);
+          nfapi_nr_uci_indication_t *uci_ind = &ul_model_req.ul_req_body[ul_model_req.nPDUs].uci_ind;
+          ++ul_model_req.nPDUs;
+
+          uci_ind->num_ucis = 1;
+          uci_ind->uci_list = CALLOC(uci_ind->num_ucis, sizeof(nfapi_nr_uci_t)); // free in gNB
+          nfapi_nr_uci_pucch_pdu_format_0_1_t *pucch = &uci_ind->uci_list[0].pucch_pdu_format_0_1;
+          uci_ind->uci_list[0].pdu_type = NFAPI_NR_UCI_FORMAT_0_1_PDU_TYPE;
+          uci_ind->uci_list[0].pdu_size = sizeof(nfapi_nr_uci_pucch_pdu_format_0_1_t);
+          uci_ind->sfn = mac->frame;
+          uci_ind->slot = mac->slot;
+          pucch->harq.num_harq = 1;
+          pucch->harq.harq_list[0].harq_value = 0; // 0 = ack //pdu->harq_pid;
+          pucch->harq.harq_confidence_level = 0;
+          pucch->pucch_format = pdu->format_type;
+          pucch->rnti = mac->crnti;
+          pucch->pduBitmap = 2; // 0b10 -> harq, 0b01 -> SR
+
+          release_ul_config(ulcfg_pdu, true);
+          break;
+        }
+        case FAPI_NR_UL_CONFIG_TYPE_PUSCH:
+        {
           nfapi_nr_ue_pusch_pdu_t *pdu = &ulcfg_pdu->pusch_config_pdu;
           LOG_I(MAC_UE, "Send ULSCH with pdu len %d\n", pdu->tx_request_body.pdu_length);
           
@@ -1206,10 +1241,14 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
           rx->pdu = pdu->tx_request_body.fapiTxPdu;
 
           release_ul_config(ulcfg_pdu, true);
+          break;
         }
+        default:
+          break;
+        }
+
         ulcfg_pdu++;
       }
-    }
 
   }
 
@@ -1251,6 +1290,50 @@ static void handle_nr_ulsch(nr_mac_gnb_t *gNB, nfapi_nr_rx_data_pdu_t *rx, int s
                 rx->ul_cqi,
                 rx->rssi);
 }
+
+
+void handle_nr_uci(nr_mac_gnb_t *mac, nfapi_nr_uci_indication_t *uci_ind, const frame_t frame, const slot_t slot)
+{
+  // if(NFAPI_MODE == NFAPI_MODE_PNF) {
+  //   if (uci_ind->num_ucis > 0) {
+  //     LOG_D(PHY,"PNF Sending UL_info->num_ucis:%d PDU_type: %d, SFN/SF:%d.%d \n", uci_ind->num_ucis, uci_ind->uci_list[0].pdu_type ,UL_info->frame, UL_info->slot);
+  //     oai_nfapi_nr_uci_indication(&UL_info->uci_ind);
+  //     uci_ind->num_ucis = 0;
+  //   }
+  //   return;
+  // }
+
+  int num_ucis = uci_ind->num_ucis;
+  nfapi_nr_uci_t *uci_list = uci_ind->uci_list;
+
+  for (int i = 0; i < num_ucis; i++) {
+    switch (uci_list[i].pdu_type) {
+      case NFAPI_NR_UCI_PUSCH_PDU_TYPE:
+        LOG_E(MAC, "%s(): unhandled NFAPI_NR_UCI_PUSCH_PDU_TYPE\n", __func__);
+        break;
+
+      case NFAPI_NR_UCI_FORMAT_0_1_PDU_TYPE: {
+        const nfapi_nr_uci_pucch_pdu_format_0_1_t *uci_pdu = &uci_list[i].pucch_pdu_format_0_1;
+        LOG_D(NR_MAC, "The received uci has sfn slot %d %d, num_ucis %d and pdu_size %d\n",
+                uci_ind->sfn, uci_ind->slot, num_ucis, uci_list[i].pdu_size);
+        handle_nr_uci_pucch_0_1(mac, frame, slot, uci_pdu);
+        break;
+      }
+
+      case NFAPI_NR_UCI_FORMAT_2_3_4_PDU_TYPE: {
+        const nfapi_nr_uci_pucch_pdu_format_2_3_4_t *uci_pdu = &uci_list[i].pucch_pdu_format_2_3_4;
+        handle_nr_uci_pucch_2_3_4(mac, frame, slot, uci_pdu);
+        break;
+      }
+    }
+    LOG_D(MAC, "UCI handled\n");
+  }
+
+  uci_ind->num_ucis = 0;
+
+}
+
+
 void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
   // LOG_I(MAC_gNB, "mac rx tick\n");
   ul_model_request_t *ul_req = (ul_model_request_t *)data_in;
@@ -1280,6 +1363,14 @@ void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
       nfapi_nr_rx_data_pdu_t *rx_ind = &ul_req->ul_req_body[pdu].rx_ind;
       LOG_I(MAC_gNB, "Got rx indication with crc status %s\n", rx_ind->pdu == NULL ? "NOK" : "OK");
       handle_nr_ulsch(gNB, rx_ind, gNB->rx_frame, gNB->rx_slot);
+      break;
+    
+    case NR_MODEL_MAC_UCI_IND_PDU:
+      nfapi_nr_uci_indication_t *uci_ind = &ul_req->ul_req_body[pdu].uci_ind;
+      LOG_I(MAC_gNB, "Got UCI indication list with %d ucis\n", uci_ind->num_ucis);
+      handle_nr_uci(gNB, uci_ind, gNB->rx_frame, gNB->rx_slot);
+
+      free(uci_ind->uci_list);
       break;
   
     default:

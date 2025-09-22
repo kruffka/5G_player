@@ -67,7 +67,6 @@ static void nr_ue_fill_phr(NR_UE_MAC_INST_t *mac,
                            frame_t frame,
                            slot_t slot);
 
-static void nr_ue_pucch_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, int slotP);
 static void nr_schedule_csirs_reception(NR_UE_MAC_INST_t *mac, int frame, int slot);
 static void nr_schedule_csi_for_im(NR_UE_MAC_INST_t *mac, int frame, int slot);
 
@@ -1491,7 +1490,7 @@ void nr_ue_schedule_msg3(nr_mac_ue_t *mac, int frame_tx, int slot_tx) {
   }
   release_ul_config(ulcfg_pdu, false);
   
-  mac->ulsch_pdus_to_send = number_of_pdus;
+  mac->ul_pdus_to_send = number_of_pdus;
 
 }
 
@@ -1579,7 +1578,7 @@ void nr_ue_schedule_ulsch(nr_mac_ue_t *mac, int frame_tx, int slot_tx) {
 
 }
 
-static bool schedule_uci_on_pusch(NR_UE_MAC_INST_t *mac,
+static bool schedule_uci_on_pusch(nr_mac_ue_t *mac,
                                   frame_t frame_tx,
                                   int slot_tx,
                                   const PUCCH_sched_t *pucch,
@@ -1689,13 +1688,13 @@ static bool schedule_uci_on_pusch(NR_UE_MAC_INST_t *mac,
   return mux_done;
 }
 
-static void nr_ue_pucch_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, int slotP)
+void nr_ue_pucch_scheduler(nr_mac_ue_t *mac, frame_t frameP, int slotP)
 {
   PUCCH_sched_t pucch[3] = {0}; // TODO the size might change in the future in case of multiple SR or multiple CSI in a slot
 
-  mac->nr_ue_emul_l1.num_srs = 0;
-  mac->nr_ue_emul_l1.num_harqs = 0;
-  mac->nr_ue_emul_l1.num_csi_reports = 0;
+  // mac->nr_ue_emul_l1.num_srs = 0;
+  // mac->nr_ue_emul_l1.num_harqs = 0;
+  // mac->nr_ue_emul_l1.num_csi_reports = 0;
   int num_res = 0;
 
   // SR
@@ -1735,9 +1734,9 @@ static void nr_ue_pucch_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, int slo
             pucch[j].n_harq,
             pucch[j].n_sr,
             pucch[j].n_csi);
-      mac->nr_ue_emul_l1.num_srs = pucch[j].n_sr;
-      mac->nr_ue_emul_l1.num_harqs = pucch[j].n_harq;
-      mac->nr_ue_emul_l1.num_csi_reports = pucch[j].n_csi;
+      // mac->nr_ue_emul_l1.num_srs = pucch[j].n_sr;
+      // mac->nr_ue_emul_l1.num_harqs = pucch[j].n_harq;
+      // mac->nr_ue_emul_l1.num_csi_reports = pucch[j].n_csi;
 
       // checking if we need to schedule pucch[j] on PUSCH
       if (schedule_uci_on_pusch(mac, frameP, slotP, &pucch[j], mac->current_UL_BWP))
@@ -1750,18 +1749,22 @@ static void nr_ue_pucch_scheduler(NR_UE_MAC_INST_t *mac, frame_t frameP, int slo
       }
       DevAssert(mac->current_DL_BWP != NULL);
       int mu = mac->current_DL_BWP->scs;
-      mac->nr_ue_emul_l1.active_uci_sfn_slot = NFAPI_SFNSLOT2DEC(mu, frameP, slotP);
+      // mac->nr_ue_emul_l1.active_uci_sfn_slot = NFAPI_SFNSLOT2DEC(mu, frameP, slotP);
       int ret = nr_ue_configure_pucch(mac,
                                       slotP,
                                       frameP,
                                       mac->crnti, // FIXME not sure this is valid for all pucch instances
                                       &pucch[j],
                                       &pdu->pucch_config_pdu);
+      pdu->pucch_config_pdu.harq_pid = pucch[0].harq;
+      mac->ul_pdus_to_send = 1; //num_res;
+
       if (ret != 0)
         remove_ul_config_last_item(pdu);
       release_ul_config(pdu, false);
     }
   }
+
 }
 
 static void nr_schedule_csi_for_im(NR_UE_MAC_INST_t *mac, int frame, int slot)

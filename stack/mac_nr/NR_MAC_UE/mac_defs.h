@@ -418,6 +418,7 @@ typedef struct {
   int n_CCE;
   int N_CCE;
   int initial_pucch_id;
+  int harq;
 } PUCCH_sched_t;
 
 typedef struct {

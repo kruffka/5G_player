@@ -2203,7 +2203,7 @@ void merge_resources(PUCCH_sched_t *res, int num_res, NR_PUCCH_Config_t *pucch_C
   }
 }
 
-void multiplex_pucch_resource(NR_UE_MAC_INST_t *mac, PUCCH_sched_t *pucch, int num_res)
+void multiplex_pucch_resource(nr_mac_ue_t *mac, PUCCH_sched_t *pucch, int num_res)
 {
   NR_PUCCH_Config_t *pucch_Config = mac->current_UL_BWP->pucch_Config;
   order_resources(pucch, num_res);
@@ -2273,7 +2273,7 @@ void configure_initial_pucch(PUCCH_sched_t *pucch, int res_ind)
 *
 *********************************************************************/
 
-bool get_downlink_ack(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch)
+bool get_downlink_ack(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch)
 {
   uint32_t ack_data[NR_DL_MAX_NB_CW][NR_MAX_HARQ_PROCESSES] = {{0},{0}};
   uint32_t dai[NR_DL_MAX_NB_CW][NR_MAX_HARQ_PROCESSES] = {{0},{0}};       /* for serving cell */
@@ -2308,7 +2308,7 @@ bool get_downlink_ack(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, PUCCH_sche
         LOG_D(PHY, "HARQ pid %d is active for %d.%d\n",
               dl_harq_pid, current_harq->ul_frame, current_harq->ul_slot);
         /* check if current tx slot should transmit downlink acknowlegment */
-        if (current_harq->ul_frame == frame && current_harq->ul_slot == slot) {
+        // if (current_harq->ul_frame == frame && current_harq->ul_slot == slot) {
           // if (get_softmodem_params()->emulate_l1) {
           //   mac->nr_ue_emul_l1.harq[dl_harq_pid].active = true;
           //   mac->nr_ue_emul_l1.harq[dl_harq_pid].active_dl_harq_sfn = frame;
@@ -2343,6 +2343,7 @@ bool get_downlink_ack(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, PUCCH_sche
               ack_data[code_word][dai_index] = current_harq->ack;
               current_harq->active = false;
               current_harq->ack_received = false;
+              pucch->harq = dl_harq_pid;
             } else {
               ack_data[code_word][dai_index] = 0;
             }
@@ -2357,7 +2358,7 @@ bool get_downlink_ack(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, PUCCH_sche
             pucch->N_CCE = current_harq->N_CCE;
             LOG_D(NR_MAC,"%4d.%2d Sent %d ack on harq pid %d\n", frame, slot, current_harq->ack, dl_harq_pid);
           }
-        }
+        // }
       }
     }
   }
@@ -2458,7 +2459,7 @@ bool get_downlink_ack(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, PUCCH_sche
   return (number_harq_feedback > 0);
 }
 
-bool trigger_periodic_scheduling_request(NR_UE_MAC_INST_t *mac, PUCCH_sched_t *pucch, frame_t frame, int slot)
+bool trigger_periodic_scheduling_request(nr_mac_ue_t *mac, PUCCH_sched_t *pucch, frame_t frame, int slot)
 {
   NR_UE_UL_BWP_t *current_UL_BWP = mac->current_UL_BWP;
   NR_PUCCH_Config_t *pucch_Config = current_UL_BWP ? current_UL_BWP->pucch_Config : NULL;
@@ -2568,7 +2569,7 @@ int compute_csi_priority(NR_UE_MAC_INST_t *mac, NR_CSI_ReportConfig_t *csirep)
   return 2 * Ncells * Ms * y + Ncells * Ms * k + Ms * c + s;
 }
 
-int nr_get_csi_measurements(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch)
+int nr_get_csi_measurements(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch)
 {
   NR_UE_UL_BWP_t *current_UL_BWP = mac->current_UL_BWP;
   NR_PUCCH_Config_t *pucch_Config = current_UL_BWP ? current_UL_BWP->pucch_Config : NULL;
@@ -3553,7 +3554,7 @@ static bool check_ra_contention_resolution(const uint8_t *pdu, const uint8_t *co
 
 static int nr_ue_validate_successrar(uint8_t *pduP,
                                      int32_t pdu_len,
-                                     NR_UE_MAC_INST_t *mac,
+                                     nr_mac_ue_t *mac,
                                      uint8_t gNB_index,
                                      frame_t frameP,
                                      int slot)

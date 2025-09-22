@@ -1077,18 +1077,30 @@ static uint8_t *fill_msg3_crnti_pdu(RA_config_t *ra, uint8_t *pdu, uint16_t crnt
   return pdu;
 }
 
-static uint8_t *fill_msg3_pdu_from_rlc(NR_UE_MAC_INST_t *mac, uint8_t *pdu, int TBS_max)
+static uint8_t msg3_payload[8] = { 0x12, 0x34, 0x56, 0x78, 0xaa, 0xbb, 0xcc, 0xdd };
+
+static uint8_t *fill_msg3_pdu_from_rlc(nr_mac_ue_t *mac, uint8_t *pdu, int TBS_max)
 {
   RA_config_t *ra = &mac->ra;
   // regular Msg3/MsgA_PUSCH with PDU coming from higher layers
   *(NR_MAC_SUBHEADER_FIXED *)pdu = (NR_MAC_SUBHEADER_FIXED){.LCID = UL_SCH_LCID_CCCH_48_BITS};
   pdu += sizeof(NR_MAC_SUBHEADER_FIXED);
-  tbs_size_t len = nr_mac_rlc_data_req(mac->ue_id,
-                                       mac->ue_id,
+  tbs_size_t len = 0;
+  
+  if (mac->stack_p) {
+    abort();   
+    len = nr_mac_rlc_data_req(mac->stack_p,
+                                       mac->id,
                                        false,
                                        0, // SRB0 for messages sent in MSG3
                                        TBS_max - sizeof(NR_MAC_SUBHEADER_FIXED), /* size of mac_ce above */
                                        (char *)pdu);
+  } else {
+    if (sizeof(msg3_payload) <= TBS_max - sizeof(NR_MAC_SUBHEADER_FIXED)) {
+      len = sizeof(msg3_payload);
+    }
+    memcpy(pdu, msg3_payload, len);
+  }
   AssertFatal(len > 0, "no data for Msg3/MsgA_PUSCH\n");
   // UE Contention Resolution Identity
   // Store the first 48 bits belonging to the uplink CCCH SDU within Msg3 to determine whether or not the
@@ -1099,7 +1111,7 @@ static uint8_t *fill_msg3_pdu_from_rlc(NR_UE_MAC_INST_t *mac, uint8_t *pdu, int 
   return pdu;
 }
 
-void nr_get_Msg3_MsgA_PUSCH_payload(NR_UE_MAC_INST_t *mac, uint8_t *buf, int TBS_max)
+void nr_get_Msg3_MsgA_PUSCH_payload(nr_mac_ue_t *mac, uint8_t *buf, int TBS_max)
 {
   RA_config_t *ra = &mac->ra;
 
@@ -1153,7 +1165,7 @@ void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot)
   ra->ra_state = nrRA_SUCCEEDED;
   mac->state = UE_CONNECTED;
   free_and_zero(ra->Msg3_buffer);
-  // nr_mac_rrc_ra_ind(mac->ue_id, true);
+  // nr_mac_rrc_ra_ind(mac->ue_id, true); // rrc timers
 }
 
 void nr_ra_backoff_setting(RA_config_t *ra)
@@ -1227,31 +1239,6 @@ void trigger_MAC_UE_RA(NR_UE_MAC_INST_t *mac, dci_pdu_rel15_t *pdcch_order)
   }
 }
 
-void prepare_msg4_msgb_feedback(nr_mac_ue_t *mac, int pid, int ack_nack)
-{
-  NR_UE_DL_HARQ_STATUS_t *current_harq = &mac->dl_harq_info[pid];
-  int sched_slot = current_harq->ul_slot;
-  int sched_frame = current_harq->ul_frame;
-  // mac->nr_ue_emul_l1.num_harqs = 1;
-  PUCCH_sched_t pucch = {.n_CCE = current_harq->n_CCE,
-                         .N_CCE = current_harq->N_CCE,
-                         .ack_payload = ack_nack,
-                         .n_harq = 1};
-  current_harq->active = false;
-  current_harq->ack_received = false;
-  // if (get_softmodem_params()->emulate_l1) {
-  //   mac->nr_ue_emul_l1.harq[pid].active = true;
-  //   mac->nr_ue_emul_l1.harq[pid].active_dl_harq_sfn = sched_frame;
-  //   mac->nr_ue_emul_l1.harq[pid].active_dl_harq_slot = sched_slot;
-  // }
-  fapi_nr_ul_config_request_pdu_t *pdu = lockGet_ul_config(mac, sched_frame, sched_slot, FAPI_NR_UL_CONFIG_TYPE_PUCCH);
-  if (!pdu)
-    return;
-  int ret = nr_ue_configure_pucch(mac, sched_slot, sched_frame, mac->ra.t_crnti, &pucch, &pdu->pucch_config_pdu);
-  if (ret != 0)
-    remove_ul_config_last_item(pdu);
-  release_ul_config(pdu, false);
-}
 
 void reset_ra(NR_UE_MAC_INST_t *nr_mac, bool free_prach)
 {

@@ -111,12 +111,12 @@ int8_t nr_ue_process_csirs_measurements(NR_UE_MAC_INST_t *mac,
                                         fapi_nr_csirs_measurements_t *csirs_measurements);
 void nr_ue_aperiodic_srs_scheduling(NR_UE_MAC_INST_t *mac, long resource_trigger, int frame, int slot);
 
-bool trigger_periodic_scheduling_request(NR_UE_MAC_INST_t *mac,
+bool trigger_periodic_scheduling_request(nr_mac_ue_t *mac,
                                          PUCCH_sched_t *pucch,
                                          frame_t frame,
                                          int slot);
 
-int nr_get_csi_measurements(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch);
+int nr_get_csi_measurements(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch);
 
 csi_payload_t nr_get_csi_payload(NR_UE_MAC_INST_t *mac,
                                  int csi_report_id,
@@ -153,9 +153,9 @@ void set_precoding_information_parameters(nfapi_nr_ue_pusch_pdu_t *pusch_config_
                                           int precoding_information,
                                           NR_PUSCH_Config_t *pusch_Config);
 
-bool get_downlink_ack(NR_UE_MAC_INST_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch);
+bool get_downlink_ack(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch);
 initial_pucch_resource_t get_initial_pucch_resource(const int idx);
-void multiplex_pucch_resource(NR_UE_MAC_INST_t *mac, PUCCH_sched_t *pucch, int num_res);
+void multiplex_pucch_resource(nr_mac_ue_t *mac, PUCCH_sched_t *pucch, int num_res);
 int16_t get_pucch_tx_power_ue(NR_UE_MAC_INST_t *mac,
                               int scs,
                               NR_PUCCH_Config_t *pucch_Config,
@@ -239,7 +239,6 @@ void nr_ra_contention_resolution_failed(nr_mac_ue_t *mac);
 void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot);
 void nr_ra_backoff_setting(RA_config_t *ra);
 void nr_get_RA_window(NR_UE_MAC_INST_t *mac);
-void prepare_msg4_msgb_feedback(nr_mac_ue_t *mac, int pid, int ack_nack);
 void configure_initial_pucch(PUCCH_sched_t *pucch, int res_ind);
 void release_PUCCH_SRS(nr_mac_ue_t *mac);
 void nr_ue_reset_sync_state(NR_UE_MAC_INST_t *mac);
@@ -268,7 +267,7 @@ void nr_rar_not_successful(NR_UE_MAC_INST_t *mac);
 void ra_resource_selection(nr_mac_ue_t *mac);
 void nr_Msg3_transmitted(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP);
 void trigger_MAC_UE_RA(NR_UE_MAC_INST_t *mac, dci_pdu_rel15_t *pdcch_order);
-void nr_get_Msg3_MsgA_PUSCH_payload(NR_UE_MAC_INST_t *mac, uint8_t *buf, int TBS_max);
+void nr_get_Msg3_MsgA_PUSCH_payload(nr_mac_ue_t *mac, uint8_t *buf, int TBS_max);
 void handle_time_alignment_timer_expired(nr_mac_ue_t *mac);
 void handle_ulsync_loss(NR_UE_MAC_INST_t *mac);
 int8_t nr_ue_process_dci_freq_dom_resource_assignment(nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
@@ -303,7 +302,7 @@ int nr_ue_pusch_scheduler(const nr_mac_ue_t *mac,
                           frame_t *frame_tx,
                           int *slot_tx,
                           const long k2);
-
+void nr_ue_pucch_scheduler(nr_mac_ue_t *mac, frame_t frameP, int slotP);
 
 /* \brief Function called by PHY to process the received RAR and check that the preamble matches what was sent by the gNB. It
 provides the timing advance and t-CRNTI.

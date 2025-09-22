@@ -1087,14 +1087,27 @@ void update_harq_status(nr_mac_ue_t *mac, uint8_t harq_pid, uint8_t ack_nack)
 
   if (current_harq->active) {
     LOG_D(PHY,"Updating harq_status for harq_id %d, ack/nak %d\n", harq_pid, current_harq->ack);
-    // we can prepare feedback for MSG4 in advance
-    if (mac->ra.ra_state == nrRA_WAIT_CONTENTION_RESOLUTION)
-      prepare_msg4_msgb_feedback(mac, harq_pid, ack_nack);
-    else {
       current_harq->ack = ack_nack;
       current_harq->ack_received = true;
-    }
+      NR_UE_DL_HARQ_STATUS_t *current_harq = &mac->dl_harq_info[harq_pid];
+      int sched_slot = current_harq->ul_slot;
+      int sched_frame = current_harq->ul_frame;
+      // mac->nr_ue_emul_l1.num_harqs = 1;
+      PUCCH_sched_t pucch = {.n_CCE = current_harq->n_CCE,
+                            .N_CCE = current_harq->N_CCE,
+                            .ack_payload = ack_nack,
+                            .n_harq = 1};
+      current_harq->active = true;
+      current_harq->ack_received = true;
+        fapi_nr_ul_config_request_pdu_t *pdu = lockGet_ul_config(mac, sched_frame, sched_slot, FAPI_NR_UL_CONFIG_TYPE_PUCCH);
+      if (!pdu)
+        return;
+      
+      if (mac->state >= UE_PERFORMING_RA && mac->state < UE_DETACHING) {
+        nr_ue_pucch_scheduler(mac, sched_frame, sched_slot);
+      }
   }
+  
   else if (!get_FeedbackDisabled(mac->sc_info.downlinkHARQ_FeedbackDisabled_r17, harq_pid)) {
     //shouldn't get here
     LOG_E(NR_MAC, "Trying to process acknack for an inactive harq process (%d)\n", harq_pid);
