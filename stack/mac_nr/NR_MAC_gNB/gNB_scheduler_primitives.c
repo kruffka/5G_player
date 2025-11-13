@@ -52,7 +52,7 @@
 
 #include "ran_context.h"
 #include "nfapi/oai_integration/vendor_ext.h"
-
+#include "stack/mac_nr/NR_MAC_gNB/nr_radio_config.h"
 // #include "common/utils/alg/find.h"
 
 // 3GPP TS 38.331 Section 12 Table 12.1-1: UE performance requirements for RRC procedures for UEs
@@ -3450,45 +3450,46 @@ void send_initial_ul_rrc_message(int rnti, const uint8_t *sdu, sdu_size_t sdu_le
 
 bool prepare_initial_ul_rrc_message(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
 {
-  // NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
+  NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
-  // /* activate SRB0 */
-  // if (!nr_rlc_activate_srb0(UE->rnti, UE, send_initial_ul_rrc_message))
-  //   return false;
+  /* activate SRB0 */
+  if (!nr_rlc_activate_srb0(UE->rnti, UE, send_initial_ul_rrc_message))
+    return false;
 
-  // if (UE->uid >= MAX_MOBILES_PER_GNB) {
-  //   // verifying if any UE left in the meantime and it is possible to get a valid UID
-  //   uid_linear_allocator_free(&mac->UE_info.uid_allocator, UE->uid);
-  //   UE->uid = uid_linear_allocator_new(&mac->UE_info.uid_allocator);
-  //   if (UE->uid >= MAX_MOBILES_PER_GNB) {
-  //     // if the UE list is full, we should reject the UE with an RRC reject message
-  //     // to signal the upper layers to send a reject we send an empty CellGroup information element
-  //     UE->CellGroup = NULL;
-  //     LOG_W(NR_MAC, "Maximum number of UE alllowed at DU reached. Cannot serve UE %04x", UE->rnti);
-  //     return true;
-  //   }
-  // }
+  if (UE->uid >= MAX_MOBILES_PER_GNB) {
+    // verifying if any UE left in the meantime and it is possible to get a valid UID
+    uid_linear_allocator_free(&mac->UE_info.uid_allocator, UE->uid);
+    UE->uid = uid_linear_allocator_new(&mac->UE_info.uid_allocator);
+    if (UE->uid >= MAX_MOBILES_PER_GNB) {
+      // if the UE list is full, we should reject the UE with an RRC reject message
+      // to signal the upper layers to send a reject we send an empty CellGroup information element
+      UE->CellGroup = NULL;
+      LOG_W(NR_MAC, "Maximum number of UE alllowed at DU reached. Cannot serve UE %04x", UE->rnti);
+      return true;
+    }
+  }
 
-  // /* create this UE's initial CellGroup */
-  // int CC_id = 0;
-  // int srb_id = 1;
-  // const NR_ServingCellConfigCommon_t *scc = mac->common_channels[CC_id].ServingCellConfigCommon;
-  // const NR_ServingCellConfig_t *sccd = UE->is_redcap ? NULL : mac->common_channels[CC_id].pre_ServingCellConfig;
-  // NR_CellGroupConfig_t *cellGroupConfig = get_initial_cellGroupConfig(UE->uid, scc, sccd, &mac->radio_config, &mac->rlc_config);
-  // ASN_STRUCT_FREE(asn_DEF_NR_CellGroupConfig, UE->CellGroup);
-  // UE->CellGroup = cellGroupConfig;
+  /* create this UE's initial CellGroup */
+  int CC_id = 0;
+  int srb_id = 1;
+  const NR_ServingCellConfigCommon_t *scc = mac->common_channels[CC_id].ServingCellConfigCommon;
+  const NR_ServingCellConfig_t *sccd = UE->is_redcap ? NULL : mac->common_channels[CC_id].pre_ServingCellConfig;
+  nr_rlc_configuration_t rlc_config = {.srb = {.max_retx_threshold = 8,.poll_byte =-1,.poll_pdu = -1,.sn_field_length = 12,.t_poll_retransmit = 45,.t_reassembly = 35,.t_status_prohibit = 0}};
+  NR_CellGroupConfig_t *cellGroupConfig = get_initial_cellGroupConfig(mac, UE->uid, scc, sccd, mac->mac_config, &rlc_config); // &mac->rlc_config);
+  ASN_STRUCT_FREE(asn_DEF_NR_CellGroupConfig, UE->CellGroup);
+  UE->CellGroup = cellGroupConfig;
 
-  // if (!cellGroupConfig)
-  //   return true;
+  if (!cellGroupConfig)
+    return true;
 
-  // /* the cellGroup sent to CU specifies there is SRB1, so create it */
-  // DevAssert(cellGroupConfig->rlc_BearerToAddModList->list.count == 1);
-  // const NR_RLC_BearerConfig_t *bearer = cellGroupConfig->rlc_BearerToAddModList->list.array[0];
-  // DevAssert(bearer->servedRadioBearer->choice.srb_Identity == srb_id);
+  /* the cellGroup sent to CU specifies there is SRB1, so create it */
+  DevAssert(cellGroupConfig->rlc_BearerToAddModList->list.count == 1);
+  const NR_RLC_BearerConfig_t *bearer = cellGroupConfig->rlc_BearerToAddModList->list.array[0];
+  DevAssert(bearer->servedRadioBearer->choice.srb_Identity == srb_id);
   // nr_rlc_add_srb(UE->rnti, bearer->servedRadioBearer->choice.srb_Identity, bearer);
-  // int priority = bearer->mac_LogicalChannelConfig->ul_SpecificParameters->priority;
-  // nr_lc_config_t c = {.lcid = bearer->logicalChannelIdentity, .priority = priority};
-  // nr_mac_add_lcid(&UE->UE_sched_ctrl, &c);
+  int priority = bearer->mac_LogicalChannelConfig->ul_SpecificParameters->priority;
+  nr_lc_config_t c = {.lcid = bearer->logicalChannelIdentity, .priority = priority};
+  nr_mac_add_lcid(&UE->UE_sched_ctrl, &c);
   return true;
 }
 

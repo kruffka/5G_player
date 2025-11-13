@@ -346,4 +346,26 @@ static const char *const duplex_mode_txt[] = {"FDD", "TDD"};
 #define min(a,b) cmin(a,b)
 #endif
 
+
+// rlc asn utils start
+
+int decode_t_reassembly(int v);
+int decode_t_status_prohibit(int v);
+int decode_t_poll_retransmit(int v);
+int decode_poll_pdu(int v);
+int decode_poll_byte(int v);
+int decode_max_retx_threshold(int v);
+int decode_sn_field_length_um(int v);
+int decode_sn_field_length_am(int v);
+
+int encode_t_reassembly(int v);
+int encode_t_status_prohibit(int v);
+int encode_t_poll_retransmit(int v);
+int encode_poll_pdu(int v);
+int encode_poll_byte(int v);
+int encode_max_retx_threshold(int v);
+int encode_sn_field_length_um(int v);
+int encode_sn_field_length_am(int v);
+// rlc asn utils end
+
 #endif

@@ -1645,7 +1645,7 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   ra->ra_state = nrRA_WAIT_Msg3;
 }
 
-uint8_t msg4_payload[96] = {};
+uint8_t msg4_payload[96] = {0xa1, 0xa2, 0xa3, 0xa4, 0xa5};
 
 static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
                                   int CC_id,

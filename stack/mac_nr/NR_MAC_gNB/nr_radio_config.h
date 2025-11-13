@@ -34,7 +34,9 @@
 #include "f1ap_messages_types.h"
 #include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "stack/mac_nr/mac_config.h"
-// #include "nr_rlc/nr_rlc_configuration.h"
+#include "stack/mac_nr/nr_mac_gnb_entity.h"
+
+
 struct NR_MeasurementTimingConfiguration;
 struct NR_PDSCH_TimeDomainResourceAllocationList;
 struct nr_mac_timers;
@@ -83,11 +85,13 @@ int encode_SIB_NR(NR_BCCH_DL_SCH_Message_t *sib, uint8_t *buffer, int max_buffer
 void add_sib_to_systeminformation(NR_SystemInformation_IEs_t *si, struct NR_SystemInformation_IEs__sib_TypeAndInfo__Member *type);
 NR_SIB19_r17_t *get_SIB19_NR(const NR_ServingCellConfigCommon_t *scc);
 
-// NR_CellGroupConfig_t *get_initial_cellGroupConfig(int uid,
-//                                                   const NR_ServingCellConfigCommon_t *scc,
-//                                                   const NR_ServingCellConfig_t *servingcellconfigdedicated,
-//                                                   const gnb_mac_config_t *configuration,
-//                                                   const nr_rlc_configuration_t *default_rlc_config);
+
+
+NR_CellGroupConfig_t *get_initial_cellGroupConfig(nr_mac_gnb_t *mac, int uid,
+                                                  const NR_ServingCellConfigCommon_t *scc,
+                                                  const NR_ServingCellConfig_t *servingcellconfigdedicated,
+                                                  const gnb_mac_config_t *configuration,
+                                                  const nr_rlc_configuration_t *default_rlc_config);
 void update_cellGroupConfig(NR_CellGroupConfig_t *cellGroupConfig,
                             const int uid,
                             const NR_UE_NR_Capability_t *uecap,
@@ -100,7 +104,7 @@ NR_CellGroupConfig_t *decode_cellGroupConfig(const uint8_t *buffer, int max_buff
 /* Note: this function returns a new CellGroupConfig for a user with given
  * configuration, but it will also overwrite the ServingCellConfig passed in
  * parameter servingcellconfigdedicated! */
-NR_CellGroupConfig_t *get_default_secondaryCellGroup(const NR_ServingCellConfigCommon_t *servingcellconfigcommon,
+NR_CellGroupConfig_t *get_default_secondaryCellGroup(nr_mac_gnb_t *mac, const NR_ServingCellConfigCommon_t *servingcellconfigcommon,
                                                      const NR_ServingCellConfig_t *servingcellconfigdedicated,
                                                      const NR_UE_NR_Capability_t *uecap,
                                                      int scg_id,

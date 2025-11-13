@@ -799,7 +799,6 @@ bool nr_rlc_activate_srb0(int ue_id,
                           void *data,
                           void (*send_initial_ul_rrc_message)(int ue_id, const uint8_t *sdu, int32_t sdu_len, void *data))
 {
-  abort();
   // nr_rlc_manager_lock(nr_rlc_ue_manager);
   // nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
   // if (ue->srb0 != NULL) {

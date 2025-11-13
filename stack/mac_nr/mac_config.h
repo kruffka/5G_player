@@ -4,6 +4,34 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
+
+/* configuration of NR RLC, coming from configuration file */
+typedef struct {
+  struct {
+    int t_poll_retransmit;
+    int t_reassembly;
+    int t_status_prohibit;
+    int poll_pdu;
+    int poll_byte;
+    int max_retx_threshold;
+    int sn_field_length;
+  } srb;
+  struct {
+    int t_poll_retransmit;
+    int t_reassembly;
+    int t_status_prohibit;
+    int poll_pdu;
+    int poll_byte;
+    int max_retx_threshold;
+    int sn_field_length;
+  } drb_am;
+  struct {
+    int t_reassembly;
+    int sn_field_length;
+  } drb_um;
+} nr_rlc_configuration_t;
+
+
 typedef struct nr_pdsch_AntennaPorts_t {
   int N1;
   int N2;

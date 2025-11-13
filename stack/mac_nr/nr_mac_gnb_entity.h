@@ -2,6 +2,7 @@
 #define _NR_MAC_GNB_ENTITY_H_
 
 #include "NR_MAC_gNB/nr_mac_gNB.h"
+
 typedef struct nr_mac_gnb_s {
     int id;
 
@@ -72,7 +73,6 @@ typedef struct nr_mac_gnb_s {
     void *stack_p;
 
     int minRXTXTIME;
-
 } nr_mac_gnb_t;
 
 

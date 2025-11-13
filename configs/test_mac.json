@@ -91,9 +91,9 @@
             "maxMIMO_layers": 4,
             "disable_harq": false,
             "timer_config": {
-                "sr_ProhibitTimer": 50,
+                "sr_ProhibitTimer": 64,
                 "sr_TransMax": 64,
-                "sr_ProhibitTimer_v1700": 60,
+                "sr_ProhibitTimer_v1700": 192,
                 "t300": 1000,
                 "t301": 1000,
                 "t310": 1000,
