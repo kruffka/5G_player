@@ -1163,7 +1163,7 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
   ul_model_req.Slot = mac->slot;
 
   if (mac->ra.RA_active) {
-    // LOG_D(MAC_UE, "[UE %d] RA is active\n", mac->id);
+    LOG_D(MAC_UE, "[UE %d] RA is active\n", mac->id);
 
     bool is_prach_in_slot = nr_ue_prach_scheduler(mac, ul_model_req.SFN, ul_model_req.Slot);
     if (is_prach_in_slot) {
@@ -1354,8 +1354,10 @@ void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
     {
     case NR_MODEL_MAC_PRACH_PDU:
       nfapi_nr_prach_indication_pdu_t *prach = &ul_req->ul_req_body[pdu].prach_pdu;
-      LOG_I(MAC_gNB, "Got prach with preamble idx %d\n", prach->preamble_list[0].preamble_index);
-      handle_nr_rach(gNB, prach, gNB->rx_frame, gNB->rx_slot);
+      if (prach->num_preamble > 0) {
+        LOG_I(MAC_gNB, "Got prach with preamble idx %d\n", prach->preamble_list[0].preamble_index);
+        handle_nr_rach(gNB, prach, gNB->rx_frame, gNB->rx_slot);
+      }
       break;
     
     case NR_MODEL_MAC_RX_IND_PDU:
