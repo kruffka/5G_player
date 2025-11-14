@@ -109,6 +109,14 @@ rlc_config_t *parse_rlc_config(cJSON *rlc_config) {
     return rlc;
 }
 
+phy_config_t *parse_phy_config(cJSON *phy_config)  {
+    phy_config_t *phy = calloc(1, sizeof(phy_config_t));
+    if (phy == NULL) {
+        return NULL;
+    }
+    return phy;
+}
+
 ue_mac_config_t *parse_ue_mac_config(cJSON *mac_config) {
 
     ue_mac_config_t *mac = calloc(1, sizeof(ue_mac_config_t));
@@ -177,7 +185,12 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
 
         cJSON *phy_config = cJSON_GetObjectItem(ue_item, "phy_config");
         if (phy_config) {
-
+            config->UEs[i].phy = parse_phy_config(phy_config);
+            if (config->UEs[i].phy == NULL) {
+                free(config);
+                LOG_E(CONFIG, "Error calloc UE%d PHY config\n", i);
+                return -1;
+            }
         }
     }
 }
@@ -388,7 +401,12 @@ static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
 
         cJSON *phy_config = cJSON_GetObjectItem(gNB_item, "phy_config");
         if (phy_config) {
-
+            config->gNBs[i].phy = parse_phy_config(phy_config);
+            if (config->gNBs[i].phy == NULL) {
+                free(config);
+                LOG_E(CONFIG, "Error calloc gNB%d PHY config\n", i);
+                return -1;
+            }
         }
     }
 }

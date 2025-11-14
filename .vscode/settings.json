@@ -126,6 +126,8 @@
         "oai_asn1.h": "c",
         "stdio.h": "c",
         "nr_sib1.h": "c",
-        "transport_common.h": "c"
+        "transport_common.h": "c",
+        "nr_phy_api.h": "c",
+        "nr_phy_entity.h": "c"
     }
 }

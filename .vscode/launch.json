@@ -29,10 +29,10 @@
             ]
         },
            {
-            "name": "test_mac",
+            "name": "test_phy",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/examples/test_mac",
+            "program": "${workspaceFolder}/build/examples/test_phy",
             "args": [],
             "stopAtEntry": false,
             "cwd": "${fileDirname}",

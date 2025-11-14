@@ -51,7 +51,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
     if (ue_cfg->phy) {
         LOG_I(UE_APP, "PHY enabled\n");
 
-        ue->stack.phy = calloc(1, sizeof(nr_ue_phy_t));
+        ue->stack.phy = new_nr_phy_entity(ue_cfg->phy);
         if (ue->stack.phy == NULL) {
             LOG_E(UE_APP, "Error calloc PHY vars\n");
             goto exit;
@@ -74,9 +74,15 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             ue->data = (void *)ue->stack.mac;
         break;
         case PHY_TRX:
-            // ue->rx = ;
-            // ue->tx = ;
+            LOG_D(UE_APP, "Select PHY_TRX mode\n");
+            ue->rx_tick = phy_rx_tick;
+            ue->tx_tick = phy_tx_tick;
+            ue->data = (void *)ue->stack.phy;
         break;
+        case NONE:
+            LOG_W(UE_APP, "Got channel mode 'NONE'\n");
+            goto exit;
+            break;
         default:
             LOG_E(UE_APP, "Unknown channel mode %d\n", channel_mode);
     }

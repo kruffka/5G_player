@@ -1,0 +1,17 @@
+
+{
+    "UEs": [
+    {
+        "ue_id": 1,
+        "cell_id": 123,
+        "phy_config": {}
+    }
+    ],
+    "gNBs": [
+    {
+        "gNB_id": 1,
+        "cell_id": 123,
+        "phy_config": {}
+    }
+    ]
+}

@@ -4,6 +4,7 @@
 #include "utils/log.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/mac_nr/nr_mac_api.h"
+#include "stack/phy_nr/nr_phy_api.h"
 #include "common.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_mac_gNB.h"
 
@@ -15,13 +16,13 @@ typedef struct nr_gNB_config_s {
     uint32_t gNB_id;
     rlc_config_t *rlc;
     gnb_mac_config_t *mac;
-    void *phy;
+    phy_config_t *phy;
 } nr_gNB_config_t;
 
 typedef struct nr_gNB_stack_s {
     nr_rlc_t *rlc; // gnb
     nr_mac_gnb_t *mac;
-    void *phy;
+    nr_phy_t *phy;
 } nr_gNB_stack_t;
 
 typedef struct nr_gNB_s {

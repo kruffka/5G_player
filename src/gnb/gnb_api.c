@@ -52,7 +52,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
     if (gnb_cfg->phy) {
         LOG_I(gNB_APP, "PHY enabled\n");
 
-        gnb->stack.phy = calloc(1, sizeof(nr_gNB_phy_t));
+        gnb->stack.phy = new_nr_phy_entity(gnb_cfg->phy);
         if (gnb->stack.phy == NULL) {
             LOG_E(gNB_APP, "Error calloc PHY vars\n");
             goto exit;
@@ -75,9 +75,14 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
             gnb->data = (void *)gnb->stack.mac;
         break;
         case PHY_TRX:
-            // gnb->rx = ;
-            // gnb->tx = ;
+            LOG_D(gNB_APP, "Select PHY_TRX mode\n");
+            gnb->rx_tick = phy_rx_tick;
+            gnb->tx_tick = phy_tx_tick;
+            gnb->data = (void *)gnb->stack.phy;
         break;
+        case NONE:
+            LOG_W(UE_APP, "Got channel mode 'NONE'\n");
+            goto exit;
         default:
             LOG_E(gNB_APP, "Unknown channel mode %d\n", channel_mode);
     }
