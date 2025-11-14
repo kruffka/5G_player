@@ -35,7 +35,7 @@
 #define OAIDFTS_MAIN
 //#ifndef MR_MAIN
 //#include "PHY/defs_common.h"
-//#include "PHY/impl_defs_top.h"
+//#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 //#else
 #include "time_meas.h"
 #include "LOG/log.h"

@@ -24,7 +24,7 @@
 
 #include "PHY/defs_eNB.h"
 #include "PHY/defs_UE.h"
-#include "PHY/impl_defs_top.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 #include "log.h"
 //extern unsigned int lte_gold_table[3][20][2][14];
 

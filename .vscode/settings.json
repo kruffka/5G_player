@@ -128,6 +128,14 @@
         "nr_sib1.h": "c",
         "transport_common.h": "c",
         "nr_phy_api.h": "c",
-        "nr_phy_entity.h": "c"
+        "nr_phy_entity.h": "c",
+        "lte_interleaver_inline.h": "c",
+        "task_ans.h": "c",
+        "thread-pool.h": "c",
+        "pthread_utils.h": "c",
+        "avxintrin.h": "c",
+        "sse_intrin.h": "c",
+        "immintrin.h": "c",
+        "bg1_compact_in_c.h": "c"
     }
 }

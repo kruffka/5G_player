@@ -42,7 +42,7 @@
 
 
 #ifndef TEST_DEBUG
-#include "PHY/impl_defs_top.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 #include "PHY/defs_common.h"
 #include "PHY/CODING/coding_defs.h"
 #include "PHY/CODING/lte_interleaver_inline.h"

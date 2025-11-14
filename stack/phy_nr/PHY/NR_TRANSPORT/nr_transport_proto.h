@@ -211,20 +211,20 @@ void rx_nr_prach(PHY_VARS_gNB *gNB,
                  uint16_t *max_preamble_energy,
                  uint16_t *max_preamble_delay);
 
-void rx_nr_prach_ru(RU_t *ru,
-                    int prach_fmt,
-                    int numRA,
-                    int beam,
-                    int prachStartSymbol,
-                    int prachStartSlot,
-                    int prachOccasion,
-                    int frame,
-                    int subframe);
+// void rx_nr_prach_ru(RU_t *ru,
+//                     int prach_fmt,
+//                     int numRA,
+//                     int beam,
+//                     int prachStartSymbol,
+//                     int prachStartSlot,
+//                     int prachOccasion,
+//                     int frame,
+//                     int subframe);
 
-void nr_fill_prach_ru(RU_t *ru,int SFN, int Slot, nfapi_nr_prach_pdu_t *prach_pdu, int *beam_nb);
+// void nr_fill_prach_ru(RU_t *ru,int SFN, int Slot, nfapi_nr_prach_pdu_t *prach_pdu, int *beam_nb);
 
-int16_t find_nr_prach(PHY_VARS_gNB *gNB,int frame,int slot, find_type_t type);
-int16_t find_nr_prach_ru(RU_t *ru,int frame,int slot, find_type_t type);
+// int16_t find_nr_prach(PHY_VARS_gNB *gNB,int frame,int slot, find_type_t type);
+// int16_t find_nr_prach_ru(RU_t *ru,int frame,int slot, find_type_t type);
 
 void nr_fill_pucch(PHY_VARS_gNB *gNB,
                    int frame,
@@ -245,8 +245,8 @@ int nr_get_srs_signal(PHY_VARS_gNB *gNB,
                       c16_t srs_received_signal[][gNB->frame_parms.ofdm_symbol_size * (1 << srs_pdu->num_symbols)]);
 
 void init_prach_list(PHY_VARS_gNB *gNB);
-void init_prach_ru_list(RU_t *ru);
-void free_nr_ru_prach_entry(RU_t *ru, int prach_id);
+// void init_prach_ru_list(RU_t *ru);
+// void free_nr_ru_prach_entry(RU_t *ru, int prach_id);
 int get_nr_prach_duration(uint8_t prach_format);
 
 void free_nr_prach_entry(PHY_VARS_gNB *gNB, int prach_id);

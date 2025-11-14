@@ -3,7 +3,7 @@
 # LDPC offload library - XDMA
 ##########################################################
 
-add_boolean_option(ENABLE_LDPC_XDMA OFF "Build support for LDPC Offload to XDMA library" OFF)
+# add_boolean_option(ENABLE_LDPC_XDMA OFF "Build support for LDPC Offload to XDMA library" OFF)
 
 if (ENABLE_LDPC_XDMA)
 

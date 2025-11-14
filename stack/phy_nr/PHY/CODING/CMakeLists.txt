@@ -1,3 +1,5 @@
+include(${CMAKE_CURRENT_SOURCE_DIR}/nrLDPC_decoder/nrLDPC_tools/CMakeLists.txt)
+
 add_library(coding MODULE
             3gpplte_sse.c
             3gpplte.c
@@ -8,7 +10,7 @@ add_library(coding MODULE
 )
 set_target_properties(coding PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 #ensure that the T header files are generated before targets depending on them
-target_link_libraries(coding PRIVATE log_headers)
+# target_link_libraries(coding PRIVATE log_headers)
 
 add_library(ldpc_orig MODULE
             nrLDPC_decoder/nrLDPC_decoder.c
@@ -24,32 +26,32 @@ add_library(ldpc MODULE
 set_target_properties(ldpc PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 target_link_libraries(ldpc PRIVATE ldpc_segment ldpc_gen_HEADERS)
 
-add_dependencies(ldpctest ldpc ldpc_orig)
-add_dependencies(nr-softmodem ldpc ldpc_orig)
-add_dependencies(nr-uesoftmodem ldpc ldpc_orig)
-add_dependencies(nr_ulsim ldpc ldpc_orig)
-add_dependencies(nr_ulschsim ldpc ldpc_orig)
-add_dependencies(nr_dlsim ldpc ldpc_orig)
-add_dependencies(nr_dlschsim ldpc ldpc_orig)
+# add_dependencies(ldpctest ldpc ldpc_orig)
+# add_dependencies(nr-softmodem ldpc ldpc_orig)
+# add_dependencies(nr-uesoftmodem ldpc ldpc_orig)
+# add_dependencies(nr_ulsim ldpc ldpc_orig)
+# add_dependencies(nr_ulschsim ldpc ldpc_orig)
+# add_dependencies(nr_dlsim ldpc ldpc_orig)
+# add_dependencies(nr_dlschsim ldpc ldpc_orig)
 
-add_custom_target(nrLDPC_decoder_kernels_CL
-                  COMMAND gcc nrLDPC_decoder/nrLDPC_decoder_CL.c -dD -DNRLDPC_KERNEL_SOURCE -E -o ${CMAKE_CURRENT_BINARY_DIR}/nrLDPC_decoder_kernels_CL.clc
-                  SOURCES nrLDPC_decoder/nrLDPC_decoder_CL.c
-                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-)
-add_library(ldpc_cl MODULE
-            nrLDPC_decoder/nrLDPC_decoder_CL.c
-            nrLDPC_encoder/ldpc_encoder_optim8segmulti.c
-)
-set_target_properties(ldpc_cl PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-target_link_libraries(ldpc_cl PRIVATE ldpc_segment OpenCL)
-add_dependencies(ldpc_cl nrLDPC_decoder_kernels_CL)
+# add_custom_target(nrLDPC_decoder_kernels_CL
+#                   COMMAND gcc nrLDPC_decoder/nrLDPC_decoder_CL.c -dD -DNRLDPC_KERNEL_SOURCE -E -o ${CMAKE_CURRENT_BINARY_DIR}/nrLDPC_decoder_kernels_CL.clc
+#                   SOURCES nrLDPC_decoder/nrLDPC_decoder_CL.c
+#                   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+# )
+# add_library(ldpc_cl MODULE
+#             nrLDPC_decoder/nrLDPC_decoder_CL.c
+#             nrLDPC_encoder/ldpc_encoder_optim8segmulti.c
+# )
+# set_target_properties(ldpc_cl PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+# target_link_libraries(ldpc_cl PRIVATE ldpc_segment OpenCL)
+# add_dependencies(ldpc_cl nrLDPC_decoder_kernels_CL)
 
 ##############################################
 # Base CUDA setting
 ##############################################
 
-add_boolean_option(ENABLE_LDPC_CUDA OFF "Build support for CUDA" OFF)
+# add_boolean_option(ENABLE_LDPC_CUDA OFF "Build support for CUDA" OFF)
 if (ENABLE_LDPC_CUDA)
   find_package(CUDA REQUIRED)
   if (NOT CUDA_FOUND)

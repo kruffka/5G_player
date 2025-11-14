@@ -30,7 +30,7 @@
 #include <stack/phy_nr/PHY/defs_gNB.h>
 #include "PHY/defs_gNB.h"
 //#include "PHY/defs_nrUE.h"
-//#include "PHY/impl_defs_top.h"
+//#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 #include "PHY/defs_nr_UE.h"
 
 #include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>

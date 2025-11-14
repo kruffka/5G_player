@@ -27,6 +27,7 @@
 
 #ifndef __NRLDPC_CODING_INTERFACE__H__
 #define __NRLDPC_CODING_INTERFACE__H__
+#include "src/utils/threadPool/thread-pool.h"
 
 /**
  * \typedef nrLDPC_segment_decoding_parameters_t
@@ -131,7 +132,7 @@ typedef struct nrLDPC_slot_decoding_parameters_s{
   int frame;
   int slot;
   int nb_TBs;
-  // tpool_t *threadPool;
+  tpool_t *threadPool;
   nrLDPC_TB_decoding_parameters_t *TBs;
 } nrLDPC_slot_decoding_parameters_t;
 
@@ -224,7 +225,7 @@ typedef struct nrLDPC_slot_encoding_parameters_s{
   int frame;
   int slot;
   int nb_TBs;
-  // tpool_t *threadPool;
+  tpool_t *threadPool;
   time_stats_t *tinput;
   time_stats_t *tprep;
   time_stats_t *tparity;

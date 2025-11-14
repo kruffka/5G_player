@@ -1,4 +1,5 @@
-# add_subdirectory(PHY)
+add_subdirectory(PHY)
+
 
 # add_library(nr_rlc_core OBJECT
 #             nr_rlc_entity.c

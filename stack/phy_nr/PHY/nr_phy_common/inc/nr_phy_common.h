@@ -21,7 +21,7 @@
 
 #ifndef __NR_PHY_COMMON__H__
 #define __NR_PHY_COMMON__H__
-#include "PHY/impl_defs_top.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 #include "PHY/TOOLS/tools_defs.h"
 #include "PHY/NR_REFSIG/nr_refsig_common.h"
 #include "PHY/MODULATION/nr_modulation.h"

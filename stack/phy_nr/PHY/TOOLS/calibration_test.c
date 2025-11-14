@@ -1,5 +1,5 @@
 #include <stdint.h>
-#include <stack/phy_nr/PHY/impl_defs_top.h>
+#include <stack/phy_nr/stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h>
 #include <radio/COMMON/common_lib.h>
 #include <executables/softmodem-common.h>
 #include <stack/phy_nr/PHY/TOOLS/calibration_scope.h>

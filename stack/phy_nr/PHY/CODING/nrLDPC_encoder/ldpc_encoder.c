@@ -35,7 +35,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include "defs.h"
+// #include "defs.h"
 #include "assertions.h"
 #include "stack/phy_nr/PHY/CODING/nrLDPC_defs.h"
 #include "stack/phy_nr/PHY/CODING/nrLDPC_extern.h"

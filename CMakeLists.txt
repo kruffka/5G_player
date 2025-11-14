@@ -169,11 +169,11 @@ include_directories(${NFAPI_USER_DIR})
 
 # add_subdirectory(nfapi)
 
-
 # 5G stack
 include_directories(${APP_DIR}/stack/phy_nr)
 include_directories(${APP_DIR}/stack/phy_nr/PHY)
 
+add_compile_options(-march=native) #-mavx2 -mfma
 
 add_subdirectory(${APP_DIR}/stack)
 

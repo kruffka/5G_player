@@ -27,7 +27,7 @@
 #include <forms.h>
 #include "PHY/defs_eNB.h"
 #include "PHY/defs_UE.h"
-#include "PHY/impl_defs_top.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 #include <common/ran_context.h>
 
 

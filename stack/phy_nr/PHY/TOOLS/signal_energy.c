@@ -20,7 +20,7 @@
  */
 
 #include "tools_defs.h"
-#include "PHY/impl_defs_top.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 
 // Compute Energy of a complex signal vector, removing the DC component!
 // input  : points to vector

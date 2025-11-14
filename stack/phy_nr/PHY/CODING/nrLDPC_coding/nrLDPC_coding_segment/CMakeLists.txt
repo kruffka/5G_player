@@ -1,4 +1,4 @@
-add_library(ldpc_segment OBJECT
+add_library(ldpc_segment SHARED
   nr_rate_matching.c
   nrLDPC_coding_segment_decoder.c
   nrLDPC_coding_segment_encoder.c

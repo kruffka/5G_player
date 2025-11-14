@@ -1,5 +1,5 @@
 #include <stdlib.h>
-#include <stack/phy_nr/PHY/impl_defs_top.h>
+#include <stack/phy_nr/stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h>
 #include "executables/softmodem-common.h"
 #include "executables/nr-softmodem-common.h"
 #include <forms.h>

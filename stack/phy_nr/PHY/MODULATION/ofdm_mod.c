@@ -32,7 +32,7 @@ This section deals with basic functions for OFDM Modulation.
 
 #include "PHY/defs_eNB.h"
 #include "PHY/defs_gNB.h"
-#include "PHY/impl_defs_top.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 #include "PHY/impl_defs_nr.h"
 #include "log.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"

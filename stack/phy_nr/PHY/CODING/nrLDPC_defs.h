@@ -24,6 +24,7 @@
 #define __NRLDPC_DEFS__H__
 #include <stack/phy_nr/PHY/defs_nr_common.h>
 #include "stack/phy_nr/PHY/CODING/nrLDPC_decoder/nrLDPC_types.h"
+#include "src/utils/threadPool/thread-pool.h"
 
 /**
    \brief LDPC encoder parameter structure
@@ -70,7 +71,7 @@ typedef struct {
   uint8_t BG;
   /// Interleaver outputs
   unsigned char *output;
-//   task_ans_t *ans;
+  task_ans_t *ans;
 } encoder_implemparams_t;
 
 typedef int32_t(LDPC_initfunc_t)(void);
