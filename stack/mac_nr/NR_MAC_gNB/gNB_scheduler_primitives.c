@@ -33,7 +33,7 @@
 
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
-#include "utils/log.h"
+#include "log.h"
 #include "nr_common.h"
 
 // #include "F1AP_CauseRadioNetwork.h"

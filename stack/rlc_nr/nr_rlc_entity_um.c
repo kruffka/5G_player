@@ -26,8 +26,8 @@
 
 #include "nr_rlc_pdu.h"
 
-#include "utils/log.h"
-#include "utils/time_stat.h"
+#include "log.h"
+#include "time_stat.h"
 
 /* for a given SDU/SDU segment, computes the corresponding PDU header size */
 static int compute_pdu_header_size(nr_rlc_entity_um_t *entity,

@@ -24,7 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "utils/log.h"
+#include "log.h"
 
 /**************************************************************************/
 /* RX PDU management                                                      */

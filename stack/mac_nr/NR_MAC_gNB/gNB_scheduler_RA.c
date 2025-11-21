@@ -35,7 +35,7 @@
 #include "NR_MAC_gNB/mac_proto.h"
 
 /* Utils */
-#include "utils/log.h"
+#include "log.h"
 #include "nr_common.h"
 
 /* rlc */

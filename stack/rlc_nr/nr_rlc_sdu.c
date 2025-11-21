@@ -24,8 +24,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "utils/log.h"
-#include "utils/assertions.h"
+#include "log.h"
+#include "assertions.h"
 
 nr_rlc_sdu_segment_t *nr_rlc_new_sdu(
     char *buffer, int size,

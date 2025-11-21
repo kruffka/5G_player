@@ -27,10 +27,10 @@
 #include "nr_rlc_entity_um.h"
 #include "nr_rlc_entity_tm.h"
 
-#include "utils/log.h"
+#include "log.h"
 
-#include "utils/time_stat.h"
-#include "utils/assertions.h"
+#include "time_stat.h"
+#include "assertions.h"
 
 static void nr_rlc_entity_get_stats(
     nr_rlc_entity_t *entity,

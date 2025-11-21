@@ -1,11 +1,11 @@
 #ifndef _UE_API_H_
 #define _UE_API_H_
 
-#include "utils/log.h"
+#include "log.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/mac_nr/nr_mac_api.h"
 #include "stack/phy_nr/nr_phy_api.h"
-#include "common.h"
+#include "model/common.h"
 
 typedef struct nr_ue_config_s {
     uint32_t ue_id;

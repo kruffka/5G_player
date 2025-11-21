@@ -38,7 +38,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include <netinet/in.h>
-#include "utils/log.h"
+#include "log.h"
 #include "NR_CellGroupConfig.h"
 
 #define MAX_FRAME_NUMBER 0x400

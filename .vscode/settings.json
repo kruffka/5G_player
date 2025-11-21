@@ -137,6 +137,8 @@
         "sse_intrin.h": "c",
         "immintrin.h": "c",
         "bg1_compact_in_c.h": "c",
-        "cfenv": "cpp"
+        "cfenv": "cpp",
+        "time_meas.h": "c",
+        "in.h": "c"
     }
 }

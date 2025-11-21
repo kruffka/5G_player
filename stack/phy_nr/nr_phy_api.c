@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include "stack/phy_nr/nr_phy_api.h"
-#include "utils/log.h"
+#include "log.h"
 #include <stdlib.h>
 
 nr_phy_t *new_nr_phy_entity(phy_config_t *phy_cfg) {

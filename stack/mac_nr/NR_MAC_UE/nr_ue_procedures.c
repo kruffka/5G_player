@@ -43,7 +43,7 @@
 /* utils */
 #include "assertions.h"
 #include "oai_asn1.h"
-#include "utils/log.h"
+#include "log.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
 
 // #define DEBUG_MIB

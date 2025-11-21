@@ -1,11 +1,11 @@
 #ifndef _GNB_API_H_
 #define _GNB_API_H_
 
-#include "utils/log.h"
+#include "log.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/mac_nr/nr_mac_api.h"
 #include "stack/phy_nr/nr_phy_api.h"
-#include "common.h"
+#include "model/common.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_mac_gNB.h"
 
 typedef struct nr_gNB_mac_s {} nr_gNB_mac_t;

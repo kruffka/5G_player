@@ -27,7 +27,7 @@
 
 #ifndef __NRLDPC_CODING_INTERFACE__H__
 #define __NRLDPC_CODING_INTERFACE__H__
-#include "src/utils/threadPool/thread-pool.h"
+#include "thread-pool.h"
 
 /**
  * \typedef nrLDPC_segment_decoding_parameters_t

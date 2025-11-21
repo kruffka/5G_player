@@ -25,7 +25,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rlc_config.h"
-#include "utils/time_stat.h"
+#include "time_stat.h"
 
 #define NR_SDU_MAX 16384   /* max NR PDCP SDU size is 9000, let's take more */
 

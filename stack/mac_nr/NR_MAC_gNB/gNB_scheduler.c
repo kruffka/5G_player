@@ -34,7 +34,7 @@
 
 #include "NR_MAC_gNB/mac_proto.h"
 
-#include "utils/log.h"
+#include "log.h"
 #include "nr_common.h"
 #include "common/utils/LOG/vcd_signal_dumper.h"
 #include "UTIL/OPT/opt.h"

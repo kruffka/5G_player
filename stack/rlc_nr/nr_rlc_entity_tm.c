@@ -25,9 +25,9 @@
 #include <string.h>
 
 #include "nr_rlc_pdu.h"
-#include "utils/time_stat.h"
+#include "time_stat.h"
 
-#include "utils/log.h"
+#include "log.h"
 
 /*************************************************************************/
 /* PDU RX functions                                                      */

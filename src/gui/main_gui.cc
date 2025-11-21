@@ -12,7 +12,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#include "utils/config.h"
+#include "config.h"
 #include "gui_stack.h"
 
 nr_model_config_t *model_cfg = NULL;

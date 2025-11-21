@@ -24,7 +24,7 @@
 #define __NRLDPC_DEFS__H__
 #include <stack/phy_nr/PHY/defs_nr_common.h>
 #include "stack/phy_nr/PHY/CODING/nrLDPC_decoder/nrLDPC_types.h"
-#include "src/utils/threadPool/thread-pool.h"
+#include "thread-pool.h"
 
 /**
    \brief LDPC encoder parameter structure

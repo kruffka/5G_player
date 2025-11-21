@@ -23,7 +23,7 @@
 // #include "nr_rlc_asn1_utils.h"
 #include <stdbool.h>
 #include <stdlib.h>
-#include "utils/log.h"
+#include "log.h"
 #include "nr_rlc_api.h"
 
 // #include "NR_RLC-BearerConfig.h"
