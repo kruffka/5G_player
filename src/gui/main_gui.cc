@@ -7,6 +7,7 @@
 #include <string.h>
 #include <vector>
 #include <string>
+#include "NRResourceGrid.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -234,19 +235,51 @@ void show_config_window(char *config_file_path, ImVec2 model_panel_pos, ImVec2 m
 }
 
 int main_gui(char *config_file_path) {
+
+    // Setup GLFW
+    glfwSetErrorCallback([](int error, const char* description) {
+        fprintf(stderr, "GLFW Error %d: %s\n", error, description);
+    });
+
     // Инициализация GLFW и ImGui
     if (!glfwInit()) return 1;
-    
-    GLFWwindow* window = glfwCreateWindow(1280, 720, "NR Model UI", NULL, NULL);
+
+    // Decide GL+GLSL versions
+#if defined(IMGUI_IMPL_OPENGL_ES2)
+    // GL ES 2.0 + GLSL 100
+    const char* glsl_version = "#version 100";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
+#elif defined(__APPLE__)
+    // GL 3.2 + GLSL 150
+    const char* glsl_version = "#version 150";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+#else
+    // GL 3.0 + GLSL 130
+    const char* glsl_version = "#version 130";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+#endif
+
+    GLFWwindow* window = glfwCreateWindow(1280, 720, "5G NR Player", NULL, NULL);
     if (window == NULL) {
         return -1;
     }
     glfwMakeContextCurrent(window);
-    
+    glfwSwapInterval(1); // Enable vsync
+
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+    // Setup Dear ImGui style
+    ImGui::StyleColorsDark();
+
     // Инициализация ImGui для GLFW
     if (!ImGui_ImplGlfw_InitForOpenGL(window, true)) {
         LOG_E(GUI, "Error init ImGui for GLFW\n");
@@ -262,6 +295,9 @@ int main_gui(char *config_file_path) {
         return -1;
     }
     
+    NRResourceGrid* resource_grid = new NRResourceGrid(264, 14*80, 3.5f);
+
+
     // Основной цикл
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -286,6 +322,15 @@ int main_gui(char *config_file_path) {
                 ImGui::EndTabItem();
             }
 
+                        
+            if (ImGui::BeginTabItem("Resource Grid")) {
+                // Draw 5G resource grid
+                if (resource_grid) {
+                    resource_grid->DrawGrid(window_pos, window_size);
+                }
+                ImGui::EndTabItem();
+            }
+
             if (ImGui::BeginTabItem("Model Playground")) {
                 show_model_playground(window_pos, window_size);
                 ImGui::EndTabItem();
@@ -297,16 +342,22 @@ int main_gui(char *config_file_path) {
         ImGui::End();
 
         ImGui::Render();
+        int display_w, display_h;
+        glfwGetFramebufferSize(window, &display_w, &display_h);
+        glViewport(0, 0, display_w, display_h);
         glClear(GL_COLOR_BUFFER_BIT);
+        glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         glfwSwapBuffers(window);
     }
     
     // Очистка
+    // Cleanup
+    delete resource_grid;
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
-    
+
     glfwDestroyWindow(window);
     glfwTerminate();
     

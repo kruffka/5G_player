@@ -84,6 +84,9 @@ if (${ENABLE_GUI})
 
   message(STATUS "GUI is enabled")
   add_definitions(-DENABLE_GUI=1)
+  include_directories(${imgui_SOURCE_DIR}/)
+  include_directories(${imgui_SOURCE_DIR}/backends)
+
   add_subdirectory(${APP_DIR}/src/gui)
 endif(${ENABLE_GUI})
 

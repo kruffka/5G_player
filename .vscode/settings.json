@@ -136,6 +136,7 @@
         "avxintrin.h": "c",
         "sse_intrin.h": "c",
         "immintrin.h": "c",
-        "bg1_compact_in_c.h": "c"
+        "bg1_compact_in_c.h": "c",
+        "cfenv": "cpp"
     }
 }

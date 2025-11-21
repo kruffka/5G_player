@@ -11,9 +11,9 @@ int main(int argc, char *argv[]) {
     LOG_I(TEST_MAC, "start\n");
 
     char config_path[256] = "/home/kruffka/nr_model/configs/test_mac.json";
-// #if ENABLE_GUI 
-//     main_gui(config_path);
-// #endif
+#if ENABLE_GUI 
+    main_gui(config_path);
+#endif
 
     nr_model_t *model = nr_model_init(config_path);
     if (model == NULL) {

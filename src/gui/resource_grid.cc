@@ -1,0 +1,561 @@
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
+#include <GLFW/glfw3.h>
+#include <vector>
+#include <cstdio>
+#include <string>
+#include <algorithm>
+#include <iostream>
+#include <cmath>
+#include "NRResourceGrid.h"
+
+
+NRResourceGrid::NRResourceGrid(int sc, int sym, float band) 
+    : num_subcarriers(sc), num_symbols(sym), frequency_band(band) {
+    InitializeGrid();
+}
+    
+void NRResourceGrid::InitializeGrid() {
+    grid.resize(num_subcarriers, std::vector<ResourceBlock>(num_symbols));
+    for (int i = 0; i < num_subcarriers; ++i) {
+        for (int j = 0; j < num_symbols; ++j) {
+            grid[i][j] = {i * num_symbols + j, false, -1};
+        }
+    }
+    AddTestAllocations();
+}
+    
+void NRResourceGrid::AddTestAllocations() {
+    // Тестовые данные - создаем паттерны для демонстрации
+    for (int i = 2; i < 8; ++i) {
+        for (int j = 1; j < 4; ++j) {
+            grid[i][j] = {i * num_symbols + j, true, 1};
+        }
+    }
+        
+    for (int i = 12; i < 18; ++i) {
+        for (int j = 5; j < 8; ++j) {
+            grid[i][j] = {i * num_symbols + j, true, 2};
+        }
+    }
+        
+    for (int i = 22; i < 28; ++i) {
+        for (int j = 9; j < 12; ++j) {
+            grid[i][j] = {i * num_symbols + j, true, 3};
+        }
+    }
+}
+    
+void NRResourceGrid::Update() {
+    // Плавная интерполяция зума
+    if (std::abs(zoom_level - target_zoom_level) > 0.001f) {
+        zoom_level = zoom_level + (target_zoom_level - zoom_level) * zoom_smoothing;
+    } else {
+        zoom_level = target_zoom_level;
+    }
+}
+
+void NRResourceGrid::DrawGrid(ImVec2 model_panel_pos, ImVec2 model_panel_size) {
+
+    // Создаем область с белым фоном
+    ImGui::SetNextWindowPos(model_panel_pos);
+    ImGui::SetNextWindowSize(model_panel_size);
+    // Обновляем состояние зума
+    NRResourceGrid::Update();
+    ImGui::Begin(
+        "5G Resource Grid", 
+        nullptr, 
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse
+    );        
+    
+    // Панель управления Zoom
+    NRResourceGrid::DrawZoomControls();
+    ImGui::Separator();
+    
+    // Легенда
+    NRResourceGrid::DrawLegend();
+    ImGui::Separator();
+    
+    // Основная область с двойной прокруткой
+    NRResourceGrid::DrawScrollableGrid();
+    ImGui::Separator();
+    
+    // Статистика
+    NRResourceGrid::DrawStatistics();
+    
+    ImGui::End();
+}
+
+void NRResourceGrid::SetAllocation(int start_sc, int end_sc, int start_sym, int end_sym, int user_id) {
+    for (int i = start_sc; i <= end_sc && i < num_subcarriers; ++i) {
+        for (int j = start_sym; j <= end_sym && j < num_symbols; ++j) {
+            grid[i][j] = {i * num_symbols + j, true, user_id};
+        }
+    }
+}
+
+void NRResourceGrid::ClearAllocation(int start_sc, int end_sc, int start_sym, int end_sym) {
+    for (int i = start_sc; i <= end_sc && i < num_subcarriers; ++i) {
+        for (int j = start_sym; j <= end_sym && j < num_symbols; ++j) {
+            grid[i][j] = {i * num_symbols + j, false, -1};
+        }
+    }
+}
+
+void NRResourceGrid::ResetAllocations() {
+    for (int i = 0; i < num_subcarriers; ++i) {
+        for (int j = 0; j < num_symbols; ++j) {
+            grid[i][j].allocated = false;
+            grid[i][j].user_id = -1;
+        }
+    }
+}
+
+float NRResourceGrid::GetUtilization() const {
+    int allocated_blocks = 0;
+    for (const auto& row : grid) {
+        for (const auto& rb : row) {
+            if (rb.allocated) allocated_blocks++;
+        }
+    }
+    return (float)allocated_blocks / (num_subcarriers * num_symbols) * 100.0f;
+}
+
+int NRResourceGrid::GetAllocatedBlocksCount() const {
+    int count = 0;
+    for (const auto& row : grid) {
+        for (const auto& rb : row) {
+            if (rb.allocated) count++;
+        }
+    }
+    return count;
+}
+
+void NRResourceGrid::SetZoom(float zoom) {
+    target_zoom_level = std::clamp(zoom, min_zoom, max_zoom);
+}
+
+float NRResourceGrid::GetZoom() const {
+    return zoom_level;
+}
+
+void NRResourceGrid::ZoomIn() {
+    SetZoom(target_zoom_level * 1.2f);
+}
+
+void NRResourceGrid::ZoomOut() {
+    SetZoom(target_zoom_level / 1.2f);
+}
+
+void NRResourceGrid::ResetZoom() {
+    target_zoom_level = 1.0f;
+}
+
+void NRResourceGrid::SmoothZoom(float zoom_delta, float mouse_rel_view_x, float mouse_rel_view_y) {
+    float old_zoom = target_zoom_level;
+    
+    // Плавное изменение зума с небольшим шагом
+    float zoom_factor = std::pow(1.1f, zoom_delta);
+    target_zoom_level *= zoom_factor;
+    target_zoom_level = std::clamp(target_zoom_level, min_zoom, max_zoom);
+    
+    if (target_zoom_level != old_zoom) {
+        ImVec2 scroll_pos = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
+        
+        // Позиция мыши в координатах контента (с учетом скролла и zoom)
+        float mouse_content_x = (scroll_pos.x + mouse_rel_view_x) / old_zoom;
+        float mouse_content_y = (scroll_pos.y + mouse_rel_view_y) / old_zoom;
+        
+        // Новая позиция скролла чтобы курсор остался над той же точкой контента
+        float new_scroll_x = mouse_content_x * target_zoom_level - mouse_rel_view_x;
+        float new_scroll_y = mouse_content_y * target_zoom_level - mouse_rel_view_y;
+        
+        // Ограничиваем скролл
+        ImVec2 canvas_size = ImGui::GetContentRegionAvail();
+        float grid_width = num_symbols * (20.0f + 2.0f) + 100.0f;
+        float grid_height = num_subcarriers * (20.0f + 2.0f) + 50.0f;
+        
+        float max_scroll_x = std::max(0.0f, grid_width * target_zoom_level - canvas_size.x);
+        float max_scroll_y = std::max(0.0f, grid_height * target_zoom_level - canvas_size.y);
+        
+        new_scroll_x = std::clamp(new_scroll_x, 0.0f, max_scroll_x);
+        new_scroll_y = std::clamp(new_scroll_y, 0.0f, max_scroll_y);
+        
+        ImGui::SetScrollX(new_scroll_x);
+        ImGui::SetScrollY(new_scroll_y);
+    }
+}
+
+void NRResourceGrid::DrawZoomControls() {
+    ImGui::Text("Zoom: %.1fx", zoom_level);
+    ImGui::SameLine();
+    
+    if (ImGui::Button("Zoom In")) ZoomIn();
+    ImGui::SameLine();
+    if (ImGui::Button("Zoom Out")) ZoomOut();
+    ImGui::SameLine();
+    if (ImGui::Button("Reset Zoom")) ResetZoom();
+    ImGui::SameLine();
+    
+    ImGui::SetNextItemWidth(100);
+    if (ImGui::SliderFloat("##Zoom", &target_zoom_level, min_zoom, max_zoom, "%.1fx")) {
+        target_zoom_level = std::clamp(target_zoom_level, min_zoom, max_zoom);
+    }
+}
+
+void NRResourceGrid::DrawLegend() {
+    ImGui::Text("Legend:");
+    ImGui::SameLine();
+    ImGui::ColorButton("##Free", ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
+    ImGui::SameLine(); ImGui::Text("Free");
+    ImGui::SameLine();
+    ImGui::ColorButton("##User1", ImVec4(0.0f, 0.8f, 0.0f, 1.0f));
+    ImGui::SameLine(); ImGui::Text("User 1");
+    ImGui::SameLine();
+    ImGui::ColorButton("##User2", ImVec4(0.0f, 0.4f, 1.0f, 1.0f));
+    ImGui::SameLine(); ImGui::Text("User 2");
+    ImGui::SameLine();
+    ImGui::ColorButton("##User3", ImVec4(1.0f, 0.4f, 0.0f, 1.0f));
+    ImGui::SameLine(); ImGui::Text("User 3");
+    
+    // Инструкции
+    ImGui::TextDisabled("Vertical Scroll: Mouse Wheel | Horizontal Scroll: Shift+Mouse Wheel | Zoom: Ctrl+Mouse Wheel");
+}
+
+void NRResourceGrid::HandleScrollEvents(float grid_width, float grid_height) {
+    if (!ImGui::IsWindowHovered()) return;
+    
+    ImGuiIO& io = ImGui::GetIO();
+    float wheel = io.MouseWheel;
+    
+    if (wheel == 0) return;
+    
+    ImVec2 scroll_pos = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
+    ImVec2 canvas_size = ImGui::GetContentRegionAvail();
+    
+    // Вычисляем максимальные значения скролла
+    float max_scroll_x = std::max(0.0f, grid_width * zoom_level - canvas_size.x);
+    float max_scroll_y = std::max(0.0f, grid_height * zoom_level - canvas_size.y);
+    
+    // Плавный зум с привязкой к курсору
+    if (ImGui::IsWindowHovered() && io.KeyCtrl) {
+        ImVec2 mouse_pos = ImGui::GetMousePos();
+        ImVec2 canvas_pos = ImGui::GetCursorScreenPos();
+        
+        // Позиция мыши относительно видимой области (без учета скролла)
+        float mouse_rel_view_x = mouse_pos.x - canvas_pos.x;
+        float mouse_rel_view_y = mouse_pos.y - canvas_pos.y;
+        
+        SmoothZoom(wheel, mouse_rel_view_x, mouse_rel_view_y);
+    }
+    else if (io.KeyShift) {
+        // ГОРИЗОНТАЛЬНЫЙ СКРОЛЛ
+        float new_scroll_x = scroll_pos.x - wheel * horizontal_scroll_speed;
+        new_scroll_x = std::clamp(new_scroll_x, 0.0f, max_scroll_x);
+        ImGui::SetScrollX(new_scroll_x);
+    }
+    else {
+        // ВЕРТИКАЛЬНЫЙ СКРОЛЛ (по умолчанию)
+        float new_scroll_y = scroll_pos.y - wheel * vertical_scroll_speed;
+        new_scroll_y = std::clamp(new_scroll_y, 0.0f, max_scroll_y);
+        ImGui::SetScrollY(new_scroll_y);
+    }
+}
+void NRResourceGrid::DrawScrollableGrid() {
+    const float base_cell_size = 20.0f;
+    const float base_spacing = 2.0f;
+    
+    // Применяем zoom (используем текущий zoom_level для отрисовки)
+    float cell_size = base_cell_size * zoom_level;
+    float spacing = base_spacing * zoom_level;
+    
+    // Вычисляем общий размер сетки
+    float grid_width = num_symbols * (cell_size + spacing) + 100.0f;
+    float grid_height = num_subcarriers * (cell_size + spacing) + 50.0f;
+    
+    // Получаем доступный размер окна
+    ImVec2 available_size = ImGui::GetContentRegionAvail();
+    available_size.y -= 200.0f; // Место для статистики
+    
+    ImGui::BeginChild("##GridScroll", available_size, false, 
+                 ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysVerticalScrollbar);
+
+    // Обработка событий скролла
+    HandleScrollEvents(grid_width, grid_height);
+    
+    // Получаем позицию для отрисовки внутри scroll region
+    ImVec2 canvas_pos = ImGui::GetCursorScreenPos();
+    ImVec2 canvas_size = ImGui::GetContentRegionAvail();
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    
+    // Получаем текущую позицию прокрутки
+    scroll_pos = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
+            
+    // Устанавливаем размер содержимого для корректной работы скроллбаров
+    ImGui::SetCursorPos(ImVec2(0, 0));
+    ImGui::Dummy(ImVec2(grid_width, grid_height));
+    
+    // Рисуем сетку с учетом zoom и скролла
+    DrawOptimizedGrid(draw_list, canvas_pos, cell_size, spacing);
+    
+    // Рисуем оси и подписи с учетом zoom и скролла
+    DrawAxisLabels(draw_list, canvas_pos, cell_size, spacing);
+    
+    ImGui::EndChild(); // Закрываем scroll region
+}
+
+void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, float cell_size, float spacing) {
+    // Подпись для RB (вертикальная ось)
+    for (int i = 0; i < num_subcarriers; i += 10) {
+        ImVec2 text_pos = ImVec2(
+            canvas_pos.x + 5,
+            canvas_pos.y + 40 + i * (cell_size + spacing) + (cell_size / 2 - 7)
+        );
+        draw_list->AddText(text_pos, IM_COL32(200, 200, 200, 255), std::to_string(i).c_str());
+    }
+    ImVec2 subcarrier_label_pos = ImVec2(canvas_pos.x + 5, canvas_pos.y + 15);
+    draw_list->AddText(subcarrier_label_pos, IM_COL32(255, 255, 255, 255), "Resource Blocks");
+            
+    // Номера слотов 5G
+    for (int j = 0; j < num_symbols; j += nof_symbols_per_slot) {
+        int slot_number = j / nof_symbols_per_slot;
+        ImVec2 slot_text_pos = ImVec2(
+            canvas_pos.x + 80 + j * (cell_size + spacing) + (7 * (cell_size + spacing)) - 8,
+            canvas_pos.y + 20
+        );
+        draw_list->AddText(slot_text_pos, IM_COL32(255, 255, 0, 255), std::to_string(slot_number).c_str());
+        
+        // Вертикальные линии разделения слотов
+        if (j > 0) {
+            ImVec2 line_start = ImVec2(
+                canvas_pos.x + 80 + j * (cell_size + spacing) - spacing,
+                canvas_pos.y + 40
+            );
+            ImVec2 line_end = ImVec2(
+                line_start.x,
+                canvas_pos.y + 40 + num_subcarriers * (cell_size + spacing)
+            );
+            draw_list->AddLine(line_start, line_end, IM_COL32(255, 255, 0, 150), 2.0f * zoom_level);
+        }
+    }
+    
+    ImVec2 symbols_label_pos = ImVec2(canvas_pos.x + 180, canvas_pos.y);
+    draw_list->AddText(symbols_label_pos, IM_COL32(255, 255, 255, 255), "OFDM Symbols");
+    
+    ImVec2 slots_label_pos = ImVec2(
+        canvas_pos.x + 80 + (num_symbols * (cell_size + spacing)) / 2 - 25, 
+        canvas_pos.y - 15
+    );
+    draw_list->AddText(slots_label_pos, IM_COL32(0, 255, 255, 255), "5G Slots");
+}
+
+void NRResourceGrid::DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos, float cell_size, float spacing) {
+    // Получаем видимую область для оптимизации
+    ImVec2 window_pos = ImGui::GetWindowPos();
+    ImVec2 window_size = ImGui::GetWindowSize();
+    ImVec2 clip_min = window_pos;
+    ImVec2 clip_max = ImVec2(window_pos.x + window_size.x, window_pos.y + window_size.y);
+    
+    draw_list->PushClipRect(clip_min, clip_max, true);
+    
+    // Определяем видимый диапазон ячеек
+    int start_col = std::max(0, (int)((scroll_pos.x - 80) / (cell_size + spacing)) - 2);
+    int end_col = std::min(num_symbols, (int)((scroll_pos.x + window_size.x - 80) / (cell_size + spacing)) + 2);
+    
+    int start_row = std::max(0, (int)(scroll_pos.y / (cell_size + spacing)) - 2);
+    int end_row = std::min(num_subcarriers, (int)((scroll_pos.y + window_size.y) / (cell_size + spacing)) + 2);
+    
+    // Рисуем только видимые ячейки
+    for (int i = start_row; i < end_row; ++i) {
+        for (int j = start_col; j < end_col; ++j) {
+            ImVec2 rect_min = ImVec2(
+                canvas_pos.x + 80 + j * (cell_size + spacing),
+                canvas_pos.y + 40 + i * (cell_size + spacing)
+            );
+            ImVec2 rect_max = ImVec2(rect_min.x + cell_size, rect_min.y + cell_size);
+            
+            // Рисуем ячейку
+            ImU32 color = GetCellColor(i, j);
+            draw_list->AddRectFilled(rect_min, rect_max, color);
+            
+            // Границы ячеек (только при достаточном zoom)
+            if (zoom_level > 0.5f) {
+                draw_list->AddRect(rect_min, rect_max, IM_COL32(255, 255, 255, 100), 0, 0, 1.0f);
+            }
+            
+            // Обработка hover
+            HandleCellHover(draw_list, rect_min, rect_max, i, j);
+        }
+    }
+    
+    draw_list->PopClipRect();
+}
+
+void NRResourceGrid::HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImVec2 rect_max, int i, int j) {
+    if (ImGui::IsMouseHoveringRect(rect_min, rect_max)) {
+        // Подсветка ячейки
+        draw_list->AddRect(rect_min, rect_max, IM_COL32(255, 255, 255, 200), 0, 0, 2.0f);
+        
+        // Tooltip
+        if (ImGui::BeginTooltip()) {
+            const ResourceBlock& rb = grid[i][j];
+            ImGui::Text("Resource Block Details:");
+            ImGui::Separator();
+            ImGui::Text("ID: %d", rb.id);
+            ImGui::Text("Position: [%d, %d]", i, j);
+            ImGui::Text("#RB: %d", i);
+            ImGui::Text("#Symbol: %d", j % nof_symbols_per_slot);
+            ImGui::Text("#Slot: %d", j / nof_symbols_per_slot);
+            if (rb.allocated) {
+                ImGui::TextColored(ImVec4(0, 1, 0, 1), "Allocated to User %d", rb.user_id);
+            } else {
+                ImGui::TextColored(ImVec4(1, 1, 0, 1), "Status: Free");
+            }
+            ImGui::EndTooltip();
+        }
+        
+        // Обработка кликов для демонстрации
+        // if (ImGui::IsMouseClicked(0)) { // Левый клик
+        //     // Переключаем состояние ячейки
+        //     grid[i][j].allocated = !grid[i][j].allocated;
+        //     if (grid[i][j].allocated) {
+        //         grid[i][j].user_id = (i + j) % 3 + 1;
+        //     }
+        // }
+    }
+}
+
+void NRResourceGrid::DrawStatistics() {
+    ImGui::Separator();
+    ImGui::Text("Grid Statistics:");
+    
+    int allocated_blocks = GetAllocatedBlocksCount();
+    float utilization = GetUtilization();
+    
+    ImGui::Text("Size: %d subcarriers × %d symbols", num_subcarriers, num_symbols);
+    ImGui::Text("Allocated: %d/%d blocks (%.1f%%)", 
+               allocated_blocks, num_subcarriers * num_symbols, utilization);
+    ImGui::Text("Zoom: %.1fx | Scroll: [%.0f, %.0f]", zoom_level, scroll_pos.x, scroll_pos.y);
+    
+    // Быстрые действия
+    if (ImGui::Button("Clear All")) ResetAllocations();
+    ImGui::SameLine();
+    if (ImGui::Button("Add Test Pattern")) AddTestAllocations();
+}
+
+ImU32 NRResourceGrid::GetCellColor(int i, int j) const {
+    const ResourceBlock& rb = grid[i][j];
+    if (!rb.allocated) {
+        return IM_COL32(50, 50, 50, 255);
+    }
+    
+    // Разные цвета для разных пользователей с градиентом по мощности
+    int base_color[3];
+    switch (rb.user_id) {
+        case 1: base_color[0] = 0; base_color[1] = 204; base_color[2] = 0; break;
+        case 2: base_color[0] = 0; base_color[1] = 102; base_color[2] = 255; break;
+        case 3: base_color[0] = 255; base_color[1] = 102; base_color[2] = 0; break;
+        default: base_color[0] = 255; base_color[1] = 0; base_color[2] = 0; break;
+    }
+    
+    // Градиент по мощности
+    int alpha = 150 + (int)(1.0f * 105);
+    return IM_COL32(base_color[0], base_color[1], base_color[2], alpha);
+}
+
+#ifdef MAIN
+// Global variables
+static NRResourceGrid* resource_grid = nullptr;
+int main(int, char**)
+{
+    // Setup GLFW
+    glfwSetErrorCallback([](int error, const char* description) {
+        fprintf(stderr, "GLFW Error %d: %s\n", error, description);
+    });
+
+    if (!glfwInit())
+        return 1;
+
+    // Decide GL+GLSL versions
+#if defined(IMGUI_IMPL_OPENGL_ES2)
+    // GL ES 2.0 + GLSL 100
+    const char* glsl_version = "#version 100";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
+#elif defined(__APPLE__)
+    // GL 3.2 + GLSL 150
+    const char* glsl_version = "#version 150";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+#else
+    // GL 3.0 + GLSL 130
+    const char* glsl_version = "#version 130";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+#endif
+
+    // Create window with graphics context
+    GLFWwindow* window = glfwCreateWindow(1400, 900, "5G NR Resource Grid Visualizer", NULL, NULL);
+    if (window == NULL)
+        return 1;
+    glfwMakeContextCurrent(window);
+    glfwSwapInterval(1); // Enable vsync
+
+    // Setup Dear ImGui context
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO(); (void)io;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+    // Setup Dear ImGui style
+    ImGui::StyleColorsDark();
+
+    // Setup Platform/Renderer backends
+    ImGui_ImplGlfw_InitForOpenGL(window, true);
+    ImGui_ImplOpenGL3_Init(glsl_version);
+
+    // Create resource grid
+
+    // Main loop
+    while (!glfwWindowShouldClose(window))
+    {
+        glfwPollEvents();
+
+        // Start the Dear ImGui frame
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+        
+        // Draw our 5G resource grid
+        if (resource_grid) {
+            resource_grid->DrawGrid();
+        }
+
+        // Rendering
+        ImGui::Render();
+        int display_w, display_h;
+        glfwGetFramebufferSize(window, &display_w, &display_h);
+        glViewport(0, 0, display_w, display_h);
+        glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+        glfwSwapBuffers(window);
+    }
+
+    // Cleanup
+    delete resource_grid;
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+
+    glfwDestroyWindow(window);
+    glfwTerminate();
+
+    return 0;
+}
+#endif // MAIN
