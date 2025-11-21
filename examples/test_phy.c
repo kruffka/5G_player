@@ -10,7 +10,7 @@ int main(int argc, char *argv[]) {
 
     LOG_I(TEST_PHY, "start\n");
 
-    char config_path[256] = "/home/kruffka/nr_model/configs/test_phy.json";
+    char config_path[256] = "/home/kruffka/5g_player/configs/test_phy.json";
 // #if ENABLE_GUI 
 //     main_gui(config_path);
 // #endif

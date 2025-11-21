@@ -10,7 +10,7 @@ int main(int argc, char *argv[]) {
 
     LOG_I(TEST_MAC, "start\n");
 
-    char config_path[256] = "/home/kruffka/nr_model/configs/test_mac.json";
+    char config_path[256] = "/home/kruffka/5g_player/configs/test_mac.json";
 #if ENABLE_GUI 
     main_gui(config_path);
 #endif
