@@ -5,10 +5,10 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "test_rlc",
+            "name": "test_mac",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/examples/test_rlc",
+            "program": "${workspaceFolder}/build/examples/test_mac",
             "args": [],
             "stopAtEntry": false,
             "cwd": "${fileDirname}",

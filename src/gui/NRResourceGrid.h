@@ -34,7 +34,7 @@ public:
     void InitializeGrid();
     void AddTestAllocations();
     void Update();
-    void DrawGrid(ImVec2 model_panel_pos, ImVec2 model_panel_size);
+    void DrawGrid();
     
     void SetAllocation(int start_sc, int end_sc, int start_sym, int end_sym, int user_id);
     void ClearAllocation(int start_sc, int end_sc, int start_sym, int end_sym);

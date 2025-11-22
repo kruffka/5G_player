@@ -9,7 +9,7 @@ endif(${ENABLE_GUI})
 
 # TEST MAC
 ##################################################
-add_executable(test_mac test_mac.c)
+add_executable(test_mac test_mac.cc)
 target_link_libraries(test_mac PRIVATE nr_model)
 
 if (${ENABLE_GUI})

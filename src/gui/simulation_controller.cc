@@ -1,0 +1,114 @@
+#include "simulation_controller.h"
+#include "log.h"
+#include <thread>
+
+bool SimulationController::initialize(const std::string& config_path) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    
+    if (model_) {
+        LOG_E(TEST_MAC, "Simulation already initialized\n");
+        return false;
+    }
+    
+    model_ = nr_model_init(config_path.c_str());
+    if (model_ == nullptr) {
+        LOG_E(TEST_MAC, "Error initializing NR model\n");
+        return false;
+    }
+    
+    LOG_I(TEST_MAC, "Simulation initialized successfully\n");
+    return true;
+}
+
+SimulationController::~SimulationController() {
+    stop();
+    
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (model_) {
+        nr_model_deinit(model_);
+        model_ = nullptr;
+    }
+}
+
+void SimulationController::start() {
+    if (running_) return;
+    
+    running_ = true;
+    simulation_thread_ = std::thread(&SimulationController::simulationThread, this);
+    LOG_I(TEST_MAC, "Simulation started\n");
+}
+
+void SimulationController::stop() {
+    if (!running_) return;
+    
+    running_ = false;
+    if (simulation_thread_.joinable()) {
+        simulation_thread_.join();
+    }
+    LOG_I(TEST_MAC, "Simulation stopped\n");
+}
+
+void SimulationController::pause() {
+    paused_ = true;
+    step_mode_ = false;
+    LOG_I(TEST_MAC, "Simulation paused\n");
+}
+
+void SimulationController::resume() {
+    paused_ = false;
+    step_mode_ = false;
+    LOG_I(TEST_MAC, "Simulation resumed\n");
+}
+
+void SimulationController::togglePause() {
+    if (paused_) {
+        resume();
+    } else {
+        pause();
+    }
+}
+
+void SimulationController::step() {
+    if (paused_) {
+        step_mode_ = true;
+        paused_ = false;
+        LOG_I(TEST_MAC, "Simulation step executed\n");
+    }
+}
+
+void SimulationController::setSpeed(int multiplier) {
+    speed_multiplier_ = std::max(1, multiplier);
+}
+
+void SimulationController::simulationThread() {
+    LOG_I(TEST_MAC, "Simulation thread started\n");
+    
+    while (running_) {
+        if (!paused_ || step_mode_) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            
+            if (model_) {
+                nr_model_tick(model_);
+                ticks_completed_++;
+                
+                // В пошаговом режиме возвращаемся в паузу после одного тика
+                if (step_mode_) {
+                    step_mode_ = false;
+                    paused_ = true;
+                }
+            }
+            
+            // Контроль скорости симуляции
+            if (speed_multiplier_ > 0) {
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(100 / speed_multiplier_)
+                );
+            }
+        } else {
+            // Короткая пауза когда симуляция на паузе
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    
+    LOG_I(TEST_MAC, "Simulation thread finished\n");
+}

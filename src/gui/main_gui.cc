@@ -8,6 +8,7 @@
 #include <vector>
 #include <string>
 #include "NRResourceGrid.h"
+#include "simulation_controller.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -139,11 +140,8 @@ static char cfg_stat[MAX_NUM_CONFIG_STATUS][256] = {"No config loaded", "New con
 static cfg_status_e cfg_cur_status = NO_CONFIG;
 static cfg_status_e cfg_prev_status = cfg_cur_status;
 
-void show_config_window(char *config_file_path, ImVec2 model_panel_pos, ImVec2 model_panel_size) {
+void show_config_window(char *config_file_path) {
     
-    ImGui::SetNextWindowPos(model_panel_pos);
-    ImGui::SetNextWindowSize(model_panel_size);
-
     ImGui::Text("Config status: %s", cfg_stat[cfg_cur_status]);
 
     // Панель управления
@@ -234,6 +232,95 @@ void show_config_window(char *config_file_path, ImVec2 model_panel_pos, ImVec2 m
 
 }
 
+void renderCompactControls() {
+    auto& simulator = SimulationController::getInstance();
+
+    ImGui::Begin("5G Player - Compact Controls", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    
+    // Статус бар
+    ImGui::Text("Ticks: %llu | Paused: %s | Speed: %dx", 
+                simulator.getTicksCompleted(),
+                simulator.isPaused() ? "Yes" : "No",
+                simulator.getSpeed());
+    
+    ImGui::Separator();
+    
+    // Основные кнопки в одну строку
+    if (ImGui::Button(simulator.isPaused() ? "Resume (r)" : "Pause (p)")) {
+        simulator.togglePause();
+    }
+    
+    ImGui::SameLine();
+    
+    if (ImGui::Button("Step (s)")) {
+        simulator.step();
+    }
+    
+    ImGui::SameLine();
+    
+    // Выбор скорости
+    const char* speed_items[] = { "1x", "2x", "4x" };
+    static int current_speed = 0;
+    
+    if (ImGui::Combo("Speed", &current_speed, speed_items, IM_ARRAYSIZE(speed_items))) {
+        simulator.setSpeed(current_speed + 1);
+    }
+        
+    
+    ImGui::End();
+}
+
+void main_gui_loop(char *config_file_path, NRResourceGrid* resource_grid) {
+    ImGuiIO& io = ImGui::GetIO();
+    
+    // Получаем размер всего окна viewport
+    ImVec2 viewport_size = io.DisplaySize;
+    float control_panel_height = viewport_size.y / 10.0f;  // 1/10 высоты
+    float main_content_height = viewport_size.y - control_panel_height;
+    
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(ImVec2(viewport_size.x, main_content_height));
+    
+    if (ImGui::Begin("Main Content", nullptr, 
+                     ImGuiWindowFlags_NoTitleBar | 
+                     ImGuiWindowFlags_NoResize | 
+                     ImGuiWindowFlags_NoMove | 
+                     ImGuiWindowFlags_NoCollapse)) {
+    
+
+        if (ImGui::BeginTabBar("MainTabBar")) {
+            ImVec2 window_pos = ImGui::GetCursorPos();
+            ImGui::SetNextWindowPos(window_pos);
+            ImGui::SetNextWindowSize(ImGui::GetContentRegionAvail());
+
+            if (ImGui::BeginTabItem("NR Model Configuration")) {
+                show_config_window(config_file_path);
+                ImGui::EndTabItem();
+            }
+            
+            if (ImGui::BeginTabItem("Statistics")) {
+                ImGui::EndTabItem();
+            }
+            
+            if (ImGui::BeginTabItem("Resource Grid")) {
+                if (resource_grid) {
+                    resource_grid->DrawGrid();
+                }
+                ImGui::EndTabItem();
+            }
+            
+            ImGui::EndTabBar();
+        }
+    }
+    ImGui::End();
+    
+    // Кнопочки плеера (продолжит/пауза и т.д.)
+    ImGui::SetNextWindowPos(ImVec2(0, main_content_height));
+    ImGui::SetNextWindowSize(ImVec2(viewport_size.x, control_panel_height));
+    renderCompactControls();
+}
+
+
 int main_gui(char *config_file_path) {
 
     // Setup GLFW
@@ -295,8 +382,15 @@ int main_gui(char *config_file_path) {
         return -1;
     }
     
-    NRResourceGrid* resource_grid = new NRResourceGrid(264, 14*80, 3.5f);
+    // Инициализация симуляции
+    auto& simulator = SimulationController::getInstance();
+    if (!simulator.initialize(config_file_path)) {
+        LOG_E(TEST_MAC, "Failed to initialize simulation\n");
+        return -1;
+    }
+    simulator.start();
 
+    NRResourceGrid* resource_grid = new NRResourceGrid(264, 14*80, 3.5f);
 
     // Основной цикл
     while (!glfwWindowShouldClose(window)) {
@@ -306,40 +400,7 @@ int main_gui(char *config_file_path) {
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        ImGui::SetNextWindowPos(ImGui::GetWindowViewport()->Pos);
-        ImGui::SetNextWindowSize(ImGui::GetWindowViewport()->Size);
-        ImGui::Begin(" ", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
-    
-        if (ImGui::BeginTabBar("MyTabBar")) {
-            ImVec2 window_pos = ImGui::GetCursorPos();
-            ImVec2 window_size = ImGui::GetWindowViewport()->Size;
-            if (ImGui::BeginTabItem("NR Model configuration")) {
-                show_config_window(config_file_path, window_pos, window_size);
-                ImGui::EndTabItem();
-            }
-            
-            if (ImGui::BeginTabItem("Statistics")) {
-                ImGui::EndTabItem();
-            }
-
-                        
-            if (ImGui::BeginTabItem("Resource Grid")) {
-                // Draw 5G resource grid
-                if (resource_grid) {
-                    resource_grid->DrawGrid(window_pos, window_size);
-                }
-                ImGui::EndTabItem();
-            }
-
-            if (ImGui::BeginTabItem("Model Playground")) {
-                show_model_playground(window_pos, window_size);
-                ImGui::EndTabItem();
-            }
-            
-            ImGui::EndTabBar();
-        }
-
-        ImGui::End();
+        main_gui_loop(config_file_path, resource_grid);
 
         ImGui::Render();
         int display_w, display_h;
@@ -354,6 +415,8 @@ int main_gui(char *config_file_path) {
     // Очистка
     // Cleanup
     delete resource_grid;
+    simulator.stop();
+
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();

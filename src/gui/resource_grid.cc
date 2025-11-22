@@ -56,35 +56,42 @@ void NRResourceGrid::Update() {
     }
 }
 
-void NRResourceGrid::DrawGrid(ImVec2 model_panel_pos, ImVec2 model_panel_size) {
+void NRResourceGrid::DrawGrid() {
 
-    // Создаем область с белым фоном
-    ImGui::SetNextWindowPos(model_panel_pos);
-    ImGui::SetNextWindowSize(model_panel_size);
     // Обновляем состояние зума
     NRResourceGrid::Update();
-    ImGui::Begin(
-        "5G Resource Grid", 
-        nullptr, 
-        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse
-    );        
+
+    ImGui::BeginChild("SplitTabContent", ImVec2(0, 0), true);
     
-    // Панель управления Zoom
+    static float splitter_height = 0.1f; // Относительная высота (0.0-1.0)
+    float available_height = ImGui::GetContentRegionAvail().y;
+    
+    // Верхняя часть
+    ImGui::BeginChild("TopPane", ImVec2(0, available_height * splitter_height), true);
     NRResourceGrid::DrawZoomControls();
-    ImGui::Separator();
-    
-    // Легенда
     NRResourceGrid::DrawLegend();
-    ImGui::Separator();
+    ImGui::EndChild();
     
-    // Основная область с двойной прокруткой
+    // Splitter
+    ImGui::InvisibleButton("##splitter", ImVec2(-1, 5.0f));
+    if (ImGui::IsItemActive()) {
+        splitter_height += ImGui::GetIO().MouseDelta.y / available_height;
+        splitter_height = std::clamp(splitter_height, 0.1f, 0.9f);
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+    }
+    
+    // Нижняя часть
+    ImGui::BeginChild("BottomPane", ImVec2(0, 0), true);
     NRResourceGrid::DrawScrollableGrid();
-    ImGui::Separator();
-    
-    // Статистика
+
     NRResourceGrid::DrawStatistics();
+    ImGui::EndChild();
     
-    ImGui::End();
+    ImGui::EndChild();
+
+
 }
 
 void NRResourceGrid::SetAllocation(int start_sc, int end_sc, int start_sym, int end_sym, int user_id) {
@@ -218,9 +225,7 @@ void NRResourceGrid::DrawLegend() {
     ImGui::SameLine();
     ImGui::ColorButton("##User3", ImVec4(1.0f, 0.4f, 0.0f, 1.0f));
     ImGui::SameLine(); ImGui::Text("User 3");
-    
-    // Инструкции
-    ImGui::TextDisabled("Vertical Scroll: Mouse Wheel | Horizontal Scroll: Shift+Mouse Wheel | Zoom: Ctrl+Mouse Wheel");
+
 }
 
 void NRResourceGrid::HandleScrollEvents(float grid_width, float grid_height) {
@@ -252,7 +257,7 @@ void NRResourceGrid::HandleScrollEvents(float grid_width, float grid_height) {
     else if (io.KeyShift) {
         // ГОРИЗОНТАЛЬНЫЙ СКРОЛЛ
         float new_scroll_x = scroll_pos.x - wheel * horizontal_scroll_speed;
-        new_scroll_x = std::clamp(new_scroll_x, 0.0f, max_scroll_x);
+        new_scroll_x = std::clamp(new_scroll_x, 0.0f, max_scroll_x * 2);
         ImGui::SetScrollX(new_scroll_x);
     }
     else {
@@ -276,7 +281,7 @@ void NRResourceGrid::DrawScrollableGrid() {
     
     // Получаем доступный размер окна
     ImVec2 available_size = ImGui::GetContentRegionAvail();
-    available_size.y -= 200.0f; // Место для статистики
+    available_size.y -= 100.0f; // Место для статистики
     
     ImGui::BeginChild("##GridScroll", available_size, false, 
                  ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysVerticalScrollbar);

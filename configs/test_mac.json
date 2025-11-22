@@ -3,20 +3,17 @@
     {
         "ue_id": 1,
         "cell_id": 123,
-        "rlc_config": {},
         "mac_config": {
             "dl_CarrierFreq": 3300600000,
             "N_RB_DL": 106,
             "numerology": 1
-        },
-        "phy_config": {}
+        }
     }
     ],
     "gNBs": [
     {
         "gNB_id": 1,
         "cell_id": 123,
-        "rlc_config": {},
         "mac_config": {
             "id": 12345,
             "numerology": 1,
@@ -113,8 +110,7 @@
             "intraFreqReselectionRedCap_r17": 1
             },
             "do_SINR": true
-        },
-        "phy_config": {}
+        }
     }
     ]
 }

@@ -139,6 +139,7 @@
         "bg1_compact_in_c.h": "c",
         "cfenv": "cpp",
         "time_meas.h": "c",
-        "in.h": "c"
+        "in.h": "c",
+        "simulation_controller.h": "c"
     }
 }
