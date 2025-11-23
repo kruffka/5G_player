@@ -222,8 +222,27 @@ void show_mac_gnb_config_editor(gnb_mac_config_t *mac) {
     }
     
     ImGui::PopID();
-    
 
+}
+
+void show_mac_ue_config_editor(ue_mac_config_t *mac) {
+    if (!mac) {
+        return;
+    }
+    ImGui::PushID("UE_MAC_Config");
+    
+    // Основные параметры
+    ImGui::Text("UE MAC Basic Configuration");
+    ImGui::InputInt("UE MAC ID", (int*)&mac->id);
+    ImGui::InputInt("Numerology (SCS)", &mac->numerology);
+    ImGui::InputInt("Min RX/TX Time", &mac->minRXTXTIME);
+    
+    // Параметры下行ного канала
+    ImGui::Text("Downlink Configuration");
+    ImGui::InputScalar("DL Carrier Frequency", ImGuiDataType_U64, &mac->dl_CarrierFreq);
+    ImGui::InputInt("Number of DL RBs", &mac->N_RB_DL);
+    
+    ImGui::PopID();
 }
 
 #ifdef __cplusplus

@@ -63,6 +63,7 @@ void show_ue_config_editor(nr_ue_config_t *UEs) {
     
     if (ImGui::CollapsingHeader(id.c_str())) {
         show_rlc_config_editor(UEs->rlc);
+        show_mac_ue_config_editor(UEs->mac);
     }
     ImGui::PopID();
 
