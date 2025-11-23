@@ -6,7 +6,7 @@
 #include <chrono>
 #include <cstdint>
 extern "C" {
-#include "model/model.h"
+#include "model.h"
 };
 class SimulationController {
 public:

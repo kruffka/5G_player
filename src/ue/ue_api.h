@@ -5,7 +5,6 @@
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/mac_nr/nr_mac_api.h"
 #include "stack/phy_nr/nr_phy_api.h"
-#include "model/common.h"
 
 typedef struct nr_ue_config_s {
     uint32_t ue_id;
@@ -25,13 +24,13 @@ typedef struct nr_ue_s {
     uint32_t ue_id;
     uint32_t cell_id;
     nr_ue_stack_t stack;
-    rx_func rx_tick;
-    tx_func tx_tick;
-    void *data;
 } nr_ue_t;
 
 void nr_ue_app_deinit(nr_ue_t *ue);
 
 nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg);
+
+void ue_rx_tick(void *arg, void *data_in, size_t size_in);
+size_t ue_tx_tick(void *arg, void *data_out, size_t size_out);
 
 #endif // _UE_API_H_

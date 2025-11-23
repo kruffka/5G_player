@@ -4,12 +4,13 @@
 #include "config.h"
 #include "ue/ue_api.h"
 #include "gnb/gnb_api.h"
+#include "channel.h"
 
 typedef struct model_app_s {
     nr_ue_t **UEs;
     nr_gnb_t **gNBs;
     nr_model_config_t *cfg;
-    uint8_t **comm_matrix;
+    channel_t **channel; // channel matrix
 } nr_model_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);

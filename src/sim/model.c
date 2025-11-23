@@ -36,15 +36,15 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         }
     }
 
-    model->comm_matrix = calloc(cfg->num_gNBs, sizeof(uint8_t *));
-    if (model->comm_matrix == NULL) {
-        LOG_E(NR_MODEL, "model->comm_matrix error calloc\n");
+    model->channel = calloc(cfg->num_gNBs, sizeof(uint8_t *));
+    if (model->channel == NULL) {
+        LOG_E(NR_MODEL, "model->channel error calloc\n");
         return NULL;
     }
     for (int i = 0; i < cfg->num_gNBs; i++) {
-        model->comm_matrix[i] = calloc(cfg->num_UEs, sizeof(uint8_t));
-        if (model->comm_matrix[i] == NULL) {
-            LOG_E(NR_MODEL, "model->comm_matrix[%d] error init\n", i);
+        model->channel[i] = calloc(cfg->num_UEs, sizeof(uint8_t));
+        if (model->channel[i] == NULL) {
+            LOG_E(NR_MODEL, "model->channel[%d] error init\n", i);
             return NULL;
         }
     }
@@ -66,14 +66,28 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         printf("[gNB#%d] ", i);
         for (int j = 0; j < cfg->num_UEs; j++) {
             if (model->gNBs[i]->cell_id == model->UEs[j]->cell_id) {
-                model->comm_matrix[i][j] = 1;
+                model->channel[i][j].is_active = true;
             } else {
-                model->comm_matrix[i][j] = 0;
+                model->channel[i][j].is_active = false;
             }
-            printf("%d ", model->comm_matrix[i][j]);
+            printf("%d ", model->channel[i][j].is_active);
         }
         printf("\n");
     }
+
+    
+    if (1) {        // local mode
+        // ue->rx_tick = rlc_rx_tick;
+        // ue->tx_tick = rlc_tx_tick;
+        // ue->data = (void *)ue->stack.rlc;
+    } else if (2) { // tcp
+
+    } else if (3) { // usrp
+
+    } else {        // no mode
+        
+    }
+
 
     return model;
 }
@@ -118,26 +132,35 @@ static bool is_pool_inited = false;
 
 //channel
 static void dl_tick(nr_model_t *model) {
-    
+    if (!model->channel) {
+        return;
+    }
     nr_model_config_t *cfg = model->cfg;
     size_t size[cfg->num_gNBs];
     uint8_t data[cfg->num_gNBs][32768];
 
+    // Recv data from alls gNBs
     for (int i = 0; i < cfg->num_gNBs; i++) {
         nr_gnb_t *gNB = model->gNBs[i];
-        if (gNB->tx_tick == NULL)  {
-            continue;
+
+        if (gNB->stack.mac) {
+            size[i] = gnb_tx_tick((void *)gNB, data[i], sizeof(data[i]));
         }
+    }
 
-        // Recv data from gNB
-        size[i] = gNB->tx_tick(gNB->data, data[i], sizeof(data[i]));
+    // Channel TODO
+    // todo concat data
 
+    // RX to all UEs
+    for (int i = 0; i < cfg->num_gNBs; i++) {
         // Send to UEs in same cell id
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_ue_t *UE = model->UEs[j];
-            if (model->comm_matrix[i][j] && UE->rx_tick) {
+            if (model->channel[i][j].is_active) {
                 LOG_D(MODEL, "from gnb#%d to ue#%d with data size %lu\n", i, j, size[i]);
-                UE->rx_tick(UE->data, data[i], size[i]);
+                if (UE->stack.mac) {
+                    ue_rx_tick((void *)UE, data[i], sizeof(data[i]));
+                }
             }
         }
     }
@@ -145,6 +168,9 @@ static void dl_tick(nr_model_t *model) {
 
 static void ul_tick(nr_model_t *model) {
     
+    if (!model->channel) {
+        return;
+    }
     nr_model_config_t *cfg = model->cfg;
     size_t size[cfg->num_gNBs];
     uint8_t data[cfg->num_gNBs][8192];
@@ -152,21 +178,18 @@ static void ul_tick(nr_model_t *model) {
     // Recv from all UEs
     for (int i = 0; i < cfg->num_UEs; i++) {
         nr_ue_t *UE = model->UEs[i];
-        if (UE->tx_tick) {
-            size[i] = UE->tx_tick(UE->data, data[i], sizeof(data[i]));
-        } else {
-            size[i] = 0;
-        }
-
+        size[i] = ue_tx_tick((void *)(void*)UE, data[i], sizeof(data[i]));
     }
+
+    // Channel TODO
 
     // Send to gNBs
     for (int i = 0; i < cfg->num_gNBs; i++) {
         nr_gnb_t *gNB = model->gNBs[i];
         for (int j = 0; j < cfg->num_UEs; j++) {
-            if (model->comm_matrix[i][j] && gNB->rx_tick) {
+            if (model->channel[i][j].is_active) {
                 LOG_D(MODEL, "to gnb#%d from ue#%d with data size %lu\n", i, j, size[i]);
-                gNB->rx_tick(gNB->data, data[i], size[i]);
+                gnb_rx_tick((void *)gNB, data[i], size[i]);
             }        
         }
     }

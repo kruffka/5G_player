@@ -21,8 +21,6 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
         LOG_E(gNB_APP, "Error calloc NR gNB vars\n");
         goto exit;
     }
-
-    int channel_mode = NONE;
     
     // rlc
     if (gnb_cfg->rlc) {
@@ -33,7 +31,6 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
             LOG_E(gNB_APP, "Error calloc RLC vars\n");
             goto exit;
         }
-        channel_mode = RLC_TRX;
     }
 
     // mac
@@ -45,7 +42,6 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
             LOG_E(gNB_APP, "Error calloc MAC vars\n");
             goto exit;
         }
-        channel_mode = MAC_TRX;
     }
 
     // phy
@@ -57,36 +53,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
             LOG_E(gNB_APP, "Error calloc PHY vars\n");
             goto exit;
         }
-        channel_mode = PHY_TRX;
     }
-
-    // Select channel model
-    switch (channel_mode) {
-        case RLC_TRX:
-            LOG_D(gNB_APP, "Select RLC_TRX mode\n");
-            gnb->rx_tick = rlc_rx_tick;
-            gnb->tx_tick = rlc_tx_tick;
-            gnb->data = (void *)gnb->stack.rlc;
-        break;
-        case MAC_TRX:
-            LOG_D(gNB_APP, "Select MAC_TRX mode\n");
-            gnb->rx_tick = mac_gnb_rx_tick;
-            gnb->tx_tick = mac_gnb_tx_tick;
-            gnb->data = (void *)gnb->stack.mac;
-        break;
-        case PHY_TRX:
-            LOG_D(gNB_APP, "Select PHY_TRX mode\n");
-            gnb->rx_tick = phy_rx_tick;
-            gnb->tx_tick = phy_tx_tick;
-            gnb->data = (void *)gnb->stack.phy;
-        break;
-        case NONE:
-            LOG_W(UE_APP, "Got channel mode 'NONE'\n");
-            goto exit;
-        default:
-            LOG_E(gNB_APP, "Unknown channel mode %d\n", channel_mode);
-    }
-
 
     return gnb;
 
@@ -197,4 +164,32 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     // schedule_nr_prach(gNB, f, s);
 
     NR_SCHED_UNLOCK(&gNB->sched_lock);
+}
+
+size_t gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
+
+    nr_gnb_t *gNB = (nr_gnb_t *)arg;
+    size_t size = 0;
+
+    // rlc
+
+    // mac
+    size = mac_gnb_tx_tick(gNB->stack.mac, data_out, size_out);
+
+    // phy
+
+    return size;
+}
+
+
+void gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
+
+    nr_gnb_t *gNB = (nr_gnb_t *)arg;
+
+    // rlc
+
+    // mac
+    mac_gnb_rx_tick(gNB->stack.mac, data_in, size_in);
+
+    // phy
 }

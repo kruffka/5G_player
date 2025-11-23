@@ -1,5 +1,5 @@
 #include <stdlib.h>
-#include "model/model.h"
+#include "sim/model.h"
 #include "log.h"
 
 #if ENABLE_GUI 

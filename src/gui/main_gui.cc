@@ -8,7 +8,7 @@
 #include <vector>
 #include <string>
 #include "NRResourceGrid.h"
-#include "simulation_controller.h"
+#include "sim/simulation_controller.h"
 
 #ifdef __cplusplus
 extern "C" {

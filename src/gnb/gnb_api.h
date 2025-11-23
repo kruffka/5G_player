@@ -5,7 +5,6 @@
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/mac_nr/nr_mac_api.h"
 #include "stack/phy_nr/nr_phy_api.h"
-#include "model/common.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_mac_gNB.h"
 
 typedef struct nr_gNB_mac_s {} nr_gNB_mac_t;
@@ -29,9 +28,6 @@ typedef struct nr_gNB_s {
     uint32_t cell_id;
     uint32_t gNB_id;
     nr_gNB_stack_t stack;
-    rx_func rx_tick;
-    tx_func tx_tick;
-    void *data;
 } nr_gnb_t;
 
 
@@ -42,5 +38,9 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gNB_cfg);
 // MAC
 void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info);
 void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info);
+
+// stack
+size_t gnb_tx_tick(void *arg, void *data_out, size_t size_out);
+void gnb_rx_tick(void *arg, void *data_in, size_t size_in);
 
 #endif // _GNB_API_H_

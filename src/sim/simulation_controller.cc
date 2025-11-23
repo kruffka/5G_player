@@ -1,5 +1,5 @@
 #include "simulation_controller.h"
-#include "NRResourceGrid.h"
+#include "gui/NRResourceGrid.h"
 #include "log.h"
 #include <thread>
 
@@ -18,7 +18,7 @@ bool SimulationController::initialize(const std::string& config_path) {
     }
 
     NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
-    if (model_->cfg && model_->cfg->gNBs) {
+    if (resource_grid && model_->cfg && model_->cfg->gNBs) {
         for (int i = 0; i < model_->cfg->num_gNBs; i++) {
             nr_gNB_config_t *gnb_cfg = &model_->cfg->gNBs[i];
             const int num_slots_per_sf = 10;

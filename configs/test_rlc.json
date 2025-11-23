@@ -38,9 +38,7 @@
                     "tx_maxsize": 100000
                 }
             }
-        },
-        "mac_config": {},
-        "phy_config": {}
+        }
     },
     {}
     ],
@@ -87,9 +85,7 @@
                     "tx_maxsize": 100000
                 }
             }
-        },
-        "mac_config": {},
-        "phy_config": {}
+        }
     }
     ]
 }

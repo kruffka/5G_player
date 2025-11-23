@@ -22,6 +22,9 @@ size_t phy_tx_tick(void *arg, void *data_out, size_t size_out) {
   }
   nr_phy_t *phy = (nr_phy_t *)arg;
   
+  // GNB tx first
+
+
   size_t size = 0;
 
   return size;

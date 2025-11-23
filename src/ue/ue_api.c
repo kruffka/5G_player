@@ -21,8 +21,6 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         goto exit;
     }
 
-    int channel_mode = NONE;
-
     // rlc
     if (ue_cfg->rlc) {
         LOG_D(UE_APP, "RLC enabled\n");
@@ -32,7 +30,6 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc RLC vars\n");
             goto exit;
         }
-        channel_mode = RLC_TRX;
     }
 
     // mac
@@ -44,7 +41,6 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc MAC vars\n");
             goto exit;
         }
-        channel_mode = MAC_TRX;
     }
 
     // phy
@@ -56,42 +52,41 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc PHY vars\n");
             goto exit;
         }
-        channel_mode = PHY_TRX;
     }
-
-    // Select channel model
-    switch (channel_mode) {
-        case RLC_TRX:
-            LOG_D(UE_APP, "Select RLC_TRX mode\n");
-            ue->rx_tick = rlc_rx_tick;
-            ue->tx_tick = rlc_tx_tick;
-            ue->data = (void *)ue->stack.rlc;
-        break;
-        case MAC_TRX:
-            LOG_D(UE_APP, "Select MAC_TRX mode\n");
-            ue->rx_tick = mac_ue_rx_tick;
-            ue->tx_tick = mac_ue_tx_tick;
-            ue->data = (void *)ue->stack.mac;
-        break;
-        case PHY_TRX:
-            LOG_D(UE_APP, "Select PHY_TRX mode\n");
-            ue->rx_tick = phy_rx_tick;
-            ue->tx_tick = phy_tx_tick;
-            ue->data = (void *)ue->stack.phy;
-        break;
-        case NONE:
-            LOG_W(UE_APP, "Got channel mode 'NONE'\n");
-            goto exit;
-            break;
-        default:
-            LOG_E(UE_APP, "Unknown channel mode %d\n", channel_mode);
-    }
-
-
     return ue;
 
 exit:
     nr_ue_app_deinit(ue);
     return NULL;
 
+}
+
+
+
+void ue_rx_tick(void *arg, void *data_in, size_t size_in) {
+
+    nr_ue_t *UE = (nr_ue_t *)arg;
+
+    // rlc
+
+    // mac
+    mac_ue_rx_tick(UE->stack.mac, data_in, size_in);
+
+    // phy
+
+}
+
+size_t ue_tx_tick(void *arg, void *data_out, size_t size_out) {
+
+    nr_ue_t *UE = (nr_ue_t *)arg;
+    size_t size = 0;
+
+    // rlc
+
+    // mac
+    size = mac_ue_tx_tick(UE->stack.mac, data_out, size_out);
+
+    // phy
+
+    return size;
 }

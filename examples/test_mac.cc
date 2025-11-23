@@ -1,6 +1,6 @@
 #include <iostream>
 #include <string>
-#include "gui/simulation_controller.h"
+#include "sim/simulation_controller.h"
 #include "log.h"
 
 #ifdef ENABLE_GUI
