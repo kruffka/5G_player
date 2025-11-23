@@ -40,6 +40,9 @@ void show_rlc_entity_editor(const char *label, rlc_entity_conf_t* entity) {
 }
 
 void show_rlc_config_editor(rlc_config_t *rlc) {
+    if (!rlc) {
+        return;
+    }
     char buf[32];
     for (int i = 0; i < MAX_SRBS_PER_INST; i++) {
         snprintf(buf, sizeof(buf), "SRB%u", i);
