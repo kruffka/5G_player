@@ -1007,21 +1007,15 @@ static int8_t handle_dlsch(nr_mac_ue_t *mac,
   return 0;
 }
 
-void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
-
-  nr_mac_ue_t *mac = (nr_mac_ue_t *)arg;
+void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
 
   // LOG_D(MAC_UE, "mac rx tick\n");
-  nfapi_nr_dl_tti_request_t *dl_req = (nfapi_nr_dl_tti_request_t *)data_in;
+  nfapi_nr_dl_tti_request_t *dl_req = &sched_resp->DL_req;
 
   // slot ind
   mac->frame = dl_req->SFN;
   mac->slot = dl_req->Slot;
 
-  if (size_in < sizeof(*dl_req)) {
-    LOG_W(MAC_UE, "Got invalid data in rx\n");
-    return;
-  }
   uint32_t ret_mask = 0x0;
   int dl_dci_cnt = 0;
 
@@ -1062,7 +1056,7 @@ void mac_ue_rx_tick(void *arg, void *data_in, size_t size_in) {
 
           --dl_dci_cnt;
         
-        uint8_t *payload = ((uint8_t *)data_in) + sizeof(nfapi_nr_dl_tti_request_t);
+        uint8_t *payload = &sched_resp->TX_req.pdu_list[0].TLVs[0].value.direct[0];
         for (int i = 0; i < pdsch_pdu->TBSize[0]; i++) {
           printf("0x%02x, ", payload[i]);
         }
@@ -1395,40 +1389,20 @@ void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
   }
 }
 
-NR_Sched_Rsp_t sched_info = {}; // sched response (todo maybe take from pool)
-size_t mac_gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
+void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   // LOG_I(MAC_gNB, "mac tx tick\n");
 
-  if (sizeof(sched_info.DL_req) > size_out) {
-    LOG_W(MAC_gNB, "Cannot copy sched info into tx buffer\n");
-    return -1;
-  }
-  nr_mac_gnb_t *gNB = (nr_mac_gnb_t *)arg;
-  sched_info.DL_req.dl_tti_request_body.nPDUs = 0;
-  sched_info.TX_req.Number_of_PDUs = 0;
+  // sched_info->DL_req.dl_tti_request_body.nPDUs = 0;
+  // sched_info->TX_req.Number_of_PDUs = 0;
 
   // clear_sched info
-  gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, &sched_info);
-  // gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, &sched_info); // TODO
+  gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, sched_info);
+  // gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, sched_info); // TODO
 
-  memcpy(data_out, (void *)&sched_info.DL_req, sizeof(sched_info.DL_req)); // todo play with pointers instead of copy
-
-  if (sched_info.TX_req.Number_of_PDUs > 0 && sched_info.TX_req.pdu_list[0].num_TLV > 0) {
-    memcpy(((uint8_t *)data_out) + sizeof(sched_info.DL_req), (void *)sched_info.TX_req.pdu_list[0].TLVs[0].value.direct, sched_info.TX_req.pdu_list[0].TLVs[0].length); // todo play with pointers instead of copy
-    LOG_D(MAC_gNB, "Copying tx req from gnb pdu len %d\n", sched_info.TX_req.pdu_list[0].TLVs[0].length);
-    for (int i = 0; i < sched_info.TX_req.pdu_list[0].TLVs[0].length; i++) {
-      printf("0x%02x, ", ((uint8_t *)sched_info.TX_req.pdu_list[0].TLVs[0].value.direct)[i]);
+  if (sched_info->TX_req.Number_of_PDUs > 0 && sched_info->TX_req.pdu_list[0].num_TLV > 0) {
+    for (int i = 0; i < sched_info->TX_req.pdu_list[0].TLVs[0].length; i++) {
+      printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[0].TLVs[0].value.direct)[i]);
     }
     printf("\n");
   }
-
-  // slot ind tx
-  gNB->tx_slot = (gNB->tx_slot + 1) % gNB->frame_structure.numb_slots_frame;
-  if (gNB->tx_slot == 0) {
-      gNB->tx_frame = (gNB->tx_frame + 1) % 1024;
-  } else {
-      gNB->tx_frame = gNB->tx_frame;
-  }
-
-  return sizeof(sched_info.DL_req);
 }

@@ -166,19 +166,33 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
 
-size_t gnb_tx_tick(void *arg, void *data_out, size_t size_out) {
+void gnb_tx_tick(void *arg, void *data, int tick) {
 
     nr_gnb_t *gNB = (nr_gnb_t *)arg;
-    size_t size = 0;
 
     // rlc
+    if (gNB->stack.rlc) {
+        // rlc_tx_tick();
+    }
 
     // mac
-    size = mac_gnb_tx_tick(gNB->stack.mac, data_out, size_out);
+    if (gNB->stack.mac) {
+        nr_mac_gnb_t *mac = gNB->stack.mac;
+        mac_gnb_tx_tick(mac, (NR_Sched_Rsp_t *)data);
+
+        // slot ind tx
+        mac->tx_slot = (tick + 1) % mac->frame_structure.numb_slots_frame;
+        if (mac->tx_slot == 0) {
+            mac->tx_frame = (mac->tx_frame + 1) % 1024;
+        } else {
+            mac->tx_frame = mac->tx_frame;
+        }
+    }
 
     // phy
-
-    return size;
+    if (gNB->stack.phy) {
+        
+    }
 }
 
 

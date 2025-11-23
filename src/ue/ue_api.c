@@ -63,14 +63,14 @@ exit:
 
 
 
-void ue_rx_tick(void *arg, void *data_in, size_t size_in) {
+void ue_rx_tick(void *arg, void *data_in) {
 
     nr_ue_t *UE = (nr_ue_t *)arg;
 
     // rlc
 
     // mac
-    mac_ue_rx_tick(UE->stack.mac, data_in, size_in);
+    mac_ue_rx_tick(UE->stack.mac, (NR_Sched_Rsp_t *)data_in);
 
     // phy
 

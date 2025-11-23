@@ -5,12 +5,15 @@
 #include "ue/ue_api.h"
 #include "gnb/gnb_api.h"
 #include "channel.h"
+#include "mempool/mempool.h"
 
 typedef struct model_app_s {
     nr_ue_t **UEs;
     nr_gnb_t **gNBs;
     nr_model_config_t *cfg;
     channel_t **channel; // channel matrix
+    memory_pool_t pool;
+    int tick;
 } nr_model_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);

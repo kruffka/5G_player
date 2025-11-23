@@ -142,6 +142,7 @@
         "in.h": "c",
         "simulation_controller.h": "c",
         "nrresourcegrid.h": "c",
-        "resource_grid_if.h": "c"
+        "resource_grid_if.h": "c",
+        "mempool.h": "c"
     }
 }

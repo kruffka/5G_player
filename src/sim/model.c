@@ -14,6 +14,19 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         return NULL;
     }
 
+#define ITEM_SIZE 65536
+#define POOL_SIZE 10
+
+    // Инициализация пула
+    if (memory_pool_init(&model->pool, ITEM_SIZE, POOL_SIZE) != 0) {
+        fprintf(stderr, "Failed to initialize memory pool\n");
+        return 1;
+    }
+    
+    printf("Memory pool initialized: item_size=%zu, pool_size=%zu\n", 
+           model->pool.item_size, model->pool.pool_size);
+
+
     model->cfg = parse_json_file(cfg_filepath);
     if (model->cfg == NULL) {
         LOG_E(NR_MODEL, "Error parsing json file config! filepath: %s\n", cfg_filepath);
@@ -75,7 +88,8 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         printf("\n");
     }
 
-    
+
+
     if (1) {        // local mode
         // ue->rx_tick = rlc_rx_tick;
         // ue->tx_tick = rlc_tx_tick;
@@ -107,28 +121,17 @@ void nr_model_deinit(nr_model_t *model) {
     for (int i = 0; i < cfg->num_gNBs; i++) {
        nr_gnb_app_deinit(model->gNBs[i]);
     }
+
+    // Вывод статистики
+    size_t total, used, free;
+    memory_pool_stats(&model->pool, &total, &used, &free);
+    printf("Final stats: total=%zu, used=%zu, free=%zu\n", total, used, free);
+    
+    // Освобождение пула
+    memory_pool_destroy(&model->pool);
+    printf("Memory pool destroyed\n");
 }
 
-/* TODO // todo play with pointers instead of copy
-#include "mempool.h"
-
-#define ITEM_SIZE 65536
-#define POOL_SIZE 10
-static memory_pool_t pool;
-static bool is_pool_inited = false;
-  if (!is_pool_inited) {
-    is_pool_inited = true;
-    // Инициализация пула
-    if (memory_pool_init(&pool, ITEM_SIZE, POOL_SIZE) != 0) {
-        fprintf(stderr, "Failed to initialize memory pool\n");
-        return 1;
-    }
-    
-    printf("Memory pool initialized: item_size=%zu, pool_size=%zu\n", 
-           pool.item_size, pool.pool_size);
-
-  }
-*/
 
 //channel
 static void dl_tick(nr_model_t *model) {
@@ -137,15 +140,17 @@ static void dl_tick(nr_model_t *model) {
     }
     nr_model_config_t *cfg = model->cfg;
     size_t size[cfg->num_gNBs];
-    uint8_t data[cfg->num_gNBs][32768];
+    void *data[cfg->num_gNBs];
 
     // Recv data from alls gNBs
     for (int i = 0; i < cfg->num_gNBs; i++) {
+        data[i] = memory_pool_alloc(&model->pool);
+        if (data[i] == NULL) {
+            LOG_E(MODEL, "memory pool alloc returned zero\n");
+            continue;
+        }        
         nr_gnb_t *gNB = model->gNBs[i];
-
-        if (gNB->stack.mac) {
-            size[i] = gnb_tx_tick((void *)gNB, data[i], sizeof(data[i]));
-        }
+        gnb_tx_tick((void *)gNB, data[i], model->tick);
     }
 
     // Channel TODO
@@ -158,12 +163,14 @@ static void dl_tick(nr_model_t *model) {
             nr_ue_t *UE = model->UEs[j];
             if (model->channel[i][j].is_active) {
                 LOG_D(MODEL, "from gnb#%d to ue#%d with data size %lu\n", i, j, size[i]);
-                if (UE->stack.mac) {
-                    ue_rx_tick((void *)UE, data[i], sizeof(data[i]));
-                }
+                ue_rx_tick((void *)UE, data[i]);
             }
         }
     }
+    for (int i = 0; i < cfg->num_gNBs; i++) {
+        memory_pool_free(&model->pool, data[i]);
+    }
+    
 }
 
 static void ul_tick(nr_model_t *model) {
@@ -204,4 +211,5 @@ void nr_model_tick(nr_model_t *model) {
     dl_tick(model);
     ul_tick(model);
 
+    ++model->tick;
 }
