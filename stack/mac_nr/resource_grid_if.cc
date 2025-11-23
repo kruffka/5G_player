@@ -22,13 +22,13 @@ void nr_grid_update(NR_Sched_Rsp_t *sched_info, int frame, int slot) {
                 nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &dl_tti_req->dl_tti_pdu_list[pdu].pdcch_pdu.pdcch_pdu_rel15;
                 for (int d = 0; d < pdcch_pdu->numDlDci; d++) {
                     // TODO.. rb start from agg lvl and cce idx
-                    resource_grid->AllocatePDCCH(pdcch_pdu->dci_pdu[d].RNTI, slot, pdcch_pdu->BWPStart, pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1);
+                    resource_grid->AllocatePDCCH(pdcch_pdu->dci_pdu[d].RNTI, slot, pdcch_pdu->BWPStart, pdcch_pdu->StartSymbolIndex, pdcch_pdu->StartSymbolIndex + pdcch_pdu->DurationSymbols - 1);
                 }
                 break;
             }
             case NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE: {
                 nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &dl_tti_req->dl_tti_pdu_list[pdu].pdsch_pdu.pdsch_pdu_rel15;
-                resource_grid->AllocatePDSCH(pdsch_pdu->rnti, slot, pdsch_pdu->BWPStart + pdsch_pdu->rbStart, pdsch_pdu->BWPStart + pdsch_pdu->rbStart + pdsch_pdu->rbSize, pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1);
+                resource_grid->AllocatePDSCH(pdsch_pdu->rnti, slot, pdsch_pdu->BWPStart + pdsch_pdu->rbStart, pdsch_pdu->BWPStart + pdsch_pdu->rbStart + pdsch_pdu->rbSize, pdsch_pdu->StartSymbolIndex, pdsch_pdu->StartSymbolIndex + pdsch_pdu->NrOfSymbols - 1);
                 break;
             }
             case NFAPI_NR_DL_TTI_SSB_PDU_TYPE: {

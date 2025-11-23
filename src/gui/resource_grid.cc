@@ -274,7 +274,7 @@ void NRResourceGrid::HandleScrollEvents(float grid_width, float grid_height) {
     else if (io.KeyShift) {
         // ГОРИЗОНТАЛЬНЫЙ СКРОЛЛ
         float new_scroll_x = scroll_pos.x - wheel * horizontal_scroll_speed;
-        new_scroll_x = std::clamp(new_scroll_x, 0.0f, max_scroll_x * 2);
+        new_scroll_x = std::clamp(new_scroll_x, 0.0f, max_scroll_x);
         ImGui::SetScrollX(new_scroll_x);
     }
     else {
@@ -363,7 +363,7 @@ void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, fl
     }
     
     ImVec2 symbols_label_pos = ImVec2(canvas_pos.x + 180, canvas_pos.y);
-    draw_list->AddText(symbols_label_pos, IM_COL32(255, 255, 255, 255), "OFDM Symbols");
+    draw_list->AddText(symbols_label_pos, IM_COL32(255, 255, 255, 255), "OFDM Symbols/Slots");
     
     ImVec2 slots_label_pos = ImVec2(
         canvas_pos.x + 80 + (num_symbols_frame_ * (cell_size + spacing)) / 2 - 25, 
