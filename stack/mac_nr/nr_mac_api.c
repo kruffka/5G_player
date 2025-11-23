@@ -7,7 +7,7 @@
 #include "stack/mac_nr/NR_MAC_gNB/nr_radio_config.h"
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
 #include "resource_grid_if.h"
-
+    
 nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 
   nr_mac_ue_t *mac = calloc(1, sizeof(nr_mac_ue_t));

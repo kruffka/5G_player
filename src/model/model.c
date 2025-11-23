@@ -95,6 +95,27 @@ void nr_model_deinit(nr_model_t *model) {
     }
 }
 
+/* TODO // todo play with pointers instead of copy
+#include "mempool.h"
+
+#define ITEM_SIZE 65536
+#define POOL_SIZE 10
+static memory_pool_t pool;
+static bool is_pool_inited = false;
+  if (!is_pool_inited) {
+    is_pool_inited = true;
+    // Инициализация пула
+    if (memory_pool_init(&pool, ITEM_SIZE, POOL_SIZE) != 0) {
+        fprintf(stderr, "Failed to initialize memory pool\n");
+        return 1;
+    }
+    
+    printf("Memory pool initialized: item_size=%zu, pool_size=%zu\n", 
+           pool.item_size, pool.pool_size);
+
+  }
+*/
+
 //channel
 static void dl_tick(nr_model_t *model) {
     
