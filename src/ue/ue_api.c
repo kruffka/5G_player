@@ -76,17 +76,15 @@ void ue_rx_tick(void *arg, void *data_in) {
 
 }
 
-size_t ue_tx_tick(void *arg, void *data_out, size_t size_out) {
+void ue_tx_tick(void *arg, ul_model_request_t *data_out) {
 
     nr_ue_t *UE = (nr_ue_t *)arg;
-    size_t size = 0;
 
     // rlc
 
     // mac
-    size = mac_ue_tx_tick(UE->stack.mac, data_out, size_out);
+    mac_ue_tx_tick(UE->stack.mac, data_out);
 
     // phy
 
-    return size;
 }

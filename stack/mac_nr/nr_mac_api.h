@@ -5,12 +5,44 @@
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
 #include "stack/mac_nr/nr_mac_ue_entity.h"
 
+
+enum {
+  NR_MODEL_MAC_PRACH_PDU = 0,
+  NR_MODEL_MAC_RX_IND_PDU = 1,
+  NR_MODEL_MAC_UCI_IND_PDU = 2,
+};
+
+typedef struct ul_request_pdu_s {
+  uint16_t PDUType;
+  uint32_t PDUSize;
+  union {
+    nfapi_nr_prach_indication_pdu_t prach_pdu;
+    nfapi_nr_rx_data_pdu_t rx_ind;
+    nfapi_nr_uci_pucch_pdu_format_0_1_t uci_ind;
+  };
+} ul_request_pdu_t;
+
+#define NRMODEL_NR_MAX_UL_PDUS (1)
+#define NRMODEL_MAGIC (0xC0FFEE)
+typedef struct ul_model_request_s {
+  uint32_t header;
+  /// System Frame Number (0-1023)
+  uint16_t SFN;
+  /// Slot number (0-19)
+  uint16_t Slot;
+    /// Number of PDUs that are included in this message. All PDUs in the message are numbered in order. Value 0 -> 255
+  uint8_t nPDUs;
+  /// List containing PDUs
+  ul_request_pdu_t ul_req_body[NRMODEL_NR_MAX_UL_PDUS];
+} ul_model_request_t;
+
+
 nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg);
 nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg);
 
 void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp);
-size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out);
-void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in);
+void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req);
+void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_model_req);
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info);
 
 #endif // _NR_MAC_API_H_

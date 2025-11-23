@@ -1114,64 +1114,26 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
 
 }
 
-enum {
-  NR_MODEL_MAC_PRACH_PDU = 0,
-  NR_MODEL_MAC_RX_IND_PDU = 1,
-  NR_MODEL_MAC_UCI_IND_PDU = 2,
-};
 
-typedef struct ul_request_pdu_s {
-  uint16_t PDUType;
-  uint32_t PDUSize;
-  union {
-    nfapi_nr_prach_indication_pdu_t prach_pdu;
-    nfapi_nr_rx_data_pdu_t rx_ind;
-    nfapi_nr_uci_pucch_pdu_format_0_1_t uci_ind;
-  };
-} ul_request_pdu_t;
-
-#define NRMODEL_NR_MAX_UL_PDUS (1)
-#define NRMODEL_MAGIC (0xC0FFEE)
-typedef struct ul_model_request_s {
-  uint32_t header;
-  /// System Frame Number (0-1023)
-  uint16_t SFN;
-  /// Slot number (0-19)
-  uint16_t Slot;
-    /// Number of PDUs that are included in this message. All PDUs in the message are numbered in order. Value 0 -> 255
-  uint8_t nPDUs;
-  /// List containing PDUs
-  ul_request_pdu_t ul_req_body[NRMODEL_NR_MAX_UL_PDUS];
-} ul_model_request_t;
-
-ul_model_request_t ul_model_req = {};
-
-
-size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
+void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
 
   // LOG_D(MAC_UE, "mac tx tick\n");
-  nr_mac_ue_t *mac = (nr_mac_ue_t *)arg;
-  if (sizeof(ul_model_req) > size_out) {
-    LOG_W(MAC_gNB, "Cannot copy sched info into tx buffer\n");
-    return -1;
-  }
-
-  ul_model_req.header = NRMODEL_MAGIC; // magic
-  ul_model_req.nPDUs = 0; // вместо memset пока что так
-  ul_model_req.SFN = mac->frame; // rx == tx пока что (не на перед планируем)
-  ul_model_req.Slot = mac->slot;
+  ul_model_req->header = NRMODEL_MAGIC; // magic
+  ul_model_req->nPDUs = 0; // вместо memset пока что так
+  ul_model_req->SFN = mac->frame; // rx == tx пока что (не на перед планируем)
+  ul_model_req->Slot = mac->slot;
 
   if (mac->ra.RA_active) {
     LOG_D(MAC_UE, "[UE %d] RA is active\n", mac->id);
 
-    bool is_prach_in_slot = nr_ue_prach_scheduler(mac, ul_model_req.SFN, ul_model_req.Slot);
+    bool is_prach_in_slot = nr_ue_prach_scheduler(mac, ul_model_req->SFN, ul_model_req->Slot);
     if (is_prach_in_slot) {
-      fapi_nr_ul_config_request_t *ul_config_req = &mac->ul_config_request[ul_model_req.Slot];
+      fapi_nr_ul_config_request_t *ul_config_req = &mac->ul_config_request[ul_model_req->Slot];
 
-      ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUType = NR_MODEL_MAC_PRACH_PDU;
-      ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUSize = sizeof(nfapi_nr_prach_indication_pdu_t);
-      nfapi_nr_prach_indication_pdu_t *prach_pdu = &ul_model_req.ul_req_body[ul_model_req.nPDUs].prach_pdu;
-      ++ul_model_req.nPDUs;
+      ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_PRACH_PDU;
+      ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_prach_indication_pdu_t);
+      nfapi_nr_prach_indication_pdu_t *prach_pdu = &ul_model_req->ul_req_body[ul_model_req->nPDUs].prach_pdu;
+      ++ul_model_req->nPDUs;
 
       fapi_nr_ul_config_prach_pdu *ue_prach_pdu = &ul_config_req->ul_config_list[0].prach_config_pdu;
 
@@ -1202,10 +1164,10 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
           fapi_nr_ul_config_pucch_pdu *pdu = &ulcfg_pdu->pucch_config_pdu;
           LOG_I(MAC_UE, "Send ULCCH with pdu %llu\n", pdu->payload);
           
-          ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUType = NR_MODEL_MAC_UCI_IND_PDU;
-          ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUSize = sizeof(nfapi_nr_uci_indication_t);
-          nfapi_nr_uci_indication_t *uci_ind = &ul_model_req.ul_req_body[ul_model_req.nPDUs].uci_ind;
-          ++ul_model_req.nPDUs;
+          ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_UCI_IND_PDU;
+          ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_uci_indication_t);
+          nfapi_nr_uci_indication_t *uci_ind = &ul_model_req->ul_req_body[ul_model_req->nPDUs].uci_ind;
+          ++ul_model_req->nPDUs;
 
           uci_ind->num_ucis = 1;
           uci_ind->uci_list = CALLOC(uci_ind->num_ucis, sizeof(nfapi_nr_uci_t)); // free in gNB
@@ -1229,10 +1191,10 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
           nfapi_nr_ue_pusch_pdu_t *pdu = &ulcfg_pdu->pusch_config_pdu;
           LOG_I(MAC_UE, "Send ULSCH with pdu len %d\n", pdu->tx_request_body.pdu_length);
           
-          ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUType = NR_MODEL_MAC_RX_IND_PDU;
-          ul_model_req.ul_req_body[ul_model_req.nPDUs].PDUSize = sizeof(nfapi_nr_rx_data_pdu_t);
-          nfapi_nr_rx_data_pdu_t *rx = &ul_model_req.ul_req_body[ul_model_req.nPDUs].rx_ind;
-          ++ul_model_req.nPDUs;
+          ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_RX_IND_PDU;
+          ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_rx_data_pdu_t);
+          nfapi_nr_rx_data_pdu_t *rx = &ul_model_req->ul_req_body[ul_model_req->nPDUs].rx_ind;
+          ++ul_model_req->nPDUs;
   
           rx->handle = 0; // not used?
           rx->rnti = pdu->rnti;
@@ -1251,10 +1213,6 @@ size_t mac_ue_tx_tick(void *arg, void *data_out, size_t size_out) {
 
   }
 
-
-  memcpy(data_out, (void *)&ul_model_req, sizeof(ul_model_req)); // todo play with pointers instead of copy
-
-  return sizeof(ul_model_req);
 }
 
 static void handle_nr_rach(nr_mac_gnb_t *gNB, nfapi_nr_prach_indication_pdu_t *rach, int sfn, int slot) {
@@ -1333,16 +1291,14 @@ void handle_nr_uci(nr_mac_gnb_t *mac, nfapi_nr_uci_indication_t *uci_ind, const 
 }
 
 
-void mac_gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
+void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
   // LOG_I(MAC_gNB, "mac rx tick\n");
-  ul_model_request_t *ul_req = (ul_model_request_t *)data_in;
 
-  if (ul_model_req.header != NRMODEL_MAGIC) {
+  if (ul_req->header != NRMODEL_MAGIC) {
     LOG_W(MAC_gNB, "Something went wrong with ul request to gNB\n");
     return;
   }
   
-  nr_mac_gnb_t *gNB = (nr_mac_gnb_t *)arg;
   if (gNB->rx_frame != ul_req->SFN || gNB->rx_slot != ul_req->Slot) {
     LOG_I(MAC_gNB, "Not syncd! gNB cur frame.slot [%d.%d] is not equal to ul req frame.slot [%d.%d]\n", gNB->rx_frame, gNB->rx_slot, ul_req->SFN, ul_req->Slot);
     return;

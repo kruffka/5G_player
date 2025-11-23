@@ -139,7 +139,6 @@ static void dl_tick(nr_model_t *model) {
         return;
     }
     nr_model_config_t *cfg = model->cfg;
-    size_t size[cfg->num_gNBs];
     void *data[cfg->num_gNBs];
 
     // Recv data from alls gNBs
@@ -162,7 +161,7 @@ static void dl_tick(nr_model_t *model) {
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_ue_t *UE = model->UEs[j];
             if (model->channel[i][j].is_active) {
-                LOG_D(MODEL, "from gnb#%d to ue#%d with data size %lu\n", i, j, size[i]);
+                LOG_D(MODEL, "from gnb#%d to ue#%d with data\n", i, j);
                 ue_rx_tick((void *)UE, data[i]);
             }
         }
@@ -179,13 +178,17 @@ static void ul_tick(nr_model_t *model) {
         return;
     }
     nr_model_config_t *cfg = model->cfg;
-    size_t size[cfg->num_gNBs];
-    uint8_t data[cfg->num_gNBs][8192];
+    void *data[cfg->num_gNBs];
 
     // Recv from all UEs
     for (int i = 0; i < cfg->num_UEs; i++) {
+        data[i] = memory_pool_alloc(&model->pool);
+        if (data[i] == NULL) {
+            LOG_E(MODEL, "memory pool alloc returned zero\n");
+            continue;
+        }
         nr_ue_t *UE = model->UEs[i];
-        size[i] = ue_tx_tick((void *)(void*)UE, data[i], sizeof(data[i]));
+        ue_tx_tick((void *)UE, (ul_model_request_t *)data[i]);
     }
 
     // Channel TODO
@@ -195,11 +198,16 @@ static void ul_tick(nr_model_t *model) {
         nr_gnb_t *gNB = model->gNBs[i];
         for (int j = 0; j < cfg->num_UEs; j++) {
             if (model->channel[i][j].is_active) {
-                LOG_D(MODEL, "to gnb#%d from ue#%d with data size %lu\n", i, j, size[i]);
-                gnb_rx_tick((void *)gNB, data[i], size[i]);
+                LOG_D(MODEL, "to gnb#%d from ue#%d with data\n", i, j);
+                gnb_rx_tick((void *)gNB, data[i], model->tick);
             }        
         }
     }
+
+    for (int i = 0; i < cfg->num_UEs; i++) {
+        memory_pool_free(&model->pool, data[i]);
+    }
+    
 }
 
 void nr_model_tick(nr_model_t *model) {

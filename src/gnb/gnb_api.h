@@ -41,6 +41,6 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 
 // stack
 void gnb_tx_tick(void *arg, void *data, int tick);
-void gnb_rx_tick(void *arg, void *data_in, size_t size_in);
+void gnb_rx_tick(void *arg, void *data, int tick);
 
 #endif // _GNB_API_H_

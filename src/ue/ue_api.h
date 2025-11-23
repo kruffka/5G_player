@@ -31,6 +31,6 @@ void nr_ue_app_deinit(nr_ue_t *ue);
 nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg);
 
 void ue_rx_tick(void *arg, void *data_in);
-size_t ue_tx_tick(void *arg, void *data_out, size_t size_out);
+void ue_tx_tick(void *arg, ul_model_request_t *data_out);
 
 #endif // _UE_API_H_

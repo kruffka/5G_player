@@ -196,14 +196,25 @@ void gnb_tx_tick(void *arg, void *data, int tick) {
 }
 
 
-void gnb_rx_tick(void *arg, void *data_in, size_t size_in) {
+void gnb_rx_tick(void *arg, void *data, int tick) {
 
     nr_gnb_t *gNB = (nr_gnb_t *)arg;
 
     // rlc
 
     // mac
-    mac_gnb_rx_tick(gNB->stack.mac, data_in, size_in);
+    if (gNB->stack.mac) {
+        nr_mac_gnb_t *mac = gNB->stack.mac;
+        mac_gnb_rx_tick(gNB->stack.mac, (ul_model_request_t *)data);
+
+        // slot ind tx
+        mac->rx_slot = (tick + 1) % mac->frame_structure.numb_slots_frame;
+        if (mac->tx_slot == 0) {
+            mac->rx_frame = (mac->rx_frame + 1) % 1024;
+        } else {
+            mac->rx_frame = mac->rx_frame;
+        }
+    }
 
     // phy
 }
