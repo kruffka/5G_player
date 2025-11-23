@@ -36,9 +36,9 @@ void show_redcap_config_editor(nr_redcap_config_t* redcap) {
     if (!redcap) return;
     
     ImGui::Text("RedCap Configuration");
-    ImGui::InputInt("Cell Barred RedCap 1Rx r17", (int*)&redcap->cellBarredRedCap1Rx_r17);
-    ImGui::InputInt("Cell Barred RedCap 2Rx r17", (int*)&redcap->cellBarredRedCap2Rx_r17);
-    ImGui::InputInt("Intra Freq Reselection RedCap r17", (int*)&redcap->intraFreqReselectionRedCap_r17);
+    ImGui::InputScalar("Cell Barred RedCap 1Rx r17", ImGuiDataType_S8, &redcap->cellBarredRedCap1Rx_r17);
+    ImGui::InputScalar("Cell Barred RedCap 2Rx r17", ImGuiDataType_S8, &redcap->cellBarredRedCap2Rx_r17);
+    ImGui::InputScalar("Intra Freq Reselection RedCap r17", ImGuiDataType_U8, &redcap->intraFreqReselectionRedCap_r17);
 }
 
 // Редактор для Serving Cell Config Common
@@ -53,78 +53,78 @@ void show_serving_cell_config_editor(NRconfig_servingCellConfigCommon_t* scc) {
     ImGui::InputInt("SSB Subcarrier Spacing", (int*)&scc->ssbSubcarrierSpacing);
     
     // Frequency and bandwidth parameters
-    ImGui::InputInt("Absolute Frequency SSB", (int*)&scc->absoluteFrequencySSB);
-    ImGui::InputInt("DL Frequency Band", (int*)&scc->dl_frequencyBand);
-    ImGui::InputInt("DL Absolute Frequency Point A", (int*)&scc->dl_absoluteFrequencyPointA);
-    ImGui::InputInt("DL Offset To Carrier", (int*)&scc->dl_offsetToCarrier);
-    ImGui::InputInt("DL Subcarrier Spacing", (int*)&scc->dl_subcarrierSpacing);
-    ImGui::InputInt("DL Carrier Bandwidth", (int*)&scc->dl_carrierBandwidth);
+    ImGui::InputScalar("Absolute Frequency SSB", ImGuiDataType_U32, &scc->absoluteFrequencySSB);
+    ImGui::InputScalar("DL Frequency Band", ImGuiDataType_U8, &scc->dl_frequencyBand);
+    ImGui::InputScalar("DL Absolute Frequency Point A", ImGuiDataType_U32, &scc->dl_absoluteFrequencyPointA);
+    ImGui::InputScalar("DL Offset To Carrier", ImGuiDataType_U16, &scc->dl_offsetToCarrier);
+    ImGui::InputScalar("DL Subcarrier Spacing", ImGuiDataType_U8, &scc->dl_subcarrierSpacing);
+    ImGui::InputScalar("DL Carrier Bandwidth", ImGuiDataType_U8, &scc->dl_carrierBandwidth);
     
     // BWP configuration
-    ImGui::InputInt("Initial DL BWP Location And Bandwidth", (int*)&scc->initialDLBWPlocationAndBandwidth);
-    ImGui::InputInt("Initial DL BWP Subcarrier Spacing", (int*)&scc->initialDLBWPsubcarrierSpacing);
-    ImGui::InputInt("Initial DL BWP Control Resource Set Zero", (int*)&scc->initialDLBWPcontrolResourceSetZero);
-    ImGui::InputInt("Initial DL BWP Search Space Zero", (int*)&scc->initialDLBWPsearchSpaceZero);
+    ImGui::InputScalar("Initial DL BWP Location And Bandwidth", ImGuiDataType_U16, &scc->initialDLBWPlocationAndBandwidth);
+    ImGui::InputScalar("Initial DL BWP Subcarrier Spacing", ImGuiDataType_U8, &scc->initialDLBWPsubcarrierSpacing);
+    ImGui::InputScalar("Initial DL BWP Control Resource Set Zero", ImGuiDataType_U8, &scc->initialDLBWPcontrolResourceSetZero);
+    ImGui::InputScalar("Initial DL BWP Search Space Zero", ImGuiDataType_U8, &scc->initialDLBWPsearchSpaceZero);
     
     // UL configuration
-    ImGui::InputInt("UL Frequency Band", (int*)&scc->ul_frequencyBand);
-    ImGui::InputInt("UL Absolute Frequency Point A", (int*)&scc->ul_absoluteFrequencyPointA);
-    ImGui::InputInt("UL Offset To Carrier", (int*)&scc->ul_offsetToCarrier);
-    ImGui::InputInt("UL Subcarrier Spacing", (int*)&scc->ul_subcarrierSpacing);
-    ImGui::InputInt("UL Carrier Bandwidth", (int*)&scc->ul_carrierBandwidth);
-    ImGui::InputInt("P Max", (int*)&scc->pMax);
+    ImGui::InputScalar("UL Frequency Band", ImGuiDataType_U8, &scc->ul_frequencyBand);
+    ImGui::InputScalar("UL Absolute Frequency Point A", ImGuiDataType_U32, &scc->ul_absoluteFrequencyPointA);
+    ImGui::InputScalar("UL Offset To Carrier", ImGuiDataType_U16, &scc->ul_offsetToCarrier);
+    ImGui::InputScalar("UL Subcarrier Spacing", ImGuiDataType_U8, &scc->ul_subcarrierSpacing);
+    ImGui::InputScalar("UL Carrier Bandwidth", ImGuiDataType_U8, &scc->ul_carrierBandwidth);
+    ImGui::InputScalar("P Max", ImGuiDataType_S8, &scc->pMax);
     
     // UL BWP
-    ImGui::InputInt("Initial UL BWP Location And Bandwidth", (int*)&scc->initialULBWPlocationAndBandwidth);
-    ImGui::InputInt("Initial UL BWP Subcarrier Spacing", (int*)&scc->initialULBWPsubcarrierSpacing);
+    ImGui::InputScalar("Initial UL BWP Location And Bandwidth", ImGuiDataType_U16, &scc->initialULBWPlocationAndBandwidth);
+    ImGui::InputScalar("Initial UL BWP Subcarrier Spacing", ImGuiDataType_U8, &scc->initialULBWPsubcarrierSpacing);
     
     // PRACH configuration
     ImGui::Text("PRACH Configuration");
-    ImGui::InputInt("PRACH Configuration Index", (int*)&scc->prach_ConfigurationIndex);
-    ImGui::InputInt("PRACH MSG1 FDM", (int*)&scc->prach_msg1_FDM);
-    ImGui::InputInt("PRACH MSG1 Frequency Start", (int*)&scc->prach_msg1_FrequencyStart);
-    ImGui::InputInt("Zero Correlation Zone Config", (int*)&scc->zeroCorrelationZoneConfig);
-    ImGui::InputInt("Preamble Received Target Power", (int*)&scc->preambleReceivedTargetPower);
-    ImGui::InputInt("Preamble Trans Max", (int*)&scc->preambleTransMax);
-    ImGui::InputInt("Power Ramping Step", (int*)&scc->powerRampingStep);
-    ImGui::InputInt("RA Response Window", (int*)&scc->ra_ResponseWindow);
+    ImGui::InputScalar("PRACH Configuration Index", ImGuiDataType_U8, &scc->prach_ConfigurationIndex);
+    ImGui::InputScalar("PRACH MSG1 FDM", ImGuiDataType_U8, &scc->prach_msg1_FDM);
+    ImGui::InputScalar("PRACH MSG1 Frequency Start", ImGuiDataType_U16, &scc->prach_msg1_FrequencyStart);
+    ImGui::InputScalar("Zero Correlation Zone Config", ImGuiDataType_U8, &scc->zeroCorrelationZoneConfig);
+    ImGui::InputScalar("Preamble Received Target Power", ImGuiDataType_S16, &scc->preambleReceivedTargetPower);
+    ImGui::InputScalar("Preamble Trans Max", ImGuiDataType_U8, &scc->preambleTransMax);
+    ImGui::InputScalar("Power Ramping Step", ImGuiDataType_U8, &scc->powerRampingStep);
+    ImGui::InputScalar("RA Response Window", ImGuiDataType_U8, &scc->ra_ResponseWindow);
     
     // SSB and RA configuration
-    ImGui::InputInt("SSB per RACH Occasion And CB Preambles Per SSB PR", (int*)&scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR);
-    ImGui::InputInt("SSB per RACH Occasion And CB Preambles Per SSB", (int*)&scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB);
-    ImGui::InputInt("RA Contention Resolution Timer", (int*)&scc->ra_ContentionResolutionTimer);
-    ImGui::InputInt("RSRP Threshold SSB", (int*)&scc->rsrp_ThresholdSSB);
+    ImGui::InputScalar("SSB per RACH Occasion And CB Preambles Per SSB PR", ImGuiDataType_U8, &scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR);
+    ImGui::InputScalar("SSB per RACH Occasion And CB Preambles Per SSB", ImGuiDataType_U8, &scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB);
+    ImGui::InputScalar("RA Contention Resolution Timer", ImGuiDataType_U8, &scc->ra_ContentionResolutionTimer);
+    ImGui::InputScalar("RSRP Threshold SSB", ImGuiDataType_U8, &scc->rsrp_ThresholdSSB);
     
     // Additional PRACH parameters
-    ImGui::InputInt("PRACH Root Sequence Index PR", (int*)&scc->prach_RootSequenceIndex_PR);
-    ImGui::InputInt("PRACH Root Sequence Index", (int*)&scc->prach_RootSequenceIndex);
-    ImGui::InputInt("MSG1 Subcarrier Spacing", (int*)&scc->msg1_SubcarrierSpacing);
-    ImGui::InputInt("Restricted Set Config", (int*)&scc->restrictedSetConfig);
-    ImGui::InputInt("MSG3 Delta Preamble", (int*)&scc->msg3_DeltaPreamble);
+    ImGui::InputScalar("PRACH Root Sequence Index PR", ImGuiDataType_U8, &scc->prach_RootSequenceIndex_PR);
+    ImGui::InputScalar("PRACH Root Sequence Index", ImGuiDataType_U16, &scc->prach_RootSequenceIndex);
+    ImGui::InputScalar("MSG1 Subcarrier Spacing", ImGuiDataType_U8, &scc->msg1_SubcarrierSpacing);
+    ImGui::InputScalar("Restricted Set Config", ImGuiDataType_U8, &scc->restrictedSetConfig);
+    ImGui::InputScalar("MSG3 Delta Preamble", ImGuiDataType_U8, &scc->msg3_DeltaPreamble);
     
     // Power control
-    ImGui::InputInt("P0 Nominal With Grant", (int*)&scc->p0_NominalWithGrant);
-    ImGui::InputInt("P0 Nominal", (int*)&scc->p0_nominal);
+    ImGui::InputScalar("P0 Nominal With Grant", ImGuiDataType_S16, &scc->p0_NominalWithGrant);
+    ImGui::InputScalar("P0 Nominal", ImGuiDataType_S16, &scc->p0_nominal);
     
     // Uplink configuration
-    ImGui::InputInt("PUCCH Group Hopping", (int*)&scc->pucchGroupHopping);
-    ImGui::InputInt("Hopping ID", (int*)&scc->hoppingId);
+    ImGui::InputScalar("PUCCH Group Hopping", ImGuiDataType_U8, &scc->pucchGroupHopping);
+    ImGui::InputScalar("Hopping ID", ImGuiDataType_U8, &scc->hoppingId);
     
     // Cell timing and structure
-    ImGui::InputInt("SSB Periodicity Serving Cell", (int*)&scc->ssb_periodicityServingCell);
-    ImGui::InputInt("DMRS Type A Position", (int*)&scc->dmrs_TypeA_Position);
-    ImGui::InputInt("Subcarrier Spacing", (int*)&scc->subcarrierSpacing);
-    ImGui::InputInt("Reference Subcarrier Spacing", (int*)&scc->referenceSubcarrierSpacing);
+    ImGui::InputScalar("SSB Periodicity Serving Cell", ImGuiDataType_U8, &scc->ssb_periodicityServingCell);
+    ImGui::InputScalar("DMRS Type A Position", ImGuiDataType_U8, &scc->dmrs_TypeA_Position);
+    ImGui::InputScalar("Subcarrier Spacing", ImGuiDataType_U8, &scc->subcarrierSpacing);
+    ImGui::InputScalar("Reference Subcarrier Spacing", ImGuiDataType_U8, &scc->referenceSubcarrierSpacing);
     
     // TDD configuration
-    ImGui::InputInt("DL UL Transmission Periodicity", (int*)&scc->dl_UL_TransmissionPeriodicity);
-    ImGui::InputInt("Number of Downlink Slots", (int*)&scc->nrofDownlinkSlots);
-    ImGui::InputInt("Number of Downlink Symbols", (int*)&scc->nrofDownlinkSymbols);
-    ImGui::InputInt("Number of Uplink Slots", (int*)&scc->nrofUplinkSlots);
-    ImGui::InputInt("Number of Uplink Symbols", (int*)&scc->nrofUplinkSymbols);
+    ImGui::InputScalar("DL UL Transmission Periodicity", ImGuiDataType_U8, &scc->dl_UL_TransmissionPeriodicity);
+    ImGui::InputScalar("Number of Downlink Slots", ImGuiDataType_U8, &scc->nrofDownlinkSlots);
+    ImGui::InputScalar("Number of Downlink Symbols", ImGuiDataType_U8, &scc->nrofDownlinkSymbols);
+    ImGui::InputScalar("Number of Uplink Slots", ImGuiDataType_U8, &scc->nrofUplinkSlots);
+    ImGui::InputScalar("Number of Uplink Symbols", ImGuiDataType_U8, &scc->nrofUplinkSymbols);
     
     // Power configuration
-    ImGui::InputInt("SS PBCH Block Power", (int*)&scc->ssPBCH_BlockPower);
+    ImGui::InputScalar("SS PBCH Block Power", ImGuiDataType_S8, &scc->ssPBCH_BlockPower);
 }
 
 // Редактор для агрегационных уровней PDCCH
