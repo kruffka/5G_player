@@ -6,6 +6,7 @@
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_radio_config.h"
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
+#include "resource_grid_if.h"
 
 nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 
@@ -518,7 +519,6 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
   return scc;
 }
 
-
 nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
 
   nr_mac_gnb_t *mac = calloc(1, sizeof(nr_mac_gnb_t));
@@ -538,6 +538,11 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
   nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
 
   mac->stack_p = NULL;
+#if ENABLE_GUI 
+  mac->updateGrid = nr_grid_update;
+#else
+  mac->updateGrid = NULL;
+#endif
 
   return mac;
 }

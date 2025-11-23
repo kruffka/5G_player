@@ -59,6 +59,12 @@ set(MAC_NR_SRC_GNB
  )
 
 add_library(MAC_UE_GNB ${MAC_NR_SRC_GNB})
-
 add_library(nr_mac STATIC nr_mac_api.c)
+
 target_link_libraries(nr_mac MAC_UE_GNB MAC_UE_NR MAC_NR_COMMON SCHED_NR_UE ASN1_LIB)
+
+if (${ENABLE_GUI})
+  target_sources(nr_mac PUBLIC resource_grid_if.cc)
+  target_link_libraries(nr_mac gui)
+
+endif(${ENABLE_GUI})

@@ -73,6 +73,9 @@ typedef struct nr_mac_gnb_s {
     void *stack_p;
 
     int minRXTXTIME;
+
+    void (*updateGrid)(NR_Sched_Rsp_t *sched_info, int frame, int slot);
+    
 } nr_mac_gnb_t;
 
 

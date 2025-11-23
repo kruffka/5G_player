@@ -140,6 +140,8 @@
         "cfenv": "cpp",
         "time_meas.h": "c",
         "in.h": "c",
-        "simulation_controller.h": "c"
+        "simulation_controller.h": "c",
+        "nrresourcegrid.h": "c",
+        "resource_grid_if.h": "c"
     }
 }

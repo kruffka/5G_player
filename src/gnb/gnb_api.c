@@ -140,6 +140,7 @@ void clear_nr_nfapi_information(nr_mac_gnb_t *gNB,
 
   TX_req[CC_idP].Number_of_PDUs = 0;
 }
+
 void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info)
 {
     NR_SCHED_LOCK(&gNB->sched_lock);
@@ -175,7 +176,11 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     schedule_nr_other_sib(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
 
     nr_schedule_RA(gNB, frame, slot, &sched_info->UL_dci_req, &sched_info->DL_req, &sched_info->TX_req);
-
+#if ENABLE_GUI
+    if (gNB->updateGrid) {
+        gNB->updateGrid(sched_info, frame, slot);
+    }
+#endif
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
 

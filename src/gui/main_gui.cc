@@ -17,6 +17,7 @@ extern "C" {
 #include "gui_stack.h"
 
 nr_model_config_t *model_cfg = NULL;
+NRResourceGrid* resource_grid = nullptr;
 
 struct Icon  {
     ImVec2 pos;
@@ -259,7 +260,7 @@ void renderCompactControls() {
     ImGui::SameLine();
     
     // Выбор скорости
-    const char* speed_items[] = { "1x", "2x", "4x" };
+    const char* speed_items[] = { "1x", "0.5x", "0.25x" };
     static int current_speed = 0;
     
     if (ImGui::Combo("Speed", &current_speed, speed_items, IM_ARRAYSIZE(speed_items))) {
@@ -270,7 +271,7 @@ void renderCompactControls() {
     ImGui::End();
 }
 
-void main_gui_loop(char *config_file_path, NRResourceGrid* resource_grid) {
+void main_gui_loop(char *config_file_path) {
     ImGuiIO& io = ImGui::GetIO();
     
     // Получаем размер всего окна viewport
@@ -390,7 +391,9 @@ int main_gui(char *config_file_path) {
     }
     simulator.start();
 
-    NRResourceGrid* resource_grid = new NRResourceGrid(264, 14*80, 3.5f);
+    if (!resource_grid) {
+        resource_grid = new NRResourceGrid(66, 14*20, 3.5f);
+    }
 
     // Основной цикл
     while (!glfwWindowShouldClose(window)) {
@@ -400,7 +403,7 @@ int main_gui(char *config_file_path) {
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        main_gui_loop(config_file_path, resource_grid);
+        main_gui_loop(config_file_path);
 
         ImGui::Render();
         int display_w, display_h;

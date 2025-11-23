@@ -45,8 +45,8 @@ int main(int argc, char *argv[]) {
         else if (command == "s" || command == "step") simulator.step();
         else if (command == "t" || command == "toggle") simulator.togglePause();
         else if (command == "1") simulator.setSpeed(1);
-        else if (command == "2") simulator.setSpeed(2);
-        else if (command == "4") simulator.setSpeed(4);
+        else if (command == "0.5") simulator.setSpeed(0.5);
+        else if (command == "0.25") simulator.setSpeed(0.25);
         else std::cout << "Unknown command\n";
         
         std::cout << "Ticks: " << simulator.getTicksCompleted() 

@@ -99,9 +99,9 @@ void SimulationController::simulationThread() {
             }
             
             // Контроль скорости симуляции
-            if (speed_multiplier_ > 0) {
+            if (speed_multiplier_ != 1) {
                 std::this_thread::sleep_for(
-                    std::chrono::milliseconds(100 / speed_multiplier_)
+                    std::chrono::milliseconds(speed_multiplier_ * 10)
                 );
             }
         } else {

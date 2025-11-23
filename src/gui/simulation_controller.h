@@ -47,7 +47,7 @@ private:
     std::atomic_bool running_{false};
     std::atomic_bool paused_{true};
     std::atomic_bool step_mode_{false};
-    std::atomic_int speed_multiplier_{1};
+    std::atomic_int speed_multiplier_{0};
     std::atomic_uint64_t ticks_completed_{0};
     
     std::thread simulation_thread_;

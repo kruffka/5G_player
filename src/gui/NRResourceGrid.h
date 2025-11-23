@@ -6,16 +6,26 @@
 #include <algorithm>
 #include "imgui.h"
 
+#define SI_RNTI_ID (0xffff)
+#define SSB_ID (0x10000)
+
+#define PSS_COLOR (0xffc24100)
+#define SSS_COLOR (0xff69ba2a)
+#define PBCH_COLOR (0xff21deff)
+#define SIB1_DCI_COLOR (0xff71f210)
+#define SIB1_COLOR (0xffed9564)
+
 struct ResourceBlock {
     int id;
     bool allocated;
     int user_id;
+    uint32_t color;
 };
 
 class NRResourceGrid {
 private:
     std::vector<std::vector<ResourceBlock>> grid;
-    int num_subcarriers;
+    int num_rbs;
     int num_symbols;
     float frequency_band;
     int nof_symbols_per_slot = 14;
@@ -32,12 +42,15 @@ public:
     NRResourceGrid(int sc, int sym, float band = 3.5f);
     
     void InitializeGrid();
-    void AddTestAllocations();
+    void ClearSlot(int slot);
+    void AllocateSSB(int slot, int start_rb, int start_sym);
+    void AllocatePDCCH(int ue_id, int slot, int start_rb, int start_sym, int end_sym);
+    void AllocatePDSCH(int ue_id, int slot, int start_rb, int end_rb, int start_sym, int end_sym);
     void Update();
     void DrawGrid();
     
-    void SetAllocation(int start_sc, int end_sc, int start_sym, int end_sym, int user_id);
-    void ClearAllocation(int start_sc, int end_sc, int start_sym, int end_sym);
+    void SetAllocation(int start_rb, int end_rb, int start_sym, int end_sym, int user_id, uint32_t color);
+    void ClearAllocation(int start_rb, int end_rb, int start_sym, int end_sym);
     void ResetAllocations();
     
     float GetUtilization() const;
@@ -51,7 +64,7 @@ public:
     void SmoothZoom(float zoom_delta, float mouse_rel_view_x, float mouse_rel_view_y);
     
     // Геттеры
-    int getNumSubcarriers() const { return num_subcarriers; }
+    int getNumSubcarriers() const { return num_rbs; }
     int getNumSymbols() const { return num_symbols; }
     float getFrequencyBand() const { return frequency_band; }
     ImVec2 getScrollPos() const { return scroll_pos; }
