@@ -4,9 +4,10 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-extern NRResourceGrid* resource_grid;
 
 void nr_grid_update(NR_Sched_Rsp_t *sched_info, int frame, int slot) {
+    
+    NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
     if (!resource_grid || !sched_info) {
         return;
     }

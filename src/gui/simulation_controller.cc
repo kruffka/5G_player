@@ -1,4 +1,5 @@
 #include "simulation_controller.h"
+#include "NRResourceGrid.h"
 #include "log.h"
 #include <thread>
 
@@ -15,6 +16,18 @@ bool SimulationController::initialize(const std::string& config_path) {
         LOG_E(TEST_MAC, "Error initializing NR model\n");
         return false;
     }
+
+    NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
+    if (model_->cfg && model_->cfg->gNBs) {
+        for (int i = 0; i < model_->cfg->num_gNBs; i++) {
+            nr_gNB_config_t *gnb_cfg = &model_->cfg->gNBs[i];
+            const int num_slots_per_sf = 10;
+            const int num_symbols_per_slot = 14;
+            resource_grid->InitializeGrid(gnb_cfg->mac->scc.dl_carrierBandwidth, num_symbols_per_slot, num_slots_per_sf * (1 << gnb_cfg->mac->numerology));
+
+        }
+    }
+
     
     LOG_I(TEST_MAC, "Simulation initialized successfully\n");
     return true;
@@ -28,6 +41,7 @@ SimulationController::~SimulationController() {
         nr_model_deinit(model_);
         model_ = nullptr;
     }
+    
 }
 
 void SimulationController::start() {

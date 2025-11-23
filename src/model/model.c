@@ -22,20 +22,7 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
     print_config(model->cfg);
 
     nr_model_config_t *cfg = model->cfg;
-
-    model->UEs = calloc(cfg->num_UEs, sizeof(nr_ue_t));
-    if (model->UEs == NULL) {
-        LOG_E(NR_MODEL, "model->UEs error calloc\n");
-        return NULL;
-    }
-    for (int i = 0; i < cfg->num_UEs; i++) {
-        model->UEs[i] = nr_ue_app_init(&cfg->UEs[i]);
-        if (model->UEs[i] == NULL) {
-            LOG_E(NR_MODEL, "model->UEs[%d] error init\n", i);
-            return NULL;
-        }
-    }
-
+    
     model->gNBs = calloc(cfg->num_gNBs, sizeof(nr_ue_t));
     if (model->gNBs == NULL) {
         LOG_E(NR_MODEL, "model->gNBs error calloc\n");
@@ -58,6 +45,19 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         model->comm_matrix[i] = calloc(cfg->num_UEs, sizeof(uint8_t));
         if (model->comm_matrix[i] == NULL) {
             LOG_E(NR_MODEL, "model->comm_matrix[%d] error init\n", i);
+            return NULL;
+        }
+    }
+
+    model->UEs = calloc(cfg->num_UEs, sizeof(nr_ue_t));
+    if (model->UEs == NULL) {
+        LOG_E(NR_MODEL, "model->UEs error calloc\n");
+        return NULL;
+    }
+    for (int i = 0; i < cfg->num_UEs; i++) {
+        model->UEs[i] = nr_ue_app_init(&cfg->UEs[i]);
+        if (model->UEs[i] == NULL) {
+            LOG_E(NR_MODEL, "model->UEs[%d] error init\n", i);
             return NULL;
         }
     }

@@ -10,23 +10,21 @@
 #include <cmath>
 #include "NRResourceGrid.h"
 
+void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots) {
 
-NRResourceGrid::NRResourceGrid(int sc, int sym, float band) 
-    : num_rbs(sc), num_symbols(sym), frequency_band(band) {
-    InitializeGrid();
-}
-    
-void NRResourceGrid::InitializeGrid() {
-    grid.resize(num_rbs, std::vector<ResourceBlock>(num_symbols));
-    for (int i = 0; i < num_rbs; ++i) {
-        for (int j = 0; j < num_symbols; ++j) {
-            grid[i][j] = {i * num_symbols + j, false, -1};
+    num_rbs_ = num_rbs; // 0..273 TODO
+    num_symbols_ = symbols_per_slot; // 12, 14 TODO
+    num_symbols_frame_ = symbols_per_slot * num_slots;
+    grid.resize(num_rbs_, std::vector<ResourceBlock>(num_symbols_frame_));
+    for (int i = 0; i < num_rbs_; ++i) {
+        for (int j = 0; j < num_symbols_frame_; ++j) {
+            grid[i][j] = {i * num_symbols_frame_ + j, false, -1};
         }
     }
 }
 
 void NRResourceGrid::ClearSlot(int slot) {
-    ClearAllocation(0, num_rbs, slot*14, slot*14 + 14);
+    ClearAllocation(0, num_rbs_, slot*14, slot*14 + 14);
 }
 
 void NRResourceGrid::AllocateSSB(int slot, int start_rb, int start_sym) {
@@ -114,24 +112,24 @@ void NRResourceGrid::DrawGrid() {
 }
 
 void NRResourceGrid::SetAllocation(int start_rb, int end_rb, int start_sym, int end_sym, int user_id, uint32_t color) {
-    for (int i = start_rb; i <= end_rb && i < num_rbs; ++i) {
-        for (int j = start_sym; j <= end_sym && j < num_symbols; ++j) {
-            grid[i][j] = {i * num_symbols + j, true, user_id, color};
+    for (int i = start_rb; i <= end_rb && i < num_rbs_; ++i) {
+        for (int j = start_sym; j <= end_sym && j < num_symbols_frame_; ++j) {
+            grid[i][j] = {i * num_symbols_frame_ + j, true, user_id, color};
         }
     }
 }
 
 void NRResourceGrid::ClearAllocation(int start_rb, int end_rb, int start_sym, int end_sym) {
-    for (int i = start_rb; i <= end_rb && i < num_rbs; ++i) {
-        for (int j = start_sym; j <= end_sym && j < num_symbols; ++j) {
-            grid[i][j] = {i * num_symbols + j, false, -1};
+    for (int i = start_rb; i <= end_rb && i < num_rbs_; ++i) {
+        for (int j = start_sym; j <= end_sym && j < num_symbols_frame_; ++j) {
+            grid[i][j] = {i * num_symbols_frame_ + j, false, -1};
         }
     }
 }
 
 void NRResourceGrid::ResetAllocations() {
-    for (int i = 0; i < num_rbs; ++i) {
-        for (int j = 0; j < num_symbols; ++j) {
+    for (int i = 0; i < num_rbs_; ++i) {
+        for (int j = 0; j < num_symbols_frame_; ++j) {
             grid[i][j].allocated = false;
             grid[i][j].user_id = -1;
         }
@@ -145,7 +143,7 @@ float NRResourceGrid::GetUtilization() const {
             if (rb.allocated) allocated_blocks++;
         }
     }
-    return (float)allocated_blocks / (num_rbs * num_symbols) * 100.0f;
+    return (float)allocated_blocks / (num_rbs_ * num_symbols_frame_) * 100.0f;
 }
 
 int NRResourceGrid::GetAllocatedBlocksCount() const {
@@ -199,8 +197,8 @@ void NRResourceGrid::SmoothZoom(float zoom_delta, float mouse_rel_view_x, float 
         
         // Ограничиваем скролл
         ImVec2 canvas_size = ImGui::GetContentRegionAvail();
-        float grid_width = num_symbols * (20.0f + 2.0f) + 100.0f;
-        float grid_height = num_rbs * (20.0f + 2.0f) + 50.0f;
+        float grid_width = num_symbols_frame_ * (20.0f + 2.0f) + 100.0f;
+        float grid_height = num_rbs_ * (20.0f + 2.0f) + 50.0f;
         
         float max_scroll_x = std::max(0.0f, grid_width * target_zoom_level - canvas_size.x);
         float max_scroll_y = std::max(0.0f, grid_height * target_zoom_level - canvas_size.y);
@@ -295,8 +293,8 @@ void NRResourceGrid::DrawScrollableGrid() {
     float spacing = base_spacing * zoom_level;
     
     // Вычисляем общий размер сетки
-    float grid_width = num_symbols * (cell_size + spacing) + 100.0f;
-    float grid_height = num_rbs * (cell_size + spacing) + 50.0f;
+    float grid_width = num_symbols_frame_ * (cell_size + spacing) + 100.0f;
+    float grid_height = num_rbs_ * (cell_size + spacing) + 50.0f;
     
     // Получаем доступный размер окна
     ImVec2 available_size = ImGui::GetContentRegionAvail();
@@ -331,7 +329,7 @@ void NRResourceGrid::DrawScrollableGrid() {
 
 void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, float cell_size, float spacing) {
     // Подпись для RB (вертикальная ось)
-    for (int i = 0; i < num_rbs; i += 10) {
+    for (int i = 0; i < num_rbs_; i += 10) {
         ImVec2 text_pos = ImVec2(
             canvas_pos.x + 5,
             canvas_pos.y + 40 + i * (cell_size + spacing) + (cell_size / 2 - 7)
@@ -342,7 +340,7 @@ void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, fl
     draw_list->AddText(subcarrier_label_pos, IM_COL32(255, 255, 255, 255), "Resource Blocks");
             
     // Номера слотов 5G
-    for (int j = 0; j < num_symbols; j += nof_symbols_per_slot) {
+    for (int j = 0; j < num_symbols_frame_; j += nof_symbols_per_slot) {
         int slot_number = j / nof_symbols_per_slot;
         ImVec2 slot_text_pos = ImVec2(
             canvas_pos.x + 80 + j * (cell_size + spacing) + (7 * (cell_size + spacing)) - 8,
@@ -358,7 +356,7 @@ void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, fl
             );
             ImVec2 line_end = ImVec2(
                 line_start.x,
-                canvas_pos.y + 40 + num_rbs * (cell_size + spacing)
+                canvas_pos.y + 40 + num_rbs_ * (cell_size + spacing)
             );
             draw_list->AddLine(line_start, line_end, IM_COL32(255, 255, 0, 150), 2.0f * zoom_level);
         }
@@ -368,7 +366,7 @@ void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, fl
     draw_list->AddText(symbols_label_pos, IM_COL32(255, 255, 255, 255), "OFDM Symbols");
     
     ImVec2 slots_label_pos = ImVec2(
-        canvas_pos.x + 80 + (num_symbols * (cell_size + spacing)) / 2 - 25, 
+        canvas_pos.x + 80 + (num_symbols_frame_ * (cell_size + spacing)) / 2 - 25, 
         canvas_pos.y - 15
     );
     draw_list->AddText(slots_label_pos, IM_COL32(0, 255, 255, 255), "5G Slots");
@@ -385,10 +383,10 @@ void NRResourceGrid::DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos,
     
     // Определяем видимый диапазон ячеек
     int start_col = std::max(0, (int)((scroll_pos.x - 80) / (cell_size + spacing)) - 2);
-    int end_col = std::min(num_symbols, (int)((scroll_pos.x + window_size.x - 80) / (cell_size + spacing)) + 2);
+    int end_col = std::min(num_symbols_frame_, (int)((scroll_pos.x + window_size.x - 80) / (cell_size + spacing)) + 2);
     
     int start_row = std::max(0, (int)(scroll_pos.y / (cell_size + spacing)) - 2);
-    int end_row = std::min(num_rbs, (int)((scroll_pos.y + window_size.y) / (cell_size + spacing)) + 2);
+    int end_row = std::min(num_rbs_, (int)((scroll_pos.y + window_size.y) / (cell_size + spacing)) + 2);
     
     // Рисуем только видимые ячейки
     for (int i = start_row; i < end_row; ++i) {
@@ -471,9 +469,9 @@ void NRResourceGrid::DrawStatistics() {
     int allocated_blocks = GetAllocatedBlocksCount();
     float utilization = GetUtilization();
     
-    ImGui::Text("Size: %d subcarriers × %d symbols", num_rbs, num_symbols);
+    ImGui::Text("Size: %d subcarriers × %d symbols", num_rbs_, num_symbols_frame_);
     ImGui::Text("Allocated: %d/%d blocks (%.1f%%)", 
-               allocated_blocks, num_rbs * num_symbols, utilization);
+               allocated_blocks, num_rbs_ * num_symbols_frame_, utilization);
     ImGui::Text("Zoom: %.1fx | Scroll: [%.0f, %.0f]", zoom_level, scroll_pos.x, scroll_pos.y);
     
     // Быстрые действия

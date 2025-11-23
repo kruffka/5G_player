@@ -17,7 +17,6 @@ extern "C" {
 #include "gui_stack.h"
 
 nr_model_config_t *model_cfg = NULL;
-NRResourceGrid* resource_grid = nullptr;
 
 struct Icon  {
     ImVec2 pos;
@@ -208,8 +207,11 @@ void show_config_window(char *config_file_path) {
     ImGui::InputText("Config Path", config_file_path, IM_ARRAYSIZE(config_file_path));
 
     if (model_cfg == NULL) {
+        ImGui::Text("Before start 5G Player please load config\n");
         return;
     }
+    // Если конфигурация загружена
+
     // Редактор конфигурации
     if (ImGui::Button("Add new gNB")) {
 
@@ -298,18 +300,19 @@ void main_gui_loop(char *config_file_path) {
                 show_config_window(config_file_path);
                 ImGui::EndTabItem();
             }
-            
-            if (ImGui::BeginTabItem("Statistics")) {
-                ImGui::EndTabItem();
-            }
-            
+
             if (ImGui::BeginTabItem("Resource Grid")) {
+                NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
                 if (resource_grid) {
                     resource_grid->DrawGrid();
                 }
                 ImGui::EndTabItem();
             }
             
+            if (ImGui::BeginTabItem("Statistics")) {
+                ImGui::EndTabItem();
+            }
+                        
             ImGui::EndTabBar();
         }
     }
@@ -391,10 +394,6 @@ int main_gui(char *config_file_path) {
     }
     simulator.start();
 
-    if (!resource_grid) {
-        resource_grid = new NRResourceGrid(66, 14*20, 3.5f);
-    }
-
     // Основной цикл
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -417,7 +416,6 @@ int main_gui(char *config_file_path) {
     
     // Очистка
     // Cleanup
-    delete resource_grid;
     simulator.stop();
 
     ImGui_ImplOpenGL3_Shutdown();
