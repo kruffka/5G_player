@@ -7,10 +7,9 @@
 #include "PHY/NR_REFSIG/ptrs_nr.h"
 #include "PHY/NR_ESTIMATION/nr_ul_estimation.h"
 #include "PHY/defs_nr_common.h"
-#include "nr_common.h"
+// #include "nr_common.h"
 #include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
 #include "PHY/sse_intrin.h"
-#include "T.h"
 #include <sys/time.h>
 #include "PHY/log_tools.h"
 
@@ -1479,7 +1478,8 @@ int nr_rx_pusch_tp(PHY_VARS_gNB *gNB,
         nr_pusch_symbol_processing(rdata);
       } else {
         task_t t = {.func = &nr_pusch_symbol_processing, .args = rdata};
-        pushTpool(&gNB->threadPool, t);
+        // pushTpool(&gNB->threadPool, t);
+        abort();
       }
 
       LOG_D(PHY, "%d.%d Added symbol %d to process, in pipe\n", frame, slot, symbol);

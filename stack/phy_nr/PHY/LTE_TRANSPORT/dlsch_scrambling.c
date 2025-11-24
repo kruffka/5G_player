@@ -32,14 +32,14 @@
 
 //#define DEBUG_SCRAMBLING 1
 
-#include "PHY/defs_eNB.h"
-#include "PHY/defs_UE.h"
+
+
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 #include "PHY/CODING/coding_extern.h"
 #include "PHY/CODING/lte_interleaver_inline.h"
 #include "transport_eNB.h"
 #include "PHY/phy_extern.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 
 void dlsch_scrambling(LTE_DL_FRAME_PARMS *frame_parms,
                       int mbsfn_flag,

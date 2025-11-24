@@ -34,8 +34,8 @@
 #include <stdlib.h>
 
 #include "lte_refsig.h"
-#include "PHY/defs_eNB.h"
-#include "PHY/defs_UE.h"
+
+
 #include "log.h"
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 

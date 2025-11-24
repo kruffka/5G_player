@@ -30,7 +30,7 @@
 * \warning
 */
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
-#include "PHY/defs_eNB.h"
+
 
 void generate_pcfich_reg_mapping(LTE_DL_FRAME_PARMS *frame_parms)
 {

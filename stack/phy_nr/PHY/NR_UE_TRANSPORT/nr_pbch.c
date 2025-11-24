@@ -38,7 +38,7 @@
 #include <stack/phy_nr/PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h>
 #include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
 #include "stack/phy_nr/PHY/NR_REFSIG/nr_refsig_common.h"
-#include "instrumentation.h"
+// #include "instrumentation.h"
 //#define DEBUG_PBCH
 //#define DEBUG_PBCH_ENCODING
 
@@ -345,7 +345,7 @@ int nr_rx_pbch(PHY_VARS_NR_UE *ue,
                int rxdataFSize,
                const struct complex16 rxdataF[][rxdataFSize])
 {
-  TracyCZone(ctx, true);
+  // TracyCZone(ctx, true);
   int max_h=0;
   int symbol;
   uint8_t Lmax=frame_parms->Lmax;
@@ -520,7 +520,7 @@ int nr_rx_pbch(PHY_VARS_NR_UE *ue,
       ue->if_inst->dl_indication(&dl_indication);
   }
 
-  TracyCZoneEnd(ctx);
+  // TracyCZoneEnd(ctx);
   return 0;
 }
 

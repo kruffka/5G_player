@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-#include "PHY/defs_eNB.h"
+
 #include "phy_init.h"
 #include "SCHED/sched_eNB.h"
 #include "PHY/phy_extern.h"
@@ -31,7 +31,7 @@
 #include "LTE_RadioResourceConfigDedicated.h"
 #include "LTE_TDD-Config.h"
 #include "LTE_MBSFN-SubframeConfigList.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "assertions.h"
 #include <math.h>
 #include "nfapi/oai_integration/vendor_ext.h"

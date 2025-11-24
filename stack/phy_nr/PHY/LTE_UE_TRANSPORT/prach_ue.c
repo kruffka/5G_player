@@ -30,7 +30,7 @@
  * \warning
  */
 #include "PHY/sse_intrin.h"
-#include "PHY/defs_UE.h"
+
 #include "executables/lte-softmodem.h"
 #include "PHY/phy_extern_ue.h"
 //#include "prach.h"
@@ -38,7 +38,7 @@
 
 #include "SCHED_UE/sched_UE.h"
 #include "SCHED/sched_common_extern.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 
 #include "../LTE_TRANSPORT/prach_extern.h"
 #include "common/utils/lte/prach_utils.h"

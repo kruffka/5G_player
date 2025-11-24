@@ -34,7 +34,7 @@
 #include "executables/nr-softmodem.h"
 #include "nr_mac.h"
 #include "nr_rlc_api.h"
-#include "executables/softmodem-common.h"
+
 #include "nr_common.h"
 
 // #define UL_HARQ_PRINT

@@ -23,6 +23,7 @@
 #define __MODULATION_COMMON__H__
 #include "PHY/defs_common.h"
 #include "PHY/defs_nr_common.h"
+#include "PHY/defs_RU.h"
 /** @addtogroup _PHY_MODULATION_
  * @{
 */

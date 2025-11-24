@@ -40,8 +40,8 @@
 #include "common/utils/var_array.h"
 #include "nfapi/oai_integration/vendor_ext.h"
 #include "PHY/types.h"
-#include "PHY/defs_eNB.h"
-#include "PHY/defs_UE.h"
+
+
 #include "PHY/phy_vars.h"
 #include "PHY/INIT/phy_init.h"
 #include "PHY/LTE_TRANSPORT/transport_proto.h"
@@ -56,7 +56,7 @@
 #include "dummy_functions.c"
 #include "executables/thread-common.h"
 #include "common/ran_context.h"
-#include "executables/softmodem-common.h"
+
 void feptx_ofdm(RU_t *ru, int frame, int subframe);
 void feptx_prec(RU_t *ru, int frame, int subframe);
 

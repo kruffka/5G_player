@@ -29,7 +29,7 @@
 * \note
 * \warning
 */
-#include "PHY/defs_eNB.h"
+
 #include "PHY/CODING/coding_extern.h"
 #include "PHY/CODING/lte_interleaver_inline.h"
 #include "transport_eNB.h"

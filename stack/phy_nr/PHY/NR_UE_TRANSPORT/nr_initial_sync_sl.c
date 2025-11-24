@@ -2,7 +2,7 @@
 #include "PHY/TOOLS/tools_defs.h"
 #include "PHY/NR_REFSIG/sss_nr.h"
 #include "PHY/NR_UE_ESTIMATION/nr_estimation.h"
-#include "PHY/MODULATION/modulation_UE.h"
+// #include "PHY/MODULATION/modulation_UE.h"
 #include "PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h"
 #include "SCHED_NR_UE/defs.h"
 

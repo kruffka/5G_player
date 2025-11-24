@@ -53,7 +53,7 @@ typedef struct {
 typedef struct {
   int *argc;
   char **argv;
-  RU_t *ru;
+  // RU_t *ru;
   PHY_VARS_gNB *gNB;
 } scopeParms_t;
 
@@ -104,7 +104,7 @@ typedef struct {
 typedef struct scopeData_s {
   int *argc;
   char **argv;
-  RU_t *ru;
+  // RU_t *ru;
   PHY_VARS_gNB *gNB;
   scopeGraphData_t *liveData[MAX_SCOPE_TYPES];
   void (*copyData)(void *, enum scopeDataType, void *data, int elementSz, int colSz, int lineSz, int offset, metadata *meta);

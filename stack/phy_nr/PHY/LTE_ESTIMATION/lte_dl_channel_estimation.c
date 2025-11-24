@@ -20,9 +20,9 @@
  */
 
 #include <string.h>
-#include "PHY/defs_UE.h"
+
 #include "filt96_32.h"
-#include "T.h"
+
 //#define DEBUG_CH
 #include "PHY/LTE_UE_TRANSPORT/transport_proto_ue.h"
 #include "PHY/LTE_REFSIG/lte_refsig.h"

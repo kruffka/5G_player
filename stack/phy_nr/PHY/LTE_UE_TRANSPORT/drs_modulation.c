@@ -29,7 +29,7 @@
  * \note
  * \warning
  */
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern_ue.h"
 #include "PHY/sse_intrin.h"
 #include "transport_proto_ue.h"

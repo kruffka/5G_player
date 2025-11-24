@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern_ue.h"
 #include "assertions.h"
 

@@ -39,8 +39,8 @@ set(MAC_NR_SRC_GNB
   ${NR_GNB_MAC_DIR}/seq_arr.c
   ${NR_GNB_MAC_DIR}/byte_array.c
   
-  # ${NR_PHY_INTERFACE_DIR}/NR_IF_Module.c
-  # ${NR_PHY_INTERFACE_DIR}/nr_sched_response.c
+  ${NR_PHY_INTERFACE_DIR}/NR_IF_Module.c
+  ${NR_PHY_INTERFACE_DIR}/nr_sched_response.c
   # ${NR_GNB_MAC_DIR}/main.c
   ${NR_GNB_MAC_DIR}/config.c
   # ${NR_GNB_MAC_DIR}/gNB_scheduler.c
@@ -61,7 +61,7 @@ set(MAC_NR_SRC_GNB
 add_library(MAC_UE_GNB ${MAC_NR_SRC_GNB})
 add_library(nr_mac STATIC nr_mac_api.c)
 
-target_link_libraries(nr_mac MAC_UE_GNB MAC_UE_NR MAC_NR_COMMON SCHED_NR_UE ASN1_LIB)
+target_link_libraries(nr_mac MAC_UE_GNB MAC_UE_NR MAC_NR_COMMON SCHED_NR_UE ASN1_LIB fapi)
 
 if (${ENABLE_GUI})
   target_sources(nr_mac PUBLIC resource_grid_if.cc)

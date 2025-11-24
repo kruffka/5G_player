@@ -36,8 +36,8 @@
 #include "common/utils/var_array.h"
 #include "PHY/types.h"
 #include "PHY/defs_common.h"
-#include "PHY/defs_eNB.h"
-#include "PHY/defs_UE.h"
+
+
 #include "PHY/phy_vars.h"
 #include "PHY/INIT/phy_init.h"
 #include "PHY/LTE_TRANSPORT/transport_proto.h"

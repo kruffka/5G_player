@@ -21,7 +21,7 @@
 
 // this function fills the PHY_vars->PHY_measurement structure
 
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern_ue.h"
 #include "PHY/phy_extern.h"
 #include "log.h"

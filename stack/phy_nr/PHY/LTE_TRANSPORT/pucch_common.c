@@ -29,10 +29,10 @@
 * \note
 * \warning
 */
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h" 
 
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "log.h"
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 

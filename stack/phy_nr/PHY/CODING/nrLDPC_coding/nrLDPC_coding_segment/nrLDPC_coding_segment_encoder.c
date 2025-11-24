@@ -36,11 +36,11 @@
 #include "SCHED_NR/sched_nr.h"
 #include "immintrin.h"
 #include "sse_intrin.h"
-// #include "common/utils/LOG/vcd_signal_dumper.h"
+// 
 #include "log.h"
 #include "thread-pool.h"
 // #include "nr_common.h"
-// #include <openair2/UTIL/OPT/opt.h>
+// 
 
 #include <syscall.h>
 

@@ -29,7 +29,7 @@
 * \note
 * \warning
 */
-#include "PHY/defs_UE.h"
+
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 
 //#define DEBUG_PCFICH

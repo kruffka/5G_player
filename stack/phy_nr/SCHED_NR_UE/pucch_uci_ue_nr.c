@@ -33,7 +33,7 @@
 *
 **************************************************************************/
 
-#include "executables/softmodem-common.h"
+
 #include "PHY/NR_REFSIG/ss_pbch_nr.h"
 #include "PHY/defs_nr_UE.h"
 #include <stack/phy_nr/SCHED/sched_common.h>

@@ -32,7 +32,7 @@
 
 #include "sched_UE.h"
 #include "SCHED/sched_common_extern.h"
-#include "PHY/defs_UE.h"
+
 #include "PHY/LTE_UE_TRANSPORT/transport_proto_ue.h"
 #include "PHY/phy_extern_ue.h"
 #include "PHY/phy_extern.h"

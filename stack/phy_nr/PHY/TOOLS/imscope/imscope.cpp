@@ -33,7 +33,7 @@
 #include "stack/phy_nr/PHY/defs_nr_UE.h"
 extern "C" {
 #include "stack/phy_nr/PHY/TOOLS/phy_scope_interface.h"
-#include "executables/softmodem-common.h"
+
 }
 #include <iostream>
 #include <vector>

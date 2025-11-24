@@ -24,8 +24,8 @@
 #include "PHY/NR_UE_ESTIMATION/nr_estimation.h"
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 
-#include "executables/nr-uesoftmodem.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+// #include "executables/nr-uesoftmodem.h"
+
 
 //#define DEBUG_PHY
 
@@ -44,7 +44,7 @@ int nr_adjust_synch_ue(NR_DL_FRAME_PARMS *frame_parms,
 {
   int max_val = 0, max_pos = 0;
 
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_ADJUST_SYNCH, VCD_FUNCTION_IN);
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_ADJUST_SYNCH, VCD_FUNCTION_IN);
 
   // search for maximum position within the cyclic prefix
   for (int i = -frame_parms->nb_prefix_samples; i < frame_parms->nb_prefix_samples; i++) {
@@ -75,26 +75,27 @@ int nr_adjust_synch_ue(NR_DL_FRAME_PARMS *frame_parms,
       sampleShift = 0;
 
   // PI controller
-  const double PID_P = get_nrUE_params()->time_sync_P;
-  const double PID_I = get_nrUE_params()->time_sync_I;
-  int sample_shift = -round(sampleShift * PID_P + ue->max_pos_acc * PID_I);
+  // const double PID_P = get_nrUE_params()->time_sync_P;
+  // const double PID_I = get_nrUE_params()->time_sync_I;
+  // int sample_shift = -round(sampleShift * PID_P + ue->max_pos_acc * PID_I);
+  abort();
 
-  LOG_D(PHY,
-        "Frame %d, Slot %d: max_pos = %d, max_pos filtered = %f, diff = %i, sampleShift = %i, max_pos_acc = %d, sample_shift (final) = %d, max_power = %d\n",
-        frame,
-        slot,
-        max_pos,
-        ue->max_pos_iir / 32768.0,
-        diff,
-        sampleShift,
-        ue->max_pos_acc,
-        sample_shift,
-        max_val);
+  // LOG_D(PHY,
+  //       "Frame %d, Slot %d: max_pos = %d, max_pos filtered = %f, diff = %i, sampleShift = %i, max_pos_acc = %d, sample_shift (final) = %d, max_power = %d\n",
+  //       frame,
+  //       slot,
+  //       max_pos,
+  //       ue->max_pos_iir / 32768.0,
+  //       diff,
+  //       sampleShift,
+  //       ue->max_pos_acc,
+  //       sample_shift,
+  //       max_val);
 
-  // reset IIR filter for next offset calculation
-  ue->max_pos_iir += -round(sampleShift * PID_P) * 32768;
-  ue->max_pos_acc += max_pos;
+  // // reset IIR filter for next offset calculation
+  // ue->max_pos_iir += -round(sampleShift * PID_P) * 32768;
+  // ue->max_pos_acc += max_pos;
 
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_ADJUST_SYNCH, VCD_FUNCTION_OUT);
-  return sample_shift;
+  // // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_ADJUST_SYNCH, VCD_FUNCTION_OUT);
+  // return sample_shift;
 }

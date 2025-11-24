@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h"
 #include "transport_eNB.h"
 #include "transport_proto.h"

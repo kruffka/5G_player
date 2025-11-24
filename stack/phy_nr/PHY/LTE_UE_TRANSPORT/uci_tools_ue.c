@@ -29,7 +29,7 @@
 * \note
 * \warning
 */
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern_ue.h"
 #ifdef DEBUG_UCI_TOOLS
 #include "PHY/phy_vars.h"

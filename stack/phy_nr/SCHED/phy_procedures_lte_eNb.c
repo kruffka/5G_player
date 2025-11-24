@@ -30,7 +30,7 @@
  * \warning
  */
 
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h"
 #include "SCHED/sched_eNB.h"
 #include "SCHED/sched_common_extern.h"
@@ -39,7 +39,7 @@
 #include "fapi_l1.h"
 #include "log.h"
 #include <common/utils/system.h>
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include <nfapi/oai_integration/nfapi_pnf.h>
 
 #include "assertions.h"

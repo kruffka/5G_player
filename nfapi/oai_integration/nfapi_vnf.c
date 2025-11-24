@@ -48,7 +48,7 @@
 #include "nfapi.h"
 #include "vendor_ext.h"
 
-#include "PHY/defs_eNB.h"
+
 #include "PHY/LTE_TRANSPORT/transport_proto.h"
 #include "openair2/LAYER2/MAC/mac.h"
 #include "openair2/LAYER2/NR_MAC_gNB/nr_mac_gNB.h"

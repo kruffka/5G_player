@@ -33,15 +33,15 @@
 #define __PUCCH_NR__H__
 
 //#include "PHY/defs.h"
-#include "PHY/impl_defs_nr.h"
+// #include "PHY/impl_defs_nr.h"
 #include "PHY/defs_nr_common.h"
 #include "PHY/defs_nr_UE.h"
 //#include "PHY/extern.h"
 
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
 
-#include "T.h"
+
+// 
 #define ONE_OVER_SQRT2 23170 // 32767/sqrt(2) = 23170 (ONE_OVER_SQRT2)
 
 void nr_generate_pucch0(const PHY_VARS_NR_UE *ue,

@@ -34,7 +34,7 @@
 #include "PHY/defs_gNB.h"
 #include "PHY/NR_TRANSPORT/nr_transport_proto.h"
 #include "PHY/sse_intrin.h"
-#include "executables/softmodem-common.h"
+
 #include "stack/phy_nr/PHY/NR_REFSIG/nr_refsig_common.h"
 #include "stack/phy_nr/PHY/NR_REFSIG/nr_mod_table.h"
 #include "stack/phy_nr/PHY/TOOLS/tools_defs.h"

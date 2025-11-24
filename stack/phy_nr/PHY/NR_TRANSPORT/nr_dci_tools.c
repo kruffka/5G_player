@@ -31,7 +31,7 @@
  */
 
 #include "nr_dci.h"
-#include "nr_common.h"
+// #include "nr_common.h"
 
 //#define DEBUG_FILL_DCI
 

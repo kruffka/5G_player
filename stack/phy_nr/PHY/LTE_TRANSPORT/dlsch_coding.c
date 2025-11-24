@@ -30,7 +30,7 @@
  * \warning
  */
 
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h"
 #include "PHY/CODING/coding_defs.h"
 #include "PHY/CODING/coding_extern.h"
@@ -38,7 +38,7 @@
 #include "PHY/LTE_TRANSPORT/transport_eNB.h"
 #include "PHY/LTE_TRANSPORT/transport_proto.h"
 #include "SCHED/sched_eNB.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "log.h"
 #include "executables/lte-softmodem.h"
 #include <syscall.h>

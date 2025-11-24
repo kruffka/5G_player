@@ -29,15 +29,15 @@
 * \note
 * \warning
 */
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern_ue.h" 
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 #include "PHY/LTE_TRANSPORT/transport_vars.h"
 
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
 
-#include "T.h"
+
+
 
 #include "../LTE_TRANSPORT/pucch_extern.h"
 

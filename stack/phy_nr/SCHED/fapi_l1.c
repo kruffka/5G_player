@@ -30,7 +30,7 @@
  * \warning
  */
 
-#include "PHY/defs_eNB.h"
+
 #include "PHY/LTE_TRANSPORT/transport_proto.h"
 #include "PHY/LTE_TRANSPORT/transport_vars.h"
 #include "SCHED/sched_eNB.h"

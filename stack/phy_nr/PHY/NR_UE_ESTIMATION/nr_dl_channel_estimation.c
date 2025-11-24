@@ -30,11 +30,11 @@
 #include "PHY/NR_TRANSPORT/nr_sch_dmrs.h"
 #include "nr_phy_common.h"
 #include "filt16a_32.h"
-#include "T.h"
+// 
 #include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
-#include "instrumentation.h"
-#include "executables/nr-softmodem-common.h"
+// #include "instrumentation.h"
+
 // #define DEBUG_PDSCH
 // #define DEBUG_PDCCH
 // #define DEBUG_PBCH(a...) printf(a)
@@ -448,10 +448,10 @@ int nr_prs_channel_estimation(uint8_t gNB_id,
     peak_estimator(&chT_interpol[rxAnt][0], NR_PRS_IDFT_OVERSAMP_FACTOR * frame_params->ofdm_symbol_size, &prs_toa, &ch_pwr, mean_val);
 
     // adjusting the rx_gains for channel peak power
-    ch_pwr_dbm = 10 * log10(ch_pwr) + 30 - SQ15_SQUARED_NORM_FACTOR_DB - ((int)openair0_cfg[0].rx_gain[0] - (int)openair0_cfg[0].rx_gain_offset[0]) - dB_fixed(frame_params->ofdm_symbol_size);
-
-    prs_meas[rxAnt]->rsrp_dBm =
-        10 * log10(prs_meas[rxAnt]->rsrp) + 30 - SQ15_SQUARED_NORM_FACTOR_DB - ((int)openair0_cfg[0].rx_gain[0] - (int)openair0_cfg[0].rx_gain_offset[0]) - dB_fixed(ue->frame_parms.ofdm_symbol_size);
+    // ch_pwr_dbm = 10 * log10(ch_pwr) + 30 - SQ15_SQUARED_NORM_FACTOR_DB - ((int)openair0_cfg[0].rx_gain[0] - (int)openair0_cfg[0].rx_gain_offset[0]) - dB_fixed(frame_params->ofdm_symbol_size);
+abort();
+    // prs_meas[rxAnt]->rsrp_dBm =
+    //     10 * log10(prs_meas[rxAnt]->rsrp) + 30 - SQ15_SQUARED_NORM_FACTOR_DB - ((int)openair0_cfg[0].rx_gain[0] - (int)openair0_cfg[0].rx_gain_offset[0]) - dB_fixed(ue->frame_parms.ofdm_symbol_size);
 
     //prs measurements
     prs_meas[rxAnt]->gNB_id     = gNB_id;
@@ -490,25 +490,25 @@ int nr_prs_channel_estimation(uint8_t gNB_id,
 #endif
 
     // T tracer dump
-    T(T_UE_PHY_INPUT_SIGNAL, T_INT(gNB_id),
-      T_INT(proc->frame_rx), T_INT(proc->nr_slot_rx),
-      T_INT(rxAnt), T_BUFFER(&rxdataF[rxAnt][0], frame_params->samples_per_slot_wCP*sizeof(int32_t)));
+    // T(T_UE_PHY_INPUT_SIGNAL, T_INT(gNB_id),
+    //   T_INT(proc->frame_rx), T_INT(proc->nr_slot_rx),
+    //   T_INT(rxAnt), T_BUFFER(&rxdataF[rxAnt][0], frame_params->samples_per_slot_wCP*sizeof(int32_t)));
 
-    T(T_UE_PHY_DL_CHANNEL_ESTIMATE_FREQ,
-      T_INT(gNB_id),
-      T_INT(rsc_id),
-      T_INT(proc->frame_rx),
-      T_INT(proc->nr_slot_rx),
-      T_INT(rxAnt),
-      T_BUFFER(&chF_interpol[rxAnt][0], NR_PRS_IDFT_OVERSAMP_FACTOR * frame_params->ofdm_symbol_size * sizeof(int32_t)));
+    // T(T_UE_PHY_DL_CHANNEL_ESTIMATE_FREQ,
+    //   T_INT(gNB_id),
+    //   T_INT(rsc_id),
+    //   T_INT(proc->frame_rx),
+    //   T_INT(proc->nr_slot_rx),
+    //   T_INT(rxAnt),
+    //   T_BUFFER(&chF_interpol[rxAnt][0], NR_PRS_IDFT_OVERSAMP_FACTOR * frame_params->ofdm_symbol_size * sizeof(int32_t)));
 
-    T(T_UE_PHY_DL_CHANNEL_ESTIMATE,
-      T_INT(gNB_id),
-      T_INT(rsc_id),
-      T_INT(proc->frame_rx),
-      T_INT(proc->nr_slot_rx),
-      T_INT(rxAnt),
-      T_BUFFER(&chT_interpol[rxAnt][0], NR_PRS_IDFT_OVERSAMP_FACTOR * frame_params->ofdm_symbol_size * sizeof(int32_t)));
+    // T(T_UE_PHY_DL_CHANNEL_ESTIMATE,
+    //   T_INT(gNB_id),
+    //   T_INT(rsc_id),
+    //   T_INT(proc->frame_rx),
+    //   T_INT(proc->nr_slot_rx),
+    //   T_INT(rxAnt),
+    //   T_BUFFER(&chT_interpol[rxAnt][0], NR_PRS_IDFT_OVERSAMP_FACTOR * frame_params->ofdm_symbol_size * sizeof(int32_t)));
   }
 
   return(0);
@@ -616,7 +616,7 @@ int nr_pbch_channel_estimation(const NR_DL_FRAME_PARMS *fp,
                                bool sidelink,
                                uint Nid)
 {
-  TracyCZone(ctx, true);
+  // TracyCZone(ctx, true);
   int Ns = proc->nr_slot_rx;
   c16_t pilot[200] __attribute__((aligned(16)));
   //int slot_pbch;
@@ -789,7 +789,7 @@ int nr_pbch_channel_estimation(const NR_DL_FRAME_PARMS *fp,
     }
   }
 
-  TracyCZoneEnd(ctx);
+  // TracyCZoneEnd(ctx);
   return(0);
 }
 

@@ -28,7 +28,7 @@
 #include "LTE_RadioResourceConfigDedicated.h"
 #include "LTE_TDD-Config.h"
 #include "LTE_MBSFN-SubframeConfigList.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "assertions.h"
 #include <math.h>
 

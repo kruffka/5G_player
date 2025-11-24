@@ -36,7 +36,7 @@
 #include "fapi_nr_l1.h"
 #include "nfapi_pnf.h"
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+#include "defs_RU.h"
 #include "assertions.h"
 #include <time.h>
 
@@ -56,12 +56,13 @@ void L1_nr_prach_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_nr_rac
   int ru_aa;
 
  
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_ENB_PRACH_RX,1);
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_ENB_PRACH_RX,1);
   rach_ind->sfn = frame;
   rach_ind->slot = slot;
   rach_ind->number_of_pdus = 0;
 
-  ru=gNB->RU_list[0];
+  // ru=gNB->RU_list[0];
+  abort();
 
   int prach_id = find_nr_prach(gNB, frame, slot, SEARCH_EXIST);
   if (prach_id >= 0) {
@@ -96,7 +97,7 @@ void L1_nr_prach_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_nr_rac
             max_preamble_energy[0]%10,
 	    max_preamble_delay[0],
 	    gNB->prach_energy_counter);
-
+#define NUM_PRACH_RX_FOR_NOISE_ESTIMATE 100
       if ((gNB->prach_energy_counter == NUM_PRACH_RX_FOR_NOISE_ESTIMATE)
           && (max_preamble_energy[0] > gNB->measurements.prach_I0 + gNB->prach_thres)
           && (rach_ind->number_of_pdus < MAX_NUM_NR_RX_RACH_PDUS)) {
@@ -114,13 +115,13 @@ void L1_nr_prach_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_nr_rac
               prachStartSymbol,
               prach_pdu->num_ra);
 
-        T(T_ENB_PHY_INITIATE_RA_PROCEDURE,
-          T_INT(gNB->Mod_id),
-          T_INT(frame),
-          T_INT(slot),
-          T_INT(max_preamble[0]),
-          T_INT(max_preamble_energy[0]),
-          T_INT(max_preamble_delay[0]));
+        // T(T_ENB_PHY_INITIATE_RA_PROCEDURE,
+        //   T_INT(gNB->Mod_id),
+        //   T_INT(frame),
+        //   T_INT(slot),
+        //   T_INT(max_preamble[0]),
+        //   T_INT(max_preamble_energy[0]),
+        //   T_INT(max_preamble_delay[0]));
 
         nfapi_nr_prach_indication_pdu_t *ind = rach_ind->pdu_list + rach_ind->number_of_pdus;
         ind->phy_cell_id = gNB->gNB_config.cell_config.phy_cell_id.value;
@@ -143,5 +144,5 @@ void L1_nr_prach_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_nr_rac
     } //if prach_id>0
     rach_ind->slot = prach_start_slot;
   } // for NUMBER_OF_NR_PRACH_OCCASION_MAX
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_ENB_PRACH_RX,0);
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_ENB_PRACH_RX,0);
 }

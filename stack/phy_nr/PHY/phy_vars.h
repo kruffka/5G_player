@@ -22,7 +22,7 @@
 #ifndef __PHY_VARS_H__
 #define __PHY_VARS_H__
 
-#include "PHY/defs_UE.h"
+
 
 #include "stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.h"
 #include "openair2/PHY_INTERFACE/IF_Module.h"

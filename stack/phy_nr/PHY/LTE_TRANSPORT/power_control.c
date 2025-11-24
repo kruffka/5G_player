@@ -19,8 +19,8 @@
  *      contact@openairinterface.org
  */
 
-#include "PHY/defs_eNB.h"
-#include "PHY/defs_UE.h"
+
+
 
 //#define DEBUG_PC 0
 /*

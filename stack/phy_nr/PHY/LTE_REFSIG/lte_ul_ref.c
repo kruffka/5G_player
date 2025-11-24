@@ -25,7 +25,7 @@
   #include <math.h>
 #endif
 #include "lte_refsig.h"
-#include "PHY/defs_eNB.h"
+
 #include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_vars.h"
 
 static const uint16_t ref_primes[34] = {11,  23,  31,  47,  59,  71,  89,  107, 113, 139, 179, 191, 211, 239, 283,  293,  317,

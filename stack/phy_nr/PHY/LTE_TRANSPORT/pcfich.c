@@ -30,7 +30,7 @@
 * \warning
 */
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
-#include "PHY/defs_eNB.h"
+
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 #include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_vars.h"
 

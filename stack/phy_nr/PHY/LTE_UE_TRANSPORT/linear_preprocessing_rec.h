@@ -3,7 +3,7 @@
 #include<math.h>
 #include<complex.h>
 #include <stdlib.h>
-#include "PHY/defs_UE.h"
+
 
 
 /* FUNCTIONS FOR LINEAR PREPROCESSING: MMSE, WHITENNING, etc*/

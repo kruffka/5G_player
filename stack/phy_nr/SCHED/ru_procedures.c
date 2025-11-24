@@ -53,7 +53,7 @@
 
 
 
-#include "PHY/defs_eNB.h"
+
 #include "SCHED/sched_eNB.h"
 #include "PHY/MODULATION/modulation_eNB.h"
 #include "PHY/LTE_TRANSPORT/if4_tools.h"
@@ -64,7 +64,7 @@
 
 #include "LAYER2/MAC/mac.h"
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 
 #include "assertions.h"
 #include "common/utils/system.h"

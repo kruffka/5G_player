@@ -24,10 +24,10 @@
 #include "PHY/defs_nr_UE.h"
 #include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "UTIL/OPT/opt.h"
 #include "intertask_interface.h"
-#include "T.h"
+
 #include "PHY/MODULATION/modulation_UE.h"
 #include "PHY/NR_UE_ESTIMATION/nr_estimation.h"
 #include "PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h"

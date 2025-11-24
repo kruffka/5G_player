@@ -40,7 +40,7 @@
 #include "common/ran_context.h"
 
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 
 #include "NR_BCCH-BCH-Message.h"
 #include "NR_ServingCellConfigCommon.h"

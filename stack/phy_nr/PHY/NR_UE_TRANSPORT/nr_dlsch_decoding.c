@@ -22,7 +22,7 @@
 /*! \file PHY/NR_UE_TRANSPORT/nr_dlsch_decoding_slot.c
  */
 
-#include "common/utils/LOG/vcd_signal_dumper.h"
+// 
 #include "PHY/defs_nr_UE.h"
 #include "SCHED_NR_UE/harq_nr.h"
 #include "PHY/phy_extern_nr_ue.h"
@@ -32,7 +32,6 @@
 #include "PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h"
 #include "SCHED_NR_UE/defs.h"
 #include "SIMULATION/TOOLS/sim.h"
-#include "executables/nr-uesoftmodem.h"
 #include "PHY/CODING/nrLDPC_extern.h"
 #include "nr_common.h"
 #include "stack/phy_nr/PHY/TOOLS/phy_scope_interface.h"
@@ -74,9 +73,10 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
     .frame = proc->frame_rx,
     .slot = proc->nr_slot_rx,
     .nb_TBs = nb_dlsch,
-    .threadPool = &get_nrUE_params()->Tpool,
+    // .threadPool = &get_nrUE_params()->Tpool,
     .TBs = TBs
   };
+  abort();
 
   int max_num_segments = 0;
 
@@ -145,7 +145,7 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
         TB_parameters->Qm,
         Coderate);
 
-    VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_DLSCH_SEGMENTATION, VCD_FUNCTION_IN);
+    // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_DLSCH_SEGMENTATION, VCD_FUNCTION_IN);
 
     if (harq_process->first_rx == 1) {
       // This is a new packet, so compute quantities regarding segmentation
@@ -167,8 +167,8 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
         return;
       }
 
-      if (LOG_DEBUGFLAG(DEBUG_DLSCH_DECOD) && (!slot_parameters.frame % 100))
-        LOG_I(PHY, "K %d C %d Z %d nl %d \n", harq_process->K, harq_process->C, harq_process->Z, TB_parameters->nb_layers);
+      // if (LOG_DEBUGFLAG(DEBUG_DLSCH_DECOD) && (!slot_parameters.frame % 100))
+        LOG_D(PHY, "K %d C %d Z %d nl %d \n", harq_process->K, harq_process->C, harq_process->Z, TB_parameters->nb_layers);
       // clear HARQ buffer
       for (int i = 0; i < harq_process->C; i++)
         memset(harq_process->d[i], 0, 5 * 8448 * sizeof(int16_t));
@@ -181,10 +181,10 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
     }
     max_num_segments = max(max_num_segments, TB_parameters->C);
 
-    VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_DLSCH_SEGMENTATION, VCD_FUNCTION_OUT);
+    // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_DLSCH_SEGMENTATION, VCD_FUNCTION_OUT);
 
-    if (LOG_DEBUGFLAG(DEBUG_DLSCH_DECOD))
-      LOG_I(PHY, "Segmentation: C %d, K %d\n", harq_process->C, harq_process->K);
+    // if (LOG_DEBUGFLAG(DEBUG_DLSCH_DECOD))
+      LOG_D(PHY, "Segmentation: C %d, K %d\n", harq_process->C, harq_process->K);
 
     TB_parameters->max_ldpc_iterations = dlsch[DLSCH_id].max_ldpc_iterations;
     TB_parameters->rv_index = dlsch_config->rv;

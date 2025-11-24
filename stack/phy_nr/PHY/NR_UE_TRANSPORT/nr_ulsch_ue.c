@@ -39,15 +39,15 @@
 #include "PHY/MODULATION/modulation_common.h"
 #include "assertions.h"
 #include "nr_common.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "PHY/NR_TRANSPORT/nr_transport_common_proto.h"
 #include "PHY/NR_TRANSPORT/nr_sch_dmrs.h"
 #include "PHY/defs_nr_common.h"
 #include "PHY/TOOLS/tools_defs.h"
-#include "executables/nr-softmodem.h"
-#include "executables/softmodem-common.h"
+// #include "executables/nr-softmodem.h"
+
 #include "PHY/NR_REFSIG/ul_ref_seq_nr.h"
-#include <openair2/UTIL/OPT/opt.h>
+
 #include "PHY/log_tools.h"
 
 //#define DEBUG_PUSCH_MAPPING
@@ -528,19 +528,19 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
 
   G[pusch_id] = nr_get_G(nb_rb, number_of_symbols, nb_dmrs_re_per_rb, number_dmrs_symbols, unav_res, mod_order, Nl);
 
-  ws_trace_t tmp = {.nr = true,
-                    .direction = DIRECTION_UPLINK,
-                    .pdu_buffer = harq_process_ul_ue->payload_AB,
-                    .pdu_buffer_size = tb_size,
-                    .ueid = 0,
-                    .rntiType = WS_C_RNTI,
-                    .rnti = rnti,
-                    .sysFrame = frame,
-                    .subframe = slot,
-                    .harq_pid = harq_pid,
-                    .oob_event = 0,
-                    .oob_event_value = 0};
-  trace_pdu(&tmp);
+  // ws_trace_t tmp = {.nr = true,
+  //                   .direction = DIRECTION_UPLINK,
+  //                   .pdu_buffer = harq_process_ul_ue->payload_AB,
+  //                   .pdu_buffer_size = tb_size,
+  //                   .ueid = 0,
+  //                   .rntiType = WS_C_RNTI,
+  //                   .rnti = rnti,
+  //                   .sysFrame = frame,
+  //                   .subframe = slot,
+  //                   .harq_pid = harq_pid,
+  //                   .oob_event = 0,
+  //                   .oob_event_value = 0};
+  // trace_pdu(&tmp);
 
   /////////////////////////ULSCH coding/////////////////////////
 

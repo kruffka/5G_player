@@ -36,7 +36,7 @@
 
 #include "log.h"
 #include "nr_common.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "UTIL/OPT/opt.h"
 
 #include "X2AP/x2ap_eNB.h"
@@ -45,7 +45,7 @@
 
 #include "intertask_interface.h"
 
-#include "executables/softmodem-common.h"
+
 #include "nfapi/oai_integration/vendor_ext.h"
 #include "executables/nr-softmodem.h"
 

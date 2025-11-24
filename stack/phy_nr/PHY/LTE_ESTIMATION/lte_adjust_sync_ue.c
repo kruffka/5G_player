@@ -20,11 +20,11 @@
  */
 
 #include "PHY/types.h"
-#include "PHY/defs_UE.h"
+
 #include "PHY/LTE_ESTIMATION/lte_estimation.h"
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 
 #define DEBUG_PHY
 

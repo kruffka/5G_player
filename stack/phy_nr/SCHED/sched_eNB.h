@@ -28,7 +28,7 @@
 #ifndef __openair_SCHED_ENB_H__
 #define __openair_SCHED_ENB_H__
 
-#include "PHY/defs_eNB.h"
+
 #include "PHY_INTERFACE/phy_interface.h"
 #include "sched_common.h"
 

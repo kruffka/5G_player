@@ -31,7 +31,7 @@
 #include "nr_common.h"
 #include "common/utils/var_array.h"
 #include "executables/nr-uesoftmodem.h"
-#include "executables/softmodem-common.h"
+
 #include "LAYER2/NR_MAC_UE/mac_defs.h"
 #include "LAYER2/NR_MAC_UE/mac_proto.h"
 #include "LAYER2/NR_MAC_gNB/mac_proto.h"
@@ -66,7 +66,7 @@
 #include "SCHED_NR/sched_nr.h"
 #include "SCHED_NR_UE/defs.h"
 #include "SCHED_NR_UE/fapi_nr_ue_l1.h"
-#include "T.h"
+
 #include "asn_internal.h"
 #include "assertions.h"
 #include "common/config/config_load_configmodule.h"

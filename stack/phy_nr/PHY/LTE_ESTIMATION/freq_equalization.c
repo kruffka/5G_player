@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-#include "PHY/defs_eNB.h"
+
 #include "PHY/sse_intrin.h"
 #include "PHY/LTE_ESTIMATION/lte_estimation.h"
 

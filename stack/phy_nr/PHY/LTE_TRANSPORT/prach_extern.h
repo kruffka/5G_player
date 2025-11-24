@@ -34,7 +34,7 @@
 #define __PHY_LTE_TRANSPORT_PRACH_EXTERN__H__
 
 #include "PHY/sse_intrin.h"
-#include "PHY/defs_eNB.h"
+
 //#include "PHY/phy_extern.h"
 
 //#define PRACH_DEBUG 1

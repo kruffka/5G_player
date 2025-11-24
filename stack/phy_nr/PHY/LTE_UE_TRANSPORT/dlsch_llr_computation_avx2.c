@@ -30,7 +30,7 @@
  * \warning
  */
 
-#include "PHY/defs_UE.h"
+
 #include "PHY/TOOLS/tools_defs.h"
 #include "PHY/phy_extern_ue.h"
 #include "PHY/sse_intrin.h"

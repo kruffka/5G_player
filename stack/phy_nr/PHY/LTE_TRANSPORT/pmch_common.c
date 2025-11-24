@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h"
 
 /*! \file PHY/LTE_TRANSPORT/pmch_common.c

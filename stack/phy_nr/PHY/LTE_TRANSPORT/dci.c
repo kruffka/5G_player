@@ -32,7 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h"
 #include "SCHED/sched_eNB.h"
 #include "SIMULATION/TOOLS/sim.h" // for taus
@@ -40,9 +40,9 @@
 #include "transport_proto.h"
 #include "transport_common_proto.h"
 #include "assertions.h"
-#include "T.h"
+
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "PHY/LTE_TRANSPORT/transport_vars.h"
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 #include "executables/lte-softmodem.h"

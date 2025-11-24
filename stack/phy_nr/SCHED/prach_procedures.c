@@ -30,13 +30,13 @@
  * \warning
  */
 
-#include "PHY/defs_eNB.h"
+
 #include "nfapi_interface.h"
 #include "fapi_l1.h"
 #include "nfapi_pnf.h"
 #include "log.h"
 #include "nfapi/oai_integration/vendor_ext.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 
 
 #include "assertions.h"

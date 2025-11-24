@@ -26,7 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "assertions.h"
-#include "executables/softmodem-common.h"
+
 #include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "openair2/LAYER2/NR_MAC_COMMON/nr_mac_common.h"
 #include "NR_PHY_INTERFACE/NR_IF_Module.h"
@@ -50,7 +50,7 @@
 #include "SCHED_NR/phy_frame_config_nr.h"
 #include "SCHED_NR/sched_nr.h"
 #include "SIMULATION/TOOLS/sim.h"
-#include "T.h"
+
 #include "assertions.h"
 #include "common/config/config_load_configmodule.h"
 #include "common/ran_context.h"

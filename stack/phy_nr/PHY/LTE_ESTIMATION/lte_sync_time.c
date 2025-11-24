@@ -27,7 +27,7 @@
 
 //#include <string.h>
 #include <math.h>
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern.h"
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 

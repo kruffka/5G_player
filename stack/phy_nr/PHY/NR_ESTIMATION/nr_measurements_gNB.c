@@ -33,6 +33,7 @@
 #include "PHY/types.h"
 #include "PHY/defs_gNB.h"
 #include "nr_ul_estimation.h"
+#include "defs_RU.h"
 
 #define I0_SKIP_DC 1
 
@@ -202,7 +203,8 @@ void nr_gnb_measurements(PHY_VARS_gNB *gNB,
   uint32_t rx_power_tot = 0;
   unsigned short rx_power_avg_dB;
   unsigned short rx_power_tot_dB;
-  RU_t *ru = gNB->RU_list[0];
+  RU_t *ru = NULL; //gNB->RU_list[0];
+  abort();
   double rx_gain, rx_gain_offset;
   if (ru && ru->rfdevice.openair0_cfg) {
     rx_gain = ru->rfdevice.openair0_cfg->rx_gain[0];

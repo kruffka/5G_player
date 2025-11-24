@@ -30,7 +30,7 @@
 * \warning
 */
 
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern_ue.h"
 #include "PHY/phy_extern.h"
 #include "SCHED_UE/sched_UE.h"
@@ -40,7 +40,7 @@
 
 #include "LAYER2/MAC/mac.h"
 
-#include "T.h"
+
 
 //#define DEBUG_PHICH 1
 

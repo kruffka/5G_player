@@ -33,7 +33,7 @@
 //#define DEBUG_ULSCH_DECODING
 
 #include <syscall.h>
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h"
 #include "PHY/CODING/coding_extern.h"
 #include "SCHED/sched_eNB.h"

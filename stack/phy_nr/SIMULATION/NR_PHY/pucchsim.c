@@ -48,7 +48,7 @@
 #include "stack/phy_nr/SIMULATION/NR_PHY/nr_unitary_defs.h"
 #include "executables/nr-uesoftmodem.h"
 #include "nfapi/oai_integration/vendor_ext.h"
-#include "executables/softmodem-common.h"
+
 
 THREAD_STRUCT thread_struct;
 PHY_VARS_gNB *gNB;

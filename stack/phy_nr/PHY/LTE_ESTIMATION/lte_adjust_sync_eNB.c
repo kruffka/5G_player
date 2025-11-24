@@ -20,9 +20,9 @@
  */
 
 #include "PHY/types.h"
-#include "PHY/defs_eNB.h"
 
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
+
 
 #define DEBUG_PHY
 

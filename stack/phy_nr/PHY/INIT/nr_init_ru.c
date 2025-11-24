@@ -22,7 +22,7 @@
 #include "phy_init.h"
 #include "PHY/phy_extern.h"
 #include "SCHED/sched_common.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "assertions.h"
 #include <math.h>
 #include "stack/phy_nr/PHY/defs_RU.h"

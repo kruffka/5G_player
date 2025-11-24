@@ -83,8 +83,9 @@ typedef struct {
   int total_bytes_rx;
   int current_Qm;
   int current_RI;
-  // int power[MAX_ANT];
-  // int noise_power[MAX_ANT];
+#define MAX_ANT 8
+  int power[MAX_ANT];
+  int noise_power[MAX_ANT];
   int DTX;
   int sync_pos;
 } NR_gNB_SCH_STATS_t;
@@ -395,7 +396,7 @@ typedef struct {
   //! estimated avg subband noise power (dB)
   unsigned int n0_subband_power_avg_dB;
   //! estimated avg subband noise power per antenna (dB)
-  // unsigned int n0_subband_power_avg_perANT_dB[MAX_ANT];
+  unsigned int n0_subband_power_avg_perANT_dB[MAX_ANT];
   //! estimated avg noise power per RB (dB)
   int n0_subband_power_tot_dB[275];
   //! estimated avg noise power per RB (dBm)

@@ -30,7 +30,7 @@
  * \warning
  */
 
-#include "PHY/defs_UE.h"
+
 #include "SCHED_UE/sched_UE.h"
 #include "SCHED/sched_common_extern.h"
 #include "PHY/LTE_UE_TRANSPORT/transport_proto_ue.h"

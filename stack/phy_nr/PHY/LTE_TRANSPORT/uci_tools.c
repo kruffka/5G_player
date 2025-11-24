@@ -29,7 +29,7 @@
 * \note
 * \warning
 */
-#include "PHY/defs_eNB.h"
+
 #ifdef DEBUG_UCI_TOOLS
   #include "PHY/vars.h"
 #endif

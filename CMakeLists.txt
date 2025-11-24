@@ -7,6 +7,8 @@ include(FetchContent)
 set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_definitions("-DMAX_NUM_CCs=1")
+add_definitions("-DNB_ANTENNAS_RX=1")
+add_definitions("-DNB_ANTENNAS_TX=1")
 
 # third-party
 option(ENABLE_GUI "GUI to I/O params and plots" ON)
@@ -29,6 +31,9 @@ include_directories(${APP_DIR}/src/core/config)
 include_directories(${APP_DIR}/src/core/log)
 include_directories(${APP_DIR}/src/core/threadPool)
 include_directories(${APP_DIR}/nfapi/open-nFAPI/nfapi/public_inc/)
+
+include_directories(${APP_DIR}/stack/mac_nr/NR_MAC_COMMON/) # nr_common.h for PHY/MAC
+
 
 set(NR_RRC_FULL_DIR ${CMAKE_CURRENT_BINARY_DIR}/NR_RRC_MESSAGES)
 include_directories(${NR_RRC_FULL_DIR})

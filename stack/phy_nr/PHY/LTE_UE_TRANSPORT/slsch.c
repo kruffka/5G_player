@@ -29,7 +29,7 @@
  * \note
  * \warning
  */
-#include "PHY/defs_UE.h"
+
 
 void generate_slsch(PHY_VARS_UE *ue,SLSCH_t *slsch,int frame_tx,int subframe_tx) {
 

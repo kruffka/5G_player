@@ -30,7 +30,7 @@
  * \warning
  */
 
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h"
 #ifdef DEBUG_DCI_TOOLS
 #include "PHY/phy_vars.h"

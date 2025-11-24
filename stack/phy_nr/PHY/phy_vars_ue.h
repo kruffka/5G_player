@@ -22,7 +22,7 @@
 #ifndef __PHY_VARS_UE__H__
 #define __PHY_VARS_UE__H__
 
-#include "PHY/defs_UE.h"
+
 
 PHY_VARS_UE ***PHY_vars_UE_g;
 

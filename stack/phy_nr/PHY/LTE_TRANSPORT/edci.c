@@ -34,7 +34,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h"
 #include "SCHED/sched_eNB.h"
 #include "SIMULATION/TOOLS/sim.h"      // for taus
@@ -42,7 +42,7 @@
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 
 #include "assertions.h"
-#include "T.h"
+
 #include "log.h"
 
 //#define DEBUG_DCI_ENCODING 1

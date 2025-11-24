@@ -29,7 +29,7 @@
 * \note
 * \warning
 */
-#include "PHY/defs_eNB.h"
+
 #include "transport_eNB.h"
 #include "PHY/phy_extern.h"
 #include "stack/phy_nr/PHY/LTE_TRANSPORT/transport_vars.h"

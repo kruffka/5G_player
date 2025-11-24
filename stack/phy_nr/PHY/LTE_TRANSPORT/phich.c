@@ -31,9 +31,9 @@
 * \warning
 */
 
-#include "PHY/defs_eNB.h"
+
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
-#include "T.h"
+
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 #include "transport_common_proto.h"
 

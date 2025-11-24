@@ -31,8 +31,8 @@
 #include "log.h"
 #include "PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface.h"
 #include "PHY/CODING/nrLDPC_extern.h"
-#include "common/config/config_userapi.h"
-#include "common/utils/load_module_shlib.h"
+// #include "common/config/config_userapi.h"
+#include "load_module_shlib.h"
 
 /* arguments used when called from phy simulators exec's which do not use the config module */
 /* arg is used to initialize the config module so that the loader works as expected */
@@ -42,11 +42,11 @@ int load_nrLDPC_coding_interface(char *version, nrLDPC_coding_interface_t *itf)
 {
   char *ptr = (char *)config_get_if();
   char libname[64] = "ldpc";
-
-  if (ptr == NULL) { // phy simulators, config module possibly not loaded
-    uniqCfg = load_configmodule(1, arguments_phy_simulators, CONFIG_ENABLECMDLINEONLY);
-    logInit();
-  }
+abort();
+  // if (ptr == NULL) { // phy simulators, config module possibly not loaded
+  //   uniqCfg = load_configmodule(1, arguments_phy_simulators, CONFIG_ENABLECMDLINEONLY);
+  //   logInit();
+  // }
   /* function description array, to be used when loading the encoding/decoding shared lib */
   loader_shlibfunc_t shlib_fdesc[] = {{.fname = "nrLDPC_coding_init"},
                                       {.fname = "nrLDPC_coding_shutdown"},

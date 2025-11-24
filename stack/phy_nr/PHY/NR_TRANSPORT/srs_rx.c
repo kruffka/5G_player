@@ -31,7 +31,7 @@
 #include <fcntl.h>
 
 #include "PHY/INIT/nr_phy_init.h"
-#include "PHY/impl_defs_nr.h"
+// #include "PHY/impl_defs_nr.h"
 #include "PHY/defs_nr_common.h"
 #include "PHY/defs_gNB.h"
 #include "PHY/defs_RU.h"
@@ -41,7 +41,7 @@
 #include "SCHED_NR/sched_nr.h"
 #include "nfapi/oai_integration/vendor_ext.h"
 
-#include "T.h"
+
 
 //#define SRS_DEBUG
 

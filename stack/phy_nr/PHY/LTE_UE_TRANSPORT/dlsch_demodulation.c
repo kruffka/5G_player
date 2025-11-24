@@ -29,13 +29,13 @@
  * \note
  * \warning
  */
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern.h"
 #include "SCHED_UE/sched_UE.h"
 #include "transport_ue.h"
 #include "transport_proto_ue.h"
 #include "PHY/sse_intrin.h"
-#include "T.h"
+
 #include<stdio.h>
 #include<math.h>
 #include <stdlib.h>

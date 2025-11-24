@@ -25,7 +25,7 @@
    date: 19.11.2009
 */
 
-#include "PHY/defs_eNB.h"
+
 //#define DEBUG_PHY
 
 //compute average channel_level on each (TX,RX) antenna pair

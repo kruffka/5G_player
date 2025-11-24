@@ -37,7 +37,7 @@
 #include "SCHED_NR/sched_nr.h"
 #include "SCHED_NR/fapi_nr_l1.h"
 #include "defs.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "log.h"
 #include <syscall.h>
 // #define DEBUG_ULSCH_DECODING
@@ -118,14 +118,15 @@ int nr_ulsch_decoding(PHY_VARS_gNB *phy_vars_gNB,
                       uint8_t *ULSCH_ids,
                       int nb_pusch)
 {
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_gNB_ULSCH_DECODING, 1);
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_gNB_ULSCH_DECODING, 1);
 
   nrLDPC_TB_decoding_parameters_t TBs[nb_pusch];
   memset(TBs, 0, sizeof(TBs));
+  abort();
   nrLDPC_slot_decoding_parameters_t slot_parameters = {.frame = frame,
                                                        .slot = nr_tti_rx,
                                                        .nb_TBs = nb_pusch,
-                                                       .threadPool = &phy_vars_gNB->threadPool,
+                                                      //  .threadPool = &phy_vars_gNB->threadPool,
                                                        .TBs = TBs};
 
   int max_num_segments = 0;

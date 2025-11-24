@@ -29,8 +29,8 @@
  * \note
  * \warning
  */
-#include "PHY/defs_eNB.h"
-#include "PHY/defs_UE.h"
+
+
 #include "SCHED/sched_common_extern.h"
 #include "PHY/LTE_TRANSPORT/transport_common_proto.h"
 

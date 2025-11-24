@@ -30,13 +30,13 @@
  * \warning
  */
 #include "fapi_nr_l1.h"
-#include "common/ran_context.h"
+// #include "common/ran_context.h"
 #include "PHY/NR_TRANSPORT/nr_transport_proto.h"
 #include "PHY/NR_TRANSPORT/nr_dlsch.h"
 #include "PHY/NR_TRANSPORT/nr_dci.h"
 #include "nfapi/oai_integration/vendor_ext.h"
-#include "openair2/NR_PHY_INTERFACE/nr_sched_response.h"
-#include "nfapi/oai_integration/nfapi_vnf.h"
+// #include "openair2/NR_PHY_INTERFACE/nr_sched_response.h"
+// #include "nfapi/oai_integration/nfapi_vnf.h"
 
 void handle_nr_nfapi_ssb_pdu(processingData_L1tx_t *msgTx,int frame,int slot,
                              nfapi_nr_dl_tti_request_pdu_t *dl_tti_pdu)
@@ -155,8 +155,8 @@ void nr_schedule_ul_tti_req(PHY_VARS_gNB *gNB, nfapi_nr_ul_tti_request_t *UL_tti
               UL_tti_req->Slot);
         nfapi_nr_prach_pdu_t *prach_pdu = &UL_tti_req->pdus_list[i].prach_pdu;
         int id = nr_fill_prach(gNB, UL_tti_req->SFN, UL_tti_req->Slot, prach_pdu);
-        if (gNB->RU_list[0]->if_south == LOCAL_RF || gNB->RU_list[0]->if_south == REMOTE_IF5)
-          nr_fill_prach_ru(gNB->RU_list[0], UL_tti_req->SFN, UL_tti_req->Slot, prach_pdu, gNB->prach_vars.list[id].beam_nb);
+        // if (gNB->RU_list[0]->if_south == LOCAL_RF || gNB->RU_list[0]->if_south == REMOTE_IF5)
+        //   nr_fill_prach_ru(gNB->RU_list[0], UL_tti_req->SFN, UL_tti_req->Slot, prach_pdu, gNB->prach_vars.list[id].beam_nb);
         break;
       case NFAPI_NR_UL_CONFIG_SRS_PDU_TYPE:
         LOG_D(NR_PHY,
@@ -194,17 +194,16 @@ void nr_schedule_ul_dci_req(PHY_VARS_gNB *gNB, nfapi_nr_ul_dci_request_t *UL_dci
     msgTx->ul_pdcch_pdu[i] = UL_dci_req->ul_dci_pdu_list[i];
 }
 
-void nr_schedule_response(NR_Sched_Rsp_t *Sched_INFO)
+void nr_schedule_response(PHY_VARS_gNB *gNB, NR_Sched_Rsp_t *Sched_INFO)
 {
   // copy data from L2 interface into L1 structures
   module_id_t Mod_id = Sched_INFO->module_id;
   frame_t frame = Sched_INFO->frame;
   slot_t slot = Sched_INFO->slot;
 
-  AssertFatal(RC.gNB != NULL, "RC.gNB is null\n");
-  AssertFatal(RC.gNB[Mod_id] != NULL, "RC.gNB[%d] is null\n", Mod_id);
+  // AssertFatal(RC.gNB != NULL, "RC.gNB is null\n");
+  // AssertFatal(RC.gNB[Mod_id] != NULL, "RC.gNB[%d] is null\n", Mod_id);
 
-  PHY_VARS_gNB *gNB = RC.gNB[Mod_id];
   start_meas(&gNB->schedule_response_stats);
 
   nfapi_nr_config_request_scf_t *cfg = &gNB->gNB_config;

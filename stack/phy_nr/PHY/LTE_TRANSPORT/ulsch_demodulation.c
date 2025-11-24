@@ -30,7 +30,7 @@
 * \warning
 */
 
-#include "PHY/defs_eNB.h"
+
 //#include "PHY/phy_extern.h"
 #include "transport_eNB.h"
 #include "PHY/sse_intrin.h"
@@ -38,7 +38,7 @@
 #include "PHY/LTE_ESTIMATION/lte_estimation.h"
 //#include "PHY/MODULATION/modulation_eNB.h"
 
-#include "T.h"
+
 
 //extern int **ulchmag_eren;
 //eren

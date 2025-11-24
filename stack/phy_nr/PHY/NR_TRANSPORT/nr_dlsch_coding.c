@@ -33,11 +33,11 @@
 #include "PHY/NR_TRANSPORT/nr_transport_common_proto.h"
 #include "PHY/NR_TRANSPORT/nr_dlsch.h"
 #include "SCHED_NR/sched_nr.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "log.h"
 #include "nr_common.h"
 #include <syscall.h>
-#include <openair2/UTIL/OPT/opt.h>
+
 
 // #define DEBUG_DLSCH_CODING
 // #define DEBUG_DLSCH_FREE 1
@@ -120,19 +120,20 @@ int nr_dlsch_encoding(PHY_VARS_gNB *gNB,
                       time_stats_t *dlsch_interleaving_stats,
                       time_stats_t *dlsch_segmentation_stats)
 {
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_gNB_DLSCH_ENCODING, VCD_FUNCTION_IN);
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_gNB_DLSCH_ENCODING, VCD_FUNCTION_IN);
 
   nrLDPC_TB_encoding_parameters_t TBs[msgTx->num_pdsch_slot];
   memset(TBs, 0, sizeof(TBs));
   nrLDPC_slot_encoding_parameters_t slot_parameters = {.frame = frame,
                                                        .slot = slot,
                                                        .nb_TBs = msgTx->num_pdsch_slot,
-                                                       .threadPool = &gNB->threadPool,
+                                                      //  .threadPool = &gNB->threadPool,
                                                        .tinput = tinput,
                                                        .tprep = tprep,
                                                        .tparity = tparity,
                                                        .toutput = toutput,
                                                        .TBs = TBs};
+                                                       abort();
 
   int num_segments = 0;
 
@@ -144,21 +145,21 @@ int nr_dlsch_encoding(PHY_VARS_gNB *gNB,
     nfapi_nr_dl_tti_pdsch_pdu_rel15_t *rel15 = &harq->pdsch_pdu.pdsch_pdu_rel15;
     uint32_t A = rel15->TBSize[0] << 3;
     unsigned char *a = harq->pdu;
-    if (rel15->rnti != SI_RNTI) {
-      ws_trace_t tmp = {.nr = true,
-                        .direction = DIRECTION_DOWNLINK,
-                        .pdu_buffer = a,
-                        .pdu_buffer_size = rel15->TBSize[0],
-                        .ueid = 0,
-                        .rntiType = WS_C_RNTI,
-                        .rnti = rel15->rnti,
-                        .sysFrame = frame,
-                        .subframe = slot,
-                        .harq_pid = 0, // difficult to find the harq pid here
-                        .oob_event = 0,
-                        .oob_event_value = 0};
-      trace_pdu(&tmp);
-    }
+    // if (rel15->rnti != SI_RNTI) {
+    //   ws_trace_t tmp = {.nr = true,
+    //                     .direction = DIRECTION_DOWNLINK,
+    //                     .pdu_buffer = a,
+    //                     .pdu_buffer_size = rel15->TBSize[0],
+    //                     .ueid = 0,
+    //                     .rntiType = WS_C_RNTI,
+    //                     .rnti = rel15->rnti,
+    //                     .sysFrame = frame,
+    //                     .subframe = slot,
+    //                     .harq_pid = 0, // difficult to find the harq pid here
+    //                     .oob_event = 0,
+    //                     .oob_event_value = 0};
+    //   trace_pdu(&tmp);
+    // }
 
     NR_gNB_PHY_STATS_t *phy_stats = NULL;
     if (rel15->rnti != 0xFFFF)
@@ -299,6 +300,6 @@ int nr_dlsch_encoding(PHY_VARS_gNB *gNB,
     }
   }
 
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_gNB_DLSCH_ENCODING, VCD_FUNCTION_OUT);
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_gNB_DLSCH_ENCODING, VCD_FUNCTION_OUT);
   return 0;
 }

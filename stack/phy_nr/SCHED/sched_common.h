@@ -28,8 +28,8 @@
 #ifndef __openair_SCHED_COMMON_H__
 #define __openair_SCHED_COMMON_H__
 
-#include "PHY/defs_eNB.h"
-#include "PHY/defs_UE.h"
+
+
 #include "LTE_TDD-Config.h"
 /*! \brief Function to compute subframe Number(DL and S) as a function of Frame type and TDD Configuration
   @param frame_parms Pointer to DL frame parameter descriptor

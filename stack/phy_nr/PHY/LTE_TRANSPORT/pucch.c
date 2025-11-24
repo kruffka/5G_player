@@ -29,14 +29,14 @@
 * \note
 * \warning
 */
-#include "PHY/defs_eNB.h"
+
 #include "PHY/phy_extern.h"
 #include "LAYER2/MAC/mac.h"
 #include "PHY/LTE_REFSIG/lte_refsig.h"
 
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
-#include "executables/softmodem-common.h"
+
+
 
 //uint8_t ncs_cell[20][7];
 //#define DEBUG_PUCCH_TXS

@@ -31,18 +31,18 @@
 #include <string.h>
 
 
-#include "executables/softmodem-common.h"
+
 #include "nr_transport_proto_ue.h"
 #include "PHY/CODING/nrPolar_tools/nr_polar_dci_defs.h"
 #include "PHY/phy_extern.h"
 #include "PHY/CODING/coding_extern.h"
 #include "PHY/sse_intrin.h"
-#include "nr_common.h"
+// #include "nr_common.h"
 #include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
 #include "stack/phy_nr/PHY/NR_REFSIG/nr_refsig_common.h"
 
 #include "assertions.h"
-#include "T.h"
+// 
 
 //#define DEBUG_DCI_DECODING 1
 

@@ -38,7 +38,7 @@
 #include "stack/mac_nr/NR_PHY_INTERFACE/nr_sched_response.h"
 #include "stack/mac_nr/PHY_INTERFACE/queue_t.h"
 #include "utils.h"
-#include "nfapi/oai_integration/gnb_ind_vars.h"
+// #include "nfapi/oai_integration/gnb_ind_vars.h"
 #include "nfapi/oai_integration/vendor_ext.h"
 
 #define MAX_IF_MODULES 100
@@ -332,12 +332,13 @@ static void match_crc_rx_pdu(nfapi_nr_rx_data_indication_t *rx_ind, nfapi_nr_crc
     }
     AssertFatal(crc_ind_unmatched->number_crcs == num_unmatched_crcs, "crc_ind num_pdus %d doesnt match %d\n",
                 crc_ind_unmatched->number_crcs, num_unmatched_crcs);
-    if (!requeue(&gnb_crc_ind_queue, crc_ind_unmatched))
-    {
-      LOG_E(NR_PHY, "requeue failed for crc_ind_unmatched.\n");
-      free_and_zero(crc_ind_unmatched->crc_list);
-      free_and_zero(crc_ind_unmatched);
-    }
+    // if (!requeue(&gnb_crc_ind_queue, crc_ind_unmatched))
+    // {
+    //   LOG_E(NR_PHY, "requeue failed for crc_ind_unmatched.\n");
+    //   free_and_zero(crc_ind_unmatched->crc_list);
+    //   free_and_zero(crc_ind_unmatched);
+    // }
+    abort();
   }
   else if (crc_ind->number_crcs < rx_ind->number_of_pdus) {
     int num_unmatched_rxs = 0;
@@ -360,12 +361,14 @@ static void match_crc_rx_pdu(nfapi_nr_rx_data_indication_t *rx_ind, nfapi_nr_crc
     }
     AssertFatal(rx_ind_unmatched->number_of_pdus == num_unmatched_rxs, "rx_ind num_pdus %d doesnt match %d\n",
                 rx_ind_unmatched->number_of_pdus, num_unmatched_rxs);
-    if (!requeue(&gnb_rx_ind_queue, rx_ind_unmatched))
-    {
-      LOG_E(NR_PHY, "requeue failed for rx_ind_unmatched.\n");
-      free_and_zero(rx_ind_unmatched->pdu_list);
-      free_and_zero(rx_ind_unmatched);
-    }
+    // if (!requeue(&gnb_rx_ind_queue, rx_ind_unmatched))
+    // {
+    //   LOG_E(NR_PHY, "requeue failed for rx_ind_unmatched.\n");
+    //   free_and_zero(rx_ind_unmatched->pdu_list);
+    //   free_and_zero(rx_ind_unmatched);
+    // }
+        abort();
+
   }
   else {
     LOG_E(NR_MAC, "The number of crc pdus %d = the number of rx pdus %d\n",
@@ -378,7 +381,8 @@ static void pnf_send_slot_ind(module_id_t module_id, int CC_id, int frame, int s
 {
   (void)module_id;
   (void)CC_id;
-  handle_nr_slot_ind(frame, slot);
+  // handle_nr_slot_ind(frame, slot);
+  abort();
 }
 
 static void run_scheduler_monolithic(module_id_t module_id, int CC_id, int frame, int slot)
@@ -390,7 +394,8 @@ static void run_scheduler_monolithic(module_id_t module_id, int CC_id, int frame
 
   // clear UL DCI prior to handling ULSCH
   sched_info->UL_dci_req.numPdus = 0;
-  gNB_dlsch_ulsch_scheduler(module_id, frame, slot, sched_info);
+  // gNB_dlsch_ulsch_scheduler(module_id, frame, slot, sched_info);
+  abort();
   ifi->CC_mask = 0;
   sched_info->module_id = module_id;
   sched_info->CC_id = CC_id;
@@ -418,94 +423,94 @@ static void run_scheduler_monolithic(module_id_t module_id, int CC_id, int frame
         sched_info->DL_req.dl_tti_request_body.nPDUs);
 }
 
-void NR_UL_indication(NR_UL_IND_t *UL_info) {
-  AssertFatal(UL_info!=NULL,"UL_info is null\n");
-  module_id_t module_id = UL_info->module_id;
-  int CC_id = UL_info->CC_id;
+// void NR_UL_indication(NR_UL_IND_t *UL_info) {
+//   AssertFatal(UL_info!=NULL,"UL_info is null\n");
+//   module_id_t module_id = UL_info->module_id;
+//   int CC_id = UL_info->CC_id;
 
-  LOG_D(NR_PHY,"SFN/SLOT:%d.%d module_id:%d CC_id:%d UL_info[rach_pdus:%zu rx_ind:%zu crcs:%zu]\n",
-        UL_info->frame, UL_info->slot,
-        module_id, CC_id,
-        gnb_rach_ind_queue.num_items,
-        gnb_rx_ind_queue.num_items,
-        gnb_crc_ind_queue.num_items);
+//   LOG_D(NR_PHY,"SFN/SLOT:%d.%d module_id:%d CC_id:%d UL_info[rach_pdus:%zu rx_ind:%zu crcs:%zu]\n",
+//         UL_info->frame, UL_info->slot,
+//         module_id, CC_id,
+//         gnb_rach_ind_queue.num_items,
+//         gnb_rx_ind_queue.num_items,
+//         gnb_crc_ind_queue.num_items);
 
-  nfapi_nr_rach_indication_t *rach_ind = NULL;
-  nfapi_nr_uci_indication_t *uci_ind = NULL;
-  nfapi_nr_rx_data_indication_t *rx_ind = NULL;
-  nfapi_nr_crc_indication_t *crc_ind = NULL;
-  if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL)
-  {
-    if (gnb_rach_ind_queue.num_items > 0) {
-      LOG_D(NR_MAC, "gnb_rach_ind_queue size = %zu\n", gnb_rach_ind_queue.num_items);
-      rach_ind = get_queue(&gnb_rach_ind_queue);
-      AssertFatal(rach_ind->number_of_pdus > 0, "Invalid number of PDUs\n");
-      UL_info->rach_ind = *rach_ind;
-    }
-    if (gnb_uci_ind_queue.num_items > 0) {
-      LOG_D(NR_MAC, "gnb_uci_ind_queue size = %zu\n", gnb_uci_ind_queue.num_items);
-      uci_ind = get_queue(&gnb_uci_ind_queue);
-      AssertFatal(uci_ind->num_ucis > 0, "Invalid number of PDUs\n");
-      UL_info->uci_ind = *uci_ind;
-    }
-    if (gnb_rx_ind_queue.num_items > 0 && gnb_crc_ind_queue.num_items > 0) {
-      LOG_D(NR_MAC, "gnb_rx_ind_queue size = %zu and gnb_crc_ind_queue size = %zu\n",
-            gnb_rx_ind_queue.num_items, gnb_crc_ind_queue.num_items);
-      rx_ind = get_queue(&gnb_rx_ind_queue);
-      struct sfn_slot sfn_slot = {.sfn = rx_ind->sfn, .slot = rx_ind->slot};
-      // crc_ind = unqueue_matching(&gnb_crc_ind_queue,
-      //                            MAX_QUEUE_SIZE,
-      //                            crc_sfn_slot_matcher,
-      //                            &sfn_slot);
-      if (!crc_ind) {
-        LOG_I(NR_PHY, "No crc indication with the same SFN SLOT of rx indication %u %u\n", rx_ind->sfn, rx_ind->slot);
-        requeue(&gnb_rx_ind_queue, rx_ind);
-      }
-      else {
-        AssertFatal(rx_ind->number_of_pdus > 0, "Invalid number of PDUs\n");
-        AssertFatal(crc_ind->number_crcs > 0, "Invalid number of PDUs\n");
-        if (crc_ind->number_crcs != rx_ind->number_of_pdus)
-          match_crc_rx_pdu(rx_ind, crc_ind);
-        UL_info->rx_ind = *rx_ind;
-        UL_info->crc_ind = *crc_ind;
-      }
-    }
-  }
+//   nfapi_nr_rach_indication_t *rach_ind = NULL;
+//   nfapi_nr_uci_indication_t *uci_ind = NULL;
+//   nfapi_nr_rx_data_indication_t *rx_ind = NULL;
+//   nfapi_nr_crc_indication_t *crc_ind = NULL;
+//   if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL)
+//   {
+//     if (gnb_rach_ind_queue.num_items > 0) {
+//       LOG_D(NR_MAC, "gnb_rach_ind_queue size = %zu\n", gnb_rach_ind_queue.num_items);
+//       rach_ind = get_queue(&gnb_rach_ind_queue);
+//       AssertFatal(rach_ind->number_of_pdus > 0, "Invalid number of PDUs\n");
+//       UL_info->rach_ind = *rach_ind;
+//     }
+//     if (gnb_uci_ind_queue.num_items > 0) {
+//       LOG_D(NR_MAC, "gnb_uci_ind_queue size = %zu\n", gnb_uci_ind_queue.num_items);
+//       uci_ind = get_queue(&gnb_uci_ind_queue);
+//       AssertFatal(uci_ind->num_ucis > 0, "Invalid number of PDUs\n");
+//       UL_info->uci_ind = *uci_ind;
+//     }
+//     if (gnb_rx_ind_queue.num_items > 0 && gnb_crc_ind_queue.num_items > 0) {
+//       LOG_D(NR_MAC, "gnb_rx_ind_queue size = %zu and gnb_crc_ind_queue size = %zu\n",
+//             gnb_rx_ind_queue.num_items, gnb_crc_ind_queue.num_items);
+//       rx_ind = get_queue(&gnb_rx_ind_queue);
+//       struct sfn_slot sfn_slot = {.sfn = rx_ind->sfn, .slot = rx_ind->slot};
+//       // crc_ind = unqueue_matching(&gnb_crc_ind_queue,
+//       //                            MAX_QUEUE_SIZE,
+//       //                            crc_sfn_slot_matcher,
+//       //                            &sfn_slot);
+//       if (!crc_ind) {
+//         LOG_I(NR_PHY, "No crc indication with the same SFN SLOT of rx indication %u %u\n", rx_ind->sfn, rx_ind->slot);
+//         requeue(&gnb_rx_ind_queue, rx_ind);
+//       }
+//       else {
+//         AssertFatal(rx_ind->number_of_pdus > 0, "Invalid number of PDUs\n");
+//         AssertFatal(crc_ind->number_crcs > 0, "Invalid number of PDUs\n");
+//         if (crc_ind->number_crcs != rx_ind->number_of_pdus)
+//           match_crc_rx_pdu(rx_ind, crc_ind);
+//         UL_info->rx_ind = *rx_ind;
+//         UL_info->crc_ind = *crc_ind;
+//       }
+//     }
+//   }
 
-  if (UL_info->rach_ind.number_of_pdus > 0)
-    handle_nr_rach(UL_info, 0);
-  handle_nr_uci(UL_info);
-  handle_nr_ulsch(UL_info);
-  handle_nr_srs(UL_info);
+//   if (UL_info->rach_ind.number_of_pdus > 0)
+//     handle_nr_rach(UL_info);
+//   handle_nr_uci(UL_info);
+//   handle_nr_ulsch(UL_info);
+//   handle_nr_srs(UL_info);
 
-  if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL) {
-    free_unqueued_nfapi_indications(rach_ind, uci_ind, rx_ind, crc_ind);
-  }
-}
+//   if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL) {
+//     free_unqueued_nfapi_indications(rach_ind, uci_ind, rx_ind, crc_ind);
+//   }
+// }
 
-NR_IF_Module_t *NR_IF_Module_init(int Mod_id) {
-  AssertFatal(Mod_id<MAX_MODULES,"Asking for Module %d > %d\n",Mod_id,MAX_IF_MODULES);
-  LOG_D(PHY, "Installing callbacks for IF_Module - UL_indication\n");
+// NR_IF_Module_t *NR_IF_Module_init(int Mod_id) {
+//   AssertFatal(Mod_id<MAX_MODULES,"Asking for Module %d > %d\n",Mod_id,MAX_IF_MODULES);
+//   LOG_D(PHY, "Installing callbacks for IF_Module - UL_indication\n");
 
-  if (nr_if_inst[Mod_id]==NULL) {
-    nr_if_inst[Mod_id] = (NR_IF_Module_t*)malloc(sizeof(NR_IF_Module_t));
-    memset((void*)nr_if_inst[Mod_id],0,sizeof(NR_IF_Module_t));
+//   if (nr_if_inst[Mod_id]==NULL) {
+//     nr_if_inst[Mod_id] = (NR_IF_Module_t*)malloc(sizeof(NR_IF_Module_t));
+//     memset((void*)nr_if_inst[Mod_id],0,sizeof(NR_IF_Module_t));
 
-    LOG_D(MAC, "Allocating shared L1/L2 interface structure for instance %d @ %p\n", Mod_id, nr_if_inst[Mod_id]);
+//     LOG_D(MAC, "Allocating shared L1/L2 interface structure for instance %d @ %p\n", Mod_id, nr_if_inst[Mod_id]);
 
-    nr_if_inst[Mod_id]->CC_mask=0;
-    nr_if_inst[Mod_id]->NR_UL_indication = NR_UL_indication;
-    if (NFAPI_MODE == NFAPI_MONOLITHIC)
-      nr_if_inst[Mod_id]->NR_slot_indication = run_scheduler_monolithic;
-    else if (NFAPI_MODE == NFAPI_MODE_PNF)
-      nr_if_inst[Mod_id]->NR_slot_indication = pnf_send_slot_ind;
-    else // NFAPI_MODE_VNF
-      NULL;
-    AssertFatal(pthread_mutex_init(&nr_if_inst[Mod_id]->if_mutex,NULL)==0,
-                "allocation of nr_if_inst[%d]->if_mutex fails\n",Mod_id);
-  }
+//     nr_if_inst[Mod_id]->CC_mask=0;
+//     nr_if_inst[Mod_id]->NR_UL_indication = NR_UL_indication;
+//     if (NFAPI_MODE == NFAPI_MONOLITHIC)
+//       nr_if_inst[Mod_id]->NR_slot_indication = run_scheduler_monolithic;
+//     else if (NFAPI_MODE == NFAPI_MODE_PNF)
+//       nr_if_inst[Mod_id]->NR_slot_indication = pnf_send_slot_ind;
+//     else // NFAPI_MODE_VNF
+//       NULL;
+//     AssertFatal(pthread_mutex_init(&nr_if_inst[Mod_id]->if_mutex,NULL)==0,
+//                 "allocation of nr_if_inst[%d]->if_mutex fails\n",Mod_id);
+//   }
 
-  init_sched_response();
+//   init_sched_response();
 
-  return nr_if_inst[Mod_id];
-}
+//   return nr_if_inst[Mod_id];
+// }

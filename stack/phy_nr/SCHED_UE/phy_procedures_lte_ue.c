@@ -34,7 +34,7 @@
 
 #include <sched.h>
 #include "assertions.h"
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern_ue.h"
 //#include "executables/nr-uesoftmodem.h"
 #include "executables/lte-softmodem.h"
@@ -52,14 +52,14 @@
 #include "rrc_proto.h"
 #include "log.h"
 
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "UTIL/OPT/opt.h"
 #include "intertask_interface.h"
-#include "PHY/defs_UE.h"
+
 
 #include "PHY/CODING/coding_extern.h"
 
-#include "T.h"
+
 
 #include "PHY/TOOLS/tools_defs.h"
 

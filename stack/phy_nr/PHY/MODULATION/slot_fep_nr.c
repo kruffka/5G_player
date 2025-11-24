@@ -21,9 +21,9 @@
 
 #include "PHY/defs_nr_UE.h"
 #include "PHY/defs_gNB.h"
-#include "modulation_UE.h"
+// #include "modulation_UE.h"
 #include "nr_modulation.h"
-#include "PHY/LTE_ESTIMATION/lte_estimation.h"
+// #include "PHY/LTE_ESTIMATION/lte_estimation.h"
 #include "PHY/NR_UE_ESTIMATION/nr_estimation.h"
 #include "PHY/nr_phy_common/inc/nr_phy_common.h"
 #include <log.h>

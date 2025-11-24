@@ -19,10 +19,9 @@
  *      contact@openairinterface.org
  */
 
-#include "executables/softmodem-common.h"
-#include "executables/nr-softmodem-common.h"
-#include "nr_common.h"
-#include "common/ran_context.h"
+
+// #include "nr_common.h"
+// #include "common/ran_context.h"
 #include "PHY/defs_gNB.h"
 #include "PHY/NR_REFSIG/nr_refsig.h"
 #include "PHY/INIT/nr_phy_init.h"
@@ -46,21 +45,21 @@
 
 int l1_north_init_gNB()
 {
-  AssertFatal(RC.nb_nr_L1_inst > 0, "Failed to init PHY callbacks: nb_nr_L1_inst = %d\n", RC.nb_nr_L1_inst);
-  AssertFatal(RC.gNB != NULL, "Failed to init PHY callbacks: RC.gNB is null\n");
+  // AssertFatal(RC.nb_nr_L1_inst > 0, "Failed to init PHY callbacks: nb_nr_L1_inst = %d\n", RC.nb_nr_L1_inst);
+  // AssertFatal(RC.gNB != NULL, "Failed to init PHY callbacks: RC.gNB is null\n");
 
-  for (uint8_t i = 0; i < RC.nb_nr_L1_inst; i++) {
+  // for (uint8_t i = 0; i < RC.nb_nr_L1_inst; i++) {
 
-    if ((RC.gNB[i]->if_inst = NR_IF_Module_init(i)) < 0) {
-      LOG_E(NR_PHY, "Error: Failed to initialize NR_IF_Module for gNB[%d]\n", i);
-      return -1;
-    }
+    // if ((RC.gNB[i]->if_inst = NR_IF_Module_init(i)) < 0) {
+    //   LOG_E(NR_PHY, "Error: Failed to initialize NR_IF_Module for gNB[%d]\n", i);
+    //   return -1;
+    // }
 
-    LOG_D(NR_PHY, "RC.gNB[%d]: installing callbacks\n", i);
-    RC.gNB[i]->if_inst->NR_PHY_config_req = nr_phy_config_request;
-    RC.gNB[i]->if_inst->NR_Schedule_response = nr_schedule_response;
-  }
-
+    // LOG_D(NR_PHY, "RC.gNB[%d]: installing callbacks\n", i);
+    // RC.gNB[i]->if_inst->NR_PHY_config_req = nr_phy_config_request;
+    // RC.gNB[i]->if_inst->NR_Schedule_response = nr_schedule_response;
+  // }
+abort();
   return 0;
 }
 
@@ -126,7 +125,7 @@ void phy_init_nr_gNB(PHY_VARS_gNB *gNB)
   while(gNB->configured == 0)
     usleep(10000);
 
-  load_dftslib();
+  // load_dftslib();
 
   crcTableInit();
   init_byte2m128i();
@@ -361,8 +360,9 @@ void nr_phy_config_request(NR_PHY_Config_t *phy_config)
 {
   uint8_t Mod_id = phy_config->Mod_id;
   uint8_t short_sequence, num_sequences, rootSequenceIndex, fd_occasion;
-  NR_DL_FRAME_PARMS *fp = &RC.gNB[Mod_id]->frame_parms;
-  nfapi_nr_config_request_scf_t *gNB_config = &RC.gNB[Mod_id]->gNB_config;
+  NR_DL_FRAME_PARMS *fp = NULL;//&RC.gNB[Mod_id]->frame_parms;
+  abort();
+  nfapi_nr_config_request_scf_t *gNB_config = NULL;//&RC.gNB[Mod_id]->gNB_config;
 
   copy_config_request(phy_config->cfg, gNB_config);
 
@@ -377,7 +377,7 @@ void nr_phy_config_request(NR_PHY_Config_t *phy_config)
 
   LOG_I(PHY, "DL frequency %lu Hz, UL frequency %lu Hz: band %d, uldl offset %d Hz\n", fp->dl_CarrierFreq, fp->ul_CarrierFreq, fp->nr_band, dlul_offset);
 
-  fp->threequarter_fs = get_softmodem_params()->threequarter_fs;
+  // fp->threequarter_fs = get_softmodem_params()->threequarter_fs;
   LOG_D(PHY,"Configuring MIB for instance %d, : (Nid_cell %d,DL freq %llu, UL freq %llu)\n",
         Mod_id,
         gNB_config->cell_config.phy_cell_id.value,
@@ -387,10 +387,10 @@ void nr_phy_config_request(NR_PHY_Config_t *phy_config)
   nr_init_frame_parms(gNB_config, fp);
   
 
-  if (RC.gNB[Mod_id]->configured == 1) {
+  // if (RC.gNB[Mod_id]->configured == 1) {
     LOG_E(PHY,"Already gNB already configured, do nothing\n");
     return;
-  }
+  // }
 
   fd_occasion = 0;
   nfapi_nr_prach_config_t *prach_config = &gNB_config->prach_config;
@@ -399,11 +399,12 @@ void nr_phy_config_request(NR_PHY_Config_t *phy_config)
   num_sequences = prach_config->num_prach_fd_occasions_list[fd_occasion].num_root_sequences.value;
   rootSequenceIndex = prach_config->num_prach_fd_occasions_list[fd_occasion].prach_root_sequence_index.value;
 
-  compute_nr_prach_seq(short_sequence, num_sequences, rootSequenceIndex, RC.gNB[Mod_id]->X_u);
+  // compute_nr_prach_seq(short_sequence, num_sequences, rootSequenceIndex, RC.gNB[Mod_id]->X_u);
+  abort();
 //  }
-  RC.gNB[Mod_id]->configured     = 1;
+  // RC.gNB[Mod_id]->configured     = 1;
 
-  fp->ofdm_offset_divisor = RC.gNB[Mod_id]->ofdm_offset_divisor;
+  // fp->ofdm_offset_divisor = RC.gNB[Mod_id]->ofdm_offset_divisor;
   init_symbol_rotation(fp);
   init_timeshift_rotation(fp);
 }

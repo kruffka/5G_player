@@ -33,7 +33,7 @@
 #define inMicroS(a) (((double)(a))/(get_cpu_freq_GHz()*1000.0))
 #include "SIMULATION/LTE_PHY/common_sim.h"
 #include "assertions.h"
-#include "executables/softmodem-common.h"
+
 #include "NR_BCCH-BCH-Message.h"
 #include "NR_IF_Module.h"
 #include "NR_MAC_COMMON/nr_mac.h"

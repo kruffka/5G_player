@@ -37,7 +37,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 
-#include "PHY/impl_defs_nr.h"
+// #include "PHY/impl_defs_nr.h"
 #include "PHY/defs_nr_common.h"
 #include "PHY/defs_gNB.h"
 #include "PHY/sse_intrin.h"
@@ -47,12 +47,12 @@
 #include "PHY/NR_TRANSPORT/nr_transport_proto.h"
 #include "PHY/NR_REFSIG/nr_refsig.h"
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "nfapi/oai_integration/vendor_ext.h"
 #include "nfapi/oai_integration/vendor_ext.h"
 #include "SCHED_NR/sched_nr.h"
+#include "defs_RU.h"
 
-#include "T.h"
 #include "nr_phy_common.h"
 
 //#define DEBUG_NR_PUCCH_RX 1

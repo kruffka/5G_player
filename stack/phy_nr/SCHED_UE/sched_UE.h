@@ -28,7 +28,7 @@
 #ifndef __openair_SCHED_UE_H__
 #define __openair_SCHED_UE_H__
 
-#include "PHY/defs_UE.h"
+
 #include "../SCHED/sched_common.h"
 
 /*! \brief Scheduling for UE TX procedures in normal subframes.

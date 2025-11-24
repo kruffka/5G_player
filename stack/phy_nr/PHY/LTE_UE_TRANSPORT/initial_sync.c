@@ -30,7 +30,7 @@
 * \warning
 */
 #include "PHY/types.h"
-#include "PHY/defs_UE.h"
+
 #include "executables/lte-softmodem.h"
 #include "PHY/phy_extern_ue.h"
 #include "SCHED_UE/sched_UE.h"

@@ -49,7 +49,7 @@
 #ifdef EMOS
 #include "SCHED/phy_procedures_emos.h"
 #endif
-#include "executables/softmodem-common.h"
+
 #include "executables/nr-uesoftmodem.h"
 #include "SCHED_NR_UE/pucch_uci_ue_nr.h"
 #include <stack/phy_nr/PHY/TOOLS/phy_scope_interface.h>
@@ -71,10 +71,10 @@
 fifo_dump_emos_UE emos_dump_UE;
 #endif
 
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "UTIL/OPT/opt.h"
 #include "intertask_interface.h"
-#include "T.h"
+
 #include "instrumentation.h"
 
 static const unsigned int gain_table[31] = {100,  112,  126,  141,  158,  178,  200,  224,  251, 282,  316,

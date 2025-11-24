@@ -29,11 +29,11 @@
 * \note
 * \warning
 */
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern_ue.h"
 #include "SCHED_UE/sched_UE.h"
 #include "LAYER2/MAC/mac.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "transport_proto_ue.h"
 #include "stack/phy_nr/PHY/LTE_TRANSPORT/dci_tools_common_extern.h"
 #include "PHY/LTE_TRANSPORT/transport_vars.h"

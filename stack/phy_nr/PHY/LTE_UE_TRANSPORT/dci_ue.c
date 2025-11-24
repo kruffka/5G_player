@@ -32,7 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern.h"
 #include "PHY/LTE_UE_TRANSPORT/transport_proto_ue.h"
 #include "SCHED_UE/sched_UE.h"
@@ -44,7 +44,7 @@
 
 #include "assertions.h"
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 
 //#define DEBUG_DCI_ENCODING 1
 //#define DEBUG_DCI_DECODING 1

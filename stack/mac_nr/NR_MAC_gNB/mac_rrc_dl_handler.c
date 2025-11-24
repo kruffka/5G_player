@@ -35,7 +35,7 @@
 #include "lib/f1ap_interface_management.h"
 #include "lib/f1ap_ue_context.h"
 
-#include "executables/softmodem-common.h"
+
 
 #include "uper_decoder.h"
 #include "uper_encoder.h"

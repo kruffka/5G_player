@@ -33,7 +33,7 @@
 #include <stdio.h>
 #include <math.h>
 
-#include "PHY/impl_defs_nr.h"
+// #include "PHY/impl_defs_nr.h"
 #include "PHY/defs_nr_UE.h"
 #include "PHY/NR_REFSIG/ss_pbch_nr.h"
 #include "PHY/NR_REFSIG/dmrs_nr.h"

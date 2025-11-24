@@ -30,7 +30,7 @@
 * \warning
 */
 //#include "PHY/defs.h"
-#include "PHY/impl_defs_nr.h"
+// #include "PHY/impl_defs_nr.h"
 #include "PHY/defs_nr_common.h"
 #include "PHY/defs_nr_UE.h"
 //#include "PHY/extern.h"
@@ -39,10 +39,10 @@
 #include "PHY/NR_TRANSPORT/nr_transport_common_proto.h"
 #include <stack/phy_nr/PHY/CODING/nrSmallBlock/nr_small_block_defs.h>
 #include "log.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 #include "stack/phy_nr/PHY/NR_REFSIG/nr_refsig.h"
 
-#include "T.h"
+
 //#define NR_UNIT_TEST 1
 #ifdef NR_UNIT_TEST
   #define DEBUG_PUCCH_TX

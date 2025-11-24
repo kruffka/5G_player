@@ -20,9 +20,9 @@
  */
 
 #include "nr_phy_init.h"
-#include "nr_common.h"
+// #include "nr_common.h"
 #include "log.h"
-#include "executables/softmodem-common.h"
+
 #include "PHY/MODULATION/nr_modulation.h"
 
 /// Subcarrier spacings in Hz indexed by numerology index
@@ -444,9 +444,9 @@ void nr_init_frame_parms_ue_sa(NR_DL_FRAME_PARMS *frame_parms, uint64_t downlink
   frame_parms->numerology_index = mu;
   frame_parms->dl_CarrierFreq = downlink_frequency;
   frame_parms->ul_CarrierFreq = downlink_frequency + delta_duplex;
-  if (get_softmodem_params()->sl_mode == 0) {
+  // if (get_softmodem_params()->sl_mode == 0) {
     frame_parms->freq_range = get_freq_range_from_freq(frame_parms->dl_CarrierFreq);
-  }
+  // }
   frame_parms->N_RB_UL = frame_parms->N_RB_DL;
 
   frame_parms->nr_band = nr_band;

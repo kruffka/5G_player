@@ -7,7 +7,8 @@
 #include "stack/mac_nr/NR_MAC_gNB/nr_radio_config.h"
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
 #include "resource_grid_if.h"
-    
+#include "SCHED_NR/fapi_nr_l1.h"    
+
 nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 
   nr_mac_ue_t *mac = calloc(1, sizeof(nr_mac_ue_t));
@@ -543,6 +544,31 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
 #else
   mac->updateGrid = NULL;
 #endif
+
+  LOG_D(PHY, "Installing callbacks for FAPI\n");
+
+  mac->fapi = malloc(sizeof(NR_IF_Module_t));
+  memset((void*)mac->fapi,0,sizeof(NR_IF_Module_t));
+
+  LOG_D(MAC, "Allocating shared L1/L2 interface structure for instance\n");
+
+  mac->fapi->CC_mask=0;
+  mac->fapi->NR_UL_indication = NULL;// NR_UL_indication; TODO
+  // if (NFAPI_MODE == NFAPI_MONOLITHIC)
+    // gnb_*x_tick() вместо slot ind
+    mac->fapi->NR_slot_indication = NULL; // run_scheduler_monolithic;
+  // else if (NFAPI_MODE == NFAPI_MODE_PNF)
+  //   mac->fapi->NR_slot_indication = pnf_send_slot_ind;
+  // else // NFAPI_MODE_VNF
+  //     NULL;
+  AssertFatal(pthread_mutex_init(&mac->fapi->if_mutex,NULL)==0,
+              "allocation of fapi->if_mutex fails\n");
+
+  LOG_I(NR_PHY, "Registered with MAC interface module (%p)\n", mac->fapi);
+  mac->fapi->NR_Schedule_response = nr_schedule_response;
+  mac->fapi->NR_PHY_config_req = nr_phy_config_request;
+
+  // mac->prach_energy_counter = 0;
 
   return mac;
 }
@@ -1280,5 +1306,19 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
       printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[0].TLVs[0].value.direct)[i]);
     }
     printf("\n");
+  }
+
+  // sched resp via fapi to l1 phy
+#ifdef DUMP_FAPI
+  dump_dl(sched_info);
+#endif
+  if (gNB->fapi && gNB->fapi->NR_Schedule_response) {
+    gNB->fapi->NR_Schedule_response(sched_info);
+
+    LOG_D(NR_PHY,
+          "NR_Schedule_response: SFN SLOT:%d %d dl_pdus:%d\n",
+          sched_info->frame,
+          sched_info->slot,
+          sched_info->DL_req.dl_tti_request_body.nPDUs);
   }
 }

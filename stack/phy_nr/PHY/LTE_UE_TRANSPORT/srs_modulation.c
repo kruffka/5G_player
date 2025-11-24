@@ -29,7 +29,7 @@
  * \note
  * \warning
  */
-#include "PHY/defs_UE.h"
+
 #include "PHY/phy_extern.h"
 #include "log.h"
 

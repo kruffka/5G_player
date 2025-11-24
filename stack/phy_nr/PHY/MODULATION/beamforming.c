@@ -43,14 +43,14 @@
 
  
 #include "PHY/defs_common.h"
-#include "PHY/defs_eNB.h"
+
 #include "PHY/CODING/coding_defs.h"
 #include "PHY/CODING/coding_extern.h"
 #include "PHY/CODING/lte_interleaver_inline.h"
 #include "PHY/LTE_TRANSPORT/transport_eNB.h"
 #include "modulation_eNB.h"
 #include "nr_modulation.h"
-#include "common/utils/LOG/vcd_signal_dumper.h"
+
 
 int beam_precoding(int32_t **txdataF,
 	           int32_t **txdataF_BF,

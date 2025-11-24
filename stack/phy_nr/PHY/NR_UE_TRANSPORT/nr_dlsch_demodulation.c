@@ -29,13 +29,13 @@
  * \warning
  */
 
-#include "platform_constants.h"
+// #include "platform_constants.h"
 #include "nr_phy_common.h"
 #include "PHY/defs_nr_UE.h"
 #include "PHY/phy_extern.h"
 #include "nr_transport_proto_ue.h"
 #include "PHY/sse_intrin.h"
-#include "T.h"
+// 
 #include "stack/phy_nr/PHY/NR_UE_ESTIMATION/nr_estimation.h"
 #include "stack/phy_nr/PHY/NR_TRANSPORT/nr_dlsch.h"
 #include "PHY/NR_REFSIG/nr_refsig.h"

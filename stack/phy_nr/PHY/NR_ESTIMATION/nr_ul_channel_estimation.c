@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 
-#include "nr_common.h"
+// #include "nr_common.h"
 #include <string.h>
 
 #include "nr_ul_estimation.h"
@@ -32,7 +32,7 @@
 #include "PHY/NR_UE_ESTIMATION/filt16a_32.h"
 #include "PHY/NR_TRANSPORT/nr_sch_dmrs.h"
 #include "PHY/NR_REFSIG/ul_ref_seq_nr.h"
-#include "executables/softmodem-common.h"
+
 #include "nr_phy_common.h"
 #include "stack/phy_nr/PHY/TOOLS/phy_scope_interface.h"
 
@@ -612,7 +612,8 @@ int nr_pusch_channel_estimation(PHY_VARS_gNB *gNB,
       // Run the last job inline
       nr_pusch_antenna_processing(rdata);
     } else {
-      pushTpool(&gNB->threadPool, task);
+      // pushTpool(&gNB->threadPool, task);
+      abort();
     }
   } // Antenna Loop
 
