@@ -13,34 +13,9 @@ nr_phy_t *new_nr_phy_entity(phy_config_t *phy_cfg) {
 
 }
 
-size_t phy_tx_tick(void *arg, void *data_out, size_t size_out) {
+void phy_gnb_tx_tick(nr_phy_t *gNB, void *data_out, int frame, int slot) {
+  // LOG_I({HY_gNB, "phy tx tick\n");
 
-  LOG_D(PHY, "phy_tx_tick()\n");
-  if (arg == NULL) {
-    LOG_E(PHY, "data arg is NULL\n");
-    return 0;
-  }
-  nr_phy_t *phy = (nr_phy_t *)arg;
-  
-  // GNB tx first
-
-
-  size_t size = 0;
-
-  return size;
-
-}
-
-
-void phy_rx_tick(void *arg, void *data_in, size_t size_in) {
-
-  LOG_D(PHY, "phy_rx_tick()\n");
-  if (arg == NULL) {
-    LOG_E(PHY, "data arg is NULL\n");
-    return;
-  }
-
-  nr_phy_t *phy = (nr_phy_t *)arg;
-
+  // Schedule from sched resp from l1 fapi
 
 }

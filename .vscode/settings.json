@@ -143,6 +143,7 @@
         "simulation_controller.h": "c",
         "nrresourcegrid.h": "c",
         "resource_grid_if.h": "c",
-        "mempool.h": "c"
+        "mempool.h": "c",
+        "phy_config.h": "c"
     }
 }

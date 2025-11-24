@@ -166,6 +166,7 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
 
+NR_Sched_Rsp_t sched_resp = {}; // todo огромный слишком
 void gnb_tx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
 
     // rlc
@@ -178,11 +179,13 @@ void gnb_tx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
         nr_mac_gnb_t *mac = gNB->stack.mac;
         mac->tx_frame = frame;
         mac->tx_slot = slot;
-        mac_gnb_tx_tick(mac, (NR_Sched_Rsp_t *)data);
+        mac_gnb_tx_tick(mac, &sched_resp);
     }
 
     // phy
     if (gNB->stack.phy) {
+        nr_phy_t *phy = gNB->stack.phy;
+        phy_gnb_tx_tick(phy, data, frame, slot);
         
     }
 }

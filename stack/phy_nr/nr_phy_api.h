@@ -5,7 +5,6 @@
 #include "stack/phy_nr/nr_phy_entity.h"
 
 nr_phy_t *new_nr_phy_entity(phy_config_t *phy_cfg);
-size_t phy_tx_tick(void *arg, void *data_out, size_t size_out);
-void phy_rx_tick(void *arg, void *data_in, size_t size_in);
+void phy_gnb_tx_tick(nr_phy_t *gNB, void *data_out, int frame, int slot);
 
 #endif // _NR_PHY_API_H_
