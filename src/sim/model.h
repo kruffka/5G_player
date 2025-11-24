@@ -14,6 +14,7 @@ typedef struct model_app_s {
     channel_t **channel; // channel matrix
     memory_pool_t pool;
     int tick;
+    int slots_per_frame;
 } nr_model_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);

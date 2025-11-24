@@ -141,15 +141,19 @@ static void dl_tick(nr_model_t *model) {
     nr_model_config_t *cfg = model->cfg;
     void *data[cfg->num_gNBs];
 
+    int numb_slots_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
+    int slot = model->tick % numb_slots_frame;
+    int frame = (model->tick / numb_slots_frame) % 1024;
+    
     // Recv data from alls gNBs
-    for (int i = 0; i < cfg->num_gNBs; i++) {
+    for (int i = 0; i < cfg->num_gNBs; i++) {    
         data[i] = memory_pool_alloc(&model->pool);
         if (data[i] == NULL) {
             LOG_E(MODEL, "memory pool alloc returned zero\n");
             continue;
         }        
         nr_gnb_t *gNB = model->gNBs[i];
-        gnb_tx_tick((void *)gNB, data[i], model->tick);
+        gnb_tx_tick(gNB, data[i], frame, slot);
     }
 
     // Channel TODO
@@ -180,6 +184,10 @@ static void ul_tick(nr_model_t *model) {
     nr_model_config_t *cfg = model->cfg;
     void *data[cfg->num_gNBs];
 
+    int numb_slots_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
+    int slot = model->tick % numb_slots_frame;
+    int frame = (model->tick / numb_slots_frame) % 1024;
+
     // Recv from all UEs
     for (int i = 0; i < cfg->num_UEs; i++) {
         data[i] = memory_pool_alloc(&model->pool);
@@ -199,7 +207,7 @@ static void ul_tick(nr_model_t *model) {
         for (int j = 0; j < cfg->num_UEs; j++) {
             if (model->channel[i][j].is_active) {
                 LOG_D(MODEL, "to gnb#%d from ue#%d with data\n", i, j);
-                gnb_rx_tick((void *)gNB, data[i], model->tick);
+                gnb_rx_tick(gNB, data[i], frame, slot);
             }        
         }
     }
@@ -216,6 +224,8 @@ void nr_model_tick(nr_model_t *model) {
         return;
     }
 
+
+    
     dl_tick(model);
     ul_tick(model);
 

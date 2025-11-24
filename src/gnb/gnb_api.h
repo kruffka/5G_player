@@ -40,7 +40,7 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info);
 
 // stack
-void gnb_tx_tick(void *arg, void *data, int tick);
-void gnb_rx_tick(void *arg, void *data, int tick);
+void gnb_tx_tick(nr_gnb_t *gNB, void *data, int frame, int slot);
+void gnb_rx_tick(nr_gnb_t *gNB, void *data, int frame, int slot);
 
 #endif // _GNB_API_H_
