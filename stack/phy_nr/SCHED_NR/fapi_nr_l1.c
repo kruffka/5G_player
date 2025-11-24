@@ -197,7 +197,6 @@ void nr_schedule_ul_dci_req(PHY_VARS_gNB *gNB, nfapi_nr_ul_dci_request_t *UL_dci
 void nr_schedule_response(PHY_VARS_gNB *gNB, NR_Sched_Rsp_t *Sched_INFO)
 {
   // copy data from L2 interface into L1 structures
-  module_id_t Mod_id = Sched_INFO->module_id;
   frame_t frame = Sched_INFO->frame;
   slot_t slot = Sched_INFO->slot;
 

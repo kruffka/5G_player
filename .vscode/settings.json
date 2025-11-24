@@ -168,6 +168,9 @@
         "defs_nr_common.h": "c",
         "pucch_nr.h": "c",
         "nr_small_block_defs.h": "c",
-        "nrldpc_coding_interface.h": "c"
+        "nrldpc_coding_interface.h": "c",
+        "load_module_shlib.h": "c",
+        "transport_common_proto.h": "c",
+        "notified_fifo.h": "c"
     }
 }

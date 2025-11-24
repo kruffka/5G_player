@@ -387,40 +387,40 @@ static void pnf_send_slot_ind(module_id_t module_id, int CC_id, int frame, int s
 
 static void run_scheduler_monolithic(module_id_t module_id, int CC_id, int frame, int slot)
 {
-  NR_IF_Module_t *ifi = nr_if_inst[module_id];
+  // NR_IF_Module_t *ifi = nr_if_inst[module_id];
 
-  LOG_D(NR_MAC, "Calling scheduler for %d.%d\n", frame, slot);
-  NR_Sched_Rsp_t *sched_info = allocate_sched_response();
+  // LOG_D(NR_MAC, "Calling scheduler for %d.%d\n", frame, slot);
+  // NR_Sched_Rsp_t *sched_info = allocate_sched_response();
 
-  // clear UL DCI prior to handling ULSCH
-  sched_info->UL_dci_req.numPdus = 0;
-  // gNB_dlsch_ulsch_scheduler(module_id, frame, slot, sched_info);
+  // // clear UL DCI prior to handling ULSCH
+  // sched_info->UL_dci_req.numPdus = 0;
+  // // gNB_dlsch_ulsch_scheduler(module_id, frame, slot, sched_info);
   abort();
-  ifi->CC_mask = 0;
-  sched_info->module_id = module_id;
-  sched_info->CC_id = CC_id;
-  sched_info->frame = frame;
-  sched_info->slot = slot;
-  /*
-  sched_info->DL_req      = &mac->DL_req[CC_id];
-  sched_info->UL_dci_req  = &mac->UL_dci_req[CC_id];
+//   ifi->CC_mask = 0;
+//   sched_info->module_id = module_id;
+//   sched_info->CC_id = CC_id;
+//   sched_info->frame = frame;
+//   sched_info->slot = slot;
+//   /*
+//   sched_info->DL_req      = &mac->DL_req[CC_id];
+//   sched_info->UL_dci_req  = &mac->UL_dci_req[CC_id];
 
-  sched_info->UL_tti_req  = mac->UL_tti_req[CC_id];
+//   sched_info->UL_tti_req  = mac->UL_tti_req[CC_id];
 
-  sched_info->TX_req      = &mac->TX_req[CC_id];
-  */
-#ifdef DUMP_FAPI
-  dump_dl(sched_info);
-#endif
+//   sched_info->TX_req      = &mac->TX_req[CC_id];
+//   */
+// #ifdef DUMP_FAPI
+//   dump_dl(sched_info);
+// #endif
 
-  AssertFatal(ifi->NR_Schedule_response != NULL, "nr_schedule_response is null (mod %d, cc %d)\n", module_id, CC_id);
-  ifi->NR_Schedule_response(sched_info);
+//   AssertFatal(ifi->NR_Schedule_response != NULL, "nr_schedule_response is null (mod %d, cc %d)\n", module_id, CC_id);
+//   ifi->NR_Schedule_response(sched_info);
 
-  LOG_D(NR_PHY,
-        "NR_Schedule_response: SFN SLOT:%d %d dl_pdus:%d\n",
-        sched_info->frame,
-        sched_info->slot,
-        sched_info->DL_req.dl_tti_request_body.nPDUs);
+//   LOG_D(NR_PHY,
+//         "NR_Schedule_response: SFN SLOT:%d %d dl_pdus:%d\n",
+//         sched_info->frame,
+//         sched_info->slot,
+//         sched_info->DL_req.dl_tti_request_body.nPDUs);
 }
 
 // void NR_UL_indication(NR_UL_IND_t *UL_info) {

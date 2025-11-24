@@ -1313,7 +1313,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   dump_dl(sched_info);
 #endif
   if (gNB->fapi && gNB->fapi->NR_Schedule_response) {
-    gNB->fapi->NR_Schedule_response(sched_info);
+    // gNB->fapi->NR_Schedule_response(gNB->stack_p, sched_info);
 
     LOG_D(NR_PHY,
           "NR_Schedule_response: SFN SLOT:%d %d dl_pdus:%d\n",

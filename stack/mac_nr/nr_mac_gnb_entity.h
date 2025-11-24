@@ -2,6 +2,7 @@
 #define _NR_MAC_GNB_ENTITY_H_
 
 #include "NR_MAC_gNB/nr_mac_gNB.h"
+#include "threadPool/notified_fifo.h"
 
 typedef struct nr_mac_gnb_s {
     int id;
@@ -78,7 +79,6 @@ typedef struct nr_mac_gnb_s {
 
     NR_IF_Module_t *fapi;
 
-    
 } nr_mac_gnb_t;
 
 

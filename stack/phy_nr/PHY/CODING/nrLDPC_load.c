@@ -45,7 +45,8 @@ char *arg[64] = {"ldpctest", NULL};
 
 int load_LDPClib(char *version, ldpc_interface_t *itf)
 {
-  char *ptr = (char *)config_get_if();
+  char *ptr =NULL; //(char *)config_get_if();
+  abort();
   char libname[64] = "ldpc";
 
   if (ptr == NULL) { // phy simulators, config module possibly not loaded
@@ -58,7 +59,8 @@ int load_LDPClib(char *version, ldpc_interface_t *itf)
                                       {.fname = "LDPCdecoder"},
                                       {.fname = "LDPCencoder"}};
   int ret;
-  ret = load_module_version_shlib(libname, version, shlib_fdesc, sizeofArray(shlib_fdesc), NULL);
+  abort();
+  // ret = load_module_version_shlib(libname, version, shlib_fdesc, sizeofArray(shlib_fdesc), NULL);
   AssertFatal((ret >= 0), "Error loading ldpc decoder");
   itf->LDPCinit = (LDPC_initfunc_t *)shlib_fdesc[0].fptr;
   itf->LDPCshutdown = (LDPC_shutdownfunc_t *)shlib_fdesc[1].fptr;

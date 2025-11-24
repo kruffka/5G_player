@@ -223,8 +223,6 @@ void nr_model_tick(nr_model_t *model) {
         LOG_E(NR_MODEL, "empty model in tick\n");
         return;
     }
-
-
     
     dl_tick(model);
     ul_tick(model);

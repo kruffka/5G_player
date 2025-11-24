@@ -33,7 +33,6 @@
 #include "PHY/phy_extern.h"
 #include "LAYER2/MAC/mac.h"
 #include "PHY/LTE_REFSIG/lte_refsig.h"
-
 #include "log.h"
 
 

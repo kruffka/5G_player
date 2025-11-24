@@ -40,7 +40,7 @@ char *arguments_phy_simulators[64]={"ldpctest",NULL};
 
 int load_nrLDPC_coding_interface(char *version, nrLDPC_coding_interface_t *itf)
 {
-  char *ptr = (char *)config_get_if();
+  char *ptr =NULL;// (char *)config_get_if();
   char libname[64] = "ldpc";
 abort();
   // if (ptr == NULL) { // phy simulators, config module possibly not loaded
@@ -53,7 +53,8 @@ abort();
                                       {.fname = "nrLDPC_coding_decoder"},
                                       {.fname = "nrLDPC_coding_encoder"}};
   int ret;
-  ret = load_module_version_shlib(libname, version, shlib_fdesc, sizeofArray(shlib_fdesc), NULL);
+  abort();
+  // ret = load_module_version_shlib(libname, version, shlib_fdesc, sizeofArray(shlib_fdesc), NULL);
   if(ret < 0){
     LOG_D(PHY, "NR ULSCH decoding module unavailable");
     return ret;
