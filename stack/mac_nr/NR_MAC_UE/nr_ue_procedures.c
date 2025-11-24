@@ -199,16 +199,18 @@ int get_rnti_type(const nr_mac_ue_t *mac, const uint16_t rnti)
   return rnti_type;
 }
 
-void nr_ue_decode_mib(NR_UE_MAC_INST_t *mac, int cc_id)
+void nr_ue_decode_mib(nr_mac_ue_t *mac, int cc_id)
 {
   LOG_D(MAC,"[L2][MAC] decode mib\n");
 
   if (mac->mib->cellBarred == NR_MIB__cellBarred_barred) {
     LOG_W(MAC, "Cell is barred. Going back to sync mode.\n");
-    mac->synch_request.Mod_id = mac->ue_id;
-    mac->synch_request.CC_id = cc_id;
-    mac->synch_request.synch_req.target_Nid_cell = -1;
-    mac->if_module->synch_request(&mac->synch_request);
+    // mac->synch_request.Mod_id = 0;
+    // mac->synch_request.CC_id = cc_id;
+    // mac->synch_request.synch_req.target_Nid_cell = -1;
+    // if (mac->if_module) {
+    //   mac->if_module->synch_request(&mac->synch_request);
+    // }
     return;
   }
 
@@ -249,7 +251,6 @@ void nr_ue_decode_mib(NR_UE_MAC_INST_t *mac, int cc_id)
 
   mac->ssb_subcarrier_offset = ssb_subcarrier_offset;
   mac->dmrs_TypeA_Position = mac->mib->dmrs_TypeA_Position;
-
 }
 
 static void configure_ratematching_csi(fapi_nr_dl_config_dlsch_pdu_rel15_t *dlsch_pdu,

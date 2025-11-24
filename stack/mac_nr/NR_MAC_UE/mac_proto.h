@@ -62,7 +62,7 @@ NR_LC_SCHEDULING_INFO *get_scheduling_info_from_lcid(NR_UE_MAC_INST_t *mac, NR_L
    \param mac           mac instance */
 void nr_ue_mac_default_configs(NR_UE_MAC_INST_t *mac);
 
-void nr_ue_decode_mib(NR_UE_MAC_INST_t *mac, int cc_id);
+void nr_ue_decode_mib(nr_mac_ue_t *mac, int cc_id);
 
 void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_start_ra);
 
@@ -75,8 +75,7 @@ void nr_rrc_mac_config_req_cg(module_id_t module_id,
                               NR_CellGroupConfig_t *cell_group_config,
                               NR_UE_NR_Capability_t *ue_Capability);
 
-void nr_rrc_mac_config_req_mib(module_id_t module_id, int cc_idP, NR_MIB_t *mibP, int sched_sib1, bool barred);
-
+void nr_rrc_mac_config_req_mib(nr_mac_ue_t *mac, NR_MIB_t *mib, int sched_sib, bool barred);
 
 struct position; /* forward declaration */
 void nr_rrc_mac_resume_rb(module_id_t module_id, bool is_srb, int rb_id);

@@ -992,68 +992,71 @@ void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
     pthread_mutex_init(&(mac->ul_config_request[i].mutex_ul_config), NULL);
 }
 
-// static void update_mib_conf(NR_MIB_t *target, NR_MIB_t *source)
-// {
-//   target->systemFrameNumber.size = source->systemFrameNumber.size;
-//   target->systemFrameNumber.bits_unused = source->systemFrameNumber.bits_unused;
-//   if (!target->systemFrameNumber.buf)
-//     target->systemFrameNumber.buf = calloc(target->systemFrameNumber.size, sizeof(*target->systemFrameNumber.buf));
-//   for (int i = 0; i < target->systemFrameNumber.size; i++)
-//     target->systemFrameNumber.buf[i] = source->systemFrameNumber.buf[i];
-//   target->subCarrierSpacingCommon = source->subCarrierSpacingCommon;
-//   target->ssb_SubcarrierOffset = source->ssb_SubcarrierOffset;
-//   target->dmrs_TypeA_Position = source->dmrs_TypeA_Position;
-//   target->pdcch_ConfigSIB1 = source->pdcch_ConfigSIB1;
-//   target->cellBarred = source->cellBarred;
-//   target->intraFreqReselection = source->intraFreqReselection;
-// }
+static void update_mib_conf(NR_MIB_t *target, NR_MIB_t *source)
+{
+  target->systemFrameNumber.size = source->systemFrameNumber.size;
+  target->systemFrameNumber.bits_unused = source->systemFrameNumber.bits_unused;
+  if (!target->systemFrameNumber.buf)
+    target->systemFrameNumber.buf = calloc(target->systemFrameNumber.size, sizeof(*target->systemFrameNumber.buf));
+  for (int i = 0; i < target->systemFrameNumber.size; i++)
+    target->systemFrameNumber.buf[i] = source->systemFrameNumber.buf[i];
+  target->subCarrierSpacingCommon = source->subCarrierSpacingCommon;
+  target->ssb_SubcarrierOffset = source->ssb_SubcarrierOffset;
+  target->dmrs_TypeA_Position = source->dmrs_TypeA_Position;
+  target->pdcch_ConfigSIB1 = source->pdcch_ConfigSIB1;
+  target->cellBarred = source->cellBarred;
+  target->intraFreqReselection = source->intraFreqReselection;
+}
 
-// static bool is_cset0_present(frequency_range_t const fr, uint8_t const kssb)
-// {
-//   // TS 38.213 4.1 defines if CORESET 0 is present or not based on Kssb
-//   return (fr == FR1) ? (kssb < 24) : (kssb < 12);
-// }
+static bool is_cset0_present(frequency_range_t const fr, uint8_t const kssb)
+{
+  // TS 38.213 4.1 defines if CORESET 0 is present or not based on Kssb
+  return (fr == FR1) ? (kssb < 24) : (kssb < 12);
+}
 
-// void nr_rrc_mac_config_req_mib(module_id_t module_id, int cc_idP, NR_MIB_t *mib, int sched_sib, bool barred)
-// {
-//   nr_mac_ue_t *mac = get_mac_inst(module_id);
-//   int ret = pthread_mutex_lock(&mac->if_mutex);
-//   AssertFatal(!ret, "mutex failed %d\n", ret);
-//   AssertFatal(mib, "MIB should not be NULL\n");
-//   if (!mac->mib)
-//     mac->mib = calloc(1, sizeof(*mac->mib));
-//   if (barred)
-//     mac->state = UE_BARRED;
-//   else if (mac->state == UE_BARRED) {
-//     // it is synched as we received MIB
-//     // nr_ue_decode_mib is transitionining to the correct state
-//     mac->state = UE_NOT_SYNC;
-//   }
-//   update_mib_conf(mac->mib, mib);
-//   mac->phy_config.Mod_id = module_id;
-//   mac->phy_config.CC_id = cc_idP;
+void nr_rrc_mac_config_req_mib(nr_mac_ue_t *mac, NR_MIB_t *mib, int sched_sib, bool barred)
+{
+  int ret = pthread_mutex_lock(&mac->dl_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+  AssertFatal(mib, "MIB should not be NULL\n");
+  if (!mac->mib)
+    mac->mib = calloc(1, sizeof(*mac->mib));
+  if (barred)
+    mac->state = UE_BARRED;
+  else if (mac->state == UE_BARRED) {
+    // it is synched as we received MIB
+    // nr_ue_decode_mib is transitionining to the correct state
+    mac->state = UE_NOT_SYNC;
+  }
+  update_mib_conf(mac->mib, mib);
+  mac->phy_config.Mod_id = 0;
+  mac->phy_config.CC_id = 0;
 
-//   nr_ue_decode_mib(mac, cc_idP);
+  nr_ue_decode_mib(mac, 0);
 
-//   if (sched_sib == 1) {
-//     bool const is_c0 = is_cset0_present(mac->frequency_range, mac->ssb_subcarrier_offset);
-//     mac->get_sib1 = is_c0;
-//     AssertFatal(is_c0, "RRC scheduling SIB1 reception but MIB indicates no SIB1 present in current cell\n");
-//   } else if (sched_sib > 1)
-//     mac->get_otherSI[sched_sib - 2] = true;
+  if (sched_sib == 1) {
+    bool const is_c0 = is_cset0_present(mac->frequency_range, mac->ssb_subcarrier_offset);
+    mac->get_sib1 = is_c0;
+    AssertFatal(is_c0, "RRC scheduling SIB1 reception but MIB indicates no SIB1 present in current cell\n");
+  } else if (sched_sib > 1)
+    mac->get_otherSI[sched_sib - 2] = true;
 
-//   // if (get_softmodem_params()->phy_test)
-//   //   mac->state = UE_CONNECTED;
-//   else if (mac->state == UE_NOT_SYNC) {
-//     // if (IS_SA_MODE(get_softmodem_params()) && mac->get_sib1)
-//       mac->state = UE_RECEIVING_SIB;
-//     // else
-//     //   mac->state = UE_PERFORMING_RA;
-//   }
-
-//   ret = pthread_mutex_unlock(&mac->if_mutex);
-//   AssertFatal(!ret, "mutex failed %d\n", ret);
-// }
+  // if (get_softmodem_params()->phy_test)
+  //   mac->state = UE_CONNECTED;
+  else if (mac->state == UE_NOT_SYNC) {
+    // if (mac->get_sib1)
+      mac->state = UE_RECEIVING_SIB;
+      mac->get_sib1 = true;
+    // else
+    //   mac->state = UE_PERFORMING_RA;
+  }
+  if (mac->get_sib1) {
+    fapi_nr_dl_config_request_t dl_config = {};
+    ue_dci_configuration(mac, &dl_config, mac->mib_frame, 0);
+  }
+  ret = pthread_mutex_unlock(&mac->dl_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+}
 
 // static void setup_puschpowercontrol(nr_mac_ue_t *mac, NR_PUSCH_PowerControl_t *source, NR_PUSCH_PowerControl_t *target)
 // {

@@ -618,61 +618,6 @@ typedef struct nr_rrc_ue_s {
   void *stack_p;
   NR_UE_RRC_SI_INFO SInfo;
 } nr_rrc_ue_t;
-static void my_nr_ue_decode_mib(nr_mac_ue_t *mac)
-{
-  LOG_D(MAC,"[L2][MAC] decode mib\n");
-
-  if (mac->mib->cellBarred == NR_MIB__cellBarred_barred) {
-    LOG_W(MAC, "Cell is barred. Going back to sync mode.\n");
-    // mac->synch_request.Mod_id = mac->ue_id;
-    // mac->synch_request.synch_req.target_Nid_cell = -1;
-    // mac->if_module->synch_request(&mac->synch_request);
-    return;
-  }
-
-  uint16_t frame = (mac->mib->systemFrameNumber.buf[0] >> mac->mib->systemFrameNumber.bits_unused);
-  uint16_t frame_number_4lsb = 0;
-
-  int extra_bits = mac->mib_additional_bits;
-  for (int i = 0; i < 4; i++)
-    frame_number_4lsb |= ((extra_bits >> i) & 1) << (3 - i);
-
-  uint8_t ssb_subcarrier_offset_msb = (extra_bits >> 5) & 0x1;    //	extra bits[5]
-  uint8_t ssb_subcarrier_offset = (uint8_t)mac->mib->ssb_SubcarrierOffset;
-
-  frame = frame << 4;
-  mac->mib_frame = frame | frame_number_4lsb;
-  if (mac->frequency_range == FR2) {
-    for (int i = 0; i < 3; i++)
-      mac->mib_ssb += (((extra_bits >> (7 - i)) & 0x01) << (3 + i));
-  } else{
-    if(ssb_subcarrier_offset_msb)
-      ssb_subcarrier_offset = ssb_subcarrier_offset | 0x10;
-  }
-
-#ifdef DEBUG_MIB
-  uint8_t half_frame_bit = (extra_bits >> 4) & 0x1; //	extra bits[4]
-  LOG_I(MAC,"system frame number(6 MSB bits): %d\n",  mac->mib->systemFrameNumber.buf[0]);
-  LOG_I(MAC,"system frame number(with LSB): %d\n", (int) mac->mib_frame);
-  LOG_I(MAC,"subcarrier spacing (0=15or60, 1=30or120): %d\n", (int)mac->mib->subCarrierSpacingCommon);
-  LOG_I(MAC,"ssb carrier offset(with MSB):  %d\n", (int)ssb_subcarrier_offset);
-  LOG_I(MAC,"dmrs type A position (0=pos2,1=pos3): %d\n", (int)mac->mib->dmrs_TypeA_Position);
-  LOG_I(MAC,"controlResourceSetZero: %d\n", (int)mac->mib->pdcch_ConfigSIB1.controlResourceSetZero);
-  LOG_I(MAC,"searchSpaceZero: %d\n", (int)mac->mib->pdcch_ConfigSIB1.searchSpaceZero);
-  LOG_I(MAC,"cell barred (0=barred,1=notBarred): %d\n", (int)mac->mib->cellBarred);
-  LOG_I(MAC,"intra frequency reselection (0=allowed,1=notAllowed): %d\n", (int)mac->mib->intraFreqReselection);
-  LOG_I(MAC,"half frame bit(extra bits):    %d\n", (int)half_frame_bit);
-  LOG_I(MAC,"ssb index(extra bits):         %d\n", (int)mac->mib_ssb);
-#endif
-
-  mac->ssb_subcarrier_offset = ssb_subcarrier_offset;
-  mac->dmrs_TypeA_Position = mac->mib->dmrs_TypeA_Position;
-
-  if (mac->get_sib1) {
-    fapi_nr_dl_config_request_t dl_config = {};
-    ue_dci_configuration(mac, &dl_config, mac->mib_frame, 0);
-  }
-}
 
 static void update_mib_conf(NR_MIB_t *target, NR_MIB_t *source)
 {
@@ -688,33 +633,6 @@ static void update_mib_conf(NR_MIB_t *target, NR_MIB_t *source)
   target->pdcch_ConfigSIB1 = source->pdcch_ConfigSIB1;
   target->cellBarred = source->cellBarred;
   target->intraFreqReselection = source->intraFreqReselection;
-}
-
-
-static void my_nr_rrc_mac_config_req_mib(nr_mac_ue_t *mac, NR_MIB_t *mib,  bool barred)
-{
-  int ret = pthread_mutex_lock(&mac->dl_if);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
-  AssertFatal(mib, "MIB should not be NULL\n");
-  if (!mac->mib)
-    mac->mib = calloc(1, sizeof(*mac->mib));
-  if (barred)
-    mac->state = UE_BARRED;
-  else if (mac->state == UE_BARRED) {
-    // it is synched as we received MIB
-    // my_nr_ue_decode_mib is transitionining to the correct state
-    mac->state = UE_NOT_SYNC;
-  }
-  update_mib_conf(mac->mib, mib);
-
-  my_nr_ue_decode_mib(mac);
-
-  if (mac->state == UE_NOT_SYNC) {
-      mac->state = UE_RECEIVING_SIB;
-  }
-
-  ret = pthread_mutex_unlock(&mac->dl_if);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
 }
 
 
@@ -741,10 +659,12 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(nr_rrc_ue_t *rrc,
     xer_fprint(stdout, &asn_DEF_NR_BCCH_BCH_Message, (void *)bcch_message);
     
   bool barred = bcch_message->message.choice.mib->cellBarred == NR_MIB__cellBarred_barred;
+  int sched_sib = false;
 
   if (bcch_message->message.present == NR_BCCH_BCH_MessageType_PR_mib) {
-          my_nr_rrc_mac_config_req_mib(rrc->stack_p,
+      nr_rrc_mac_config_req_mib(rrc->stack_p,
                                 bcch_message->message.choice.mib,
+                                sched_sib,
                                 barred);
   } else {
     LOG_E(NR_RRC, "RRC-received BCCH message is not a MIB\n");
