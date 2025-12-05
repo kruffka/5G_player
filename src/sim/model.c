@@ -14,7 +14,7 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         return NULL;
     }
 
-#define ITEM_SIZE 65536
+#define ITEM_SIZE 65536*2
 #define POOL_SIZE 10
 
     // Инициализация пула

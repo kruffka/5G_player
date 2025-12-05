@@ -36,7 +36,7 @@
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 #include "nfapi_nr_interface_scf.h"
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_nr.h"
-#include "PHY/CODING/nrPolar_tools/nr_polar_defs.h"
+#include "CODING/nrPolar_tools/nr_polar_defs.h"
 
 #define MAX_NUM_SUBCARRIER_SPACING 5
 #define NR_MAX_OFDM_SYMBOL_SIZE 8192

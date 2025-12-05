@@ -200,8 +200,7 @@ void nr_schedule_response(PHY_VARS_gNB *gNB, NR_Sched_Rsp_t *Sched_INFO)
   frame_t frame = Sched_INFO->frame;
   slot_t slot = Sched_INFO->slot;
 
-  // AssertFatal(RC.gNB != NULL, "RC.gNB is null\n");
-  // AssertFatal(RC.gNB[Mod_id] != NULL, "RC.gNB[%d] is null\n", Mod_id);
+  AssertFatal(gNB != NULL, "gNB is null\n");
 
   start_meas(&gNB->schedule_response_stats);
 
@@ -234,13 +233,13 @@ void nr_schedule_response(PHY_VARS_gNB *gNB, NR_Sched_Rsp_t *Sched_INFO)
      * at the same time, so increase its reference counter, so that it is
      * released only when both threads are done with it.
      */
-    inc_ref_sched_response(Sched_INFO->sched_response_id);
+    // inc_ref_sched_response(Sched_INFO->sched_response_id);
   }
 
   /* this thread is done with the sched_info, decrease the reference counter */
-  if ((slot_type == NR_DOWNLINK_SLOT || slot_type == NR_MIXED_SLOT) && NFAPI_MODE == NFAPI_MONOLITHIC) {
-    LOG_D(NR_PHY, "Calling dref_sched_response for id %d in %d.%d (sched_response)\n", Sched_INFO->sched_response_id, frame, slot);
-    deref_sched_response(Sched_INFO->sched_response_id);
-  }
+  // if ((slot_type == NR_DOWNLINK_SLOT || slot_type == NR_MIXED_SLOT) && NFAPI_MODE == NFAPI_MONOLITHIC) {
+  //   LOG_D(NR_PHY, "Calling dref_sched_response for id %d in %d.%d (sched_response)\n", Sched_INFO->sched_response_id, frame, slot);
+  //   deref_sched_response(Sched_INFO->sched_response_id);
+  // }
   stop_meas(&gNB->schedule_response_stats);
 }

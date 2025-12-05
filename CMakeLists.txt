@@ -77,6 +77,12 @@ if (ASN_DEBUG)
   add_definitions(-DASN_EMIT_DEBUG=1)
 endif()
 
+# SIMDE support
+# add_boolean_option(SIMDE_ENABLE True "Enable AVX2 support")
+set(SIMDE_PREFIX "5g_nrue/third-party/simde")
+
+include_directories("${APP_DIR}/third-party/simde/")
+include_directories("${APP_DIR}/third-party/")
 
 # IMGUI
 if (${ENABLE_GUI})
@@ -99,6 +105,7 @@ if (${ENABLE_GUI})
   add_subdirectory(${APP_DIR}/src/gui)
 endif(${ENABLE_GUI})
 
+
 # FAPI
 #################################
 set (NFAPI_DIR       ${APP_DIR}/nfapi/open-nFAPI)
@@ -111,12 +118,7 @@ include_directories("${NFAPI_DIR}/nfapi/inc")
 include_directories("${NFAPI_DIR}/sim_common/inc")
 include_directories("${NFAPI_DIR}/pnf_sim/inc")
 
-# SIMDE support
-# add_boolean_option(SIMDE_ENABLE True "Enable AVX2 support")
-set(SIMDE_PREFIX "5g_nrue/third-party/simde")
 
-include_directories("${APP_DIR}/third-party/simde/")
-include_directories("${APP_DIR}/third-party/")
 # set(NFAPI_SRC
 #   ${NFAPI_DIR}/nfapi/src/nfapi_p4.c
 #   ${NFAPI_DIR}/nfapi/src/nfapi_p5.c

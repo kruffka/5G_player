@@ -6,9 +6,7 @@
 #include "stack/mac_nr/nr_mac_api.h"
 #include "stack/phy_nr/nr_phy_api.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_mac_gNB.h"
-
-typedef struct nr_gNB_mac_s {} nr_gNB_mac_t;
-typedef struct nr_gNB_phy_s {} nr_gNB_phy_t;
+#include "stack/phy_nr/PHY/defs_gNB.h"
 
 typedef struct nr_gNB_config_s {
     uint32_t cell_id;
@@ -21,7 +19,7 @@ typedef struct nr_gNB_config_s {
 typedef struct nr_gNB_stack_s {
     nr_rlc_t *rlc; // gnb
     nr_mac_gnb_t *mac;
-    nr_phy_t *phy;
+    PHY_VARS_gNB *phy;
 } nr_gNB_stack_t;
 
 typedef struct nr_gNB_s {

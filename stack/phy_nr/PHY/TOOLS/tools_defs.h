@@ -33,7 +33,7 @@
 #include <stdint.h>
 #include <assert.h>
 
-#include "PHY/sse_intrin.h"
+#include "stack/phy_nr/PHY/sse_intrin.h"
 
 #include "assertions.h"
 #include "utils.h"

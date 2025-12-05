@@ -171,6 +171,8 @@
         "nrldpc_coding_interface.h": "c",
         "load_module_shlib.h": "c",
         "transport_common_proto.h": "c",
-        "notified_fifo.h": "c"
+        "notified_fifo.h": "c",
+        "simde-common.h": "c",
+        "nrldpc_types.h": "c"
     }
 }

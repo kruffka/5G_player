@@ -38,7 +38,7 @@
 #ifndef __NR_TRANSPORT_COMMON_PROTO__H__
 #define __NR_TRANSPORT_COMMON_PROTO__H__
 
-#include "PHY/defs_nr_common.h"
+#include "stack/phy_nr/PHY/defs_nr_common.h"
 
 void nr_group_sequence_hopping(pucch_GroupHopping_t PUCCH_GroupHopping,
                                uint32_t n_id,

@@ -23,7 +23,7 @@
  * \brief interface for libraries implementing coding/decoding algorithms
  */
 
-#include "PHY/defs_gNB.h"
+#include "stack/phy_nr/PHY/defs_gNB.h"
 
 #ifndef __NRLDPC_CODING_INTERFACE__H__
 #define __NRLDPC_CODING_INTERFACE__H__

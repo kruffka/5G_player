@@ -36,12 +36,13 @@
 #include "defs_nr_common.h"
 #include "CODING/nrPolar_tools/nr_polar_pbch_defs.h"
 #include "stack/mac_nr/NR_PHY_INTERFACE/NR_IF_Module.h"
-#include "PHY/NR_TRANSPORT/nr_transport_common_proto.h"
+#include "stack/phy_nr/PHY/NR_TRANSPORT/nr_transport_common_proto.h"
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
-#include "PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface.h"
-#include "PHY/CODING/nrLDPC_extern.h"
-#include "PHY/CODING/nrLDPC_decoder/nrLDPC_types.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_extern.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_decoder/nrLDPC_types.h"
 #include "nfapi_nr_interface_scf.h"
+#include "stack/phy_nr/PHY/defs_RU.h"
 
 #define MAX_NUM_RU_PER_gNB 8
 #define MAX_PUCCH0_NID 8
@@ -418,7 +419,7 @@ typedef struct PHY_VARS_gNB_s {
   uint8_t configured;
   gNB_L1_proc_t proc;
   int num_RU;
-  // RU_t *RU_list[MAX_NUM_RU_PER_gNB];
+  RU_t *RU_list[MAX_NUM_RU_PER_gNB];
   /// Ethernet parameters for northbound midhaul interface
   // eth_params_t eth_params_n;
   /// Ethernet parameters for fronthaul interface

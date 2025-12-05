@@ -3,6 +3,7 @@
 #include "log.h"
 #include <stdlib.h>
 #include "defs_gNB.h"
+#include "stack/phy_nr/SCHED_NR/sched_nr.h"
 
 nr_phy_t *new_nr_phy_entity(phy_config_t *phy_cfg) {
     
@@ -12,7 +13,78 @@ nr_phy_t *new_nr_phy_entity(phy_config_t *phy_cfg) {
     return NULL;
   }
 
-  PHY_VARS_gNB *gNB = calloc(1, sizeof(PHY_VARS_gNB));
+}
+
+/**
+ * @brief Initialize gNB struct in RAN context
+ */
+void init_gNB(PHY_VARS_gNB *gNB, int inst)
+{
+  LOG_I(NR_PHY, "Initializing gNB RAN context\n");
+  LOG_D(NR_PHY, "gNB L1 structure gNB allocated @ %p\n", gNB);
+
+  LOG_D(NR_PHY, "Initializing gNB %d\n", inst);
+  // Init module ID
+  gNB->Mod_id = inst;
+
+  // Register MAC interface module
+  // AssertFatal((gNB->if_inst = NR_IF_Module_init(inst)) != NULL, "Cannot register interface");
+
+  LOG_I(NR_PHY, "Registered with MAC interface module (%p)\n", gNB->if_inst);
+  // gNB->if_inst->NR_Schedule_response = nr_schedule_response;
+  // gNB->if_inst->NR_PHY_config_req = nr_phy_config_request;
+
+  gNB->prach_energy_counter = 0;
+  // gNB->chest_time = get_softmodem_params()->chest_time;
+  // gNB->chest_freq = get_softmodem_params()->chest_freq;
+
+  
+    phy_init_nr_gNB(gNB);
+
+    // map antennas and PRACH signals to gNB RX
+    if (0) AssertFatal(gNB->num_RU>0,"Number of RU attached to gNB %d is zero\n",gNB->Mod_id);
+
+    LOG_D(NR_PHY, "Mapping RX ports from %d RUs to gNB %d\n", gNB->num_RU, gNB->Mod_id);
+    int aa = 0;
+    for (int ru_id = 0; ru_id < gNB->num_RU; ru_id++) {
+      AssertFatal(gNB->RU_list[ru_id]->common.rxdataF != NULL, "RU %d : common.rxdataF is NULL\n", gNB->RU_list[ru_id]->idx);
+      AssertFatal(gNB->RU_list[ru_id]->prach_rxsigF != NULL, "RU %d : prach_rxsigF is NULL\n", gNB->RU_list[ru_id]->idx);
+      for (int i = 0; i < gNB->RU_list[ru_id]->nb_rx; aa++, i++) {
+        LOG_I(PHY,"Attaching RU %d antenna %d to gNB antenna %d\n", gNB->RU_list[ru_id]->idx, i, aa);
+        gNB->prach_vars.rxsigF[aa] = gNB->RU_list[ru_id]->prach_rxsigF[0][i];
+        for (int b = 0; b < gNB->RU_list[ru_id]->num_beams_period; b++) {
+          int idx = i + b * gNB->RU_list[ru_id]->nb_rx;
+          gNB->common_vars.rxdataF[b][aa] = (c16_t *)gNB->RU_list[ru_id]->common.rxdataF[idx];
+        }
+      }
+    }
+    /* TODO: review this code, there is something wrong.
+     * In monolithic mode, we come here with nb_antennas_rx == 0
+     * (not tested in other modes).
+     */
+    //init_precoding_weights(RC.gNB[inst]);
+    // init_gNB_Tpool(inst);
+    
+  // gNB->num_pusch_symbols_per_thread = 1;
+  // // ULSCH decoding threadpool
+  // initTpool(get_softmodem_params()->threadPoolConfig, &gNB->threadPool, cpumeas(CPUMEAS_GETSTATE));
+  // // ULSCH decoder result FIFO
+  // initNotifiedFIFO(&gNB->respPuschSymb);
+  // initNotifiedFIFO(&gNB->respDecode);
+
+  // // L1 RX result FIFO
+  // initNotifiedFIFO(&gNB->resp_L1);
+  // // L1 TX result FIFO 
+  // initNotifiedFIFO(&gNB->L1_tx_free);
+  // initNotifiedFIFO(&gNB->L1_tx_filled);
+  // initNotifiedFIFO(&gNB->L1_tx_out);
+  // initNotifiedFIFO(&gNB->L1_rx_out);
+
+  // // create the RX thread responsible for RX processing start event (resp_L1 msg queue), then launch rx_func()
+  // threadCreate(&gNB->L1_rx_thread, L1_rx_thread, (void *)gNB, "L1_rx_thread", gNB->L1_rx_thread_core, OAI_PRIORITY_RT_MAX);
+  // // create the TX thread responsible for TX processing start event (L1_tx_out msg queue), then launch tx_func()
+  // threadCreate(&gNB->L1_tx_thread, L1_tx_thread, (void *)gNB, "L1_tx_thread", gNB->L1_tx_thread_core, OAI_PRIORITY_RT_MAX);
+
 
   notifiedFIFO_elt_t *msgL1Tx = newNotifiedFIFO_elt(sizeof(processingData_L1tx_t), 0, &gNB->L1_tx_out, NULL);
   processingData_L1tx_t *msgDataTx = (processingData_L1tx_t *)NotifiedFifoData(msgL1Tx);
@@ -21,12 +93,199 @@ nr_phy_t *new_nr_phy_entity(phy_config_t *phy_cfg) {
   memset(msgDataTx->ssb, 0, 64 * sizeof(NR_gNB_SSB_t));
   // this will be removed when the msgDataTx is not necessary anymore
   gNB->msgDataTx = msgDataTx;
+  
+}
+
+
+
+#define ALL_SYMBOLS_TAKEN 0x3FFF
+
+/**
+ * @brief Get number or blacklisted UL PRBs and their mapping from gNB config
+ */
+static int get_prb_blacklist(uint16_t *prbbl)
+{
+  int num_prbbl = 0;
+  char *ulprbbl = NULL;//*GNBParamList.paramarray[0][GNB_ULPRBBLACKLIST_IDX].strptr;
+
+  if (!ulprbbl)
+    return -1;
+
+  LOG_D(NR_PHY, "PRB blacklist found: %s\n", ulprbbl);
+  char *save = NULL;
+  char *pt = strtok_r(ulprbbl, ",", &save);
+
+  while (pt) {
+    const int rb = atoi(pt);
+    AssertFatal(rb < MAX_BWP_SIZE, "RB %d out of bounds (max 275 PRBs)\n", rb);
+    prbbl[rb] = ALL_SYMBOLS_TAKEN;
+    LOG_D(NR_PHY, "Blacklisting prb %d\n", rb);
+    pt = strtok_r(NULL, ",", &save);
+    num_prbbl++;
+  }
+  return num_prbbl;
+}
+
+#include "stack/mac_nr/mac_config.h"
+static void set_antenna_ports(nr_pdsch_AntennaPorts_t *p, int *N1, int *N2, int *XP)
+{
+  *N1 = p->N1;
+  *N2 = p->N2;
+  *XP = p->XP;
+}
+
+void RCconfig_NR_L1(PHY_VARS_gNB *gNB)
+{
+
+    AssertFatal(gNB != NULL, "gNB L1 instance is null, cannot complete L1 configuration\n");
+    // gNB params
+    // if (NFAPI_MODE != NFAPI_MODE_PNF) {
+      // PRB Blacklist
+      uint16_t prbbl[MAX_BWP_SIZE] = {0};
+      int num_ulprbbl = get_prb_blacklist(prbbl);
+      if (num_ulprbbl != -1) {
+        gNB->num_ulprbbl = num_ulprbbl;
+        LOG_D(NR_PHY, "Copying %d blacklisted PRB to L1 context\n", gNB->num_ulprbbl);
+        memcpy(gNB->ulprbbl, prbbl, MAX_BWP_SIZE * sizeof(prbbl[0]));
+      }
+      nr_pdsch_AntennaPorts_t ports = {.N1 = 1, .N2 = 1, .XP = 2}; // todo config
+      // Antenna ports
+      set_antenna_ports(&ports, &gNB->ap_N1, &gNB->ap_N2, &gNB->ap_XP);
+    // }
+
+    // L1 params
+      gNB->ofdm_offset_divisor = 8; // todo config
+      gNB->pucch0_thres = 150; // todo config
+      gNB->prach_thres = 200; // todo config
+      gNB->pusch_thres = 50; // todo config
+      gNB->srs_thres = 30; // todo config
+      gNB->max_ldpc_iterations = 8; // todo config
+      gNB->L1_rx_thread_core = -1; // todo config
+      gNB->L1_tx_thread_core = -1; // todo config
+      // LOG_I(NR_PHY, "L1_RX_THREAD_CORE %d (%d)\n", *(L1_ParamList.paramarray[j][L1_RX_THREAD_CORE].iptr), L1_RX_THREAD_CORE);
+      gNB->TX_AMP = 360; // todo config min(32767.0 / pow(10.0, .05 * (double)(*L1_ParamList.paramarray[j][L1_TX_AMP_BACKOFF_dB].uptr)), INT16_MAX);
+      gNB->phase_comp = 1; // todo config
+      gNB->dmrs_num_antennas_per_thread = 1; // todo config
+      gNB->enable_analog_das = 0; // todo config
+      // LOG_I(NR_PHY, "TX_AMP = %d (-%d dBFS)\n", gNB->TX_AMP, *L1_ParamList.paramarray[j][L1_TX_AMP_BACKOFF_dB].uptr);
+      AssertFatal(gNB->TX_AMP > 300, "TX_AMP is too small, must be larger than 300 (is %d)\n", gNB->TX_AMP);
+      // Midhaul configuration
+      // if (strcmp(*(L1_ParamList.paramarray[j][L1_TRANSPORT_N_PREFERENCE_IDX].strptr), "local_mac") == 0) {
+        // do nothing
+      // } else if (strcmp(*(L1_ParamList.paramarray[j][L1_TRANSPORT_N_PREFERENCE_IDX].strptr), "nfapi") == 0) {
+      //   gNB->eth_params_n.my_addr = strdup(*(L1_ParamList.paramarray[j][L1_LOCAL_N_ADDRESS_IDX].strptr));
+      //   gNB->eth_params_n.remote_addr = strdup(*(L1_ParamList.paramarray[j][L1_REMOTE_N_ADDRESS_IDX].strptr));
+      //   gNB->eth_params_n.my_portc = *(L1_ParamList.paramarray[j][L1_LOCAL_N_PORTC_IDX].iptr);
+      //   gNB->eth_params_n.remote_portc = *(L1_ParamList.paramarray[j][L1_REMOTE_N_PORTC_IDX].iptr);
+      //   gNB->eth_params_n.my_portd = *(L1_ParamList.paramarray[j][L1_LOCAL_N_PORTD_IDX].iptr);
+      //   gNB->eth_params_n.remote_portd = *(L1_ParamList.paramarray[j][L1_REMOTE_N_PORTD_IDX].iptr);
+      //   gNB->eth_params_n.transp_preference = ETH_UDP_MODE;
+
+      //   configure_nr_nfapi_pnf(gNB->eth_params_n.remote_addr,
+      //                          gNB->eth_params_n.remote_portc,
+      //                          gNB->eth_params_n.my_addr,
+      //                          gNB->eth_params_n.my_portd,
+      //                          gNB->eth_params_n.remote_portd);
+      // } else {
+        // other midhaul, do nothing
+      // }
+      // LOG_D(NR_PHY, "Initializing northbound interface for L1\n");
+      // l1_north_init_gNB();
 
 }
 
-void phy_gnb_tx_tick(nr_phy_t *gNB, void *data_out, int frame, int slot) {
+
+PHY_VARS_gNB *new_nr_gnb_phy_entity(phy_config_t *phy_cfg) {
+
+  PHY_VARS_gNB *gNB = calloc_or_fail(1, sizeof(PHY_VARS_gNB));
+  if (!gNB) {
+    return NULL;
+  }
+  gNB->max_nb_pdsch = MAX_MOBILES_PER_GNB; // MAX HARQ processes
+
+  // Initialize gNB structure in RAN context
+  init_gNB(gNB, phy_cfg->id);
+  // Initialize L1
+  RCconfig_NR_L1(gNB);
+
+  
+  // gNB->RU_list[0] = malloc(1*sizeof(RU_t *));
+  // RU_t *ru = gNB->RU_list[0];
+  NR_DL_FRAME_PARMS *fp = &gNB->frame_parms;
+  nr_init_frame_parms(&gNB->gNB_config, fp);
+  nr_dump_frame_parms(fp);
+  // nr_phy_init_RU(ru);
+  // fill_rf_config(ru, ru->rf_config_file);
+  // fill_split7_2_config(&ru->openair0_cfg.split7, &ru->config, fp->slots_per_frame, fp->ofdm_symbol_size);
+
+
+  return gNB;
+
+}
+
+void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
   // LOG_I({HY_gNB, "phy tx tick\n");
 
   // Schedule from sched resp from l1 fapi
+  processingData_L1tx_t *info = gNB->msgDataTx;
+
+  int frame_tx = info->frame;
+  int slot_tx = info->slot;
+  int frame_rx = info->frame_rx;
+  int slot_rx = info->slot_rx;
+  LOG_D(NR_PHY, "%d.%d running tx_func\n", frame_tx, slot_tx);
+  module_id_t module_id = gNB->Mod_id;
+  uint8_t CC_id = gNB->CC_id;
+  NR_IF_Module_t *ifi = gNB->if_inst;
+  nfapi_nr_config_request_scf_t *cfg = &gNB->gNB_config;
+
+  // T(T_GNB_PHY_DL_TICK, T_INT(gNB->Mod_id), T_INT(frame_tx), T_INT(slot_tx));
+
+  if (slot_rx == 0) {
+    reset_active_stats(gNB, frame_rx);
+    reset_active_ulsch(gNB, frame_rx);
+  }
+
+  // start_meas(&gNB->slot_indication_stats);
+  // ifi->NR_slot_indication(module_id, CC_id, frame_tx, slot_tx);
+  // stop_meas(&gNB->slot_indication_stats);
+  // gNB->msgDataTx->timestamp_tx = info->timestamp_tx;
+  info->gNB = gNB;
+
+  // At this point, MAC scheduler just ran, including scheduling
+  // PRACH/PUCCH/PUSCH, so trigger RX chain processing
+  // LOG_D(NR_PHY, "Trigger RX for %d.%d\n", frame_rx, slot_rx);
+  // notifiedFIFO_elt_t *res = newNotifiedFIFO_elt(sizeof(processingData_L1_t), 0, &gNB->resp_L1, NULL);
+  // processingData_L1_t *syncMsg = NotifiedFifoData(res);
+  // syncMsg->gNB = gNB;
+  // syncMsg->frame_rx = frame_rx;
+  // syncMsg->slot_rx = slot_rx;
+  // syncMsg->timestamp_tx = info->timestamp_tx;
+  // res->key = slot_rx;
+  // pushNotifiedFIFO(&gNB->resp_L1, res);
+
+  int tx_slot_type = nr_slot_select(cfg, frame_tx, slot_tx);
+  if (tx_slot_type == NR_DOWNLINK_SLOT || tx_slot_type == NR_MIXED_SLOT) {
+    start_meas(&info->gNB->phy_proc_tx);
+    phy_procedures_gNB_TX(info, frame_tx, slot_tx, 1);
+
+    // PHY_VARS_gNB *gNB = info->gNB;
+    // processingData_RU_t syncMsgRU;
+    // syncMsgRU.frame_tx = frame_tx;
+    // syncMsgRU.slot_tx = slot_tx;
+    // syncMsgRU.ru = gNB->RU_list[0];
+    // syncMsgRU.timestamp_tx = info->timestamp_tx;
+    // LOG_D(PHY, "gNB: %d.%d : calling RU TX function\n", syncMsgRU.frame_tx, syncMsgRU.slot_tx);
+    // ru_tx_func((void *)&syncMsgRU);
+    stop_meas(&info->gNB->phy_proc_tx);
+  }
+
+  // if (NFAPI_MODE == NFAPI_MONOLITHIC) {
+  //   /* this thread is done with the sched_info, decrease the reference counter.
+  //    * This only applies for monolithic; in the PNF, the memory is allocated in
+  //    * a ring buffer that should never be overwritten (one frame duration). */
+  //   LOG_D(NR_PHY, "Calling deref_sched_response for id %d (tx_func) in %d.%d\n", info->sched_response_id, frame_tx, slot_tx);
+  //   deref_sched_response(info->sched_response_id);
+  // }
 
 }

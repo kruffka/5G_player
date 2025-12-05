@@ -45,15 +45,16 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
     }
 
     // phy
-    if (gnb_cfg->phy) {
+    // if (gnb_cfg->phy) {
         LOG_I(gNB_APP, "PHY enabled\n");
-
-        gnb->stack.phy = new_nr_phy_entity(gnb_cfg->phy);
+        phy_config_t phy_cfg = {.id = gnb_cfg->gNB_id};
+        gnb->stack.phy = new_nr_gnb_phy_entity(&phy_cfg);
         if (gnb->stack.phy == NULL) {
             LOG_E(gNB_APP, "Error calloc PHY vars\n");
             goto exit;
         }
-    }
+        gnb->stack.mac->phy_p = gnb->stack.phy;
+    // }
 
     return gnb;
 
@@ -183,9 +184,8 @@ void gnb_tx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
 
     // phy
     if (gNB->stack.phy) {
-        nr_phy_t *phy = gNB->stack.phy;
+        PHY_VARS_gNB *phy = gNB->stack.phy;
         phy_gnb_tx_tick(phy, data, frame, slot);
-        
     }
 }
 

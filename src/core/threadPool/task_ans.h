@@ -23,18 +23,17 @@
 #define TASK_ANSWER_THREAD_POOL_H
 #include "pthread_utils.h"
 #ifdef __cplusplus
+#include <atomic>
+#ifndef _Atomic
+#define _Atomic(X) std::atomic<X>
+#endif
+#define _Alignas(X) alignas(X)
 extern "C" {
 #endif
 
 #ifndef __cplusplus
 #include <stdalign.h>
 #include <stdatomic.h>
-#else
-#include <atomic>
-#ifndef _Atomic
-#define _Atomic(X) std::atomic<X>
-#endif
-#define _Alignas(X) alignas(X)
 #endif
 
 #include <stddef.h>

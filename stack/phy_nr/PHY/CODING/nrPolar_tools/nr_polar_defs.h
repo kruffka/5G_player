@@ -39,10 +39,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "PHY/CODING/nrPolar_tools/nr_polar_dci_defs.h"
-#include "PHY/CODING/nrPolar_tools/nr_polar_uci_defs.h"
-#include "PHY/CODING/nrPolar_tools/nr_polar_pbch_defs.h"
-#include "PHY/CODING/coding_defs.h"
+#include "nr_polar_dci_defs.h"
+#include "nr_polar_uci_defs.h"
+#include "nr_polar_pbch_defs.h"
+#include "stack/phy_nr/PHY/CODING/coding_defs.h"
 // #include "SIMULATION/TOOLS/sim.h"
 
 #define NR_POLAR_DECODER_LISTSIZE 8 // uint8_t

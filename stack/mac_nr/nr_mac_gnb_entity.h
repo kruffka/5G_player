@@ -72,6 +72,7 @@ typedef struct nr_mac_gnb_s {
     int                             pusch_failure_thres;
 
     void *stack_p;
+    void *phy_p;
 
     int minRXTXTIME;
 

@@ -539,6 +539,7 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
   nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
 
   mac->stack_p = NULL;
+  mac->phy_p = NULL;
 #if ENABLE_GUI 
   mac->updateGrid = nr_grid_update;
 #else
@@ -1313,7 +1314,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   dump_dl(sched_info);
 #endif
   if (gNB->fapi && gNB->fapi->NR_Schedule_response) {
-    // gNB->fapi->NR_Schedule_response(gNB->stack_p, sched_info);
+    gNB->fapi->NR_Schedule_response(gNB->phy_p, sched_info);
 
     LOG_D(NR_PHY,
           "NR_Schedule_response: SFN SLOT:%d %d dl_pdus:%d\n",
