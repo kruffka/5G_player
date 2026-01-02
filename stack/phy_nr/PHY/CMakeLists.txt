@@ -94,5 +94,5 @@ add_subdirectory(MODULATION)
 add_library(PHY_NR_COMMON ${PHY_NR_SRC_COMMON})
 target_link_libraries(PHY_NR_COMMON PUBLIC UTIL)
 
-add_library(PHY_NR ${PHY_NR_SRC})
-target_link_libraries(PHY_NR nr_phy_common PHY_NR_COMMON crc_byte)
+add_library(PHY_NR STATIC ${PHY_NR_SRC})
+target_link_libraries(PHY_NR nr_phy_common PHY_NR_COMMON crc_byte ldpc)

@@ -41,6 +41,7 @@
 // 
 #include "thread-pool.h"
 #include "log.h"
+#include "ldpc_func.h"
 
 #include <stdalign.h>
 #include <stdint.h>
@@ -216,8 +217,9 @@ static void nr_process_decode_segment(void *arg)
   //////////////////////////////////////////////////////////////////////////////////////////
 
   ////////////////////////////////// pl =====> llrProcBuf //////////////////////////////////
-  int decodeIterations =
-      LDPCdecoder(p_decoderParms, 0, 0, 0, l, llrProcBuf, p_procTime, rdata->abort_decode);
+  int decodeIterations =0;
+  //     LDPCdecoder(p_decoderParms, 0, 0, 0, l, llrProcBuf, p_procTime, rdata->abort_decode);
+  abort();
 
   if (decodeIterations < p_decoderParms->numMaxIter) {
     memcpy(rdata->c, llrProcBuf, K >> 3);

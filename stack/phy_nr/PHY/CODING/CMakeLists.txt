@@ -12,14 +12,14 @@ set_target_properties(coding PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_
 #ensure that the T header files are generated before targets depending on them
 # target_link_libraries(coding PRIVATE log_headers)
 
-add_library(ldpc_orig MODULE
-            nrLDPC_decoder/nrLDPC_decoder.c
-            nrLDPC_encoder/ldpc_encoder.c
-)
-set_target_properties(ldpc_orig PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-target_link_libraries(ldpc_orig PRIVATE ldpc_segment ldpc_gen_HEADERS)
+# add_library(ldpc_orig STATIC
+#             nrLDPC_decoder/nrLDPC_decoder.c
+#             nrLDPC_encoder/ldpc_encoder.c
+# )
+# set_target_properties(ldpc_orig PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+# target_link_libraries(ldpc_orig PRIVATE ldpc_segment ldpc_gen_HEADERS)
 
-add_library(ldpc MODULE
+add_library(ldpc STATIC
             nrLDPC_decoder/nrLDPC_decoder.c
             nrLDPC_encoder/ldpc_encoder_optim8segmulti.c
 )
@@ -27,7 +27,7 @@ set_target_properties(ldpc PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DI
 target_link_libraries(ldpc PRIVATE ldpc_segment ldpc_gen_HEADERS)
 
 # add_dependencies(ldpctest ldpc ldpc_orig)
-# add_dependencies(nr-softmodem ldpc ldpc_orig)
+# add_dependencies(test_mac ldpc ldpc_orig)
 # add_dependencies(nr-uesoftmodem ldpc ldpc_orig)
 # add_dependencies(nr_ulsim ldpc ldpc_orig)
 # add_dependencies(nr_ulschsim ldpc ldpc_orig)

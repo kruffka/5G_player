@@ -480,7 +480,6 @@ typedef struct PHY_VARS_NR_UE_s {
   double N0;
 
   /// NR LDPC coding related
-  nrLDPC_coding_interface_t nrLDPC_coding_interface;
   uint8_t max_ldpc_iterations;
 
   /// SRS variables

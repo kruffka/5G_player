@@ -36,6 +36,7 @@
 #include "SCHED_NR/sched_nr.h"
 #include "immintrin.h"
 #include "sse_intrin.h"
+#include "ldpc_func.h"
 // 
 #include "log.h"
 #include "thread-pool.h"

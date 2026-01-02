@@ -1002,4 +1002,3 @@ int32_t nrLDPC_coding_encoder(nrLDPC_slot_encoding_parameters_t *nrLDPC_slot_enc
   pthread_mutex_unlock(&encode_mutex);
   return ret;
 }
-

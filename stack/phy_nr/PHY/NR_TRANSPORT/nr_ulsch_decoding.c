@@ -37,7 +37,7 @@
 #include "SCHED_NR/sched_nr.h"
 #include "SCHED_NR/fapi_nr_l1.h"
 #include "defs.h"
-
+#include "stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_segment/ldpc_func.h"
 #include "log.h"
 #include <syscall.h>
 // #define DEBUG_ULSCH_DECODING
@@ -283,7 +283,7 @@ int nr_ulsch_decoding(PHY_VARS_gNB *phy_vars_gNB,
     }
   }
 
-  int ret_decoder = phy_vars_gNB->nrLDPC_coding_interface.nrLDPC_coding_decoder(&slot_parameters);
+  int ret_decoder = nrLDPC_coding_decoder(&slot_parameters);
 
   // post decode
   for (uint8_t pusch_id = 0; pusch_id < nb_pusch; pusch_id++) {

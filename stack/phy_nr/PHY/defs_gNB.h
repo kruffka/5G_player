@@ -470,7 +470,6 @@ typedef struct PHY_VARS_gNB_s {
   uint32_t ofdm_offset_divisor;
 
   /// NR LDPC coding related
-  nrLDPC_coding_interface_t nrLDPC_coding_interface;
   int max_ldpc_iterations;
 
   /// indicate the channel estimation technique in time domain

@@ -9,7 +9,8 @@ set(FAPI_SRC
   ${CMAKE_CURRENT_SOURCE_DIR}/SCHED_NR/nr_prach_procedures.c
   ${CMAKE_CURRENT_SOURCE_DIR}/SCHED_NR/phy_frame_config_nr.c
 )
-add_library(fapi ${FAPI_SRC})
+add_library(fapi STATIC ${FAPI_SRC})
 
 add_library(nr_phy STATIC nr_phy_api.c)
-target_link_libraries(nr_phy PUBLIC UTIL PHY_NR)
+target_link_libraries(nr_phy PUBLIC -Wl,--start-group UTIL fapi PHY_NR -Wl,--end-group )
+

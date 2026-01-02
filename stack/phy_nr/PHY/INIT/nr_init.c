@@ -42,6 +42,7 @@
 #include "PHY/NR_REFSIG/ul_ref_seq_nr.h"
 #include <string.h>
 #include "nfapi/open-nFAPI/fapi/inc/nr_fapi_p5_utils.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_segment/ldpc_func.h"
 
 int l1_north_init_gNB()
 {
@@ -135,7 +136,8 @@ void phy_init_nr_gNB(PHY_VARS_gNB *gNB)
 
   nr_init_fde(); // Init array for frequency equalization of transform precoding of PUSCH
 
-  int ret_loader = load_nrLDPC_coding_interface(NULL, &gNB->nrLDPC_coding_interface);
+
+  int ret_loader = init_nrLPDC();
   AssertFatal(ret_loader == 0, "error loading LDPC library\n");
 
   gNB->max_nb_pdsch = MAX_MOBILES_PER_GNB;
@@ -284,7 +286,6 @@ void phy_free_nr_gNB(PHY_VARS_gNB *gNB)
   } // ULSCH_id
   free(gNB->pusch_vars);
 
-  free_nrLDPC_coding_interface(&gNB->nrLDPC_coding_interface);
 
 }
 

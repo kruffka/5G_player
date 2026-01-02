@@ -33,6 +33,7 @@
 #include "PHY/NR_TRANSPORT/nr_transport_common_proto.h"
 #include "PHY/NR_TRANSPORT/nr_dlsch.h"
 #include "SCHED_NR/sched_nr.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_segment/ldpc_func.h"
 
 #include "log.h"
 #include "nr_common.h"
@@ -127,13 +128,12 @@ int nr_dlsch_encoding(PHY_VARS_gNB *gNB,
   nrLDPC_slot_encoding_parameters_t slot_parameters = {.frame = frame,
                                                        .slot = slot,
                                                        .nb_TBs = msgTx->num_pdsch_slot,
-                                                      //  .threadPool = &gNB->threadPool,
+                                                       .threadPool = &gNB->threadPool,
                                                        .tinput = tinput,
                                                        .tprep = tprep,
                                                        .tparity = tparity,
                                                        .toutput = toutput,
                                                        .TBs = TBs};
-                                                       abort();
 
   int num_segments = 0;
 
@@ -288,7 +288,7 @@ int nr_dlsch_encoding(PHY_VARS_gNB *gNB,
     dlsch_offset += ceil_mod(dlsch_size, 8 * 64);
   }
 
-  gNB->nrLDPC_coding_interface.nrLDPC_coding_encoder(&slot_parameters);
+  nrLDPC_coding_encoder(&slot_parameters);
 
   for (int dlsch_id = 0; dlsch_id < msgTx->num_pdsch_slot; dlsch_id++) {
     nrLDPC_TB_encoding_parameters_t *TB_parameters = &TBs[dlsch_id];

@@ -38,25 +38,24 @@
 /* arg is used to initialize the config module so that the loader works as expected */
 char *arguments_phy_simulators[64]={"ldpctest",NULL};
 
-int load_nrLDPC_coding_interface(char *version, nrLDPC_coding_interface_t *itf)
-{
+// int load_nrLDPC_coding_interface(char *version, nrLDPC_coding_interface_t *itf)
+// {
 
-  memset(itf, 0, sizeof(*itf));
-  // itf->nrLDPC_coding_init = (nrLDPC_coding_init_t *)nrLDPC_coding_init;
-  // itf->nrLDPC_coding_shutdown = (nrLDPC_coding_shutdown_t *)shlib_fdesc[1].fptr;
-  // itf->nrLDPC_coding_decoder = (nrLDPC_coding_decoder_t *)shlib_fdesc[2].fptr;
-  // itf->nrLDPC_coding_encoder = (nrLDPC_coding_encoder_t *)shlib_fdesc[3].fptr;
+//   itf->nrLDPC_coding_init = (nrLDPC_coding_init_t *)nrLDPC_coding_init;
+//   itf->nrLDPC_coding_shutdown = (nrLDPC_coding_shutdown_t *)shlib_fdesc[1].fptr;
+//   itf->nrLDPC_coding_decoder = (nrLDPC_coding_decoder_t *)shlib_fdesc[2].fptr;
+//   itf->nrLDPC_coding_encoder = (nrLDPC_coding_encoder_t *)shlib_fdesc[3].fptr;
 
-  // AssertFatal(itf->nrLDPC_coding_init() == 0, "error starting LDPC library %s %s\n", libname, version);
+//   AssertFatal(itf->nrLDPC_coding_init() == 0, "error starting LDPC library %s %s\n", libname, version);
 
-  return 0;
-}
+//   return 0;
+// }
 
-int free_nrLDPC_coding_interface(nrLDPC_coding_interface_t *interface)
-{
-  if (interface->nrLDPC_coding_shutdown) {
-    return interface->nrLDPC_coding_shutdown();
-  } else {
-    return -1;
-  }
-}
+// int free_nrLDPC_coding_interface(nrLDPC_coding_interface_t *interface)
+// {
+//   if (interface->nrLDPC_coding_shutdown) {
+//     return interface->nrLDPC_coding_shutdown();
+//   } else {
+//     return -1;
+//   }
+// }

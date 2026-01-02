@@ -239,7 +239,7 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
     }
   }
 
-  int ret_decoder = phy_vars_ue->nrLDPC_coding_interface.nrLDPC_coding_decoder(&slot_parameters);
+  int ret_decoder = nrLDPC_coding_decoder(&slot_parameters);
 
   if (ret_decoder != 0) {
     LOG_E(PHY, "nrLDPC_coding_decoder returned an error: %d\n", ret_decoder);
