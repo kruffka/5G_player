@@ -30,7 +30,6 @@
 #include "pnf_p7.h"
 #include "nr_fapi_p7_utils.h" // for 5G/NR message utils
 
-#include "common/ran_context.h"
 #include <SCHED_NR/phy_frame_config_nr.h>
 
 extern int sf_ahead;
@@ -645,25 +644,25 @@ void send_dummy_subframe(pnf_p7_t* pnf_p7, uint16_t sfn_sf)
 		(pnf_p7->_public.tx_req)(&pnf_p7->_public, pnf_p7->_public.dummy_subframe.tx_req);
 		//NFAPI_TRACE(NFAPI_TRACE_INFO, "Dummy tx_req - exit\n");
 	}
-	if(pnf_p7->_public.dl_config_req && pnf_p7->_public.dummy_subframe.dl_config_req)
-	{
-		pnf_p7->_public.dummy_subframe.dl_config_req->sfn_sf = sfn_sf;
-		//NFAPI_TRACE(NFAPI_TRACE_INFO, "Dummy dl_config_req - enter\n");
-		(pnf_p7->_public.dl_config_req)(NULL, &(pnf_p7->_public), pnf_p7->_public.dummy_subframe.dl_config_req);
-		//NFAPI_TRACE(NFAPI_TRACE_INFO, "Dummy dl_config_req - exit\n");
-	}
-	if(pnf_p7->_public.ul_config_req && pnf_p7->_public.dummy_subframe.ul_config_req)
-	{
-		pnf_p7->_public.dummy_subframe.ul_config_req->sfn_sf = sfn_sf;
-		NFAPI_TRACE(NFAPI_TRACE_INFO, "Dummy ul_config_req - enter\n");
-		(pnf_p7->_public.ul_config_req)(NULL, &pnf_p7->_public, pnf_p7->_public.dummy_subframe.ul_config_req);
-	}
-	if(pnf_p7->_public.hi_dci0_req && pnf_p7->_public.dummy_subframe.hi_dci0_req)
-	{
-		pnf_p7->_public.dummy_subframe.hi_dci0_req->sfn_sf = sfn_sf;
-		NFAPI_TRACE(NFAPI_TRACE_INFO, "Dummy hi_dci0 - enter\n");
-		(pnf_p7->_public.hi_dci0_req)(NULL, &pnf_p7->_public, pnf_p7->_public.dummy_subframe.hi_dci0_req);
-	}
+	// if(pnf_p7->_public.dl_config_req && pnf_p7->_public.dummy_subframe.dl_config_req)
+	// {
+	// 	pnf_p7->_public.dummy_subframe.dl_config_req->sfn_sf = sfn_sf;
+	// 	//NFAPI_TRACE(NFAPI_TRACE_INFO, "Dummy dl_config_req - enter\n");
+	// 	(pnf_p7->_public.dl_config_req)(NULL, &(pnf_p7->_public), pnf_p7->_public.dummy_subframe.dl_config_req);
+	// 	//NFAPI_TRACE(NFAPI_TRACE_INFO, "Dummy dl_config_req - exit\n");
+	// }
+	// if(pnf_p7->_public.ul_config_req && pnf_p7->_public.dummy_subframe.ul_config_req)
+	// {
+	// 	pnf_p7->_public.dummy_subframe.ul_config_req->sfn_sf = sfn_sf;
+	// 	NFAPI_TRACE(NFAPI_TRACE_INFO, "Dummy ul_config_req - enter\n");
+	// 	(pnf_p7->_public.ul_config_req)(NULL, &pnf_p7->_public, pnf_p7->_public.dummy_subframe.ul_config_req);
+	// }
+	// if(pnf_p7->_public.hi_dci0_req && pnf_p7->_public.dummy_subframe.hi_dci0_req)
+	// {
+	// 	pnf_p7->_public.dummy_subframe.hi_dci0_req->sfn_sf = sfn_sf;
+	// 	NFAPI_TRACE(NFAPI_TRACE_INFO, "Dummy hi_dci0 - enter\n");
+	// 	(pnf_p7->_public.hi_dci0_req)(NULL, &pnf_p7->_public, pnf_p7->_public.dummy_subframe.hi_dci0_req);
+	// }
 	if(pnf_p7->_public.lbt_dl_config_req && pnf_p7->_public.dummy_subframe.lbt_dl_config_req)
 	{
 		pnf_p7->_public.dummy_subframe.lbt_dl_config_req->sfn_sf = sfn_sf;
@@ -910,36 +909,36 @@ int pnf_p7_subframe_ind(pnf_p7_t* pnf_p7, uint16_t phy_id, uint16_t sfn_sf)
 
 			if(tx_subframe_buffer->dl_config_req != 0)
 			{
-				if(pnf_p7->_public.dl_config_req)
-					(pnf_p7->_public.dl_config_req)(NULL, &(pnf_p7->_public), tx_subframe_buffer->dl_config_req);
+				// if(pnf_p7->_public.dl_config_req)
+				// 	(pnf_p7->_public.dl_config_req)(NULL, &(pnf_p7->_public), tx_subframe_buffer->dl_config_req);
 
 				//deallocate_nfapi_dl_config_request(subframe_buffer->dl_config_req, pnf_p7);
 			}
 			else
 			{
 				// send dummy
-				if(pnf_p7->_public.dl_config_req && pnf_p7->_public.dummy_subframe.dl_config_req)
-				{
-					pnf_p7->_public.dummy_subframe.dl_config_req->sfn_sf = sfn_sf_tx;
-					(pnf_p7->_public.dl_config_req)(NULL, &(pnf_p7->_public), pnf_p7->_public.dummy_subframe.dl_config_req);
-				}
+				// if(pnf_p7->_public.dl_config_req && pnf_p7->_public.dummy_subframe.dl_config_req)
+				// {
+				// 	pnf_p7->_public.dummy_subframe.dl_config_req->sfn_sf = sfn_sf_tx;
+				// 	(pnf_p7->_public.dl_config_req)(NULL, &(pnf_p7->_public), pnf_p7->_public.dummy_subframe.dl_config_req);
+				// }
 			}
 
 			if(tx_subframe_buffer->hi_dci0_req != 0)
 			{
-				if(pnf_p7->_public.hi_dci0_req)
-					(pnf_p7->_public.hi_dci0_req)(NULL, &(pnf_p7->_public), tx_subframe_buffer->hi_dci0_req);
+				// if(pnf_p7->_public.hi_dci0_req)
+				// 	(pnf_p7->_public.hi_dci0_req)(NULL, &(pnf_p7->_public), tx_subframe_buffer->hi_dci0_req);
 
 				//deallocate_nfapi_hi_dci0_request(subframe_buffer->hi_dci0_req, pnf_p7);
 			}
 			else
 			{
 				//send dummy
-				if(pnf_p7->_public.hi_dci0_req && pnf_p7->_public.dummy_subframe.hi_dci0_req)
-				{
-					pnf_p7->_public.dummy_subframe.hi_dci0_req->sfn_sf = sfn_sf_tx;
-					(pnf_p7->_public.hi_dci0_req)(NULL, &(pnf_p7->_public), pnf_p7->_public.dummy_subframe.hi_dci0_req);
-				}
+				// if(pnf_p7->_public.hi_dci0_req && pnf_p7->_public.dummy_subframe.hi_dci0_req)
+				// {
+				// 	pnf_p7->_public.dummy_subframe.hi_dci0_req->sfn_sf = sfn_sf_tx;
+				// 	(pnf_p7->_public.hi_dci0_req)(NULL, &(pnf_p7->_public), pnf_p7->_public.dummy_subframe.hi_dci0_req);
+				// }
 			}
 
 			if(tx_subframe_buffer->ue_release_req != 0)
@@ -986,22 +985,22 @@ int pnf_p7_subframe_ind(pnf_p7_t* pnf_p7, uint16_t phy_id, uint16_t sfn_sf)
                 if(subframe_buffer->sfn_sf == sfn_sf)
 		{
 
-			if(subframe_buffer->ul_config_req != 0)
-			{
-				if(pnf_p7->_public.ul_config_req)
-					(pnf_p7->_public.ul_config_req)(NULL, &(pnf_p7->_public), subframe_buffer->ul_config_req);
+			// if(subframe_buffer->ul_config_req != 0)
+			// {
+			// 	if(pnf_p7->_public.ul_config_req)
+			// 		(pnf_p7->_public.ul_config_req)(NULL, &(pnf_p7->_public), subframe_buffer->ul_config_req);
 
-				//deallocate_nfapi_ul_config_request(subframe_buffer->ul_config_req, pnf_p7);
-			}
-			else
-			{
-				// send dummy
-				if(pnf_p7->_public.ul_config_req && pnf_p7->_public.dummy_subframe.ul_config_req)
-				{
-					pnf_p7->_public.dummy_subframe.ul_config_req->sfn_sf = sfn_sf;
-					(pnf_p7->_public.ul_config_req)(NULL, &(pnf_p7->_public), pnf_p7->_public.dummy_subframe.ul_config_req);
-				}
-			}
+			// 	//deallocate_nfapi_ul_config_request(subframe_buffer->ul_config_req, pnf_p7);
+			// }
+			// else
+			// {
+			// 	// send dummy
+			// 	if(pnf_p7->_public.ul_config_req && pnf_p7->_public.dummy_subframe.ul_config_req)
+			// 	{
+			// 		pnf_p7->_public.dummy_subframe.ul_config_req->sfn_sf = sfn_sf;
+			// 		(pnf_p7->_public.ul_config_req)(NULL, &(pnf_p7->_public), pnf_p7->_public.dummy_subframe.ul_config_req);
+			// 	}
+			// }
 
 			if(subframe_buffer->lbt_dl_config_req != 0)
 			{
@@ -1126,14 +1125,15 @@ bool is_nr_p7_request_in_window(const uint16_t sfn, const uint16_t slot, const c
  */
 bool check_nr_nfapi_p7_slot_type(const uint16_t sfn, const uint16_t slot, const char* name, int type)
 {
-  DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
-  PHY_VARS_gNB *gNB = RC.gNB[0];
-  nfapi_nr_config_request_scf_t *cfg = &gNB->gNB_config;
-  const int slot_type = nr_slot_select(cfg, sfn, slot);
-  if(slot_type != type && slot_type != NR_MIXED_SLOT) {
-    NFAPI_TRACE(NFAPI_TRACE_ERROR, "%4d.%2d Slot type is not appropriate for %s\n", sfn, slot, name);
-    return false;
-  }
+//   DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
+//   PHY_VARS_gNB *gNB = RC.gNB[0];
+//   nfapi_nr_config_request_scf_t *cfg = &gNB->gNB_config;
+//   const int slot_type = nr_slot_select(cfg, sfn, slot);
+//   if(slot_type != type && slot_type != NR_MIXED_SLOT) {
+//     NFAPI_TRACE(NFAPI_TRACE_ERROR, "%4d.%2d Slot type is not appropriate for %s\n", sfn, slot, name);
+    // return false;
+//   }
+abort();
   return true;
 }
 

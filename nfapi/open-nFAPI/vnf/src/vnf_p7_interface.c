@@ -27,12 +27,12 @@
 #include "vnf_p7.h"
 #include "nfapi_vnf.h"
 
-#include "common/ran_context.h"
+// #include "common/ran_context.h"
 
 #include "stack/phy_nr/PHY/defs_gNB.h"
 
 
-extern RAN_CONTEXT_t RC;
+// extern RAN_CONTEXT_t RC;
 
 nfapi_vnf_p7_config_t* nfapi_vnf_p7_config_create()
 {

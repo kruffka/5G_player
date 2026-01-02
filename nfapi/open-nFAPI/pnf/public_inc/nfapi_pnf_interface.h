@@ -21,6 +21,9 @@
 #if defined(__cplusplus)
 extern "C" {
 #endif
+#define SCHED_OAI SCHED_RR
+
+#define OAI_PRIORITY_RT ((sched_get_priority_min(SCHED_OAI)+sched_get_priority_max(SCHED_OAI))/2)
 
 #include "nfapi_interface.h"
 #include "debug.h"
@@ -29,7 +32,7 @@ extern "C" {
 #include "nfapi_nr_interface_scf.h"
 
 #include <sys/types.h>
-// #include "stack/phy_nr/PHY/defs_gNB.h"
+#include "stack/phy_nr/PHY/defs_gNB.h"
 
 typedef struct pnf_t pnf_t;
 typedef struct pnf_p7_t pnf_p7_t;
@@ -708,7 +711,7 @@ typedef struct nfapi_pnf_p7_config
 	 * \return not currently used
 	 */
 	int (*dl_tti_req_fn)(gNB_L1_rxtx_proc_t *proc,nfapi_pnf_p7_config_t* config, nfapi_nr_dl_tti_request_t* req);
-	int (*dl_config_req)(L1_rxtx_proc_t *proc,nfapi_pnf_p7_config_t* config, nfapi_dl_config_request_t* req);
+	// int (*dl_config_req)(L1_rxtx_proc_t *proc,nfapi_pnf_p7_config_t* config, nfapi_dl_config_request_t* req);
 	
 	/*! A callback for the UL_CONFIG.request
 	 * \param config A poiner to the PNF P7 config
@@ -716,7 +719,7 @@ typedef struct nfapi_pnf_p7_config
 	 * \return not currently used	
 	 */
 	int (*ul_tti_req_fn)(gNB_L1_rxtx_proc_t *proc,nfapi_pnf_p7_config_t* config, nfapi_nr_ul_tti_request_t* req);
-	int (*ul_config_req)(L1_rxtx_proc_t *proc,nfapi_pnf_p7_config_t* config, nfapi_ul_config_request_t* req);
+	// int (*ul_config_req)(L1_rxtx_proc_t *proc,nfapi_pnf_p7_config_t* config, nfapi_ul_config_request_t* req);
 	
 	/*! A callback for the HI_DCI0.request
 	 * \param config A poiner to the PNF P7 config
@@ -724,7 +727,7 @@ typedef struct nfapi_pnf_p7_config
 	 * \return not currently used
 	 */
 	int (*ul_dci_req_fn)(gNB_L1_rxtx_proc_t *proc,nfapi_pnf_p7_config_t* config, nfapi_nr_ul_dci_request_t* req);
-	int (*hi_dci0_req)(L1_rxtx_proc_t *proc,nfapi_pnf_p7_config_t* config, nfapi_hi_dci0_request_t* req);
+	// int (*hi_dci0_req)(L1_rxtx_proc_t *proc,nfapi_pnf_p7_config_t* config, nfapi_hi_dci0_request_t* req);
 
 	/*! A callback for the TX_REQ.request
 	 * \param config A poiner to the PNF P7 config

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include "defs_gNB.h"
 #include "stack/phy_nr/SCHED_NR/sched_nr.h"
+#include "stack/phy_nr/SCHED_NR/fapi_nr_l1.h"
 
 nr_phy_t *new_nr_phy_entity(phy_config_t *phy_cfg) {
     
@@ -33,7 +34,6 @@ void init_gNB(PHY_VARS_gNB *gNB, int inst)
   LOG_I(NR_PHY, "Registered with MAC interface module (%p)\n", gNB->if_inst);
   // gNB->if_inst->NR_Schedule_response = nr_schedule_response;
   // gNB->if_inst->NR_PHY_config_req = nr_phy_config_request;
-
   gNB->prach_energy_counter = 0;
   // gNB->chest_time = get_softmodem_params()->chest_time;
   // gNB->chest_freq = get_softmodem_params()->chest_freq;
@@ -195,11 +195,10 @@ void RCconfig_NR_L1(PHY_VARS_gNB *gNB)
 }
 
 
-PHY_VARS_gNB *new_nr_gnb_phy_entity(phy_config_t *phy_cfg) {
+int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
 
-  PHY_VARS_gNB *gNB = calloc_or_fail(1, sizeof(PHY_VARS_gNB));
   if (!gNB) {
-    return NULL;
+    return -1;
   }
   gNB->max_nb_pdsch = MAX_MOBILES_PER_GNB; // MAX HARQ processes
 
@@ -219,7 +218,7 @@ PHY_VARS_gNB *new_nr_gnb_phy_entity(phy_config_t *phy_cfg) {
   // fill_split7_2_config(&ru->openair0_cfg.split7, &ru->config, fp->slots_per_frame, fp->ofdm_symbol_size);
 
 
-  return gNB;
+  return 0;
 
 }
 

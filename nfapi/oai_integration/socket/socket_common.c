@@ -19,7 +19,7 @@
  *      contact@openairinterface.org
  */
 #include "socket_common.h"
-#include "LOG/log.h"
+#include "log.h"
 
 int socket_send_p5_msg(const int sctp,
                        const int socket,

@@ -10,6 +10,12 @@ add_definitions("-DMAX_NUM_CCs=1")
 add_definitions("-DNB_ANTENNAS_RX=1")
 add_definitions("-DNB_ANTENNAS_TX=1")
 
+option(SANITIZE_ADDRESS "enable the address sanitizer (ASan)" ON)
+if (SANITIZE_ADDRESS)
+  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -fno-omit-frame-pointer -fno-common")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address -fno-omit-frame-pointer -fno-common")
+endif ()
+
 # third-party
 option(ENABLE_GUI "GUI to I/O params and plots" ON)
 option(INSTALL_ASN1C "Download and install ASN1C" OFF)
@@ -84,6 +90,92 @@ set(SIMDE_PREFIX "5g_nrue/third-party/simde")
 include_directories("${APP_DIR}/third-party/simde/")
 include_directories("${APP_DIR}/third-party/")
 
+
+# FAPI
+#################################
+set (NFAPI_DIR       ${APP_DIR}/nfapi/open-nFAPI)
+set (NFAPI_USER_DIR  ${APP_DIR}/nfapi/oai_integration)
+
+include_directories("${NFAPI_DIR}/nfapi/public_inc")
+include_directories("${NFAPI_DIR}/common/public_inc")
+include_directories("${NFAPI_DIR}/pnf/public_inc")
+include_directories("${NFAPI_DIR}/nfapi/inc")
+include_directories("${NFAPI_DIR}/sim_common/inc")
+include_directories("${NFAPI_DIR}/pnf_sim/inc")
+
+set(NFAPI_SRC
+  ${NFAPI_DIR}/nfapi/src/nfapi_p4.c
+  ${NFAPI_DIR}/nfapi/src/nfapi_p5.c
+  ${NFAPI_DIR}/nfapi/src/nfapi_p7.c
+)
+add_library(NFAPI_LIB ${NFAPI_SRC})
+target_link_libraries(NFAPI_LIB PUBLIC nfapi_common)
+target_link_libraries(NFAPI_LIB PUBLIC nr_fapi_p5 nr_fapi_p7)
+
+if(OAI_WLS)
+  target_compile_definitions(NFAPI_LIB PRIVATE ENABLE_WLS)
+else()
+  target_compile_definitions(NFAPI_LIB PRIVATE ENABLE_SOCKET)
+endif()
+include_directories(${NFAPI_DIR}/nfapi/public_inc)
+include_directories(${NFAPI_DIR}/nfapi/inc)
+
+set(NFAPI_PNF_SRC
+  ${NFAPI_DIR}/pnf/src/pnf.c
+  ${NFAPI_DIR}/pnf/src/pnf_interface.c
+  ${NFAPI_DIR}/pnf/src/pnf_p7.c
+  ${NFAPI_DIR}/pnf/src/pnf_p7_interface.c
+)
+add_library(NFAPI_PNF_LIB ${NFAPI_PNF_SRC})
+target_link_libraries(NFAPI_PNF_LIB PUBLIC nr_fapi_p7)
+
+if(OAI_WLS)
+  target_compile_definitions(NFAPI_PNF_LIB PRIVATE ENABLE_WLS)
+endif()
+include_directories(${NFAPI_DIR}/pnf/public_inc)
+include_directories(${NFAPI_DIR}/pnf/inc)
+
+set(NFAPI_VNF_SRC
+  ${NFAPI_DIR}/vnf/src/vnf.c
+  ${NFAPI_DIR}/vnf/src/vnf_interface.c
+  ${NFAPI_DIR}/vnf/src/vnf_p7.c
+  ${NFAPI_DIR}/vnf/src/vnf_p7_interface.c
+)
+add_library(NFAPI_VNF_LIB ${NFAPI_VNF_SRC})
+target_link_libraries(NFAPI_VNF_LIB PRIVATE nr_fapi_p5 nr_fapi_p7)
+if(OAI_AERIAL)
+  target_compile_definitions(NFAPI_VNF_LIB PRIVATE ENABLE_AERIAL)
+endif()
+include_directories(${NFAPI_DIR}/vnf/public_inc)
+include_directories(${NFAPI_DIR}/vnf/inc)
+
+if(OAI_WLS)
+  target_compile_definitions(NFAPI_VNF_LIB PRIVATE ENABLE_WLS)
+endif()
+
+# nFAPI user defined code
+#############################
+set(NFAPI_USER_SRC
+  ${NFAPI_USER_DIR}/nfapi.c
+  ${NFAPI_USER_DIR}/nfapi_pnf.c
+  ${NFAPI_USER_DIR}/nfapi_vnf.c
+  ${NFAPI_USER_DIR}/gnb_ind_vars.c
+)
+add_library(NFAPI_USER_LIB ${NFAPI_USER_SRC})
+if(OAI_WLS)
+  target_compile_definitions(NFAPI_USER_LIB PRIVATE ENABLE_WLS)
+elseif (OAI_AERIAL)
+  target_compile_definitions(NFAPI_USER_LIB PRIVATE ENABLE_AERIAL)
+else()
+  target_compile_definitions(NFAPI_USER_LIB PRIVATE ENABLE_SOCKET)
+endif()
+target_link_libraries(NFAPI_USER_LIB PRIVATE UTIL)
+target_link_libraries(NFAPI_USER_LIB PRIVATE nr_fapi_p7)
+include_directories(${NFAPI_USER_DIR})
+
+add_subdirectory(nfapi)
+
+
 # IMGUI
 if (${ENABLE_GUI})
   # Дополнительные зависимости (GLFW и OpenGL)
@@ -105,83 +197,17 @@ if (${ENABLE_GUI})
   add_subdirectory(${APP_DIR}/src/gui)
 endif(${ENABLE_GUI})
 
-
-# FAPI
-#################################
-set (NFAPI_DIR       ${APP_DIR}/nfapi/open-nFAPI)
-set (NFAPI_USER_DIR  ${APP_DIR}/nfapi/oai_integration)
-
-include_directories("${NFAPI_DIR}/nfapi/public_inc")
-include_directories("${NFAPI_DIR}/common/public_inc")
-include_directories("${NFAPI_DIR}/pnf/public_inc")
-include_directories("${NFAPI_DIR}/nfapi/inc")
-include_directories("${NFAPI_DIR}/sim_common/inc")
-include_directories("${NFAPI_DIR}/pnf_sim/inc")
-
-
-# set(NFAPI_SRC
-#   ${NFAPI_DIR}/nfapi/src/nfapi_p4.c
-#   ${NFAPI_DIR}/nfapi/src/nfapi_p5.c
-#   ${NFAPI_DIR}/nfapi/src/nfapi_p7.c
-# )
-# add_library(NFAPI_LIB ${NFAPI_SRC})
-
-# target_link_libraries(NFAPI_LIB PUBLIC nfapi_common)
-# target_link_libraries(NFAPI_LIB PUBLIC nr_fapi_p5 nr_fapi_p7)
-
-include_directories(${NFAPI_DIR}/nfapi/public_inc)
-include_directories(${NFAPI_DIR}/nfapi/inc)
-
 set(SCHED_NR_UE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/stack/phy_nr/SCHED_NR_UE)
 set(SCHED_SRC_NR_UE
   # ${SCHED_NR_UE_DIR}/phy_procedures_nr_ue.c
   # ${SCHED_NR_UE_DIR}/phy_procedures_nr_ue_sl.c
   ${SCHED_NR_UE_DIR}/fapi_nr_ue_l1.c
-  # ${SCHED_NR_UE_DIR}/harq_nr.c
+  ${SCHED_NR_UE_DIR}/harq_nr.c
+  stack/mac_nr/PHY_INTERFACE/queue_t.c
   # ${SCHED_NR_UE_DIR}/pucch_uci_ue_nr.c
 )
 add_library(SCHED_NR_UE ${SCHED_SRC_NR_UE})
 
-# set(NFAPI_PNF_SRC
-#   ${NFAPI_DIR}/pnf/src/pnf.c
-#   ${NFAPI_DIR}/pnf/src/pnf_interface.c
-#   ${NFAPI_DIR}/pnf/src/pnf_p7.c
-#   ${NFAPI_DIR}/pnf/src/pnf_p7_interface.c
-# )
-# add_library(NFAPI_PNF_LIB ${NFAPI_PNF_SRC})
-# target_link_libraries(NFAPI_PNF_LIB PRIVATE asn1_lte_rrc_hdrs ASN1_LIB_hdrs)
-# target_link_libraries(NFAPI_PNF_LIB PUBLIC nr_fapi_p7)
-
-# include_directories(${NFAPI_DIR}/pnf/public_inc)
-# include_directories(${NFAPI_DIR}/pnf/inc)
-
-# set(NFAPI_VNF_SRC
-#   ${NFAPI_DIR}/vnf/src/vnf.c
-#   ${NFAPI_DIR}/vnf/src/vnf_interface.c
-#   ${NFAPI_DIR}/vnf/src/vnf_p7.c
-#   ${NFAPI_DIR}/vnf/src/vnf_p7_interface.c
-# )
-# add_library(NFAPI_VNF_LIB ${NFAPI_VNF_SRC})
-# target_link_libraries(NFAPI_VNF_LIB PRIVATE asn1_lte_rrc_hdrs ASN1_LIB_hdrs)
-# target_link_libraries(NFAPI_VNF_LIB PRIVATE nr_fapi_p5 nr_fapi_p7)
-
-# include_directories(${NFAPI_DIR}/vnf/public_inc)
-# include_directories(${NFAPI_DIR}/vnf/inc)
-
-# nFAPI user defined code
-#############################
-# set(NFAPI_USER_SRC
-#   ${NFAPI_USER_DIR}/nfapi.c
-#   ${NFAPI_USER_DIR}/nfapi_pnf.c
-#   ${NFAPI_USER_DIR}/nfapi_vnf.c
-#   ${NFAPI_USER_DIR}/gnb_ind_vars.c
-# )
-# add_library(NFAPI_USER_LIB ${NFAPI_USER_SRC})
-# target_link_libraries(NFAPI_USER_LIB PRIVATE asn1_lte_rrc_hdrs ASN1_LIB_hdrs UTIL)
-# target_link_libraries(NFAPI_USER_LIB PRIVATE nr_fapi_p7)
-include_directories(${NFAPI_USER_DIR})
-
-# add_subdirectory(nfapi)
 
 # 5G stack
 include_directories(${APP_DIR}/stack/phy_nr)

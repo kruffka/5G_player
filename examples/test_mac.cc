@@ -6,6 +6,9 @@
 #ifdef ENABLE_GUI
 #include "gui/gui.h"
 #endif
+int sync_var=-1; //!< protected by mutex \ref sync_mutex.
+int config_sync_var=-1;
+int sf_ahead=4;
 
 int main(int argc, char *argv[]) {
     LOG_I(TEST_MAC, "5G Player starting...\n");

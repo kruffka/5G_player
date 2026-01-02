@@ -700,8 +700,8 @@ static void config_common(nr_mac_gnb_t *nrmac,
                          cfg->tdd_table.tdd_period.value,
                          cfg->cell_config.frame_duplex_type.value,
                          fs);
-  // if (cfg->cell_config.frame_duplex_type.value == TDD)
-    // set_tdd_config_nr(cfg, fs);
+  if (cfg->cell_config.frame_duplex_type.value == TDD)
+    set_tdd_config_nr(cfg, fs);
 
   // precoding matrix configuration (to be improved)
   cfg->pmi_list = init_DL_MIMO_codebook(nrmac, pdsch_AntennaPorts);
@@ -832,14 +832,14 @@ void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config)
   config_common(mac, config, scc);
   fapi_beam_index_allocation(scc, mac);
 
-  // if (NFAPI_MODE == NFAPI_MONOLITHIC) {
-  //   // nothing to be sent in the other cases
-  //   NR_PHY_Config_t phycfg = {.Mod_id = 0, .CC_id = 0, .cfg = &mac->config[0]};
-  //   if (mac->if_inst) {
-  //     DevAssert(mac->if_inst->NR_PHY_config_req);
-  //     mac->if_inst->NR_PHY_config_req(&phycfg);
-  //   }
-  // }
+  if (NFAPI_MODE == NFAPI_MONOLITHIC) {
+    // nothing to be sent in the other cases
+    NR_PHY_Config_t phycfg = {.Mod_id = 0, .CC_id = 0, .cfg = &mac->config[0]};
+    if (mac->fapi) {
+      DevAssert(mac->fapi->NR_PHY_config_req);
+      mac->fapi->NR_PHY_config_req(mac->phy_p, &phycfg);
+    }
+  }
 
   find_SSB_and_RO_available(mac);
 

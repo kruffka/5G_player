@@ -114,8 +114,9 @@ void phy_init_nr_gNB(PHY_VARS_gNB *gNB)
   } else
     common_vars->num_beams_period = 1;
 
-  int Ptx = cfg->carrier_config.num_tx_ant.value;
-  int Prx = cfg->carrier_config.num_rx_ant.value;
+  int Ptx = 1; // cfg->carrier_config.num_tx_ant.value;
+  int Prx = 1; // cfg->carrier_config.num_rx_ant.value;
+  LOG_I(PHY, "Hardcoded 1 tx 1 rx antennas\n");
   int max_ul_mimo_layers = 4;
 
   AssertFatal(Ptx > 0 && Ptx < 9,"Ptx %d is not supported\n", Ptx);
@@ -356,13 +357,12 @@ void nr_phy_config_request_sim(PHY_VARS_gNB *gNB,
   gNB->configured = 1;
 }
 
-void nr_phy_config_request(NR_PHY_Config_t *phy_config)
+void nr_phy_config_request(PHY_VARS_gNB *gNB, NR_PHY_Config_t *phy_config)
 {
   uint8_t Mod_id = phy_config->Mod_id;
   uint8_t short_sequence, num_sequences, rootSequenceIndex, fd_occasion;
-  NR_DL_FRAME_PARMS *fp = NULL;//&RC.gNB[Mod_id]->frame_parms;
-  abort();
-  nfapi_nr_config_request_scf_t *gNB_config = NULL;//&RC.gNB[Mod_id]->gNB_config;
+  NR_DL_FRAME_PARMS *fp = &gNB->frame_parms;
+  nfapi_nr_config_request_scf_t *gNB_config = &gNB->gNB_config;
 
   copy_config_request(phy_config->cfg, gNB_config);
 
@@ -387,10 +387,10 @@ void nr_phy_config_request(NR_PHY_Config_t *phy_config)
   nr_init_frame_parms(gNB_config, fp);
   
 
-  // if (RC.gNB[Mod_id]->configured == 1) {
+  if (gNB->configured == 1) {
     LOG_E(PHY,"Already gNB already configured, do nothing\n");
     return;
-  // }
+  }
 
   fd_occasion = 0;
   nfapi_nr_prach_config_t *prach_config = &gNB_config->prach_config;
@@ -399,12 +399,12 @@ void nr_phy_config_request(NR_PHY_Config_t *phy_config)
   num_sequences = prach_config->num_prach_fd_occasions_list[fd_occasion].num_root_sequences.value;
   rootSequenceIndex = prach_config->num_prach_fd_occasions_list[fd_occasion].prach_root_sequence_index.value;
 
-  // compute_nr_prach_seq(short_sequence, num_sequences, rootSequenceIndex, RC.gNB[Mod_id]->X_u);
-  abort();
+  compute_nr_prach_seq(short_sequence, num_sequences, rootSequenceIndex, gNB->X_u);
 //  }
-  // RC.gNB[Mod_id]->configured     = 1;
+  gNB->configured     = 1;
 
-  // fp->ofdm_offset_divisor = RC.gNB[Mod_id]->ofdm_offset_divisor;
+  // fp->ofdm_offset_divisor = gNB->ofdm_offset_divisor;
+  fp->ofdm_offset_divisor = UINT_MAX; // 8
   init_symbol_rotation(fp);
   init_timeshift_rotation(fp);
 }

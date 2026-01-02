@@ -49,20 +49,20 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         }
     }
 
-    model->channel = calloc(cfg->num_gNBs, sizeof(uint8_t *));
+    model->channel = calloc(cfg->num_gNBs, sizeof(*model->channel));
     if (model->channel == NULL) {
         LOG_E(NR_MODEL, "model->channel error calloc\n");
         return NULL;
     }
     for (int i = 0; i < cfg->num_gNBs; i++) {
-        model->channel[i] = calloc(cfg->num_UEs, sizeof(uint8_t));
+        model->channel[i] = calloc(cfg->num_UEs, sizeof(**model->channel));
         if (model->channel[i] == NULL) {
             LOG_E(NR_MODEL, "model->channel[%d] error init\n", i);
             return NULL;
         }
     }
 
-    model->UEs = calloc(cfg->num_UEs, sizeof(nr_ue_t));
+    model->UEs = calloc(cfg->num_UEs, sizeof(*model->UEs));
     if (model->UEs == NULL) {
         LOG_E(NR_MODEL, "model->UEs error calloc\n");
         return NULL;

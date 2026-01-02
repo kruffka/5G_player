@@ -122,7 +122,7 @@ typedef struct NR_IF_Module_s {
   void (*NR_UL_indication)(NR_UL_IND_t *UL_INFO);
   void (*NR_Schedule_response)(void *gNB, NR_Sched_Rsp_t *Sched_INFO);
   void (*NR_slot_indication)(module_id_t module_idP, int CC_id, int frame, int slot);
-  void (*NR_PHY_config_req)(NR_PHY_Config_t *config_INFO);
+  void (*NR_PHY_config_req)(void *gNB, NR_PHY_Config_t *config_INFO);
   uint32_t CC_mask;
   uint16_t current_frame;
   uint8_t current_slot;

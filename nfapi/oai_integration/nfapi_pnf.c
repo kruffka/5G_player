@@ -35,8 +35,8 @@
 
 #include "nfapi.h"
 #include "nfapi_pnf.h"
-#include "common/ran_context.h"
-#include "openair2/PHY_INTERFACE/phy_stub_UE.h"
+// #include "common/ran_context.h"
+// #include "openair2/PHY_INTERFACE/phy_stub_UE.h"
 
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -52,15 +52,15 @@
 
 #include "log.h"
 
-#include "PHY/INIT/phy_init.h"
+// #include "PHY/INIT/phy_init.h"
 #include "PHY/INIT/nr_phy_init.h"
-#include "PHY/LTE_TRANSPORT/transport_proto.h"
+// #include "PHY/LTE_TRANSPORT/transport_proto.h"
 #include "stack/phy_nr/SCHED_NR/fapi_nr_l1.h"
 #include "stack/phy_nr/PHY/NR_TRANSPORT/nr_dlsch.h"
 #include "stack/phy_nr/PHY/defs_gNB.h"
-#include <stack/phy_nr/SCHED/fapi_l1.h>
+// #include <stack/phy_nr/SCHED/fapi_l1.h>
 #include <stack/phy_nr/PHY/NR_TRANSPORT/nr_transport_proto.h>
-#include "executables/lte-softmodem.h"
+// #include "executables/lte-softmodem.h"
 #include "nfapi/open-nFAPI/pnf/inc/pnf_p7.h"
 
 #ifdef ENABLE_WLS
@@ -79,7 +79,7 @@
 
 extern void phy_init_RU(RU_t *);
 extern int config_sync_var;
-extern RAN_CONTEXT_t RC;
+// extern RAN_CONTEXT_t RC;
 
 extern pthread_cond_t nfapi_sync_cond;
 extern pthread_mutex_t nfapi_sync_mutex;
@@ -199,27 +199,29 @@ static pnf_info pnf;
 static pthread_t pnf_p5_init_and_receive_pthread;
 
 int nfapitooai_level(int nfapi_level) {
-  switch(nfapi_level) {
-    case NFAPI_TRACE_ERROR:
-      return OAILOG_ERR;
+  // switch(nfapi_level) {
+  //   case NFAPI_TRACE_ERROR:
+  //     return OAILOG_ERR;
 
-    case NFAPI_TRACE_WARN:
-      return OAILOG_WARNING;
+  //   case NFAPI_TRACE_WARN:
+  //     return OAILOG_WARNING;
 
-    case NFAPI_TRACE_NOTE:
-      return OAILOG_INFO;
+  //   case NFAPI_TRACE_NOTE:
+  //     return OAILOG_INFO;
 
-    case NFAPI_TRACE_INFO:
-      return OAILOG_DEBUG;
-  }
+  //   case NFAPI_TRACE_INFO:
+  //     return OAILOG_DEBUG;
+  // }
 
-  return OAILOG_ERR;
+  // return OAILOG_ERR;
+  abort();
 }
 
 void pnf_nfapi_trace(nfapi_trace_level_t nfapi_level, const char *message, ...) {
   va_list args;
   va_start(args, message);
-  VLOG( NFAPI_PNF, nfapitooai_level(nfapi_level), message, args);
+  // VLOG( NFAPI_PNF, nfapitooai_level(nfapi_level), message, args);
+  abort();
   va_end(args);
 }
 
@@ -770,206 +772,7 @@ int nr_param_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, nf
   return 0;
 }
 
-int config_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, nfapi_config_request_t *req) 
-{
-  printf("[PNF] Received NFAPI_CONFIG_REQ phy_id:%d\n", req->header.phy_id);
-  pnf_info *pnf = (pnf_info *)(config->user_data);
-  uint8_t num_tlv = 0;
-  //struct PHY_VARS_eNB_s *eNB = RC.eNB[0][0];
-  //  In the case of nfapi_mode = 3 (UE = PNF) we should not have dependency on any eNB var. So we aim
-  // to keep only the necessary just to keep the nfapi FSM rolling by sending a dummy response.
-  LTE_DL_FRAME_PARMS *fp;
 
-  if (NFAPI_MODE!=NFAPI_UE_STUB_PNF && NFAPI_MODE!=NFAPI_MODE_STANDALONE_PNF) {
-    struct PHY_VARS_eNB_s *eNB = RC.eNB[0][0];
-    fp = &eNB->frame_parms;
-  } else {
-    fp = (LTE_DL_FRAME_PARMS *) malloc(sizeof(LTE_DL_FRAME_PARMS));
-  }
-
-  phy_info *phy_info = pnf->phys;
-
-  if(req->nfapi_config.timing_window.tl.tag == NFAPI_NFAPI_TIMING_WINDOW_TAG) {
-    phy_info->timing_window = req->nfapi_config.timing_window.value;
-    printf("Phy_info:Timing window:%u NFAPI_CONFIG:timing_window:%u\n", phy_info->timing_window, req->nfapi_config.timing_window.value);
-    num_tlv++;
-  }
-
-  if(req->nfapi_config.timing_info_mode.tl.tag == NFAPI_NFAPI_TIMING_INFO_MODE_TAG) {
-    printf("timing info mode:%d\n", req->nfapi_config.timing_info_mode.value);
-    phy_info->timing_info_mode = req->nfapi_config.timing_info_mode.value;
-    num_tlv++;
-  } else {
-    phy_info->timing_info_mode = 0;
-    printf("NO timing info mode provided\n");
-  }
-
-  if(req->nfapi_config.timing_info_period.tl.tag == NFAPI_NFAPI_TIMING_INFO_PERIOD_TAG) {
-    printf("timing info period provided value:%d\n", req->nfapi_config.timing_info_period.value);
-    phy_info->timing_info_period = req->nfapi_config.timing_info_period.value;
-    num_tlv++;
-  } else {
-    phy_info->timing_info_period = 0;
-  }
-
-  if(req->rf_config.dl_channel_bandwidth.tl.tag == NFAPI_RF_CONFIG_DL_CHANNEL_BANDWIDTH_TAG) {
-    phy_info->dl_channel_bw_support = req->rf_config.dl_channel_bandwidth.value;
-    fp->N_RB_DL = req->rf_config.dl_channel_bandwidth.value;
-    num_tlv++;
-    NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() NFAPI_RF_CONFIG_DL_CHANNEL_BANDWIDTH_TAG N_RB_DL:%u\n", __FUNCTION__, fp->N_RB_DL);
-  } else {
-    NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() Missing NFAPI_RF_CONFIG_DL_CHANNEL_BANDWIDTH_TAG\n", __FUNCTION__);
-  }
-
-  if(req->rf_config.ul_channel_bandwidth.tl.tag == NFAPI_RF_CONFIG_UL_CHANNEL_BANDWIDTH_TAG) {
-    phy_info->ul_channel_bw_support = req->rf_config.ul_channel_bandwidth.value;
-    fp->N_RB_UL = req->rf_config.ul_channel_bandwidth.value;
-    num_tlv++;
-  }
-
-  if(req->nfapi_config.rf_bands.tl.tag == NFAPI_NFAPI_RF_BANDS_TAG) {
-    pnf->rfs[0].band = req->nfapi_config.rf_bands.rf_band[0];
-    fp->eutra_band = req->nfapi_config.rf_bands.rf_band[0];
-    num_tlv++;
-  }
-
-  if(req->nfapi_config.earfcn.tl.tag == NFAPI_NFAPI_EARFCN_TAG) {
-    fp->dl_CarrierFreq = from_earfcn(fp->eutra_band, req->nfapi_config.earfcn.value);
-    fp->ul_CarrierFreq = fp->dl_CarrierFreq - (get_uldl_offset(fp->eutra_band) * 1e5);
-    num_tlv++;
-    NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() earfcn:%u dl_carrierFreq:%u ul_CarrierFreq:%u band:%u N_RB_DL:%u\n",
-                __FUNCTION__, req->nfapi_config.earfcn.value, fp->dl_CarrierFreq, fp->ul_CarrierFreq, pnf->rfs[0].band, fp->N_RB_DL);
-  }
-
-  if (req->subframe_config.duplex_mode.tl.tag == NFAPI_SUBFRAME_CONFIG_DUPLEX_MODE_TAG) {
-    fp->frame_type = req->subframe_config.duplex_mode.value==0 ? TDD : FDD;
-    num_tlv++;
-    NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() frame_type:%d\n", __FUNCTION__, fp->frame_type);
-  }
-
-  if (req->subframe_config.dl_cyclic_prefix_type.tl.tag == NFAPI_SUBFRAME_CONFIG_DL_CYCLIC_PREFIX_TYPE_TAG) {
-    fp->Ncp = req->subframe_config.dl_cyclic_prefix_type.value;
-    num_tlv++;
-  }
-
-  if (req->subframe_config.ul_cyclic_prefix_type.tl.tag == NFAPI_SUBFRAME_CONFIG_UL_CYCLIC_PREFIX_TYPE_TAG) {
-    fp->Ncp_UL = req->subframe_config.ul_cyclic_prefix_type.value;
-    num_tlv++;
-  }
-
-  fp->num_MBSFN_config = 0; // hard code alert
-
-  if (req->sch_config.physical_cell_id.tl.tag == NFAPI_SCH_CONFIG_PHYSICAL_CELL_ID_TAG) {
-    fp->Nid_cell = req->sch_config.physical_cell_id.value;
-    num_tlv++;
-  }
-
-  if (req->rf_config.tx_antenna_ports.tl.tag == NFAPI_RF_CONFIG_TX_ANTENNA_PORTS_TAG) {
-    fp->nb_antennas_tx = req->rf_config.tx_antenna_ports.value;
-    fp->nb_antenna_ports_eNB = 1;
-    num_tlv++;
-  }
-
-  if (req->rf_config.rx_antenna_ports.tl.tag == NFAPI_RF_CONFIG_RX_ANTENNA_PORTS_TAG) {
-    fp->nb_antennas_rx = req->rf_config.rx_antenna_ports.value;
-    num_tlv++;
-  }
-
-  if (req->phich_config.phich_resource.tl.tag == NFAPI_PHICH_CONFIG_PHICH_RESOURCE_TAG) {
-    fp->phich_config_common.phich_resource = req->phich_config.phich_resource.value;
-    num_tlv++;
-  }
-
-  if (req->phich_config.phich_duration.tl.tag == NFAPI_PHICH_CONFIG_PHICH_DURATION_TAG) {
-    fp->phich_config_common.phich_duration = req->phich_config.phich_duration.value;
-    num_tlv++;
-  }
-
-  if (req->phich_config.phich_power_offset.tl.tag == NFAPI_PHICH_CONFIG_PHICH_POWER_OFFSET_TAG) {
-    LOG_E(PHY, "%s() NFAPI_PHICH_CONFIG_PHICH_POWER_OFFSET_TAG tag:%d not supported\n", __FUNCTION__, req->phich_config.phich_power_offset.tl.tag);
-    //fp->phich_config_common.phich_power_offset = req->phich_config.
-    num_tlv++;
-  }
-
-  // UL RS Config
-  if (req->uplink_reference_signal_config.cyclic_shift_1_for_drms.tl.tag == NFAPI_UPLINK_REFERENCE_SIGNAL_CONFIG_CYCLIC_SHIFT_1_FOR_DRMS_TAG) {
-    fp->pusch_config_common.ul_ReferenceSignalsPUSCH.cyclicShift = req->uplink_reference_signal_config.cyclic_shift_1_for_drms.value;
-    num_tlv++;
-  }
-
-  if (req->uplink_reference_signal_config.uplink_rs_hopping.tl.tag == NFAPI_UPLINK_REFERENCE_SIGNAL_CONFIG_UPLINK_RS_HOPPING_TAG) {
-    fp->pusch_config_common.ul_ReferenceSignalsPUSCH.groupHoppingEnabled = req->uplink_reference_signal_config.uplink_rs_hopping.value;
-    num_tlv++;
-  }
-
-  if (req->uplink_reference_signal_config.group_assignment.tl.tag == NFAPI_UPLINK_REFERENCE_SIGNAL_CONFIG_GROUP_ASSIGNMENT_TAG) {
-    fp->pusch_config_common.ul_ReferenceSignalsPUSCH.groupAssignmentPUSCH = req->uplink_reference_signal_config.group_assignment.value;
-    num_tlv++;
-  }
-
-  if (req->pusch_config.hopping_mode.tl.tag == NFAPI_PUSCH_CONFIG_HOPPING_MODE_TAG) {
-  }  // not being handled?
-
-  if (req->pusch_config.hopping_offset.tl.tag == NFAPI_PUSCH_CONFIG_HOPPING_OFFSET_TAG) {
-  }  // not being handled?
-
-  if (req->pusch_config.number_of_subbands.tl.tag == NFAPI_PUSCH_CONFIG_NUMBER_OF_SUBBANDS_TAG) {
-  }  // not being handled?
-
-  if (req->prach_config.configuration_index.tl.tag == NFAPI_PRACH_CONFIG_CONFIGURATION_INDEX_TAG) {
-    fp->prach_config_common.prach_ConfigInfo.prach_ConfigIndex=req->prach_config.configuration_index.value;
-    num_tlv++;
-  }
-
-  if (req->prach_config.root_sequence_index.tl.tag == NFAPI_PRACH_CONFIG_ROOT_SEQUENCE_INDEX_TAG) {
-    fp->prach_config_common.rootSequenceIndex=req->prach_config.root_sequence_index.value;
-    num_tlv++;
-  }
-
-  if (req->prach_config.zero_correlation_zone_configuration.tl.tag == NFAPI_PRACH_CONFIG_ZERO_CORRELATION_ZONE_CONFIGURATION_TAG) {
-    fp->prach_config_common.prach_ConfigInfo.zeroCorrelationZoneConfig=req->prach_config.zero_correlation_zone_configuration.value;
-    num_tlv++;
-  }
-
-  if (req->prach_config.high_speed_flag.tl.tag == NFAPI_PRACH_CONFIG_HIGH_SPEED_FLAG_TAG) {
-    fp->prach_config_common.prach_ConfigInfo.highSpeedFlag=req->prach_config.high_speed_flag.value;
-    num_tlv++;
-  }
-
-  if (req->prach_config.frequency_offset.tl.tag == NFAPI_PRACH_CONFIG_FREQUENCY_OFFSET_TAG) {
-    fp->prach_config_common.prach_ConfigInfo.prach_FreqOffset=req->prach_config.frequency_offset.value;
-    num_tlv++;
-  }
-
-  if(NFAPI_MODE!=NFAPI_UE_STUB_PNF && NFAPI_MODE!=NFAPI_MODE_STANDALONE_PNF) {
-    printf("[PNF] CONFIG_REQUEST[num_tlv:%d] TLVs processed:%d\n", req->num_tlv, num_tlv);
-    printf("[PNF] Simulating PHY CONFIG\n");
-    PHY_Config_t phy_config;
-    phy_config.Mod_id = 0;
-    phy_config.CC_id=0;
-    phy_config.cfg = req;
-    phy_config_request(&phy_config);
-    dump_frame_parms(fp);
-  }
-    phy_info->remote_port = req->nfapi_config.p7_vnf_port.value;
-  struct sockaddr_in vnf_p7_sockaddr;
-  memcpy(&vnf_p7_sockaddr.sin_addr.s_addr, &(req->nfapi_config.p7_vnf_address_ipv4.address[0]), 4);
-  phy_info->remote_addr = inet_ntoa(vnf_p7_sockaddr.sin_addr);
-  printf("[PNF] %d vnf p7 %s:%d timing %d %d %d\n", phy_info->id, phy_info->remote_addr, phy_info->remote_port,
-         phy_info->timing_window, phy_info->timing_info_mode, phy_info->timing_info_period);
-  nfapi_config_response_t nfapi_resp;
-  memset(&nfapi_resp, 0, sizeof(nfapi_resp));
-  nfapi_resp.header.message_id = NFAPI_CONFIG_RESPONSE;
-  nfapi_resp.header.phy_id = phy_info->id;
-  nfapi_resp.error_code = 0;
-  nfapi_pnf_config_resp(config, &nfapi_resp);
-  printf("[PNF] Sent NFAPI_CONFIG_RESPONSE phy_id:%d\n", phy_info->id);
-
-  if(NFAPI_MODE==NFAPI_UE_STUB_PNF || NFAPI_MODE==NFAPI_MODE_STANDALONE_PNF)
-    free(fp);
-
-  return 0;
-}
 
 int nr_config_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, nfapi_nr_config_request_scf_t *req)
 {
@@ -982,8 +785,9 @@ int nr_config_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, n
   NR_DL_FRAME_PARMS *fp;
 
   if (NFAPI_MODE != NFAPI_UE_STUB_PNF) {
-    struct PHY_VARS_gNB_s *gNB = RC.gNB[0];
-    fp = &gNB->frame_parms;
+    // struct PHY_VARS_gNB_s *gNB = RC.gNB[0];
+    // fp = &gNB->frame_parms;
+    abort();
   } else {
     fp = (NR_DL_FRAME_PARMS *)malloc(sizeof(NR_DL_FRAME_PARMS));
   }
@@ -1047,7 +851,8 @@ int nr_config_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, n
     nr_phy_config.Mod_id = 0;
     nr_phy_config.CC_id = 0;
     nr_phy_config.cfg = req;
-    nr_phy_config_request(&nr_phy_config);
+    // nr_phy_config_request(&nr_phy_config);
+    abort();
     nr_dump_frame_parms(fp);
   }
   phy_info->remote_port = req->nfapi_config.p7_vnf_port.value;
@@ -1112,42 +917,43 @@ void pnf_nr_phy_deallocate_p7_vendor_ext(void *header)
 extern void nr_schedule_ul_dci_req(PHY_VARS_gNB *gNB, nfapi_nr_ul_dci_request_t *UL_dci_req);
 int pnf_phy_ul_dci_req(gNB_L1_rxtx_proc_t *proc, nfapi_pnf_p7_config_t *pnf_p7, nfapi_nr_ul_dci_request_t *req)
 {
-  DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
-  PHY_VARS_gNB *gNB = RC.gNB[0]; // phy_inst?
+  // DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
+  // PHY_VARS_gNB *gNB = RC.gNB[0]; // phy_inst?
   
-  nr_schedule_ul_dci_req(gNB, req);
+  // nr_schedule_ul_dci_req(gNB, req);
 
+  abort();
   return 0;
 }
 
 
-int pnf_phy_hi_dci0_req(L1_rxtx_proc_t *proc, nfapi_pnf_p7_config_t *pnf_p7, nfapi_hi_dci0_request_t *req) {
-  if (req->hi_dci0_request_body.number_of_dci == 0 && req->hi_dci0_request_body.number_of_hi == 0)
-    LOG_D(PHY,"[PNF] HI_DCI0_REQUEST SFN/SF:%05d dci:%d hi:%d\n", NFAPI_SFNSF2DEC(req->sfn_sf), req->hi_dci0_request_body.number_of_dci, req->hi_dci0_request_body.number_of_hi);
+// int pnf_phy_hi_dci0_req(L1_rxtx_proc_t *proc, nfapi_pnf_p7_config_t *pnf_p7, nfapi_hi_dci0_request_t *req) {
+//   if (req->hi_dci0_request_body.number_of_dci == 0 && req->hi_dci0_request_body.number_of_hi == 0)
+//     LOG_D(PHY,"[PNF] HI_DCI0_REQUEST SFN/SF:%05d dci:%d hi:%d\n", NFAPI_SFNSF2DEC(req->sfn_sf), req->hi_dci0_request_body.number_of_dci, req->hi_dci0_request_body.number_of_hi);
 
-  //phy_info* phy = (phy_info*)(pnf_p7->user_data);
-  struct PHY_VARS_eNB_s *eNB = RC.eNB[0][0];
-  if (proc ==NULL) 
-    proc = &eNB->proc.L1_proc;
+//   //phy_info* phy = (phy_info*)(pnf_p7->user_data);
+//   struct PHY_VARS_eNB_s *eNB = RC.eNB[0][0];
+//   if (proc ==NULL) 
+//     proc = &eNB->proc.L1_proc;
 
-  for (int i=0; i<req->hi_dci0_request_body.number_of_dci + req->hi_dci0_request_body.number_of_hi; i++) {
-    //LOG_D(PHY,"[PNF] HI_DCI0_REQ sfn_sf:%d PDU[%d]\n", NFAPI_SFNSF2DEC(req->sfn_sf), i);
-    if (req->hi_dci0_request_body.hi_dci0_pdu_list[i].pdu_type == NFAPI_HI_DCI0_DCI_PDU_TYPE) {
-      //LOG_D(PHY,"[PNF] HI_DCI0_REQ sfn_sf:%d PDU[%d] - NFAPI_HI_DCI0_DCI_PDU_TYPE\n", NFAPI_SFNSF2DEC(req->sfn_sf), i);
-      nfapi_hi_dci0_request_pdu_t *hi_dci0_req_pdu = &req->hi_dci0_request_body.hi_dci0_pdu_list[i];
-      handle_nfapi_hi_dci0_dci_pdu(eNB,NFAPI_SFNSF2SFN(req->sfn_sf),NFAPI_SFNSF2SF(req->sfn_sf),proc,hi_dci0_req_pdu);
-      eNB->pdcch_vars[NFAPI_SFNSF2SF(req->sfn_sf)&1].num_dci++;
-    } else if (req->hi_dci0_request_body.hi_dci0_pdu_list[i].pdu_type == NFAPI_HI_DCI0_HI_PDU_TYPE) {
-      LOG_D(PHY,"[PNF] HI_DCI0_REQ sfn_sf:%d PDU[%d] - NFAPI_HI_DCI0_HI_PDU_TYPE\n", NFAPI_SFNSF2DEC(req->sfn_sf), i);
-      nfapi_hi_dci0_request_pdu_t *hi_dci0_req_pdu = &req->hi_dci0_request_body.hi_dci0_pdu_list[i];
-      handle_nfapi_hi_dci0_hi_pdu(eNB, NFAPI_SFNSF2SFN(req->sfn_sf),NFAPI_SFNSF2SF(req->sfn_sf), proc, hi_dci0_req_pdu);
-    } else {
-      LOG_E(PHY,"[PNF] HI_DCI0_REQ sfn_sf:%d PDU[%d] - unknown pdu type:%d\n", NFAPI_SFNSF2DEC(req->sfn_sf), i, req->hi_dci0_request_body.hi_dci0_pdu_list[i].pdu_type);
-    }
-  }
+//   for (int i=0; i<req->hi_dci0_request_body.number_of_dci + req->hi_dci0_request_body.number_of_hi; i++) {
+//     //LOG_D(PHY,"[PNF] HI_DCI0_REQ sfn_sf:%d PDU[%d]\n", NFAPI_SFNSF2DEC(req->sfn_sf), i);
+//     if (req->hi_dci0_request_body.hi_dci0_pdu_list[i].pdu_type == NFAPI_HI_DCI0_DCI_PDU_TYPE) {
+//       //LOG_D(PHY,"[PNF] HI_DCI0_REQ sfn_sf:%d PDU[%d] - NFAPI_HI_DCI0_DCI_PDU_TYPE\n", NFAPI_SFNSF2DEC(req->sfn_sf), i);
+//       nfapi_hi_dci0_request_pdu_t *hi_dci0_req_pdu = &req->hi_dci0_request_body.hi_dci0_pdu_list[i];
+//       handle_nfapi_hi_dci0_dci_pdu(eNB,NFAPI_SFNSF2SFN(req->sfn_sf),NFAPI_SFNSF2SF(req->sfn_sf),proc,hi_dci0_req_pdu);
+//       eNB->pdcch_vars[NFAPI_SFNSF2SF(req->sfn_sf)&1].num_dci++;
+//     } else if (req->hi_dci0_request_body.hi_dci0_pdu_list[i].pdu_type == NFAPI_HI_DCI0_HI_PDU_TYPE) {
+//       LOG_D(PHY,"[PNF] HI_DCI0_REQ sfn_sf:%d PDU[%d] - NFAPI_HI_DCI0_HI_PDU_TYPE\n", NFAPI_SFNSF2DEC(req->sfn_sf), i);
+//       nfapi_hi_dci0_request_pdu_t *hi_dci0_req_pdu = &req->hi_dci0_request_body.hi_dci0_pdu_list[i];
+//       handle_nfapi_hi_dci0_hi_pdu(eNB, NFAPI_SFNSF2SFN(req->sfn_sf),NFAPI_SFNSF2SF(req->sfn_sf), proc, hi_dci0_req_pdu);
+//     } else {
+//       LOG_E(PHY,"[PNF] HI_DCI0_REQ sfn_sf:%d PDU[%d] - unknown pdu type:%d\n", NFAPI_SFNSF2DEC(req->sfn_sf), i, req->hi_dci0_request_body.hi_dci0_pdu_list[i].pdu_type);
+//     }
+//   }
 
-  return 0;
-}
+//   return 0;
+// }
 
 
 // from dl_tti_req_fn fptr
@@ -1155,116 +961,118 @@ extern void nr_schedule_dl_tti_req(PHY_VARS_gNB *gNB, nfapi_nr_dl_tti_request_t 
 int pnf_phy_dl_tti_req(gNB_L1_rxtx_proc_t *proc, nfapi_pnf_p7_config_t *pnf_p7, nfapi_nr_dl_tti_request_t *DL_req) 
 {
   DevAssert(proc == NULL);
-  DevAssert(sync_var == 0);
-  DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
-  PHY_VARS_gNB *gNB = RC.gNB[0]; // phy_inst?
+  // DevAssert(sync_var == 0);
+  // DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
+  // PHY_VARS_gNB *gNB = RC.gNB[0]; // phy_inst?
 
-  nr_schedule_dl_tti_req(gNB, DL_req);
-
-  return 0;
-}
-
-
-int pnf_phy_dl_config_req(L1_rxtx_proc_t *proc, nfapi_pnf_p7_config_t *pnf_p7, nfapi_dl_config_request_t *req) {
-
-  if (RC.eNB == 0) {
-    return -2;
-  }
-
-  if (RC.eNB[0][0] == 0) {
-    return -3;
-  }
-
-  if (sync_var != 0) {
-    NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() Main system not up - is this a dummy subframe?\n", __FUNCTION__);
-    return -4;
-  }
-
-  int sfn = NFAPI_SFNSF2SFN(req->sfn_sf);
-  int sf = NFAPI_SFNSF2SF(req->sfn_sf);
-  struct PHY_VARS_eNB_s *eNB = RC.eNB[0][0];
-  if (proc==NULL)
-     proc = &eNB->proc.L1_proc;
-  nfapi_dl_config_request_pdu_t *dl_config_pdu_list = req->dl_config_request_body.dl_config_pdu_list;
-  LTE_eNB_PDCCH *pdcch_vars = &eNB->pdcch_vars[sf&1];
-  pdcch_vars->num_pdcch_symbols = req->dl_config_request_body.number_pdcch_ofdm_symbols;
-  pdcch_vars->num_dci = 0;
-
-  if (req->dl_config_request_body.number_dci ||
-      req->dl_config_request_body.number_pdu ||
-      req->dl_config_request_body.number_pdsch_rnti)
-    NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() TX:%d/%d RX:%d/%d sfn_sf:%d pdcch:%u dl_cfg[dci:%u pdus:%d pdsch_rnti:%d] pcfich:%u\n",
-                __FUNCTION__, proc->frame_tx, proc->subframe_tx, proc->frame_rx, proc->subframe_rx,
-                NFAPI_SFNSF2DEC(req->sfn_sf),
-                req->dl_config_request_body.number_pdcch_ofdm_symbols,
-                req->dl_config_request_body.number_dci,
-                req->dl_config_request_body.number_pdu,
-                req->dl_config_request_body.number_pdsch_rnti,
-                req->dl_config_request_body.transmission_power_pcfich);
-
-  for (int i=0; i<req->dl_config_request_body.number_pdu; i++) {
-    NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() sfn/sf:%d PDU[%d] size:%d pdcch_vars->num_dci:%d\n", __FUNCTION__, NFAPI_SFNSF2DEC(req->sfn_sf), i, dl_config_pdu_list[i].pdu_size,pdcch_vars->num_dci);
-
-    if (dl_config_pdu_list[i].pdu_type == NFAPI_DL_CONFIG_DCI_DL_PDU_TYPE) {
-      handle_nfapi_dci_dl_pdu(eNB,NFAPI_SFNSF2SFN(req->sfn_sf),NFAPI_SFNSF2SF(req->sfn_sf),proc,&dl_config_pdu_list[i]);
-      pdcch_vars->num_dci++; // Is actually number of DCI PDUs
-      NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() pdcch_vars->num_dci:%d\n", __FUNCTION__, pdcch_vars->num_dci);
-    } else if (dl_config_pdu_list[i].pdu_type == NFAPI_DL_CONFIG_BCH_PDU_TYPE) {
-      nfapi_dl_config_bch_pdu *bch_pdu = &dl_config_pdu_list[i].bch_pdu;
-      uint16_t pdu_index = bch_pdu->bch_pdu_rel8.pdu_index;
-
-      if (tx_request_pdu[sfn][sf][pdu_index] != NULL) {
-        //NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() PDU:%d BCH: pdu_index:%u pdu_length:%d sdu_length:%d BCH_SDU:%x,%x,%x\n", __FUNCTION__, i, pdu_index, bch_pdu->bch_pdu_rel8.length, tx_request_pdu[sfn][sf][pdu_index]->segments[0].segment_length, sdu[0], sdu[1], sdu[2]);
-        handle_nfapi_bch_pdu(eNB, proc, &dl_config_pdu_list[i], tx_request_pdu[sfn][sf][pdu_index]->segments[0].segment_data);
-        eNB->pbch_configured=1;
-      } else {
-        NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() BCH NULL TX PDU SFN/SF:%d PDU_INDEX:%d\n", __FUNCTION__, NFAPI_SFNSF2DEC(req->sfn_sf), pdu_index);
-      }
-    } else if (dl_config_pdu_list[i].pdu_type == NFAPI_DL_CONFIG_DLSCH_PDU_TYPE) {
-      nfapi_dl_config_dlsch_pdu *dlsch_pdu = &dl_config_pdu_list[i].dlsch_pdu;
-      nfapi_dl_config_dlsch_pdu_rel8_t *rel8_pdu = &dlsch_pdu->dlsch_pdu_rel8;
-      nfapi_tx_request_pdu_t *tx_pdu = tx_request_pdu[sfn][sf][rel8_pdu->pdu_index];
-
-      if (tx_pdu != NULL) {
-        int UE_id = find_dlsch(rel8_pdu->rnti,eNB,SEARCH_EXIST_OR_FREE);
-        AssertFatal(UE_id!=-1,"no free or exiting dlsch_context\n");
-        AssertFatal(UE_id<NUMBER_OF_UE_MAX,"returned UE_id %d >= %d(NUMBER_OF_UE_MAX)\n",UE_id,NUMBER_OF_UE_MAX);
-        LTE_eNB_DLSCH_t *dlsch0 = eNB->dlsch[UE_id][0];
-        //LTE_eNB_DLSCH_t *dlsch1 = eNB->dlsch[UE_id][1];
-        int harq_pid = dlsch0->harq_ids[sfn%2][sf];
-
-        if(harq_pid >= dlsch0->Mdlharq) {
-          LOG_E(PHY,"pnf_phy_dl_config_req illegal harq_pid %d\n", harq_pid);
-          return(-1);
-        }
-
-        uint8_t *dlsch_sdu = tx_pdus[UE_id][harq_pid];
-        memcpy(dlsch_sdu, tx_pdu->segments[0].segment_data, tx_pdu->segments[0].segment_length);
-        //NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() DLSCH:pdu_index:%d handle_nfapi_dlsch_pdu(eNB, proc_rxtx, dlsch_pdu, transport_blocks:%d sdu:%p) eNB->pdcch_vars[proc->subframe_tx & 1].num_pdcch_symbols:%d\n", __FUNCTION__, rel8_pdu->pdu_index, rel8_pdu->transport_blocks, dlsch_sdu, eNB->pdcch_vars[proc->subframe_tx & 1].num_pdcch_symbols);
-        handle_nfapi_dlsch_pdu( eNB, sfn,sf, proc, &dl_config_pdu_list[i], rel8_pdu->transport_blocks-1, dlsch_sdu);
-      } else {
-        NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() DLSCH NULL TX PDU SFN/SF:%d PDU_INDEX:%d\n", __FUNCTION__, NFAPI_SFNSF2DEC(req->sfn_sf), rel8_pdu->pdu_index);
-      }
-    } else {
-      NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() UNKNOWN:%d\n", __FUNCTION__, dl_config_pdu_list[i].pdu_type);
-    }
-  }
-
-  if(req->vendor_extension)
-    free(req->vendor_extension);
+  // nr_schedule_dl_tti_req(gNB, DL_req);
+  abort();
 
   return 0;
 }
+
+
+// int pnf_phy_dl_config_req(L1_rxtx_proc_t *proc, nfapi_pnf_p7_config_t *pnf_p7, nfapi_dl_config_request_t *req) {
+
+//   if (RC.eNB == 0) {
+//     return -2;
+//   }
+
+//   if (RC.eNB[0][0] == 0) {
+//     return -3;
+//   }
+
+//   if (sync_var != 0) {
+//     NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() Main system not up - is this a dummy subframe?\n", __FUNCTION__);
+//     return -4;
+//   }
+
+//   int sfn = NFAPI_SFNSF2SFN(req->sfn_sf);
+//   int sf = NFAPI_SFNSF2SF(req->sfn_sf);
+//   struct PHY_VARS_eNB_s *eNB = RC.eNB[0][0];
+//   if (proc==NULL)
+//      proc = &eNB->proc.L1_proc;
+//   nfapi_dl_config_request_pdu_t *dl_config_pdu_list = req->dl_config_request_body.dl_config_pdu_list;
+//   LTE_eNB_PDCCH *pdcch_vars = &eNB->pdcch_vars[sf&1];
+//   pdcch_vars->num_pdcch_symbols = req->dl_config_request_body.number_pdcch_ofdm_symbols;
+//   pdcch_vars->num_dci = 0;
+
+//   if (req->dl_config_request_body.number_dci ||
+//       req->dl_config_request_body.number_pdu ||
+//       req->dl_config_request_body.number_pdsch_rnti)
+//     NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() TX:%d/%d RX:%d/%d sfn_sf:%d pdcch:%u dl_cfg[dci:%u pdus:%d pdsch_rnti:%d] pcfich:%u\n",
+//                 __FUNCTION__, proc->frame_tx, proc->subframe_tx, proc->frame_rx, proc->subframe_rx,
+//                 NFAPI_SFNSF2DEC(req->sfn_sf),
+//                 req->dl_config_request_body.number_pdcch_ofdm_symbols,
+//                 req->dl_config_request_body.number_dci,
+//                 req->dl_config_request_body.number_pdu,
+//                 req->dl_config_request_body.number_pdsch_rnti,
+//                 req->dl_config_request_body.transmission_power_pcfich);
+
+//   for (int i=0; i<req->dl_config_request_body.number_pdu; i++) {
+//     NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() sfn/sf:%d PDU[%d] size:%d pdcch_vars->num_dci:%d\n", __FUNCTION__, NFAPI_SFNSF2DEC(req->sfn_sf), i, dl_config_pdu_list[i].pdu_size,pdcch_vars->num_dci);
+
+//     if (dl_config_pdu_list[i].pdu_type == NFAPI_DL_CONFIG_DCI_DL_PDU_TYPE) {
+//       handle_nfapi_dci_dl_pdu(eNB,NFAPI_SFNSF2SFN(req->sfn_sf),NFAPI_SFNSF2SF(req->sfn_sf),proc,&dl_config_pdu_list[i]);
+//       pdcch_vars->num_dci++; // Is actually number of DCI PDUs
+//       NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() pdcch_vars->num_dci:%d\n", __FUNCTION__, pdcch_vars->num_dci);
+//     } else if (dl_config_pdu_list[i].pdu_type == NFAPI_DL_CONFIG_BCH_PDU_TYPE) {
+//       nfapi_dl_config_bch_pdu *bch_pdu = &dl_config_pdu_list[i].bch_pdu;
+//       uint16_t pdu_index = bch_pdu->bch_pdu_rel8.pdu_index;
+
+//       if (tx_request_pdu[sfn][sf][pdu_index] != NULL) {
+//         //NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() PDU:%d BCH: pdu_index:%u pdu_length:%d sdu_length:%d BCH_SDU:%x,%x,%x\n", __FUNCTION__, i, pdu_index, bch_pdu->bch_pdu_rel8.length, tx_request_pdu[sfn][sf][pdu_index]->segments[0].segment_length, sdu[0], sdu[1], sdu[2]);
+//         handle_nfapi_bch_pdu(eNB, proc, &dl_config_pdu_list[i], tx_request_pdu[sfn][sf][pdu_index]->segments[0].segment_data);
+//         eNB->pbch_configured=1;
+//       } else {
+//         NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() BCH NULL TX PDU SFN/SF:%d PDU_INDEX:%d\n", __FUNCTION__, NFAPI_SFNSF2DEC(req->sfn_sf), pdu_index);
+//       }
+//     } else if (dl_config_pdu_list[i].pdu_type == NFAPI_DL_CONFIG_DLSCH_PDU_TYPE) {
+//       nfapi_dl_config_dlsch_pdu *dlsch_pdu = &dl_config_pdu_list[i].dlsch_pdu;
+//       nfapi_dl_config_dlsch_pdu_rel8_t *rel8_pdu = &dlsch_pdu->dlsch_pdu_rel8;
+//       nfapi_tx_request_pdu_t *tx_pdu = tx_request_pdu[sfn][sf][rel8_pdu->pdu_index];
+
+//       if (tx_pdu != NULL) {
+//         int UE_id = find_dlsch(rel8_pdu->rnti,eNB,SEARCH_EXIST_OR_FREE);
+//         AssertFatal(UE_id!=-1,"no free or exiting dlsch_context\n");
+//         AssertFatal(UE_id<NUMBER_OF_UE_MAX,"returned UE_id %d >= %d(NUMBER_OF_UE_MAX)\n",UE_id,NUMBER_OF_UE_MAX);
+//         LTE_eNB_DLSCH_t *dlsch0 = eNB->dlsch[UE_id][0];
+//         //LTE_eNB_DLSCH_t *dlsch1 = eNB->dlsch[UE_id][1];
+//         int harq_pid = dlsch0->harq_ids[sfn%2][sf];
+
+//         if(harq_pid >= dlsch0->Mdlharq) {
+//           LOG_E(PHY,"pnf_phy_dl_config_req illegal harq_pid %d\n", harq_pid);
+//           return(-1);
+//         }
+
+//         uint8_t *dlsch_sdu = tx_pdus[UE_id][harq_pid];
+//         memcpy(dlsch_sdu, tx_pdu->segments[0].segment_data, tx_pdu->segments[0].segment_length);
+//         //NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() DLSCH:pdu_index:%d handle_nfapi_dlsch_pdu(eNB, proc_rxtx, dlsch_pdu, transport_blocks:%d sdu:%p) eNB->pdcch_vars[proc->subframe_tx & 1].num_pdcch_symbols:%d\n", __FUNCTION__, rel8_pdu->pdu_index, rel8_pdu->transport_blocks, dlsch_sdu, eNB->pdcch_vars[proc->subframe_tx & 1].num_pdcch_symbols);
+//         handle_nfapi_dlsch_pdu( eNB, sfn,sf, proc, &dl_config_pdu_list[i], rel8_pdu->transport_blocks-1, dlsch_sdu);
+//       } else {
+//         NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() DLSCH NULL TX PDU SFN/SF:%d PDU_INDEX:%d\n", __FUNCTION__, NFAPI_SFNSF2DEC(req->sfn_sf), rel8_pdu->pdu_index);
+//       }
+//     } else {
+//       NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() UNKNOWN:%d\n", __FUNCTION__, dl_config_pdu_list[i].pdu_type);
+//     }
+//   }
+
+//   if(req->vendor_extension)
+//     free(req->vendor_extension);
+
+//   return 0;
+// }
 
 
 extern void nr_schedule_tx_req(PHY_VARS_gNB *gNB, nfapi_nr_tx_data_request_t *TX_req);
 int pnf_phy_tx_data_req(nfapi_pnf_p7_config_t *pnf_p7, nfapi_nr_tx_data_request_t *req)
 {
-  DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
-  PHY_VARS_gNB *gNB = RC.gNB[0]; // phy_inst?
+  // DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
+  // PHY_VARS_gNB *gNB = RC.gNB[0]; // phy_inst?
 
-  nr_schedule_tx_req(gNB, req);
+  // nr_schedule_tx_req(gNB, req);
 
+abort();
   return 0;
 }
 
@@ -1297,63 +1105,64 @@ int pnf_phy_tx_req(nfapi_pnf_p7_config_t *pnf_p7, nfapi_tx_request_t *req) {
 extern void nr_schedule_ul_tti_req(PHY_VARS_gNB *gNB, nfapi_nr_ul_tti_request_t *UL_tti_req);
 int pnf_phy_ul_tti_req(gNB_L1_rxtx_proc_t *proc, nfapi_pnf_p7_config_t *pnf_p7, nfapi_nr_ul_tti_request_t *req)
 {
-  DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
-  PHY_VARS_gNB *gNB = RC.gNB[0]; // phy_inst?
+  // DevAssert(RC.gNB != NULL && RC.gNB[0] != NULL);
+  // PHY_VARS_gNB *gNB = RC.gNB[0]; // phy_inst?
+  abort();
 
-  nr_schedule_ul_tti_req(gNB, req);
+  // nr_schedule_ul_tti_req(gNB, req);
   return 0;
 }
 
-int pnf_phy_ul_config_req(L1_rxtx_proc_t *proc, nfapi_pnf_p7_config_t *pnf_p7, nfapi_ul_config_request_t *req) {
-  if (0)LOG_D(PHY,"[PNF] UL_CONFIG_REQ %s() sfn_sf:%d pdu:%d rach_prach_frequency_resources:%d srs_present:%u\n",
-                __FUNCTION__,
-                NFAPI_SFNSF2DEC(req->sfn_sf),
-                req->ul_config_request_body.number_of_pdus,
-                req->ul_config_request_body.rach_prach_frequency_resources,
-                req->ul_config_request_body.srs_present
-               );
+// int pnf_phy_ul_config_req(L1_rxtx_proc_t *proc, nfapi_pnf_p7_config_t *pnf_p7, nfapi_ul_config_request_t *req) {
+//   if (0)LOG_D(PHY,"[PNF] UL_CONFIG_REQ %s() sfn_sf:%d pdu:%d rach_prach_frequency_resources:%d srs_present:%u\n",
+//                 __FUNCTION__,
+//                 NFAPI_SFNSF2DEC(req->sfn_sf),
+//                 req->ul_config_request_body.number_of_pdus,
+//                 req->ul_config_request_body.rach_prach_frequency_resources,
+//                 req->ul_config_request_body.srs_present
+//                );
 
 
-  if (RC.eNB == 0) {
-    return -2;
-  }
+//   if (RC.eNB == 0) {
+//     return -2;
+//   }
 
-  if (RC.eNB[0][0] == 0) {
-    return -3;
-  }
+//   if (RC.eNB[0][0] == 0) {
+//     return -3;
+//   }
 
-  if (sync_var != 0) {
-    NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() Main system not up - is this a dummy subframe?\n", __FUNCTION__);
-    return -4;
-  }
+//   if (sync_var != 0) {
+//     NFAPI_TRACE(NFAPI_TRACE_INFO, "%s() Main system not up - is this a dummy subframe?\n", __FUNCTION__);
+//     return -4;
+//   }
 
-  uint16_t curr_sfn = NFAPI_SFNSF2SFN(req->sfn_sf);
-  uint16_t curr_sf = NFAPI_SFNSF2SF(req->sfn_sf);
-  struct PHY_VARS_eNB_s *eNB = RC.eNB[0][0];
-  if (proc==NULL)
-     proc = &eNB->proc.L1_proc;
-  nfapi_ul_config_request_pdu_t *ul_config_pdu_list = req->ul_config_request_body.ul_config_pdu_list;
+//   uint16_t curr_sfn = NFAPI_SFNSF2SFN(req->sfn_sf);
+//   uint16_t curr_sf = NFAPI_SFNSF2SF(req->sfn_sf);
+//   struct PHY_VARS_eNB_s *eNB = RC.eNB[0][0];
+//   if (proc==NULL)
+//      proc = &eNB->proc.L1_proc;
+//   nfapi_ul_config_request_pdu_t *ul_config_pdu_list = req->ul_config_request_body.ul_config_pdu_list;
 
-  for (int i=0; i<req->ul_config_request_body.number_of_pdus; i++) {
-    //LOG_D(PHY, "%s() sfn/sf:%d PDU[%d] size:%d\n", __FUNCTION__, NFAPI_SFNSF2DEC(req->sfn_sf), i, ul_config_pdu_list[i].pdu_size);
-    if (
-      ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_ULSCH_PDU_TYPE ||
-      ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_ULSCH_HARQ_PDU_TYPE ||
-      ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_ULSCH_CQI_RI_PDU_TYPE ||
-      ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_ULSCH_CQI_HARQ_RI_PDU_TYPE ||
-      ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_UCI_HARQ_PDU_TYPE ||
-      ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_UCI_SR_PDU_TYPE ||
-      ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_UCI_SR_HARQ_PDU_TYPE
-    ) {
-      //LOG_D(PHY, "%s() handle_nfapi_ul_pdu() for PDU:%d\n", __FUNCTION__, i);
-      handle_nfapi_ul_pdu(eNB,proc,&ul_config_pdu_list[i],curr_sfn,curr_sf,req->ul_config_request_body.srs_present);
-    } else {
-      NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() PDU:%i UNKNOWN type :%d\n", __FUNCTION__, i, ul_config_pdu_list[i].pdu_type);
-    }
-  }
+//   for (int i=0; i<req->ul_config_request_body.number_of_pdus; i++) {
+//     //LOG_D(PHY, "%s() sfn/sf:%d PDU[%d] size:%d\n", __FUNCTION__, NFAPI_SFNSF2DEC(req->sfn_sf), i, ul_config_pdu_list[i].pdu_size);
+//     if (
+//       ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_ULSCH_PDU_TYPE ||
+//       ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_ULSCH_HARQ_PDU_TYPE ||
+//       ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_ULSCH_CQI_RI_PDU_TYPE ||
+//       ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_ULSCH_CQI_HARQ_RI_PDU_TYPE ||
+//       ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_UCI_HARQ_PDU_TYPE ||
+//       ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_UCI_SR_PDU_TYPE ||
+//       ul_config_pdu_list[i].pdu_type == NFAPI_UL_CONFIG_UCI_SR_HARQ_PDU_TYPE
+//     ) {
+//       //LOG_D(PHY, "%s() handle_nfapi_ul_pdu() for PDU:%d\n", __FUNCTION__, i);
+//       handle_nfapi_ul_pdu(eNB,proc,&ul_config_pdu_list[i],curr_sfn,curr_sf,req->ul_config_request_body.srs_present);
+//     } else {
+//       NFAPI_TRACE(NFAPI_TRACE_ERROR, "%s() PDU:%i UNKNOWN type :%d\n", __FUNCTION__, i, ul_config_pdu_list[i].pdu_type);
+//     }
+//   }
 
-  return 0;
-}
+//   return 0;
+// }
 
 int pnf_phy_lbt_dl_config_req(nfapi_pnf_p7_config_t *config, nfapi_lbt_dl_config_request_t *req) {
   //printf("[PNF] lbt dl config request\n");
@@ -1589,22 +1398,22 @@ int start_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, nfapi
   if(phy_info->timing_info_mode & 0x2) {
     p7_config->timing_info_mode_aperiodic = 1;
   }
-
-  p7_config->dl_config_req = &pnf_phy_dl_config_req;
-  p7_config->ul_config_req = &pnf_phy_ul_config_req;
-  p7_config->hi_dci0_req = &pnf_phy_hi_dci0_req;
+abort();
+  // p7_config->dl_config_req = &pnf_phy_dl_config_req;
+  // p7_config->ul_config_req = &pnf_phy_ul_config_req;
+  // p7_config->hi_dci0_req = &pnf_phy_hi_dci0_req;
   p7_config->tx_req = &pnf_phy_tx_req;
   p7_config->lbt_dl_config_req = &pnf_phy_lbt_dl_config_req;
   p7_config->ue_release_req = &pnf_phy_ue_release_req;
   if (NFAPI_MODE==NFAPI_UE_STUB_PNF || NFAPI_MODE==NFAPI_MODE_STANDALONE_PNF) {
-    p7_config->dl_config_req = NULL;
-    p7_config->ul_config_req = NULL;
-    p7_config->hi_dci0_req = NULL;
+    // p7_config->dl_config_req = NULL;
+    // p7_config->ul_config_req = NULL;
+    // p7_config->hi_dci0_req = NULL;
     p7_config->tx_req = NULL;
   } else {
-    p7_config->dl_config_req = &pnf_phy_dl_config_req;
-    p7_config->ul_config_req = &pnf_phy_ul_config_req;
-    p7_config->hi_dci0_req = &pnf_phy_hi_dci0_req;
+    // p7_config->dl_config_req = &pnf_phy_dl_config_req;
+    // p7_config->ul_config_req = &pnf_phy_ul_config_req;
+    // p7_config->hi_dci0_req = &pnf_phy_hi_dci0_req;
     p7_config->tx_req = &pnf_phy_tx_req;
   }
 
@@ -1634,7 +1443,7 @@ int start_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, nfapi
   threadCreate(&p7_thread, &pnf_p7_thread_start, p7_config, "pnf_p7_thread", -1, OAI_PRIORITY_RT);
   //((pnf_phy_user_data_t*)(phy_info->fapi->user_data))->p7_config = p7_config;
   NFAPI_TRACE(NFAPI_TRACE_INFO, "[PNF] Calling l1_north_init_eNB() %s\n", __FUNCTION__);
-  l1_north_init_eNB();
+  // l1_north_init_eNB();
   NFAPI_TRACE(NFAPI_TRACE_INFO, "[PNF] HACK - Set p7_config global ready for subframe ind%s\n", __FUNCTION__);
   p7_config_g = p7_config;
 
@@ -1649,9 +1458,9 @@ int start_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, nfapi
   //phy_init_RU(RC.ru[0]);
   printf("[PNF] About to call init_eNB_afterRU()\n");
 
-  if (NFAPI_MODE!=NFAPI_UE_STUB_PNF && NFAPI_MODE!=NFAPI_MODE_STANDALONE_PNF) {
-    init_eNB_afterRU();
-  }
+  // if (NFAPI_MODE!=NFAPI_UE_STUB_PNF && NFAPI_MODE!=NFAPI_MODE_STANDALONE_PNF) {
+  //   init_eNB_afterRU();
+  // }
 
   // Signal to main thread that it can carry on - otherwise RU will startup too quickly and it is not initialised
   {
@@ -1718,23 +1527,23 @@ int nr_start_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, nf
   p7_config->tx_data_req_fn = &pnf_phy_tx_data_req;
 
   // LTE
-  p7_config->dl_config_req = &pnf_phy_dl_config_req;
-  p7_config->ul_config_req = &pnf_phy_ul_config_req;
-  p7_config->hi_dci0_req = &pnf_phy_hi_dci0_req;
-  p7_config->tx_req = &pnf_phy_tx_req;
-  p7_config->lbt_dl_config_req = &pnf_phy_lbt_dl_config_req;
-  p7_config->ue_release_req = &pnf_phy_ue_release_req;
-  if (NFAPI_MODE == NFAPI_UE_STUB_PNF) {
-    p7_config->dl_config_req = NULL;
-    p7_config->ul_config_req = NULL;
-    p7_config->hi_dci0_req = NULL;
-    p7_config->tx_req = NULL;
-  } else {
-    p7_config->dl_config_req = &pnf_phy_dl_config_req;
-    p7_config->ul_config_req = &pnf_phy_ul_config_req;
-    p7_config->hi_dci0_req = &pnf_phy_hi_dci0_req;
-    p7_config->tx_req = &pnf_phy_tx_req;
-  }
+  // p7_config->dl_config_req = &pnf_phy_dl_config_req;
+  // p7_config->ul_config_req = &pnf_phy_ul_config_req;
+  // p7_config->hi_dci0_req = &pnf_phy_hi_dci0_req;
+  // p7_config->tx_req = &pnf_phy_tx_req;
+  // p7_config->lbt_dl_config_req = &pnf_phy_lbt_dl_config_req;
+  // p7_config->ue_release_req = &pnf_phy_ue_release_req;
+  // if (NFAPI_MODE == NFAPI_UE_STUB_PNF) {
+  //   p7_config->dl_config_req = NULL;
+  //   p7_config->ul_config_req = NULL;
+  //   p7_config->hi_dci0_req = NULL;
+  //   p7_config->tx_req = NULL;
+  // } else {
+  //   p7_config->dl_config_req = &pnf_phy_dl_config_req;
+  //   p7_config->ul_config_req = &pnf_phy_ul_config_req;
+  //   p7_config->hi_dci0_req = &pnf_phy_hi_dci0_req;
+  //   p7_config->tx_req = &pnf_phy_tx_req;
+  // }
 
   p7_config->lbt_dl_config_req = &pnf_phy_lbt_dl_config_req;
   memset(&dummy_dl_config_req, 0, sizeof(dummy_dl_config_req));
@@ -1786,7 +1595,8 @@ int nr_start_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, nf
   // we receive the SCS/mu. The PNF needs that for calculating frame/slot
   // offsets. However, the memory for the structure which actually keeps track
   // of the time, is only allocated here, so "pick" the SCS from memory.
-  PHY_VARS_gNB *gNB = RC.gNB[0];
+  PHY_VARS_gNB *gNB = NULL;//RC.gNB[0];
+  abort();
   DevAssert(gNB != NULL);
   // check that SCS has actually been received
   const nfapi_uint8_tlv_t *scs = &gNB->gNB_config.ssb_config.scs_common;
@@ -1805,9 +1615,9 @@ int nr_start_request(nfapi_pnf_config_t *config, nfapi_pnf_phy_config_t *phy, nf
   // phy_init_RU(RC.ru[0]);
   printf("[PNF] About to call init_eNB_afterRU()\n");
 
-  if (NFAPI_MODE != NFAPI_UE_STUB_PNF) {
-    init_eNB_afterRU();
-  }
+  // if (NFAPI_MODE != NFAPI_UE_STUB_PNF) {
+  //   init_eNB_afterRU();
+  // }
 
   // Signal to main thread that it can carry on - otherwise RU will startup too quickly and it is not initialised
   {
@@ -2259,7 +2069,7 @@ void configure_nfapi_pnf(char *vnf_ip_addr, int vnf_p5_port, char *pnf_ip_addr, 
   config->pnf_start_req = &pnf_start_request;
   config->pnf_stop_req = &pnf_stop_request;
   config->param_req = &param_request;
-  config->config_req = &config_request;
+  // config->config_req = &config_request;
   config->start_req = &start_request;
   config->measurement_req = &measurement_request;
   config->rssi_req = &rssi_request;
@@ -2328,13 +2138,13 @@ void handle_nr_slot_ind(uint16_t sfn, uint16_t slot)
   pnf_p7_t *_this = (pnf_p7_t *)(config);
   int mu = _this->mu;
 
-  if (IS_SOFTMODEM_RFSIM) {
+  // if (IS_SOFTMODEM_RFSIM) {
     // RFsim can run faster than realtime. However, we need to give the VNF
     // some time to send an answer, so the PNF can run faster than realtime,
     // but it should not too much. This function will "maybe" slow down, up to
     // a slot length
-    maybe_slow_down_pnf(mu);
-  }
+  //   maybe_slow_down_pnf(mu);
+  // }
 
     //send VNF slot indication, which is aligned with TX thread, so that it can call the scheduler
     //we give four additional slots (2ms) which should be enough time for the VNF to

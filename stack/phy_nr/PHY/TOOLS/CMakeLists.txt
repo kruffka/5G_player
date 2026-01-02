@@ -44,16 +44,15 @@ if(ENABLE_UESCOPE OR ENABLE_ENBSCOPE OR ENABLE_NRSCOPE)
   add_library(xforms_common OBJECT
               lte_phy_scope.c
               ../../../executables/stats.c)
-  target_link_libraries(xforms_common PRIVATE ASN1_LIB_hdrs asn1_lte_rrc_hdrs)
 
   add_library(enbscope MODULE lte_enb_scope.c $<TARGET_OBJECTS:xforms_common>)
-  target_link_libraries(enbscope PUBLIC forms PRIVATE ASN1_LIB_hdrs asn1_lte_rrc_hdrs UTIL)
+  target_link_libraries(enbscope PUBLIC forms PRIVATE UTIL)
 
   add_library(uescope MODULE lte_ue_scope.c $<TARGET_OBJECTS:xforms_common>)
-  target_link_libraries(uescope PUBLIC forms PRIVATE ASN1_LIB_hdrs asn1_lte_rrc_hdrs UTIL)
+  target_link_libraries(uescope PUBLIC forms PRIVATE UTIL)
 
   add_library(nrscope MODULE nr_phy_scope.c)
-  target_link_libraries(nrscope PUBLIC forms PRIVATE ASN1_LIB_hdrs asn1_lte_rrc_hdrs UTIL)
+  target_link_libraries(nrscope PUBLIC forms PRIVATE UTIL)
 
   # all libraries should be written to root build dir (default creates the same hierarchie under build as existing for sources)
   set_target_properties(enbscope uescope nrscope 

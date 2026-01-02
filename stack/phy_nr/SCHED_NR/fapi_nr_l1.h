@@ -41,7 +41,7 @@ void handle_nr_nfapi_ssb_pdu(processingData_L1tx_t *msgTx,
 
 void nr_schedule_response(PHY_VARS_gNB *gNB, NR_Sched_Rsp_t *Sched_INFO);
 
-void nr_phy_config_request(NR_PHY_Config_t *phy_config);
+void nr_phy_config_request(PHY_VARS_gNB *gNB, NR_PHY_Config_t *phy_config);
 
 void handle_nfapi_nr_csirs_pdu(processingData_L1tx_t *msgTx,
 			       int frame, int slot,

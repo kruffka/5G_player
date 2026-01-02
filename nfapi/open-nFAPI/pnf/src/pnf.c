@@ -36,8 +36,7 @@
 
 # if 1 // for hard-code (remove later)
 #include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
-#include "platform_constants.h"
-#include "common/ran_context.h"
+// #include "stack/mac_nr/NR_MAC_COMMON/platform_constants.h"
 
 #include "log.h"
 
@@ -48,7 +47,7 @@
 #include "SCHED_NR/phy_frame_config_nr.h"
 
 #include "NR_MIB.h"
-#include "openair2/LAYER2/NR_MAC_COMMON/nr_mac_common.h"
+#include "stack/mac_nr/NR_MAC_COMMON/nr_mac_common.h"
 #ifdef ENABLE_WLS
 #include "wls_integration/include/wls_pnf.h"
 #endif

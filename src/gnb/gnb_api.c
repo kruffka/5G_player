@@ -37,9 +37,13 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
     if (gnb_cfg->mac) {
         LOG_I(gNB_APP, "MAC enabled\n");
 
-        gnb->stack.mac = new_nr_gnb_mac_entity(gnb_cfg->mac);
-        if (gnb->stack.mac == NULL) {
-            LOG_E(gNB_APP, "Error calloc MAC vars\n");
+        gnb->stack.mac = calloc(1, sizeof(nr_mac_gnb_t));
+        gnb->stack.phy = calloc(1, sizeof(PHY_VARS_gNB));
+        gnb->stack.mac->phy_p = gnb->stack.phy;
+
+        int rc = new_nr_gnb_mac_entity(gnb->stack.mac, gnb_cfg->mac);
+        if (rc < 0) {
+            LOG_E(gNB_APP, "Error init MAC vars\n");
             goto exit;
         }
     }
@@ -48,12 +52,11 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
     // if (gnb_cfg->phy) {
         LOG_I(gNB_APP, "PHY enabled\n");
         phy_config_t phy_cfg = {.id = gnb_cfg->gNB_id};
-        gnb->stack.phy = new_nr_gnb_phy_entity(&phy_cfg);
-        if (gnb->stack.phy == NULL) {
-            LOG_E(gNB_APP, "Error calloc PHY vars\n");
+        int rc = new_nr_gnb_phy_entity(gnb->stack.phy, &phy_cfg);
+        if (rc < 0) {
+            LOG_E(gNB_APP, "Error init PHY vars\n");
             goto exit;
         }
-        gnb->stack.mac->phy_p = gnb->stack.phy;
     // }
 
     return gnb;

@@ -38,7 +38,7 @@ typedef struct ul_model_request_s {
 
 
 nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg);
-nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg);
+int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg);
 
 void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp);
 void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req);

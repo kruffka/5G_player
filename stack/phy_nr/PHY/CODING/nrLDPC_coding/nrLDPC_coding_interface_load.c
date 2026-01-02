@@ -40,31 +40,14 @@ char *arguments_phy_simulators[64]={"ldpctest",NULL};
 
 int load_nrLDPC_coding_interface(char *version, nrLDPC_coding_interface_t *itf)
 {
-  char *ptr =NULL;// (char *)config_get_if();
-  char libname[64] = "ldpc";
-abort();
-  // if (ptr == NULL) { // phy simulators, config module possibly not loaded
-  //   uniqCfg = load_configmodule(1, arguments_phy_simulators, CONFIG_ENABLECMDLINEONLY);
-  //   logInit();
-  // }
-  /* function description array, to be used when loading the encoding/decoding shared lib */
-  loader_shlibfunc_t shlib_fdesc[] = {{.fname = "nrLDPC_coding_init"},
-                                      {.fname = "nrLDPC_coding_shutdown"},
-                                      {.fname = "nrLDPC_coding_decoder"},
-                                      {.fname = "nrLDPC_coding_encoder"}};
-  int ret;
-  abort();
-  // ret = load_module_version_shlib(libname, version, shlib_fdesc, sizeofArray(shlib_fdesc), NULL);
-  if(ret < 0){
-    LOG_D(PHY, "NR ULSCH decoding module unavailable");
-    return ret;
-  }
-  itf->nrLDPC_coding_init = (nrLDPC_coding_init_t *)shlib_fdesc[0].fptr;
-  itf->nrLDPC_coding_shutdown = (nrLDPC_coding_shutdown_t *)shlib_fdesc[1].fptr;
-  itf->nrLDPC_coding_decoder = (nrLDPC_coding_decoder_t *)shlib_fdesc[2].fptr;
-  itf->nrLDPC_coding_encoder = (nrLDPC_coding_encoder_t *)shlib_fdesc[3].fptr;
 
-  AssertFatal(itf->nrLDPC_coding_init() == 0, "error starting LDPC library %s %s\n", libname, version);
+  memset(itf, 0, sizeof(*itf));
+  // itf->nrLDPC_coding_init = (nrLDPC_coding_init_t *)nrLDPC_coding_init;
+  // itf->nrLDPC_coding_shutdown = (nrLDPC_coding_shutdown_t *)shlib_fdesc[1].fptr;
+  // itf->nrLDPC_coding_decoder = (nrLDPC_coding_decoder_t *)shlib_fdesc[2].fptr;
+  // itf->nrLDPC_coding_encoder = (nrLDPC_coding_encoder_t *)shlib_fdesc[3].fptr;
+
+  // AssertFatal(itf->nrLDPC_coding_init() == 0, "error starting LDPC library %s %s\n", libname, version);
 
   return 0;
 }

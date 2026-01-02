@@ -520,9 +520,11 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
   return scc;
 }
 
-nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
+int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
 
-  nr_mac_gnb_t *mac = calloc(1, sizeof(nr_mac_gnb_t));
+  if (mac == NULL || mac_cfg == NULL) {
+    return -1;
+  }
   mac->mac_config = mac_cfg;
   mac->tx_frame = mac->tx_slot = mac->rx_frame = mac->rx_slot = 0;
 
@@ -535,24 +537,8 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
   mac->sib1_tda = mac_cfg->sib1_tda;
   mac->ssb_bitmap = mac_cfg->ssb_bitmap;
   mac->minRXTXTIME = mac_cfg->minRXTXTIME;
-  nr_mac_config_scc(mac, mac_cfg);
-  nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
 
-  mac->stack_p = NULL;
-  mac->phy_p = NULL;
-#if ENABLE_GUI 
-  mac->updateGrid = nr_grid_update;
-#else
-  mac->updateGrid = NULL;
-#endif
-
-  LOG_D(PHY, "Installing callbacks for FAPI\n");
-
-  mac->fapi = malloc(sizeof(NR_IF_Module_t));
-  memset((void*)mac->fapi,0,sizeof(NR_IF_Module_t));
-
-  LOG_D(MAC, "Allocating shared L1/L2 interface structure for instance\n");
-
+  mac->fapi = calloc(1, sizeof(NR_IF_Module_t));
   mac->fapi->CC_mask=0;
   mac->fapi->NR_UL_indication = NULL;// NR_UL_indication; TODO
   // if (NFAPI_MODE == NFAPI_MONOLITHIC)
@@ -562,6 +548,9 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
   //   mac->fapi->NR_slot_indication = pnf_send_slot_ind;
   // else // NFAPI_MODE_VNF
   //     NULL;
+
+  LOG_D(PHY, "Installing callbacks for FAPI\n");
+
   AssertFatal(pthread_mutex_init(&mac->fapi->if_mutex,NULL)==0,
               "allocation of fapi->if_mutex fails\n");
 
@@ -569,9 +558,24 @@ nr_mac_gnb_t *new_nr_gnb_mac_entity(gnb_mac_config_t *mac_cfg) {
   mac->fapi->NR_Schedule_response = nr_schedule_response;
   mac->fapi->NR_PHY_config_req = nr_phy_config_request;
 
+  nr_mac_config_scc(mac, mac_cfg);
+  nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
+
+  mac->stack_p = NULL;
+#if ENABLE_GUI 
+  mac->updateGrid = nr_grid_update;
+#else
+  mac->updateGrid = NULL;
+#endif
+
+
+  LOG_D(MAC, "Allocating shared L1/L2 interface structure for instance\n");
+
+
+
   // mac->prach_energy_counter = 0;
 
-  return mac;
+  return 0;
 }
 
 static void handle_ssb_meas(NR_SSB_meas_t *ssb_measurements, uint8_t ssb_index, int16_t rsrp_dbm, float_t sinr_dB)
