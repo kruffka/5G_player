@@ -77,7 +77,7 @@
             "pdsch_AntennaPorts": {
             "N1": 1,
             "N2": 1,
-            "XP": 2
+            "XP": 1
             },
             "pusch_AntennaPorts": 2,
             "do_CSIRS": 1,
