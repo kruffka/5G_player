@@ -1298,7 +1298,8 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
 
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   // LOG_I(MAC_gNB, "mac tx tick\n");
-
+  sched_info->frame = gNB->tx_frame;
+  sched_info->slot = gNB->tx_slot;
   // sched_info->DL_req.dl_tti_request_body.nPDUs = 0;
   // sched_info->TX_req.Number_of_PDUs = 0;
 

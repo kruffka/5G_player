@@ -125,10 +125,10 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     for (int CC_id = 0; CC_id < MAX_NUM_CCs; CC_id++) {
         int num_beams = 1;
         if(gNB->beam_info.beam_allocation)
-        num_beams = gNB->beam_info.beams_per_period;
+            num_beams = gNB->beam_info.beams_per_period;
         // clear vrb_maps
         for (int i = 0; i < num_beams; i++)
-        memset(cc[CC_id].vrb_map[i], 0, sizeof(uint16_t) * MAX_BWP_SIZE);
+            memset(cc[CC_id].vrb_map[i], 0, sizeof(uint16_t) * MAX_BWP_SIZE);
         // clear last scheduled slot's content (only)!
         const int size = gNB->vrb_map_UL_size;
         const int prev_slot = frame * slots_frame + slot + size - 1;
