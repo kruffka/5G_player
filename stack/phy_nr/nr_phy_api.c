@@ -5,6 +5,7 @@
 #include "defs_gNB.h"
 #include "stack/phy_nr/SCHED_NR/sched_nr.h"
 #include "stack/phy_nr/SCHED_NR/fapi_nr_l1.h"
+#include "stack/mac_nr/resource_grid_if.h"
 
 nr_phy_t *new_nr_phy_entity(phy_config_t *phy_cfg) {
     
@@ -93,7 +94,14 @@ void init_gNB(PHY_VARS_gNB *gNB, int inst)
   memset(msgDataTx->ssb, 0, 64 * sizeof(NR_gNB_SSB_t));
   // this will be removed when the msgDataTx is not necessary anymore
   gNB->msgDataTx = msgDataTx;
-  
+ 
+#if ENABLE_GUI 
+  gNB->updateWaterfall = nr_waterfall_update;
+#else
+  gNB->updateWaterfall = NULL;
+#endif
+
+
 }
 
 
@@ -278,6 +286,14 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
     // ru_tx_func((void *)&syncMsgRU);
     stop_meas(&info->gNB->phy_proc_tx);
   }
+#if ENABLE_GUI   
+  if (gNB->updateWaterfall) {
+    gNB->updateWaterfall(gNB->common_vars.txdataF, 
+      gNB->frame_parms.nb_antennas_tx,  
+      gNB->frame_parms.ofdm_symbol_size, 
+      gNB->frame_parms.symbols_per_slot, slot_tx);
+  }
+#endif // ENABLE_GUI
 
   // if (NFAPI_MODE == NFAPI_MONOLITHIC) {
   //   /* this thread is done with the sched_info, decrease the reference counter.

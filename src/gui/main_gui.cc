@@ -9,6 +9,7 @@
 #include <string>
 #include "NRResourceGrid.h"
 #include "sim/simulation_controller.h"
+#include "waterfall.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -306,6 +307,15 @@ void main_gui_loop(char *config_file_path) {
                 NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
                 if (resource_grid) {
                     resource_grid->DrawGrid();
+                }
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem("Waterfall")) {
+                // Создание визуализатора
+                NRWaterfallVisualizer* visualizer = &NRWaterfallVisualizer::getInstance();
+                if (visualizer) {
+                    visualizer->DrawWaterfall();
                 }
                 ImGui::EndTabItem();
             }

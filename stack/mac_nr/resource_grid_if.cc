@@ -1,5 +1,6 @@
 #include "resource_grid_if.h"
 #include "src/gui/NRResourceGrid.h"
+#include "src/gui/waterfall.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,8 +42,16 @@ void nr_grid_update(NR_Sched_Rsp_t *sched_info, int frame, int slot) {
                 break;
         }
     }
+}
 
-
+void nr_waterfall_update(c16_t*** txdataF, 
+          int nb_antennas, int ofdm_symbol_size, 
+          int symbols_per_tti, int current_slot_index) {
+    NRWaterfallVisualizer* waterfall = &NRWaterfallVisualizer ::getInstance();
+    if (!waterfall || !txdataF) {
+        return;
+    }
+    waterfall->SetTxData(txdataF, 1, 1, ofdm_symbol_size * symbols_per_tti);
 }
 
 #ifdef __cplusplus

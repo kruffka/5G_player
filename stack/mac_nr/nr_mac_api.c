@@ -571,8 +571,6 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
 
   LOG_D(MAC, "Allocating shared L1/L2 interface structure for instance\n");
 
-
-
   // mac->prach_energy_counter = 0;
 
   return 0;

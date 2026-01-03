@@ -181,6 +181,21 @@ void nr_common_signal_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_n
                    frame,
                    cfg,
                    fp);
+
+#if 0             
+  FILE *file = fopen("/tmp/test.log", "w");
+  fprintf(file, "rxdataF = [\n");
+
+  for (int i = 0; i < gNB->common_vars.num_beams_period; ++i) {
+    for (int aa = 0; aa < cfg->carrier_config.num_tx_ant.value; aa++) { 
+        for (int s = 0; s < fp->samples_per_slot_wCP; s++) { 
+          fprintf(file, "%hd + j*(%hd)\n", 
+            gNB->common_vars.txdataF[i][aa][txdataF_offset + s].r, gNB->common_vars.txdataF[i][aa][txdataF_offset + s].i);
+        }
+    }
+  }
+  fclose(file);
+#endif
 }
 
 // clearing beam information to be provided to RU for all slots (DL and UL)
@@ -328,9 +343,10 @@ void phy_procedures_gNB_TX(processingData_L1tx_t *msgTx,
       //   T_INT(frame),
       //   T_INT(slot),
       //   T_INT(aa),
-      //   T_BUFFER(&gNB->common_vars.txdataF[i][aa][txdataF_offset], fp->samples_per_slot_wCP * sizeof(int32_t)));
+      //   T_BUFFER(&gNB->common_vars.txdataF[i][aa][txdataF_offset], fp->samples_per_slot_wCP * sizeof(int32_t)));        
     }
   }
+
   stop_meas(&gNB->phase_comp_stats);
 
   // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_PROCEDURES_gNB_TX + gNB->CC_id, 0);

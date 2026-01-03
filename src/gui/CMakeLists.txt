@@ -7,7 +7,7 @@ add_library(imgui OBJECT
     ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
 )
 
-add_library(gui STATIC main_gui.cc rlc_gui.cc mac_gui.cc resource_grid.cc)
+add_library(gui STATIC main_gui.cc rlc_gui.cc mac_gui.cc resource_grid.cc waterfall.cc)
 
 # Подключаем ImGui и его бэкенды (GLFW + OpenGL3)
 target_link_libraries(gui PRIVATE imgui glfw OpenGL::GL dl sim)
