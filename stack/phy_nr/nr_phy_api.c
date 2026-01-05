@@ -287,14 +287,32 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
     stop_meas(&info->gNB->phy_proc_tx);
   }
 #if ENABLE_GUI   
-  if (gNB->updateWaterfall) {
-    gNB->updateWaterfall(gNB->common_vars.txdataF, 
-      gNB->frame_parms.nb_antennas_tx,  
-      gNB->frame_parms.ofdm_symbol_size, 
-      gNB->frame_parms.symbols_per_slot, slot_tx);
+  int offset = slot_tx * gNB->frame_parms.samples_per_slot_wCP;
+  for (int i = 0; i < gNB->common_vars.num_beams_period; i++) {
+    for (int aa = 0; aa < cfg->carrier_config.num_tx_ant.value; aa++) {
+      if (gNB->updateWaterfall) {
+        gNB->updateWaterfall(&gNB->common_vars.txdataF[i][aa][offset], 
+          gNB->frame_parms.samples_per_slot_wCP, i, aa, offset);
+      }
+    }
   }
 #endif // ENABLE_GUI
 
+
+#if 0        
+  FILE *file = fopen("/tmp/test.log", "w");
+  fprintf(file, "rxdataF = [\n");
+
+  for (int i = 0; i < gNB->common_vars.num_beams_period; ++i) {
+    for (int aa = 0; aa < cfg->carrier_config.num_tx_ant.value; aa++) { 
+        for (int s = 0; s < gNB->frame_parms.samples_per_frame_wCP; s++) { 
+          fprintf(file, "%hd + j*(%hd)\n", 
+            gNB->common_vars.txdataF[i][aa][s].r, gNB->common_vars.txdataF[i][aa][s].i);
+        }
+    }
+  }
+  fclose(file);
+#endif
   // if (NFAPI_MODE == NFAPI_MONOLITHIC) {
   //   /* this thread is done with the sched_info, decrease the reference counter.
   //    * This only applies for monolithic; in the PNF, the memory is allocated in

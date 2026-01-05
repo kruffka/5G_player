@@ -10,6 +10,7 @@
 #include <complex>
 #include <cstdint>
 #include <memory>
+#include <chrono>
 #include "waterfall.h"
 
 // Вспомогательные функции для работы с c16_t
@@ -23,22 +24,18 @@ inline float c16_phase(c16_t c) {
 
 inline float c16_db(c16_t c) {
     float mag = c16_magnitude(c);
-    return 20.0f * log10f(mag + 1e-6f); // +1e-6 для избежания log(0)
-}
-
-// Класс для визуализации водопада 5G слотов   
-    // Установка указателей на данные
+    return 20.0f * log10f(mag + 1e-6f);
+}    
     void NRWaterfallVisualizer::SetRxData(c16_t*** data, int antennas_rx, int sym_size, int syms_per_tti) {
-        rxdataF = data;
-        nb_antennas_rx = antennas_rx;
-        ofdm_symbol_size = sym_size;
-        symbols_per_tti = syms_per_tti;
+        // rxdataF = data;
+        // nb_antennas_rx = antennas_rx;
+        // ofdm_symbol_size = sym_size;
+        // symbols_per_tti = syms_per_tti;
+        abort();
     }
     
-    void NRWaterfallVisualizer::SetTxData(c16_t*** data, int beams, int antennas_tx, int samples) {
-        txdataF = data;
-        nb_antennas_tx = antennas_tx;
-        samples_per_frame_woCP = samples;
+    void NRWaterfallVisualizer::SetTxData(c16_t* data, int samples, int beam, int ant, int offset) {
+        memcpy(&txdataF[beam][ant][offset], data, samples * sizeof(c16_t));
     }
     
     void NRWaterfallVisualizer::InitializeColormaps() {
@@ -71,34 +68,28 @@ inline float c16_db(c16_t c) {
         ));
     }
     
-    // Цветовая карта для dB шкалы (синий-зеленый-красный)
     db_colormap.reserve(256);
     for (int i = 0; i < 256; ++i) {
         float t = i / 255.0f;
         int r, g, b;
-        if (t < 0.25f) {
-            // От черного к синему
-            t = t * 4.0f;
+        
+        if (t < 0.33f) {
+            // Темно-синий -> голубой
+            t = t / 0.33f;
             r = 0;
-            g = 0;
-            b = static_cast<int>(t * 255);
-        } else if (t < 0.5f) {
-            // От синего к зеленому
-            t = (t - 0.25f) * 4.0f;
-            r = 0;
-            g = static_cast<int>(t * 255);
-            b = static_cast<int>((1.0f - t) * 255);
-        } else if (t < 0.75f) {
-            // От зеленого к желтому
-            t = (t - 0.5f) * 4.0f;
-            r = static_cast<int>(t * 255);
+            g = static_cast<int>(200 * t);          // 0-200
+            b = static_cast<int>(128 + 127 * t);    // 128-255 (темно-синий -> ярко-синий)
+        } else if (t < 0.66f) {
+            // Голубой -> зеленый
+            t = (t - 0.33f) / 0.33f;
+            r = static_cast<int>(100 * t);          // 0-100
             g = 255;
-            b = 0;
+            b = static_cast<int>(255 * (1.0f - t)); // 255-0
         } else {
-            // От желтого к красному
-            t = (t - 0.75f) * 4.0f;
-            r = 255;
-            g = static_cast<int>((1.0f - t) * 255);
+            // Зеленый -> желтый -> красный
+            t = (t - 0.66f) / 0.34f;
+            r = static_cast<int>(100 + 155 * t);    // 100-255
+            g = static_cast<int>(255 * (1.0f - 0.7f * t)); // 255->76
             b = 0;
         }
         db_colormap.push_back(IM_COL32(r, g, b, 255));
@@ -217,113 +208,112 @@ inline float c16_db(c16_t c) {
         
         ImGui::Columns(1);
     }
-    
+
     void NRWaterfallVisualizer::DrawWaterfallDisplay() {
-    ImVec2 available_size = ImGui::GetContentRegionAvail();
-    available_size.y -= 100.0f;
-    
-    ImGui::BeginChild("##WaterfallScroll", available_size, true, 
-        ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysVerticalScrollbar);
-    
-    ImVec2 canvas_pos = ImGui::GetCursorScreenPos();
-    ImVec2 canvas_size = ImGui::GetContentRegionAvail();
-    ImDrawList* draw_list = ImGui::GetWindowDrawList();
-    
-    // Определяем размеры водопада
-    int width = 0;   // Горизонталь - время
-    int height = 0;  // Вертикаль - частота
-    
-    // if (show_rx_data && rxdataF) {
-    if (show_tx_data && txdataF) {
-        width = ofdm_symbol_size;      // Время: символы OFDM
-        height = symbols_per_tti;    // Частота: поднесущие
-    }
-    // } else if (show_tx_data && txdataF) {
-    //     width = samples_per_frame_woCP;  // Время: сэмплы
-    //     height = nb_antennas_tx;         // Вертикаль: антенные порты
-    // }
-    
-    if (width == 0 || height == 0) {
-        ImGui::Text("No data available or invalid dimensions");
-        ImGui::EndChild();
-        return;
-    }
-    
-    // Применяем зум
+        auto start = std::chrono::high_resolution_clock::now();
+        
+        ImVec2 available_size = ImGui::GetContentRegionAvail();
+        available_size.y -= 100.0f;
+        
+        ImGui::BeginChild("##WaterfallScroll", available_size, true, 
+            ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysVerticalScrollbar);
+        
+        ImVec2 canvas_pos = ImGui::GetCursorScreenPos();
+        ImVec2 canvas_size = ImGui::GetContentRegionAvail();
+        ImDrawList* draw_list = ImGui::GetWindowDrawList();
+        // В интерфейсе:
+        ImGui::SliderFloat("Ref Level", &reference_level, -20.0f, 20.0f, "%.1f dBFS");
+        ImGui::SliderFloat("Range", &dynamic_range, 40.0f, 150.0f, "%.0f dB");
+        // Определяем размеры водопада
+        int width = 0;
+        int height = 0;
+        
+        if (show_tx_data && txdataF) {
+            width = ofdm_symbol_size;         // Частота: поднесущие
+            height = symbols_per_tti * 20;  // Время: символы OFDM
+        }
+        
+        if (width == 0 || height == 0) {
+            ImGui::Text("No data available or invalid dimensions");
+            ImGui::EndChild();
+            return;
+        }
+        
+
     float cell_width = 8.0f * zoom_level;   // Ширина ячейки
     float cell_height = 8.0f * zoom_level;  // Высота ячейки
     
     float total_width = width * cell_width;
     float total_height = height * cell_height;
-    
-    // Устанавливаем размер контента для скролла
-    ImGui::SetCursorPos(ImVec2(0, 0));
-    ImGui::Dummy(ImVec2(total_width, total_height));
-    
-    // Получаем позицию скролла
-    scroll_pos = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
-    
-    // Определяем видимую область
-    int start_x = std::max(0, (int)(scroll_pos.x / cell_width) - 1);
-    int end_x = std::min(width, (int)((scroll_pos.x + canvas_size.x) / cell_width) + 1);
-    int start_y = std::max(0, (int)(scroll_pos.y / cell_height) - 1);
-    int end_y = std::min(height, (int)((scroll_pos.y + canvas_size.y) / cell_height) + 1);
-    
-    // Собираем статистику и рисуем видимые ячейки
-    CalculateStatistics(start_x, end_x, start_y, end_y);
-    
-    for (int y = start_y; y < end_y; ++y) {
-        for (int x = start_x; x < end_x; ++x) {
-            float value = GetDataValue(x, y);
-            ImU32 color = GetColorForValue(value);
-            
-            ImVec2 rect_min = ImVec2(
-                canvas_pos.x + x * cell_width,
-                canvas_pos.y + y * cell_height
-            );
-            ImVec2 rect_max = ImVec2(
-                rect_min.x + cell_width,
-                rect_min.y + cell_height
-            );
-            
+        
+        ImGui::SetCursorPos(ImVec2(0, 0));
+        ImGui::Dummy(ImVec2(total_width, total_height));
+        
+        scroll_pos = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
+               
+        // Интерактивность: обрабатываем hover на уменьшенной сетке
+        int start_x = std::max(0, (int)(scroll_pos.x / cell_width) - 1);
+        int end_x = std::min(width, (int)((scroll_pos.x + canvas_size.x) / cell_width) + 1);
+        int start_y = std::max(0, (int)(scroll_pos.y / cell_height) - 1);
+        int end_y = std::min(height, (int)((scroll_pos.y + canvas_size.y) / cell_height) + 1);
+        // Собираем статистику и рисуем видимые ячейки
+        CalculateStatistics(start_x, end_x, start_y, end_y);
+        for (int y = start_y; y < end_y; ++y) {
+            for (int x = start_x; x < end_x; ++x) {
+                float value = GetDataValue(x, y);
+                ImU32 color = GetColorForValue(value);
+                    
+                ImVec2 rect_min = ImVec2(
+                    canvas_pos.x + x * cell_width,
+                    canvas_pos.y + y * cell_height
+                );
+                ImVec2 rect_max = ImVec2(
+                    rect_min.x + cell_width,
+                    rect_min.y + cell_height
+                );
+                           
             draw_list->AddRectFilled(rect_min, rect_max, color);
             
             // Добавляем тонкую границу при большом зуме
             if (zoom_level > 2.0f) {
                 draw_list->AddRect(rect_min, rect_max, IM_COL32(50, 50, 50, 100), 0, 0, 0.5f);
             }
-            
+
             // Tooltip при наведении
-            if (ImGui::IsMouseHoveringRect(rect_min, rect_max)) {
-                HandleCellHover(draw_list, rect_min, rect_max, x, y, value);
+                if (ImGui::IsMouseHoveringRect(rect_min, rect_max)) {
+                    // Восстанавливаем оригинальные координаты
+                    HandleCellHover(draw_list, rect_min, rect_max, x, y, value);
+                }
             }
         }
+        
+        // Рисуем оси и подписи
+        // DrawAxes(draw_list, canvas_pos, width, height, cell_width, cell_height);
+        ImGui::EndChild();
+
+        auto end = std::chrono::high_resolution_clock::now();
+        render_time_ms = std::chrono::duration<float, std::milli>(end - start).count();
     }
-    
-    // Рисуем оси и подписи
-    // DrawAxes(draw_list, canvas_pos, width, height, cell_width, cell_height);
-    
-    ImGui::EndChild();
-}
     
     float NRWaterfallVisualizer::GetDataValue(int x, int y) {
     if (show_tx_data && txdataF && txdataF[current_beam]) {
         if (current_beam < 1 && current_antenna_tx < nb_antennas_tx) {
-            int symbol_idx = y;      // Номер символа
+            int symbol_idx = y % 14;      // Номер символа
             int sc_idx = x;          // Номер поднесущей
-            int data_idx = symbol_idx * ofdm_symbol_size + sc_idx;
+            int data_idx = y * ofdm_symbol_size + sc_idx;
 
+            c16_t sample = {0};
             // Проверяем границы
-            if (data_idx < samples_per_frame_woCP && symbol_idx < 14) {
-                c16_t sample = txdataF[current_beam][current_antenna_tx][data_idx];
-                    
-                if (show_phase) {
-                    return c16_phase(sample);
-                } else if (show_db_scale) {
-                    return c16_db(sample);
-                } else {
-                    return c16_magnitude(sample);
-                }
+            if (data_idx < samples_per_frame) {
+                sample = txdataF[current_beam][current_antenna_tx][data_idx];
+            }
+
+            if (show_phase) {
+                return c16_phase(sample);
+            } else if (show_db_scale) {
+                return c16_db(sample);
+            } else {
+                return c16_magnitude(sample);
             }
         }
     }
@@ -351,12 +341,12 @@ inline float c16_db(c16_t c) {
             avg_value /= count;
         }
     }
-    
+
     ImU32 NRWaterfallVisualizer::GetColorForValue(float value) {
         
     // Защита от неинициализированных цветовых карт
     if (db_colormap.empty() || magnitude_colormap.empty() || phase_colormap.empty()) {
-        return IM_COL32(255, 0, 0, 255); // Красный для отладки
+        return IM_COL32(255, 255, 255, 255); // для отладки
     }
     
     if (show_phase) {
@@ -366,17 +356,18 @@ inline float c16_db(c16_t c) {
         int phase_idx = static_cast<int>(normalized_phase * (phase_colormap.size() - 1));
         phase_idx = std::clamp(phase_idx, 0, (int)phase_colormap.size() - 1);
         return phase_colormap[phase_idx];
-    } else if (show_db_scale) {
-        // dB шкала: нормализуем к 0-1
-        float normalized = 0.0f;
-        if (max_value > min_value) {
-            normalized = (value - min_value) / (max_value - min_value);
-        }
-        normalized = std::clamp(normalized, 0.0f, 1.0f);
-        int idx = static_cast<int>(normalized * (db_colormap.size() - 1));
-        idx = std::clamp(idx, 0, (int)db_colormap.size() - 1);
-        return db_colormap[idx];
-    } else {
+    } else  if (show_db_scale) {          
+            float min_display_db = reference_level - dynamic_range;
+            
+            float normalized = (value - min_display_db) / dynamic_range;
+                        
+            normalized = std::clamp(normalized, 0.0f, 1.0f);
+            
+            int idx = static_cast<int>(normalized * 255.0f);
+            idx = std::clamp(idx, 0, 255);
+            
+            return db_colormap[idx];
+     } else {
         // Амплитуда: нормализуем к 0-1
         float normalized = 0.0f;
         if (max_value > min_value) {
@@ -388,7 +379,7 @@ inline float c16_db(c16_t c) {
         return magnitude_colormap[idx];
     }
 }
-    
+
     void NRWaterfallVisualizer::HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImVec2 rect_max, int x, int y, float value) {
     // Подсветка ячейки
     draw_list->AddRect(rect_min, rect_max, IM_COL32(255, 255, 255, 200), 0, 0, 2.0f);
@@ -484,17 +475,20 @@ inline float c16_db(c16_t c) {
                          IM_COL32(255, 255, 255, 255), "Antenna Ports");
     }
 }
-    
+
     void NRWaterfallVisualizer::DrawStatistics() {
         ImGui::Columns(3, "stats_columns", false);
         
         ImGui::Text("Statistics:");
         ImGui::Separator();
-        
         ImGui::Text("Min: %.4f", min_value);
         ImGui::Text("Max: %.4f", max_value);
         ImGui::Text("Avg: %.4f", avg_value);
+        ImGui::NextColumn();
         
+        ImGui::Text("Performance:");
+        ImGui::Separator();
+        ImGui::Text("Render: %.2f ms", render_time_ms);
         ImGui::NextColumn();
         
         ImGui::Text("View Info:");
@@ -507,22 +501,21 @@ inline float c16_db(c16_t c) {
         } else {
             ImGui::Text("TX Antenna: %d/%d", current_antenna_tx + 1, nb_antennas_tx);
             ImGui::Text("Beam: %d", current_beam);
-            ImGui::Text("Samples: %d", samples_per_frame_woCP);
+            ImGui::Text("Samples: %d", samples_per_frame);
         }
         
         ImGui::NextColumn();
         
         ImGui::Text("Display:");
         ImGui::Separator();
-        
         if (show_magnitude) {
             ImGui::Text("Mode: Magnitude");
         } else {
             ImGui::Text("Mode: Phase");
         }
-        
         ImGui::Text("Zoom: %.2fx", zoom_level);
         ImGui::Text("Scale: %s", show_db_scale ? "dB" : "Linear");
         
         ImGui::Columns(1);
     }
+

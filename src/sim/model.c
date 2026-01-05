@@ -2,6 +2,7 @@
 #include "gui/gui.h"
 #include "config.h"
 #include "model.h"
+#include "stack/mac_nr/resource_grid_if.h"
 
 nr_model_t *nr_model_init(const char *cfg_filepath) {
 
@@ -87,8 +88,10 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         }
         printf("\n");
     }
-
-
+#if ENABLE_GUI 
+    NR_DL_FRAME_PARMS *fp = &model->gNBs[0]->stack.phy->frame_parms;
+    nr_waterfall_setup(fp->ofdm_symbol_size, fp->nb_antennas_tx, fp->symbols_per_slot, fp->samples_per_frame_wCP, fp->slots_per_frame);
+#endif
 
     if (1) {        // local mode
         // ue->rx_tick = rlc_rx_tick;

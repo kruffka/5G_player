@@ -182,20 +182,6 @@ void nr_common_signal_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_n
                    cfg,
                    fp);
 
-#if 0             
-  FILE *file = fopen("/tmp/test.log", "w");
-  fprintf(file, "rxdataF = [\n");
-
-  for (int i = 0; i < gNB->common_vars.num_beams_period; ++i) {
-    for (int aa = 0; aa < cfg->carrier_config.num_tx_ant.value; aa++) { 
-        for (int s = 0; s < fp->samples_per_slot_wCP; s++) { 
-          fprintf(file, "%hd + j*(%hd)\n", 
-            gNB->common_vars.txdataF[i][aa][txdataF_offset + s].r, gNB->common_vars.txdataF[i][aa][txdataF_offset + s].i);
-        }
-    }
-  }
-  fclose(file);
-#endif
 }
 
 // clearing beam information to be provided to RU for all slots (DL and UL)

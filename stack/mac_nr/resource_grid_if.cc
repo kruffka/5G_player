@@ -44,14 +44,19 @@ void nr_grid_update(NR_Sched_Rsp_t *sched_info, int frame, int slot) {
     }
 }
 
-void nr_waterfall_update(c16_t*** txdataF, 
-          int nb_antennas, int ofdm_symbol_size, 
-          int symbols_per_tti, int current_slot_index) {
+void nr_waterfall_setup(int sym_size, int antennas_tx, int symbols_per_tti, int samples_per_frame_woCP, int slots_per_frame) {
+    NRWaterfallVisualizer* waterfall = &NRWaterfallVisualizer ::getInstance();
+    if (waterfall) {
+        waterfall->setup(sym_size, antennas_tx, symbols_per_tti, samples_per_frame_woCP, slots_per_frame);
+    }
+}
+
+void nr_waterfall_update(c16_t* txdataF, int samples_per_slot_wCP, int beam, int antenna, int offset) {
     NRWaterfallVisualizer* waterfall = &NRWaterfallVisualizer ::getInstance();
     if (!waterfall || !txdataF) {
         return;
     }
-    waterfall->SetTxData(txdataF, 1, 1, ofdm_symbol_size * symbols_per_tti);
+    waterfall->SetTxData(txdataF, samples_per_slot_wCP, beam, antenna, offset);
 }
 
 #ifdef __cplusplus

@@ -10,10 +10,9 @@ extern "C" {
 
 void nr_grid_update(NR_Sched_Rsp_t *sched_info, int frame, int slot);
 
-void nr_waterfall_update(c16_t*** txdataF, 
-          int nb_antennas, int ofdm_symbol_size, 
-          int symbols_per_tti, int current_slot_index);
+void nr_waterfall_update(c16_t* txdataF, int samples_per_slot_wCP, int beam, int antenna, int offset);
 
+void nr_waterfall_setup(int sym_size, int antennas_tx, int symbols_per_tti, int samples_per_frame_woCP, int slots_per_frame);
 #ifdef __cplusplus
 }
 #endif

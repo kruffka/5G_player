@@ -10,16 +10,17 @@
 class NRWaterfallVisualizer {
 private:
     // Данные
-    c16_t*** rxdataF;        // Принятые данные в частотной области
-    c16_t*** txdataF;        // Переданные данные в частотной области
+    c16_t ***rxdataF;
+    c16_t ***txdataF; // 80 - для 3 нумерологии  
     
     // Параметры системы
     int nb_antennas_rx;
     int nb_antennas_tx;
     int ofdm_symbol_size;
     int symbols_per_tti;
-    int samples_per_frame_woCP;
-    
+    int samples_per_frame;
+    int slots_per_frame;
+
     // Состояние визуализации
     int current_antenna_rx;
     int current_antenna_tx;
@@ -42,7 +43,10 @@ private:
     float min_value;
     float max_value;
     float avg_value;
-    
+    float render_time_ms = 0.0f;
+    float reference_level = 50.0f;     // Уровень отсчета (dBFS)
+    float dynamic_range = 100.0f;     // Динамический диапазон (dB)
+
     // Приватные методы
     void InitializeColormaps();
     ImVec4 HsvToRgb(ImVec4 hsv);
@@ -63,14 +67,15 @@ public:
         static NRWaterfallVisualizer instance;
         return instance;
     }
-    NRWaterfallVisualizer() :
+    NRWaterfallVisualizer():
         rxdataF(nullptr),
         txdataF(nullptr),
         nb_antennas_rx(1),
         nb_antennas_tx(1),
         ofdm_symbol_size(2048),
         symbols_per_tti(14),
-        samples_per_frame_woCP(0),
+        samples_per_frame(0),
+        slots_per_frame(0),
         current_antenna_rx(0),
         current_antenna_tx(0),
         current_beam(0),
@@ -89,9 +94,42 @@ public:
         InitializeColormaps();
     }
 
+    // Инициализация параметрами (вызывается из основного кода)
+    void setup(int sym_size = 2048, int antennas_tx = 1, int symbols_per_tti = 14, int sps_per_frame = 2048*14*80, int slots_frame = 20) {
+        ofdm_symbol_size = sym_size;
+        nb_antennas_tx = antennas_tx;
+        symbols_per_tti = symbols_per_tti;
+        samples_per_frame = sps_per_frame;
+        slots_per_frame = slots_frame;
+
+        // Выделяем новую память
+        AllocateTxData();
+    }
+
     ~NRWaterfallVisualizer() {
         // Освобождаем память при уничтожении
         Cleanup();
+    }   
+
+    void AllocateTxData() { 
+        // Структура: txdataF[beam][antenna][sample]
+        
+        // 1 луч, nb_antennas_tx антенн, samples_per_frame сэмплов
+        int num_beams = 1;
+        
+        // Выделяем память для лучей
+        txdataF = new c16_t**[num_beams]();
+        
+        for (int beam = 0; beam < num_beams; beam++) {
+            // Выделяем память для антенн
+            txdataF[beam] = new c16_t*[nb_antennas_tx]();
+            
+            for (int ant = 0; ant < nb_antennas_tx; ant++) {
+                // Выделяем память для сэмплов
+                txdataF[beam][ant] = new c16_t[samples_per_frame]();
+            }
+        }
+        
     }
     void Cleanup() {
         // Освобождаем память RX данных
@@ -127,13 +165,13 @@ public:
         nb_antennas_tx = 0;
         ofdm_symbol_size = 0;
         symbols_per_tti = 0;
-        samples_per_frame_woCP = 0;
+        samples_per_frame = 0;
     }
-    
+
     // Установка указателей на данные
     void SetRxData(c16_t*** data, int antennas_rx, int sym_size, int syms_per_tti);
-    void SetTxData(c16_t*** data, int beams, int antennas_tx, int samples);
-    
+    void SetTxData(c16_t* data, int samples, int beam, int ant, int offset);
+
     // Основной метод отрисовки
     void DrawWaterfall();
     
@@ -180,7 +218,7 @@ public:
     int GetTxAntennasCount() const { return nb_antennas_tx; }
     int GetOfdmSymbolSize() const { return ofdm_symbol_size; }
     int GetSymbolsPerTti() const { return symbols_per_tti; }
-    int GetSamplesPerFrame() const { return samples_per_frame_woCP; }
+    int GetSamplesPerFrame() const { return samples_per_frame; }
     
     // Очистка данных
     void ClearData();

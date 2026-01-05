@@ -553,9 +553,7 @@ typedef struct PHY_VARS_gNB_s {
   int L1_tx_thread_core;
   struct processingData_L1tx *msgDataTx;
   void *scopeData;
-  void (*updateWaterfall)(c16_t*** rxdataF, 
-          int nb_antennas_rx, int ofdm_symbol_size, 
-          int symbols_per_tti, int current_slot_index);
+  void (*updateWaterfall)(c16_t* txdataF, int samples_per_slot_wCP, int beam, int antenna, int offset);
 } PHY_VARS_gNB;
 
 struct puschSymbolReqId {
