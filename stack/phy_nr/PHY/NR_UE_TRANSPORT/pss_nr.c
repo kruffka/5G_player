@@ -45,6 +45,7 @@
 
 #include "PHY/NR_REFSIG/sss_nr.h"
 #include "PHY/NR_UE_TRANSPORT/cic_filter_nr.h"
+#include "TOOLS/tools_defs.h"
 
 //#define DBG_PSS_NR
 double cpuf;

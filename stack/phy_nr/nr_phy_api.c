@@ -7,7 +7,7 @@
 #include "stack/phy_nr/SCHED_NR/fapi_nr_l1.h"
 #include "stack/mac_nr/resource_grid_if.h"
 #include "stack/phy_nr/PHY/INIT/nr_phy_init.h"
-
+#include "stack/phy_nr/PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h"
 
 // set PHY vars from command line
 void set_options(PHY_VARS_NR_UE *UE, phy_config_t *phy_cfg){
@@ -29,6 +29,7 @@ void set_options(PHY_VARS_NR_UE *UE, phy_config_t *phy_cfg){
   UE->no_timing_correction = phy_cfg->no_timing_correction;
   UE->initial_fo           = phy_cfg->initial_fo;
   UE->cont_fo_comp         = phy_cfg->cont_fo_comp;
+  UE->dlsch_threads = 1;
 
   LOG_I(PHY,"Set UE_fo_compensation %d, UE_scan_carrier %d, UE_no_timing_correction %d \n, chest-freq %d, chest-time %d\n",
         UE->UE_fo_compensation, UE->UE_scan_carrier, UE->no_timing_correction, UE->chest_freq, UE->chest_time);
@@ -91,6 +92,7 @@ PHY_VARS_NR_UE *new_nr_ue_phy_entity(phy_config_t *phy_cfg) {
   return UE;
 }
 
+
 /**
  * @brief Initialize gNB struct in RAN context
  */
@@ -137,7 +139,7 @@ void init_gNB(PHY_VARS_gNB *gNB, int inst)
      * In monolithic mode, we come here with nb_antennas_rx == 0
      * (not tested in other modes).
      */
-    //init_precoding_weights(RC.gNB[inst]);
+    //init_precoding_weights(gNB[inst]);
     // init_gNB_Tpool(inst);
     
   // gNB->num_pusch_symbols_per_thread = 1;
@@ -277,6 +279,24 @@ void RCconfig_NR_L1(PHY_VARS_gNB *gNB)
 }
 
 
+/* --------------------------------------------------------*/
+/* from here function to use configuration module          */
+static void NRRCconfig_RU(PHY_VARS_gNB *gNB)
+{
+  gNB->RU_list[0] = (RU_t *)calloc(1, sizeof(RU_t));
+  if (!gNB->RU_list[0]) {
+    return;
+  }
+
+  gNB->RU_list[0]->idx = gNB->Mod_id;
+  gNB->RU_list[0]->nr_frame_parms = calloc(1, sizeof(*gNB->RU_list[0]->nr_frame_parms));
+  gNB->RU_list[0]->frame_parms = calloc(1, sizeof(*gNB->RU_list[0]->frame_parms));
+  gNB->RU_list[0]->if_timing = synch_to_ext_device;
+  gNB->RU_list[0]->num_gNB = 1;
+  gNB->RU_list[0]->config = gNB->gNB_config;
+
+}
+
 int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
 
   if (!gNB) {
@@ -288,14 +308,12 @@ int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
   init_gNB(gNB, phy_cfg->id);
   // Initialize L1
   RCconfig_NR_L1(gNB);
-
   
-  // gNB->RU_list[0] = malloc(1*sizeof(RU_t *));
-  // RU_t *ru = gNB->RU_list[0];
   NR_DL_FRAME_PARMS *fp = &gNB->frame_parms;
   nr_init_frame_parms(&gNB->gNB_config, fp);
   nr_dump_frame_parms(fp);
-  // nr_phy_init_RU(ru);
+  NRRCconfig_RU(gNB);
+  nr_phy_init_RU(gNB->RU_list[0]);
   // fill_rf_config(ru, ru->rf_config_file);
   // fill_split7_2_config(&ru->openair0_cfg.split7, &ru->config, fp->slots_per_frame, fp->ofdm_symbol_size);
 
@@ -394,5 +412,127 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
   //   LOG_D(NR_PHY, "Calling deref_sched_response for id %d (tx_func) in %d.%d\n", info->sched_response_id, frame_tx, slot_tx);
   //   deref_sched_response(info->sched_response_id);
   // }
+
+    // freq to time
+  RU_t *ru = gNB->RU_list[0];
+  // do TX front-end processing if needed (precoding and/or IDFTs)
+  if (ru->feptx_prec)
+    ru->feptx_prec(ru, frame,slot);
+
+  // do OFDM with/without TX front-end processing  if needed
+  if ((ru->fh_north_asynch_in == NULL) && (ru->feptx_ofdm))
+    ru->feptx_ofdm(ru, frame, slot);
+  memcpy(data_out, &ru->common.txdata[0][gNB->frame_parms.get_samples_slot_timestamp(slot, &gNB->frame_parms, 0)], gNB->frame_parms.get_samples_per_slot(slot, &gNB->frame_parms) * sizeof(int32_t));
+  LOG_D(PHY, "Copy txdata to data_out\n");
+}
+typedef struct {
+  PHY_VARS_NR_UE *UE;
+  UE_nr_rxtx_proc_t proc;
+  nr_gscn_info_t gscnInfo[MAX_GSCN_BAND];
+  int numGscn;
+  int rx_offset;
+} syncData_t;
+
+
+
+static int nr_ue_adjust_rx_gain(PHY_VARS_NR_UE *UE, openair0_config_t *cfg0, int gain_change)
+{
+  // Increase the RX gain by the value determined by adjust_rxgain
+  cfg0->rx_gain[0] += gain_change;
+
+  // Set new RX gain.
+  int ret_gain = UE->rfdevice.trx_set_gains_func(&UE->rfdevice, cfg0);
+  // APPLY RX gain again if crossed the MAX RX gain threshold
+  if (ret_gain < 0) {
+    gain_change += ret_gain;
+    cfg0->rx_gain[0] += ret_gain;
+    ret_gain = UE->rfdevice.trx_set_gains_func(&UE->rfdevice, cfg0);
+  }
+
+  int applied_rxgain = cfg0->rx_gain[0] - cfg0->rx_gain_offset[0];
+  LOG_I(PHY, "Rxgain adjusted by %d dB, RX gain: %d dB \n", gain_change, applied_rxgain);
+
+  return gain_change;
+}
+
+
+static void UE_synch(void *arg) {
+  syncData_t *syncD = (syncData_t *)arg;
+  PHY_VARS_NR_UE *UE = syncD->UE;
+  UE->is_synchronized = 0;
+  openair0_config_t *cfg0 = &UE->openair0_cfg[UE->rf_map.card];
+
+  if (UE->target_Nid_cell != -1) {
+    LOG_W(NR_PHY, "Starting re-sync detection for target Nid_cell %i\n", UE->target_Nid_cell);
+  } else {
+    LOG_W(NR_PHY, "Starting sync detection\n");
+  }
+
+  LOG_I(PHY, "[UE thread Synch] Running Initial Synch \n");
+
+  uint64_t dl_carrier, ul_carrier;
+  NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
+  nr_initial_sync_t ret = {false, 0, 0};
+  nr_get_carrier_frequencies(UE, &dl_carrier, &ul_carrier);
+  ret = nr_initial_sync(&UE->proc, UE, 2, syncD->gscnInfo, syncD->numGscn);
+
+  if (ret.cell_detected) {
+    syncD->rx_offset = ret.rx_offset;
+    const int freq_offset = UE->common_vars.freq_offset; // frequency offset computed with pss in initial sync
+    const int hw_slot_offset =
+        ((ret.rx_offset << 1) / fp->samples_per_subframe * fp->slots_per_subframe)
+        + round((float)((ret.rx_offset << 1) % fp->samples_per_subframe) / fp->samples_per_slot0);
+
+    if (UE->cont_fo_comp) {
+      UE->freq_offset = freq_offset;
+    } else {
+      // rerun with new cell parameters and frequency-offset
+      nr_rf_card_config_freq(cfg0, ul_carrier, dl_carrier, freq_offset);
+      UE->rfdevice.trx_set_freq_func(&UE->rfdevice, cfg0);
+    }
+
+    if (UE->agc) {
+      nr_ue_adjust_rx_gain(UE, cfg0, UE->adjust_rxgain);
+    }
+
+    LOG_I(PHY,
+          "Got synch: hw_slot_offset %d, carrier off %d Hz, rxgain %f (DL %f Hz, UL %f Hz)\n",
+          hw_slot_offset,
+          freq_offset,
+          cfg0->rx_gain[0] - cfg0->rx_gain_offset[0],
+          cfg0->rx_freq[0],
+          cfg0->tx_freq[0]);
+
+    UE->is_synchronized = 1;
+  } else {
+    int gain_change = 0;
+    if (UE->agc)
+      gain_change = nr_ue_adjust_rx_gain(UE, cfg0, INCREASE_IN_RXGAIN);
+    if (gain_change)
+      LOG_I(PHY, "synch retry: Rx gain increased \n");
+    else
+      LOG_E(PHY, "synch Failed: \n");
+  }
+}
+
+void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
+  if (!UE->is_synchronized) {
+      syncData_t syncMsg = {0};
+      NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
+      if (UE->UE_scan_carrier) {
+        // Get list of GSCN in this band for UE's bandwidth and center frequency.
+        LOG_W(PHY, "UE set to scan all GSCN in current bandwidth\n");
+        syncMsg.numGscn =
+            get_scan_ssb_first_sc(fp->dl_CarrierFreq, fp->N_RB_DL, fp->nr_band, fp->numerology_index, syncMsg.gscnInfo);
+      } else {
+        LOG_W(PHY, "SSB position provided\n");
+        syncMsg.gscnInfo[0] = (nr_gscn_info_t){.ssbFirstSC = fp->ssb_start_subcarrier};
+        syncMsg.numGscn = 1;
+      }
+      syncMsg.UE = UE;
+      memset(&syncMsg.proc, 0, sizeof(syncMsg.proc));
+    UE_synch(&syncMsg);
+    return;
+  }
 
 }

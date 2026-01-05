@@ -40,7 +40,8 @@
 // #include "common/config/config_userapi.h" 
 #include "stack/phy_nr/PHY/CODING/nrLDPC_coding/load_module_shlib.h" 
 
-
+void dft_implementation(uint8_t sizeidx, int16_t *input, int16_t *output, unsigned char scale_flag);
+void idft_implementation(uint8_t sizeidx, int16_t *input, int16_t *output, unsigned char scale_flag);
 /* function description array, to be used when loading the dfts/idfts lib */
 static loader_shlibfunc_t shlib_fdesc[2];
 static char *arg[64] = {"phytest", "-O", "cmdlineonly::dbgl0"};
@@ -48,18 +49,8 @@ dftfunc_t dft;
 idftfunc_t idft;
 int load_dftslib(void)
 {
-  char *ptr =NULL; // (char *)config_get_if();
-  if (ptr == NULL) { // phy simulators, config module possibly not loaded
-    // uniqCfg = load_configmodule(3, (char **)arg, CONFIG_ENABLECMDLINEONLY);
-    abort();
-    logInit();
-  }
-  shlib_fdesc[0].fname = "dft_implementation";
-  shlib_fdesc[1].fname = "idft_implementation";
-  abort();
-  int ret = 0;// load_module_shlib("dfts", shlib_fdesc, sizeof(shlib_fdesc) / sizeof(loader_shlibfunc_t), NULL);
-  AssertFatal((ret >= 0), "Error loading dftsc decoder");
-  dft = (dftfunc_t)shlib_fdesc[0].fptr;
-  idft = (idftfunc_t)shlib_fdesc[1].fptr;
+
+  dft = dft_implementation;
+  idft = idft_implementation;
   return 0;
 }

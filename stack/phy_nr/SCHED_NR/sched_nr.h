@@ -44,8 +44,8 @@ void nr_common_signal_procedures (PHY_VARS_gNB *gNB,int frame,int slot,nfapi_nr_
 // void nr_fep_tp(RU_t *ru, int slot);
 // void nr_feptx_tp(RU_t *ru, int frame_tx, int slot);
 // void feptx_prec(RU_t *ru,int frame_tx,int tti_tx);
-// void nr_phy_init_RU(RU_t *ru);
-// void nr_phy_free_RU(RU_t *ru);
+void nr_phy_init_RU(RU_t *ru);
+void nr_phy_free_RU(RU_t *ru);
 void clear_slot_beamid(PHY_VARS_gNB *gNB, int slot);
 int beam_index_allocation(bool das,
                           int fapi_beam_index,

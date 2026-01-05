@@ -127,7 +127,7 @@ void phy_init_nr_gNB(PHY_VARS_gNB *gNB)
   while(gNB->configured == 0)
     usleep(10000);
 
-  // load_dftslib();
+  load_dftslib();
 
   crcTableInit();
   init_byte2m128i();

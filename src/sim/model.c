@@ -169,7 +169,7 @@ static void dl_tick(nr_model_t *model) {
             nr_ue_t *UE = model->UEs[j];
             if (model->channel[i][j].is_active) {
                 LOG_D(MODEL, "from gnb#%d to ue#%d with data\n", i, j);
-                ue_rx_tick((void *)UE, data[i]);
+                ue_rx_tick((void *)UE, data[i], frame, slot);
             }
         }
     }

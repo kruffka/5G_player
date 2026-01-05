@@ -17,7 +17,7 @@ typedef struct nr_ue_config_s {
 typedef struct nr_ue_stack_s {
     nr_rlc_t *rlc;
     nr_mac_ue_t *mac;
-    nr_phy_t *phy;
+    PHY_VARS_NR_UE *phy;
 } nr_ue_stack_t;
 
 typedef struct nr_ue_s {
@@ -30,7 +30,7 @@ void nr_ue_app_deinit(nr_ue_t *ue);
 
 nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg);
 
-void ue_rx_tick(void *arg, void *data_in);
+void ue_rx_tick(void *arg, void *data_in, int frame, int slot);
 void ue_tx_tick(void *arg, ul_model_request_t *data_out);
 
 #endif // _UE_API_H_

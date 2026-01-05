@@ -23,6 +23,7 @@
 //#include "PHY/phy_extern.h"
 //#include "modulation_eNB.h"
 //#define DEBUG_FEP
+#include "stack/phy_nr/PHY/defs_RU.h"
 
 
 

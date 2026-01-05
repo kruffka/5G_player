@@ -12,7 +12,12 @@
             "args": [],
             "stopAtEntry": false,
             "cwd": "${fileDirname}",
-            "environment": [],
+            "environment": [
+                {
+                    "name": "ASAN_OPTIONS",
+                    "value": "detect_odr_violation=0"
+                },
+            ],
             "externalConsole": false,
             "MIMode": "gdb",
             "setupCommands": [

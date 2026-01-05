@@ -13,10 +13,6 @@ set(PHY_NRLDPC_CODINGIF
   ${CMAKE_CURRENT_SOURCE_DIR}/CODING/nrLDPC_coding/nrLDPC_coding_interface_load.c
 )
 
-add_library(dfts MODULE ${CMAKE_CURRENT_SOURCE_DIR}/TOOLS/oai_dfts.c ${CMAKE_CURRENT_SOURCE_DIR}/TOOLS/oai_dfts_neon.c)
-
-add_library(crc_byte SHARED ${CMAKE_CURRENT_SOURCE_DIR}/CODING/crc_byte.c)
-
 set(PHY_POLARSRC
   ${CMAKE_CURRENT_SOURCE_DIR}/CODING/nrPolar_tools/nr_polar_init.c
   ${CMAKE_CURRENT_SOURCE_DIR}/CODING/nrPolar_tools/nr_bitwise_operations.c
@@ -40,6 +36,9 @@ set(PHY_NR_SRC_COMMON
   ${CMAKE_CURRENT_SOURCE_DIR}/NR_REFSIG/refsig.c
   ${CMAKE_CURRENT_SOURCE_DIR}/NR_UE_TRANSPORT/srs_modulation_nr.c
   ${CMAKE_CURRENT_SOURCE_DIR}/TOOLS/dfts_load.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/TOOLS/oai_dfts.c 
+  ${CMAKE_CURRENT_SOURCE_DIR}/TOOLS/oai_dfts_neon.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/CODING/crc_byte.c
 )
 
 set(PHY_NR_SRC
@@ -84,6 +83,16 @@ set(PHY_NR_SRC
   ${CMAKE_CURRENT_SOURCE_DIR}/NR_TRANSPORT/srs_rx.c
   ${CMAKE_CURRENT_SOURCE_DIR}/NR_TRANSPORT/nr_uci_tools_common.c
 )
+
+set(PHY_SRC_RU
+  ${CMAKE_CURRENT_SOURCE_DIR}/MODULATION/slot_fep_ul.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/MODULATION/slot_fep_nr.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/MODULATION/ul_7_5_kHz.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/MODULATION/gen_75KHz.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/MODULATION/beamforming.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/MODULATION/compute_bf_weights.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/INIT/nr_init_ru.c
+  )
 
 
 set(PHY_NR_UE_SRC
@@ -137,11 +146,11 @@ add_subdirectory(NR_TRANSPORT)
 add_subdirectory(CODING)
 add_subdirectory(MODULATION)
 
-add_library(PHY_NR_COMMON ${PHY_NR_SRC_COMMON})
+add_library(PHY_NR_COMMON STATIC ${PHY_NR_SRC_COMMON} ${PHY_SRC_RU})
 target_link_libraries(PHY_NR_COMMON PUBLIC UTIL)
 
 add_library(PHY_NR STATIC ${PHY_NR_SRC})
-target_link_libraries(PHY_NR nr_phy_common PHY_NR_COMMON crc_byte ldpc)
+target_link_libraries(PHY_NR nr_phy_common PHY_NR_COMMON ldpc)
 
-add_library(PHY_NR_UE ${PHY_NR_UE_SRC})
+add_library(PHY_NR_UE STATIC ${PHY_NR_UE_SRC})
 target_link_libraries(PHY_NR_UE PRIVATE nr_phy_common PHY_NR_COMMON UTIL)

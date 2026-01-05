@@ -34,7 +34,7 @@
 #define __PHY_DEFS_RU__H__
 
 
-// #include "common_lib.h"
+#include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 // #include "common/openairinterface5g_limits.h"
 #include "time_meas.h"
 #include "defs_common.h"

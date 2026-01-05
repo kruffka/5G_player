@@ -51,8 +51,11 @@
 #include "fapi_nr_ue_interface.h"
 #include "assertions.h"
 #include "barrier/barrier.h"
+#include "src/core/threadPool/thread-pool.h"
 // #include "actor.h"
 //#include "stack/phy_nr/SCHED_NR_UE/defs.h"
+#include "src/core/threadPool/task.h"
+#include "src/core/threadPool/task_ans.h"
 
 #if ENABLE_RAL
 #include "common/utils/hashtable/hashtable.h"
@@ -509,7 +512,7 @@ typedef struct PHY_VARS_NR_UE_s {
 
   // Gain change required for automation RX gain change
   int adjust_rxgain;
-
+  int agc;
   // Sidelink parameters
   // sl_nr_sidelink_mode_t sl_mode;
   // sl_nr_ue_phy_params_t SL_UE_PHY_PARAMS;
@@ -519,6 +522,10 @@ typedef struct PHY_VARS_NR_UE_s {
   ntn_config_message_t* ntn_config_message;
   pthread_t main_thread;
   pthread_t stat_thread;
+  tpool_t Tpool; // initial sync
+  int dlsch_threads;
+  openair0_config_t openair0_cfg[MAX_CARDS];
+
 } PHY_VARS_NR_UE;
 
 typedef struct {
@@ -562,7 +569,7 @@ typedef struct {
   int pssCorrPeakPower;
   int pssCorrAvgPower;
   int adjust_rxgain;
-  // task_ans_t *ans;
+  task_ans_t *ans;
 } nr_ue_ssb_scan_t;
 
 typedef struct nr_phy_data_tx_s {

@@ -23,6 +23,7 @@
 #include <math.h>
 #include "PHY/sse_intrin.h"
 #include "modulation_extern.h"
+#include "stack/phy_nr/PHY/defs_RU.h"
 
 void remove_7_5_kHz(RU_t *ru,uint8_t slot)
 {

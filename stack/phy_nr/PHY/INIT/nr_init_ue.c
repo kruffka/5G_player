@@ -52,7 +52,7 @@ void RCconfig_nrUE_prs(void *cfg)
   // {
   //   ue->prs_active_gNBs = *(gParamList.paramarray[j][PRS_ACTIVE_GNBS_IDX].uptr);
   // } else {
-  //   LOG_I(PHY,"%s configuration NOT found..!! Skipped configuring UE for the PRS reception\n", CONFIG_STRING_PRS_CONFIG);
+    LOG_I(PHY,"UE PRS configuration NOT found..!! Skipped configuring UE for the PRS reception\n");
   // }
 
   // paramlist_def_t PRS_ParamList = {{0},NULL,0};
@@ -136,7 +136,6 @@ void RCconfig_nrUE_prs(void *cfg)
   //     LOG_I(PHY,"No %s configuration found..!!\n", PRS_ParamList.listname);
   //   }
   // }
-  abort();
 }
 
 void init_nr_prs_ue_vars(PHY_VARS_NR_UE *ue)
@@ -483,9 +482,10 @@ void phy_init_nr_top(PHY_VARS_NR_UE *ue) {
   init_delay_table(frame_parms->ofdm_symbol_size, MAX_DELAY_COMP, NR_MAX_OFDM_SYMBOL_SIZE, frame_parms->delay_table);
   crcTableInit();
   init_byte2m128i();
-  // load_dftslib();
+  load_dftslib();
   init_context_synchro_nr(frame_parms);
   generate_ul_reference_signal_sequences(SHRT_MAX);
+  initFloatingCoresTpool(ue->dlsch_threads, &ue->Tpool, false, "UE-tpool");
 }
 
 void phy_term_nr_top(void)

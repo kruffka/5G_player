@@ -50,7 +50,10 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         ue_cfg->phy->downlink_frequency = ue_cfg->mac->dl_CarrierFreq;
         ue_cfg->phy->uplink_frequency = ue_cfg->phy->downlink_frequency;
         ue_cfg->phy->nr_band = 78;
+        ue_cfg->phy->ofdm_offset_divisor = 8;
         ue_cfg->phy->numerology = ue_cfg->mac->numerology;
+        ue_cfg->phy->nb_antennas_rx = 1;
+        ue_cfg->phy->nb_antennas_tx = 1;
         ue->stack.phy = new_nr_ue_phy_entity(ue_cfg->phy);
         if (ue->stack.phy == NULL) {
             LOG_E(UE_APP, "Error calloc PHY vars\n");
@@ -67,16 +70,22 @@ exit:
 
 
 
-void ue_rx_tick(void *arg, void *data_in) {
+void ue_rx_tick(void *arg, void *data_in, int frame, int slot) {
 
     nr_ue_t *UE = (nr_ue_t *)arg;
 
-    // rlc
+    // phy
+    if (UE->stack.phy) {
+        memcpy(&UE->stack.phy->common_vars.rxdata[0][UE->stack.phy->frame_parms.get_samples_slot_timestamp(slot, &UE->stack.phy->frame_parms, 0)], data_in, UE->stack.phy->frame_parms.get_samples_per_slot(slot, &UE->stack.phy->frame_parms));
+        phy_ue_rx_tick(UE->stack.phy, data_in, frame, slot);
+    }
 
     // mac
-    mac_ue_rx_tick(UE->stack.mac, (NR_Sched_Rsp_t *)data_in);
+    if (UE->stack.mac) {
+        mac_ue_rx_tick(UE->stack.mac, (NR_Sched_Rsp_t *)data_in);
+    }
 
-    // phy
+    // rlc
 
 }
 

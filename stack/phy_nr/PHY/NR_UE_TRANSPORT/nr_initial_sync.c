@@ -45,8 +45,6 @@
 #include "PHY/NR_REFSIG/sss_nr.h"
 #include "PHY/NR_REFSIG/refsig_defs_ue.h"
 #include "PHY/TOOLS/tools_defs.h"
-#include "src/core/threadPool/task.h"
-#include "src/core/threadPool/task_ans.h"
 // #include "nr-uesoftmodem.h"
 
 //#define DEBUG_INITIAL_SYNCH
@@ -293,14 +291,12 @@ void nr_scan_ssb(void *arg)
     }
   }
 
-  // completed_task_ans(ssbInfo->ans);
-  abort();
+  completed_task_ans(ssbInfo->ans);
 }
 
 nr_initial_sync_t nr_initial_sync(UE_nr_rxtx_proc_t *proc,
                                   PHY_VARS_NR_UE *ue,
                                   int n_frames,
-                                  int sa,
                                   nr_gscn_info_t gscnInfo[MAX_GSCN_BAND],
                                   int numGscn)
 {
@@ -337,10 +333,10 @@ nr_initial_sync_t nr_initial_sync(UE_nr_rxtx_proc_t *proc,
           ssbInfo->gscnInfo.gscn,
           ssbInfo->gscnInfo.ssbFirstSC,
           ssbInfo->gscnInfo.ssRef);
-    // ssbInfo->ans = &ans;
+    ssbInfo->ans = &ans;
     task_t t = {.func = nr_scan_ssb, .args = ssbInfo};
-    // pushTpool(&get_nrUE_params()->Tpool, t);
-    abort();
+    pushTpool(&ue->Tpool, t);
+    nr_scan_ssb(ssbInfo);
   }
 
   // Collect the scan results
@@ -416,8 +412,8 @@ nr_initial_sync_t nr_initial_sync(UE_nr_rxtx_proc_t *proc,
                                + (res->symbolOffset - n_symb_prefix0) * (fp->ofdm_symbol_size + fp->nb_prefix_samples);
     // for a correct computation of frame number to sync with the one decoded at MIB we need to take into account in which of
     // the n_frames we got sync
-    ue->init_sync_frame = n_frames - 1 - res->syncRes.frame_id;
-
+    // ue->init_sync_frame = n_frames - 1 - res->syncRes.frame_id;
+    abort();
     // we also need to take into account the shift by samples_per_frame in case the if is true
     if (res->ssbOffset < sync_pos_frame) {
       res->syncRes.rx_offset = fp->samples_per_frame - sync_pos_frame + res->ssbOffset;

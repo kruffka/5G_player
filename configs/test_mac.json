@@ -7,6 +7,9 @@
             "dl_CarrierFreq": 3300600000,
             "N_RB_DL": 106,
             "numerology": 1
+        },
+        "phy_config": {
+            
         }
     }
     ],
