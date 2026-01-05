@@ -24,8 +24,6 @@
 
 
 
-PHY_VARS_UE ***PHY_vars_UE_g;
-
 int number_of_cards;
 uint8_t max_turbo_iterations=4;
 

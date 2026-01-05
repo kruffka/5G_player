@@ -36,10 +36,10 @@
 
 #include "PHY/NR_REFSIG/ss_pbch_nr.h"
 #include "PHY/defs_nr_UE.h"
-#include <stack/phy_nr/SCHED/sched_common.h>
+// #include <stack/phy_nr/SCHED/sched_common.h>
 #include <stack/phy_nr/PHY/NR_UE_TRANSPORT/pucch_nr.h>
 #include "stack/phy_nr/PHY/NR_UE_ESTIMATION/nr_estimation.h"
-#include <stack/phy_nr/PHY/impl_defs_nr.h>
+// #include "stack/phy_nr/PHY/impl_defs_nr.h"
 #include <nr_common.h>
 #include "SCHED_NR_UE/defs.h"
 #include "SCHED_NR_UE/harq_nr.h"

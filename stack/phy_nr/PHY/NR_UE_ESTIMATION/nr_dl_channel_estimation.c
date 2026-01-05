@@ -543,7 +543,7 @@ c32_t nr_pbch_dmrs_correlation(const NR_DL_FRAME_PARMS *fp,
   // generate pilot
   // Note: pilot returned by the following function is already the complex conjugate of the transmitted DMRS
   c16_t pilot[200] __attribute__((aligned(16)));
-  nr_pbch_dmrs_rx(dmrss, (uint32_t *)nr_gold_pbch, pilot, false);
+  nr_pbch_dmrs_rx(dmrss, (uint32_t *)nr_gold_pbch, pilot);
   c32_t computed_val = {0};
   for (int aarx = 0; aarx < fp->nb_antennas_rx; aarx++) {
     int re_offset = ssb_offset;
@@ -602,19 +602,17 @@ c32_t nr_pbch_dmrs_correlation(const NR_DL_FRAME_PARMS *fp,
 }
 
 int nr_pbch_channel_estimation(const NR_DL_FRAME_PARMS *fp,
-                               const sl_nr_ue_phy_params_t *sl_phy_params,
                                int estimateSz,
                                struct complex16 dl_ch_estimates[][estimateSz],
                                struct complex16 dl_ch_estimates_time[][fp->ofdm_symbol_size],
                                const UE_nr_rxtx_proc_t *proc,
                                unsigned char symbol,
                                int dmrss,
-                               uint ssb_index,
-                               uint n_hf,
+                               unsigned int ssb_index,
+                               unsigned int n_hf,
                                int ssb_start_subcarrier,
                                const c16_t rxdataF[][fp->samples_per_slot_wCP],
-                               bool sidelink,
-                               uint Nid)
+                               unsigned int Nid)
 {
   // TracyCZone(ctx, true);
   int Ns = proc->nr_slot_rx;
@@ -624,24 +622,14 @@ int nr_pbch_channel_estimation(const NR_DL_FRAME_PARMS *fp,
   uint8_t nushift = 0, lastsymbol = 0, num_rbs = 0;
   const uint32_t *gold_seq = NULL;
 
-  if (sidelink) {
-    AssertFatal(dmrss == 0 || (dmrss >= 5 && dmrss <= 12), "symbol %d is illegal for PSBCH DM-RS \n", dmrss);
+  nushift = Nid % 4;
 
-    LOG_D(PHY, "PSBCH Channel Estimation SLSSID:%d\n", Nid);
+  AssertFatal(dmrss >= 0 && dmrss < 3, "symbol %d is illegal for PBCH DM-RS \n", dmrss);
 
-    gold_seq = sl_phy_params->init_params.psbch_dmrs_gold_sequences[Nid];
-    lastsymbol = 12;
-    num_rbs = SL_NR_NUM_PSBCH_RBS_IN_ONE_SYMBOL;
-
-  } else {
-    nushift = Nid % 4;
-
-    AssertFatal(dmrss >= 0 && dmrss < 3, "symbol %d is illegal for PBCH DM-RS \n", dmrss);
-
-    gold_seq = nr_gold_pbch(fp->Lmax, Nid, n_hf, ssb_index);
-    lastsymbol = 2;
-    num_rbs = 20;
-  }
+  gold_seq = nr_gold_pbch(fp->Lmax, Nid, n_hf, ssb_index);
+  lastsymbol = 2;
+  num_rbs = 20;
+  
 
   unsigned int ssb_offset = fp->first_carrier_offset + ssb_start_subcarrier;
   if (ssb_offset >= fp->ofdm_symbol_size)
@@ -695,7 +683,7 @@ int nr_pbch_channel_estimation(const NR_DL_FRAME_PARMS *fp,
 
   // generate pilot
   // Note: pilot returned by the following function is already the complex conjugate of the transmitted DMRS
-  nr_pbch_dmrs_rx(dmrss, gold_seq, &pilot[0], sidelink);
+  nr_pbch_dmrs_rx(dmrss, gold_seq, &pilot[0]);
 
   for (int aarx = 0; aarx < fp->nb_antennas_rx; aarx++) {
     int re_offset = ssb_offset;

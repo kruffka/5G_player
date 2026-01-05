@@ -45,6 +45,8 @@
 #include "PHY/NR_REFSIG/sss_nr.h"
 #include "PHY/NR_REFSIG/refsig_defs_ue.h"
 #include "PHY/TOOLS/tools_defs.h"
+#include "src/core/threadPool/task.h"
+#include "src/core/threadPool/task_ans.h"
 // #include "nr-uesoftmodem.h"
 
 //#define DEBUG_INITIAL_SYNCH
@@ -108,7 +110,6 @@ static bool nr_pbch_detection(const UE_nr_rxtx_proc_t *proc,
 
     for(int i=pbch_initial_symbol; i<pbch_initial_symbol+3;i++)
       nr_pbch_channel_estimation(frame_parms,
-                                 NULL,
                                  estimateSz,
                                  dl_ch_estimates,
                                  dl_ch_estimates_time,
@@ -119,7 +120,6 @@ static bool nr_pbch_detection(const UE_nr_rxtx_proc_t *proc,
                                  ssb->n_hf,
                                  ssb_start_subcarrier,
                                  rxdataF,
-                                 false,
                                  Nid_cell);
 
     if (0

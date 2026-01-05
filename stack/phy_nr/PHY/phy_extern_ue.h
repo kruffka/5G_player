@@ -23,9 +23,6 @@
 #define __PHY_EXTERN_UE__H__
 
 
-
-extern PHY_VARS_UE ***PHY_vars_UE_g;
-
 extern uint8_t max_turbo_iterations;
 
 #endif /*__PHY_EXTERN_H__ */

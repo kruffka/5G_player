@@ -36,6 +36,7 @@
 #include "nr_common.h"
 #include "stack/phy_nr/PHY/TOOLS/phy_scope_interface.h"
 #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_segment/ldpc_func.h"
 
 static extended_kpi_ue kpiStructure = {0};
 

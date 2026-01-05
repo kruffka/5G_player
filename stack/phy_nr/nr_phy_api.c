@@ -6,15 +6,89 @@
 #include "stack/phy_nr/SCHED_NR/sched_nr.h"
 #include "stack/phy_nr/SCHED_NR/fapi_nr_l1.h"
 #include "stack/mac_nr/resource_grid_if.h"
+#include "stack/phy_nr/PHY/INIT/nr_phy_init.h"
 
-nr_phy_t *new_nr_phy_entity(phy_config_t *phy_cfg) {
+
+// set PHY vars from command line
+void set_options(PHY_VARS_NR_UE *UE, phy_config_t *phy_cfg){
+  NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
+
+  // Set UE variables
+  UE->rx_total_gain_dB     = phy_cfg->rx_total_gain_dB;
+  UE->tx_total_gain_dB     = phy_cfg->tx_total_gain_dB;
+  UE->tx_power_max_dBm     = phy_cfg->tx_power_max_dBm;
+  UE->rf_map.card          = 0;
+  UE->rf_map.chain         = 0;
+  UE->max_ldpc_iterations  = phy_cfg->max_ldpc_iterations;
+  UE->UE_scan_carrier      = phy_cfg->UE_scan_carrier;
+  UE->UE_fo_compensation   = phy_cfg->UE_fo_compensation;
+  UE->if_freq              = phy_cfg->if_freq;
+  UE->if_freq_off          = phy_cfg->if_freq_off;
+  UE->chest_freq           = phy_cfg->chest_freq;
+  UE->chest_time           = phy_cfg->chest_time;
+  UE->no_timing_correction = phy_cfg->no_timing_correction;
+  UE->initial_fo           = phy_cfg->initial_fo;
+  UE->cont_fo_comp         = phy_cfg->cont_fo_comp;
+
+  LOG_I(PHY,"Set UE_fo_compensation %d, UE_scan_carrier %d, UE_no_timing_correction %d \n, chest-freq %d, chest-time %d\n",
+        UE->UE_fo_compensation, UE->UE_scan_carrier, UE->no_timing_correction, UE->chest_freq, UE->chest_time);
+
+  // Set FP variables
+
+  fp->nb_antennas_rx       = phy_cfg->nb_antennas_rx;
+  fp->nb_antennas_tx       = phy_cfg->nb_antennas_tx;
+  fp->threequarter_fs = 0;
+  fp->N_RB_DL              = phy_cfg->N_RB_DL;
+  fp->ssb_start_subcarrier = phy_cfg->ssb_start_subcarrier;
+  fp->ofdm_offset_divisor  = phy_cfg->ofdm_offset_divisor;
+
+  LOG_I(PHY, "Set UE nb_rx_antenna %d, nb_tx_antenna %d, threequarter_fs %d, ssb_start_subcarrier %d\n", fp->nb_antennas_rx, fp->nb_antennas_tx, fp->threequarter_fs, fp->ssb_start_subcarrier);
+
+}
+
+void init_nr_ue_vars(PHY_VARS_NR_UE *ue)
+{
+  int nb_connected_gNB = 1;
+
+  ue->Mod_id      = ue->Mod_id;
+  ue->if_inst     = nr_ue_if_module_init(ue->Mod_id);
+  ue->dci_thres   = 0;
+  ue->target_Nid_cell = -1;
+
+  ue->ntn_config_message = calloc(1, sizeof(*ue->ntn_config_message));
+  ue->ntn_config_message->update = false;
+
+  // initialize all signal buffers
+  init_nr_ue_signal(ue, nb_connected_gNB);
+
+  // intialize transport
+  init_nr_ue_transport(ue);
+
+  ue->ta_frame = -1;
+  ue->ta_slot = -1;
+}
+
+PHY_VARS_NR_UE *new_nr_ue_phy_entity(phy_config_t *phy_cfg) {
     
-  nr_phy_t *phy = calloc(1, sizeof(nr_phy_t));
-  if (phy == NULL) {
+  PHY_VARS_NR_UE *UE = calloc(1, sizeof(PHY_VARS_NR_UE));
+  if (UE == NULL) {
     LOG_E(PHY, "Error calloc phy ue\n");
     return NULL;
   }
 
+  set_options(UE, phy_cfg);
+  nr_init_frame_parms_ue_sa(&UE->frame_parms,
+                            phy_cfg->downlink_frequency,
+                            phy_cfg->uplink_frequency,
+                            phy_cfg->numerology,
+                            phy_cfg->nr_band);
+
+  init_nr_ue_vars(UE);
+  // init_openair0(); // RF TODO
+  // lock_memory_to_ram();
+  // init_NR_UE_threads(UE);
+
+  return UE;
 }
 
 /**

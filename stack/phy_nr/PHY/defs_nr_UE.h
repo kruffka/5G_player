@@ -41,7 +41,6 @@
 
 #include "defs_nr_common.h"
 #include "CODING/nrPolar_tools/nr_polar_pbch_defs.h"
-#include "PHY/defs_nr_sl_UE.h"
 #include "stack/phy_nr/PHY/nr_phy_common/inc/nr_ue_phy_meas.h"
 
 #include <stdio.h>
@@ -51,7 +50,7 @@
 #include <math.h>
 #include "fapi_nr_ue_interface.h"
 #include "assertions.h"
-// #include "barrier.h"
+#include "barrier/barrier.h"
 // #include "actor.h"
 //#include "stack/phy_nr/SCHED_NR_UE/defs.h"
 
@@ -93,9 +92,9 @@
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_top.h"
 #include "stack/mac_nr/NR_MAC_COMMON/impl_defs_nr.h"
 #include "time_meas.h"
-#include "PHY/CODING/coding_defs.h"
-#include "PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface.h"
-#include "PHY/TOOLS/tools_defs.h"
+#include "stack/phy_nr/PHY/CODING/coding_defs.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface.h"
+#include "stack/phy_nr/PHY/TOOLS/tools_defs.h"
 #include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
 #include "NR_UE_TRANSPORT/nr_transport_ue.h"
 
@@ -461,7 +460,8 @@ typedef struct PHY_VARS_NR_UE_s {
   int cont_fo_comp; /// flag enabling the continuous frequency offset estimation and compensation
   double freq_offset; /// currently compensated frequency offset
   double freq_off_acc; /// accumulated frequency error (for PI controller)
-
+  double freq_sync_P;
+  double freq_sync_I;
   /// Timing Advance updates variables
   /// Timing advance update computed from the TA command signalled from gNB
   int timing_advance;
@@ -505,14 +505,14 @@ typedef struct PHY_VARS_NR_UE_s {
   void *phy_sim_pdsch_dl_ch_estimates_ext;
   uint8_t *phy_sim_dlsch_b;
 
-  // dynamic_barrier_t process_slot_tx_barriers[NUM_PROCESS_SLOT_TX_BARRIERS];
+  dynamic_barrier_t process_slot_tx_barriers[NUM_PROCESS_SLOT_TX_BARRIERS];
 
   // Gain change required for automation RX gain change
   int adjust_rxgain;
 
   // Sidelink parameters
-  sl_nr_sidelink_mode_t sl_mode;
-  sl_nr_ue_phy_params_t SL_UE_PHY_PARAMS;
+  // sl_nr_sidelink_mode_t sl_mode;
+  // sl_nr_ue_phy_params_t SL_UE_PHY_PARAMS;
   // Actor_t sync_actor;
   // Actor_t *dl_actors;
   // Actor_t *ul_actors;
@@ -594,7 +594,7 @@ typedef struct nr_rxtx_thread_data_s {
   PHY_VARS_NR_UE    *UE;
   int writeBlockSize;
   nr_phy_data_t phy_data;
-  // dynamic_barrier_t* next_barrier;
+  dynamic_barrier_t* next_barrier;
   uint64_t absolute_deadline_us;
 } nr_rxtx_thread_data_t;
 

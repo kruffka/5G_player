@@ -168,15 +168,10 @@ int nr_pdcch_dmrs_rx(const PHY_VARS_NR_UE *ue,
   return(0);
 }
 
-void nr_pbch_dmrs_rx(int symbol, const unsigned int *nr_gold_pbch, c16_t *output, bool sidelink)
+void nr_pbch_dmrs_rx(int symbol, const unsigned int *nr_gold_pbch, c16_t *output)
 {
   int m0, m1;
-  if (sidelink) {
-    AssertFatal(symbol == 0 || (symbol >= 5 && symbol <= 12), "illegal symbol %d\n", symbol);
-    m0 = (symbol) ? (symbol - 4) * 33 : 0;
-    m1 = (symbol) ? (symbol - 3) * 33 : 33;
-
-  } else {
+ 
     AssertFatal(symbol >= 0 && symbol < 3, "illegal symbol %d\n", symbol);
     if (symbol == 0) {
       m0 = 0;
@@ -188,7 +183,7 @@ void nr_pbch_dmrs_rx(int symbol, const unsigned int *nr_gold_pbch, c16_t *output
       m0 = 84;
       m1 = 144;
     }
-  }
+  
   //    printf("Generating pilots symbol %d, m0 %d, m1 %d\n",symbol,m0,m1);
   /// QPSK modulation
   for (int m = m0; m < m1; m++) {

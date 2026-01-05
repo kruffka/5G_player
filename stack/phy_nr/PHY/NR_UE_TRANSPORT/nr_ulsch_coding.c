@@ -28,7 +28,7 @@
 #include "PHY/CODING/coding_extern.h"
 #include "PHY/CODING/lte_interleaver_inline.h"
 #include "PHY/CODING/nrLDPC_extern.h"
-#include "PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface.h"
+#include "stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_segment/ldpc_func.h"
 #include "PHY/NR_UE_TRANSPORT/nr_transport_ue.h"
 // #include "executables/nr-uesoftmodem.h"
 
@@ -236,7 +236,7 @@ int nr_ulsch_encoding(PHY_VARS_NR_UE *ue,
 
   // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_LDPC_ENCODER_OPTIM, VCD_FUNCTION_IN);
 
-  ue->nrLDPC_coding_interface.nrLDPC_coding_encoder(&slot_parameters);
+  nrLDPC_coding_encoder(&slot_parameters);
 
   for (uint8_t pusch_id = 0; pusch_id < nb_ulsch; pusch_id++) {
     nrLDPC_TB_encoding_parameters_t *TB_parameters = &TBs[pusch_id];

@@ -31,7 +31,7 @@
  */
 #ifndef __TRANSPORT_COMMON__H__
 #define __TRANSPORT_COMMON__H__
-#include "PHY/defs_common.h"
+#include "stack/phy_nr/PHY/defs_common.h"
 #include "dci.h"
 #include "mdci.h"
 //#include "uci.h"

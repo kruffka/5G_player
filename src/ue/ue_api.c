@@ -47,7 +47,11 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
     if (ue_cfg->phy) {
         LOG_I(UE_APP, "PHY enabled\n");
 
-        ue->stack.phy = new_nr_phy_entity(ue_cfg->phy);
+        ue_cfg->phy->downlink_frequency = ue_cfg->mac->dl_CarrierFreq;
+        ue_cfg->phy->uplink_frequency = ue_cfg->phy->downlink_frequency;
+        ue_cfg->phy->nr_band = 78;
+        ue_cfg->phy->numerology = ue_cfg->mac->numerology;
+        ue->stack.phy = new_nr_ue_phy_entity(ue_cfg->phy);
         if (ue->stack.phy == NULL) {
             LOG_E(UE_APP, "Error calloc PHY vars\n");
             goto exit;
