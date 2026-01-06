@@ -402,7 +402,8 @@ static void copy_dl_tti_req_to_dl_info(nr_downlink_indication_t *dl_info, nfapi_
             rx_ind->sfn = dl_tti_request->SFN;
             rx_ind->slot = dl_tti_request->Slot;
             fill_mib_in_rx_ind(pdu_list, rx_ind, 0, FAPI_NR_RX_PDU_TYPE_SSB);
-            nr_ue_dl_indication(&mac->dl_info);
+            // nr_ue_dl_indication(&mac->dl_info);
+            abort();
         }
     }
     dl_info->slot = dl_tti_request->Slot;
@@ -690,7 +691,8 @@ void check_and_process_dci(nfapi_nr_dl_tti_request_t *dl_tti_request,
       fill_dci_from_dl_config(&mac->dl_info, dl_config);
     }
     nr_ue_dl_scheduler(mac, &mac->dl_info);
-    nr_ue_dl_indication(&mac->dl_info);
+    // nr_ue_dl_indication(&mac->dl_info);
+    abort();
 
     if (pthread_mutex_unlock(&mac->mutex_dl_info))
       abort();
@@ -997,7 +999,7 @@ static int handle_bcch_bch(NR_UE_MAC_INST_t *mac,
   else
     mac->frequency_range = FR1;
   //  fixed 3 bytes MIB PDU
-  // nr_mac_rrc_data_ind_ue(mac->ue_id, cc_id, gNB_index, 0, 0, 0, cell_id, ssb_arfcn, NR_BCCH_BCH, (uint8_t *) pduP, 3);
+  nr_mac_rrc_data_ind_ue(mac, NR_BCCH_BCH, (uint8_t *)pduP, 3);
   return 0;
 }
 
@@ -1242,10 +1244,10 @@ static uint32_t nr_ue_dl_processing(NR_UE_MAC_INST_t *mac, nr_downlink_indicatio
   return ret_mask;
 }
 
-int nr_ue_dl_indication(nr_downlink_indication_t *dl_info)
+int nr_ue_dl_indication(void *ue, nr_downlink_indication_t *dl_info)
 {
   uint32_t ret2 = 0;
-  NR_UE_MAC_INST_t *mac = get_mac_inst(dl_info->module_id);
+  NR_UE_MAC_INST_t *mac = ((PHY_VARS_NR_UE *)ue)->mac_p;
   int ret = pthread_mutex_lock(&mac->if_mutex);
   AssertFatal(!ret, "mutex failed %d\n", ret);
   if (!dl_info->dci_ind && !dl_info->rx_ind)
@@ -1281,19 +1283,12 @@ nr_ue_if_module_t *nr_ue_if_module_init(uint32_t module_id)
     nr_ue_if_module_inst[module_id]->cc_mask=0;
     nr_ue_if_module_inst[module_id]->current_frame = 0;
     nr_ue_if_module_inst[module_id]->current_slot = 0;
-    // nr_ue_if_module_inst[module_id]->phy_config_request = nr_ue_phy_config_request;
-    // nr_ue_if_module_inst[module_id]->synch_request = nr_ue_synch_request;
-    // if (get_softmodem_params()->sl_mode) {
-      // nr_ue_if_module_inst[module_id]->sl_phy_config_request = nr_ue_sl_phy_config_request;
-      // nr_ue_if_module_inst[module_id]->sl_indication = nr_ue_sl_indication;
-    // }
-    // if (get_softmodem_params()->emulate_l1)
-    //   nr_ue_if_module_inst[module_id]->scheduled_response = nr_ue_scheduled_response_stub;
-    // else
-    //   nr_ue_if_module_inst[module_id]->scheduled_response = nr_ue_scheduled_response;
-    // nr_ue_if_module_inst[module_id]->dl_indication = nr_ue_dl_indication;
-    // nr_ue_if_module_inst[module_id]->ul_indication = nr_ue_ul_indication;
-    // nr_ue_if_module_inst[module_id]->slot_indication = nr_ue_slot_indication;
+    nr_ue_if_module_inst[module_id]->phy_config_request = nr_ue_phy_config_request;
+    nr_ue_if_module_inst[module_id]->synch_request = nr_ue_synch_request;
+    nr_ue_if_module_inst[module_id]->scheduled_response = nr_ue_scheduled_response;
+    nr_ue_if_module_inst[module_id]->dl_indication = nr_ue_dl_indication;
+    nr_ue_if_module_inst[module_id]->ul_indication = nr_ue_ul_indication;
+    nr_ue_if_module_inst[module_id]->slot_indication = nr_ue_slot_indication;
   }
 
   return nr_ue_if_module_inst[module_id];

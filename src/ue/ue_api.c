@@ -61,6 +61,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc PHY vars\n");
             goto exit;
         }
+        ue->stack.phy->mac_p = ue->stack.mac;
     }
     return ue;
 

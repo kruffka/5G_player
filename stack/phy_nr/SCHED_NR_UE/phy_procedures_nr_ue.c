@@ -476,7 +476,7 @@ int nr_ue_pdcch_procedures(PHY_VARS_NR_UE *ue,
   // fill dl_indication message
   nr_fill_dl_indication(&dl_indication, &dci_ind, NULL, proc, ue, phy_data);
   //  send to mac
-  ue->if_inst->dl_indication(&dl_indication);
+  ue->if_inst->dl_indication(ue, &dl_indication);
   stop_meas_nr_ue_phy(ue, DLSCH_RX_PDCCH_STATS);
   // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(// VCD_SIGNAL_DUMPER_FUNCTIONS_UE_PDCCH_PROCEDURES, VCD_FUNCTION_OUT);
   return (dci_ind.number_of_dcis);
@@ -854,7 +854,7 @@ static void nr_ue_dlsch_procedures(PHY_VARS_NR_UE *ue,
 
   // send to mac
   if (ue->if_inst && ue->if_inst->dl_indication) {
-    ue->if_inst->dl_indication(&dl_indication);
+    ue->if_inst->dl_indication(ue, &dl_indication);
   }
 
   // DLSCH decoding finished! don't wait anymore in Tx process, we know if we should answer ACK/NACK PUCCH
