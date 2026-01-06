@@ -124,7 +124,7 @@ ue_mac_config_t *parse_ue_mac_config(cJSON *mac_config) {
         return NULL;
     }
     
-    mac->dl_CarrierFreq = cJSON_GetObjectItem(mac_config, "dl_CarrierFreq")->valueint;
+    mac->dl_CarrierFreq = (uint64_t)cJSON_GetObjectItem(mac_config, "dl_CarrierFreq")->valuedouble;
     mac->N_RB_DL = cJSON_GetObjectItem(mac_config, "N_RB_DL")->valueint;
     mac->numerology = cJSON_GetObjectItem(mac_config, "numerology")->valueint;
 

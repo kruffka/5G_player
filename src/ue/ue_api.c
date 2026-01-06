@@ -54,6 +54,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         ue_cfg->phy->numerology = ue_cfg->mac->numerology;
         ue_cfg->phy->nb_antennas_rx = 1;
         ue_cfg->phy->nb_antennas_tx = 1;
+        ue_cfg->phy->N_RB_DL = ue_cfg->mac->N_RB_DL;
         ue->stack.phy = new_nr_ue_phy_entity(ue_cfg->phy);
         if (ue->stack.phy == NULL) {
             LOG_E(UE_APP, "Error calloc PHY vars\n");

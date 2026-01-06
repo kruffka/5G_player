@@ -76,13 +76,7 @@ enum transmission_access_mode {
 };
 
 typedef enum {
-  eNodeB_3GPP=0,   // classical eNodeB function
-  NGFI_RAU_IF5,    // RAU with NGFI IF5
-  NGFI_RAU_IF4p5,  // RAU with NFGI IF4p5
-  NGFI_RRU_IF5,    // NGFI_RRU (NGFI remote radio-unit,IF5)
-  NGFI_RRU_IF4p5,  // NGFI_RRU (NGFI remote radio-unit,IF4p5)
-  MBP_RRU_IF5,      // Mobipass RRU
-  gNodeB_3GPP
+  gNodeB_3GPP = 0
 } node_function_t;
 
 typedef enum {

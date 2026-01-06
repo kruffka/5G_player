@@ -8,6 +8,37 @@
 #include "stack/mac_nr/resource_grid_if.h"
 #include "stack/phy_nr/PHY/INIT/nr_phy_init.h"
 #include "stack/phy_nr/PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h"
+#include "src/core/time/time_meas.h"
+
+extern double cpuf;
+
+#define LOG_MATLAB_F(fileName, num_beams_period, num_ant, samples, dataF) \
+  do {\
+    FILE *file = fopen(fileName, "w");\
+    fprintf(file, "freq = [\n");\
+    for (int i = 0; i < num_beams_period; ++i) {\
+      for (int aa = 0; aa < num_ant; aa++) { \
+          for (int s = 0; s < samples; s++) { \
+            fprintf(file, "%hd + j*(%hd)\n", dataF[i][aa][s].r, dataF[i][aa][s].i);\
+          }\
+      }\
+    }\
+    fprintf(file, "];\n");\
+    fclose(file); \
+  } while(0)
+
+#define LOG_MATLAB_T(fileName, num_ant, samples, dataT) \
+  do {\
+    FILE *file = fopen(fileName, "w");\
+    fprintf(file, "time = [\n");\
+      for (int aa = 0; aa < num_ant; aa++) { \
+          for (int s = 0; s < samples; s++) { \
+            fprintf(file, "%hd + j*(%hd)\n", dataT[aa][s].r, dataT[aa][s].i);\
+          }\
+      }\
+    fprintf(file, "];\n");\
+    fclose(file); \
+  } while(0)
 
 // set PHY vars from command line
 void set_options(PHY_VARS_NR_UE *UE, phy_config_t *phy_cfg){
@@ -68,9 +99,10 @@ void init_nr_ue_vars(PHY_VARS_NR_UE *ue)
   ue->ta_frame = -1;
   ue->ta_slot = -1;
 }
-
 PHY_VARS_NR_UE *new_nr_ue_phy_entity(phy_config_t *phy_cfg) {
     
+  cpuf = get_cpu_freq_GHz();
+  cpumeas(1);
   PHY_VARS_NR_UE *UE = calloc(1, sizeof(PHY_VARS_NR_UE));
   if (UE == NULL) {
     LOG_E(PHY, "Error calloc phy ue\n");
@@ -91,6 +123,7 @@ PHY_VARS_NR_UE *new_nr_ue_phy_entity(phy_config_t *phy_cfg) {
 
   return UE;
 }
+
 
 
 /**
@@ -279,6 +312,44 @@ void RCconfig_NR_L1(PHY_VARS_gNB *gNB)
 }
 
 
+void set_function_spec_param(RU_t *ru)
+{
+  switch (ru->if_south) {
+    case LOCAL_RF:   // this is an RU with integrated RF (RRU, gNB)
+      reset_meas(&ru->rx_fhaul);
+      if (ru->function == gNodeB_3GPP) {
+        ru->do_prach             = 0;                       // no prach processing in RU
+        ru->feprx                = nr_fep_tp;     // this is frequency-shift + DFTs
+        ru->feptx_ofdm           = nr_feptx_tp;             // this is fep with idft and precoding
+        ru->feptx_prec           = NULL;                    
+        ru->fh_north_in          = NULL;                    // no incoming fronthaul from north
+        ru->fh_north_out         = NULL;                    // no outgoing fronthaul to north
+        ru->nr_start_if          = NULL;                    // no if interface
+        ru->rfdevice.host_type   = RAU_HOST;
+        ru->fh_south_in            = NULL;// rx_rf;                 // local synchronous RF RX
+        ru->fh_south_out           = NULL;//tx_rf;                 // local synchronous RF TX
+        ru->start_rf               = NULL;//start_rf;              // need to start the local RF interface
+        ru->stop_rf                = NULL;//stop_rf;
+        ru->start_write_thread     = NULL;//start_write_thread;                  // starting RF TX in different thread
+      }
+
+      /*
+      fill_rf_config(ru,rf_config_file);
+      init_frame_parms(&ru->frame_parms,1);
+      nr_phy_init_RU(ru);
+
+      ret = openair0_device_load(&ru->rfdevice,&ru->openair0_cfg);
+      if (setup_RU_buffers(ru)!=0) {
+      exit(-1);
+      }
+      */
+      break;
+
+    default:
+      LOG_E(PHY,"RU with invalid or unknown southbound interface type %d\n",ru->if_south);
+      break;
+  } // switch on interface type
+}
 /* --------------------------------------------------------*/
 /* from here function to use configuration module          */
 static void NRRCconfig_RU(PHY_VARS_gNB *gNB)
@@ -304,8 +375,21 @@ static void NRRCconfig_RU(PHY_VARS_gNB *gNB)
   memcpy((void *)&gNB->frame_parms, (void *)&gNB->frame_parms, sizeof(NR_DL_FRAME_PARMS));
   // attach all RU to all gNBs in its list/
   LOG_D(PHY,"ru->num_gNB:%d gNB0->num_RU:%d\n", ru->num_gNB, gNB->num_RU);
-  gNB = ru->gNB_list;
+  ru->gNB_list[0] = gNB;
   gNB->RU_list[gNB->num_RU++] = ru;
+  set_function_spec_param(ru);
+
+  char pool[80] = "";
+  LOG_I(PHY, "RU thread-pool core string %s\n", pool);
+  ru->threadPool = (tpool_t*)malloc(sizeof(tpool_t));
+  initTpool(pool, ru->threadPool, cpumeas(CPUMEAS_GETSTATE));
+  // FEP RX result FIFO
+  ru->respfeprx = (notifiedFIFO_t*) malloc(sizeof(notifiedFIFO_t));
+  initNotifiedFIFO(ru->respfeprx);
+  // FEP TX result FIFO
+  ru->respfeptx = (notifiedFIFO_t*) malloc(sizeof(notifiedFIFO_t));
+  initNotifiedFIFO(ru->respfeptx);
+
 }
 
 int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
@@ -527,6 +611,8 @@ static void UE_synch(void *arg) {
 }
 
 void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
+
+  LOG_MATLAB_T("rxdataUE_slot0.log", 1, UE->frame_parms.samples_per_slot0, UE->common_vars.rxdata);
   if (!UE->is_synchronized) {
       syncData_t syncMsg = {0};
       NR_DL_FRAME_PARMS *fp = &UE->frame_parms;

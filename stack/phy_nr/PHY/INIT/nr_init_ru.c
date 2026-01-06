@@ -83,7 +83,7 @@ void nr_phy_init_RU(RU_t *ru)
     ru->common.txdata = (int32_t**)NULL;
     ru->common.rxdata = (int32_t**)NULL;
   }
-  if (ru->function != NGFI_RRU_IF5) { // we need to do RX/TX RU processing
+  // if (ru->function != NGFI_RRU_IF5) { // we need to do RX/TX RU processing
     LOG_D(PHY, "nb_tx %d\n", ru->nb_tx);
     ru->common.rxdata_7_5kHz = (int32_t**)malloc16(ru->nb_rx*sizeof(int32_t*) );
     for (int i = 0; i < ru->nb_rx; i++) {
@@ -129,7 +129,7 @@ void nr_phy_init_RU(RU_t *ru)
     AssertFatal(ru->num_gNB <= NUMBER_OF_gNB_MAX, "gNB instances %d > %d\n", ru->num_gNB,NUMBER_OF_gNB_MAX);
 
     LOG_D(PHY, "[INIT] %s() ru->num_gNB:%d \n", __FUNCTION__, ru->num_gNB);
-  } // !=IF5
+  // } // !=IF5
 
   init_prach_ru_list(ru);
 }
@@ -153,7 +153,7 @@ void nr_phy_free_RU(RU_t *ru)
     free_and_zero(ru->common.rxdata);
   } // else: IF5 or local RF -> nothing to free()
 
-  if (ru->function != NGFI_RRU_IF5) { // we need to do RX/TX RU processing
+  // if (ru->function != NGFI_RRU_IF5) { // we need to do RX/TX RU processing
     for (int i = 0; i < ru->nb_rx; i++)
       free_and_zero(ru->common.rxdata_7_5kHz[i]);
     free_and_zero(ru->common.rxdata_7_5kHz);
@@ -181,7 +181,7 @@ void nr_phy_free_RU(RU_t *ru)
     for(int i = 0; i < ru->num_beams_period; ++i)
       free_and_zero(ru->common.beam_id[i]);
     free_and_zero(ru->common.beam_id);
-  }
+  // }
 
   PHY_VARS_gNB *gNB0 = ru->gNB_list[0];
   gNB0->num_RU--;

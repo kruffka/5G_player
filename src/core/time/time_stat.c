@@ -20,12 +20,28 @@
  */
 
 #include "time_stat.h"
+#include "time_meas.h"
 
 #include <time.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "log.h"
+double cpu_freq_GHz = 0.0;
+
+double get_cpu_freq_GHz(void)
+{
+  if (cpu_freq_GHz <0.01 ) {
+    time_stats_t ts = {0};
+    reset_meas(&ts);
+    ts.trials++;
+    ts.in = rdtsc_oai();
+    sleep(1);
+    ts.diff = (rdtsc_oai()-ts.in);
+    cpu_freq_GHz = (double)ts.diff/1000000000;
+  } 
+  return cpu_freq_GHz;
+}
 
 time_average_t *time_average_new(int duration, int initial_size)
 {

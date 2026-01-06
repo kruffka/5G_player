@@ -433,17 +433,17 @@ int nr_init_frame_parms_ue(NR_DL_FRAME_PARMS *fp,
   return 0;
 }
 
-void nr_init_frame_parms_ue_sa(NR_DL_FRAME_PARMS *frame_parms, uint64_t downlink_frequency, int32_t delta_duplex, uint8_t mu, uint16_t nr_band) {
+void nr_init_frame_parms_ue_sa(NR_DL_FRAME_PARMS *frame_parms, uint64_t downlink_frequency, uint64_t uplink_frequency, uint8_t mu, uint16_t nr_band) {
 
-  LOG_I(PHY,"SA init parameters. DL freq %lu UL offset %d SSB numerology %d N_RB_DL %d\n",
+  LOG_I(PHY,"SA init parameters. DL freq %lu UL freq %d SSB numerology %d N_RB_DL %d\n",
         downlink_frequency,
-        delta_duplex,
+        uplink_frequency,
         mu,
         frame_parms->N_RB_DL);
 
   frame_parms->numerology_index = mu;
   frame_parms->dl_CarrierFreq = downlink_frequency;
-  frame_parms->ul_CarrierFreq = downlink_frequency + delta_duplex;
+  frame_parms->ul_CarrierFreq = uplink_frequency;
   // if (get_softmodem_params()->sl_mode == 0) {
     frame_parms->freq_range = get_freq_range_from_freq(frame_parms->dl_CarrierFreq);
   // }
