@@ -7014,7 +7014,7 @@ void init_rad5_rep(int N,int16_t *twa,int16_t *twb,int16_t *twc,int16_t *twd) {
 /*----------------------------------------------------------------*/
 /* dft library entry points:                                      */
 
-int dfts_autoinit(void)
+int dfts_init(void)
 {
   init_rad4(1024,tw1024);
   init_rad2(2048,tw2048);
@@ -7305,7 +7305,7 @@ int main(int argc, char**argv)
   int i;
   simd_q15_t *x128=(simd_q15_t*)x,*y128=(simd_q15_t*)y;
 
-  dfts_autoinit();
+  dfts_init();
 
   set_taus_seed(0);
   cpu_meas_enabled = 1;

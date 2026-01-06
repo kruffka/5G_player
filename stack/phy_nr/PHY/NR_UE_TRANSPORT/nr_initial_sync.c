@@ -31,7 +31,7 @@
  */
 #include "PHY/types.h"
 #include "PHY/defs_nr_UE.h"
-// #include "PHY/MODULATION/modulation_UE.h"
+#include "stack/phy_nr/PHY/MODULATION/nr_modulation.h"
 #include "nr_transport_proto_ue.h"
 #include "PHY/NR_UE_ESTIMATION/nr_estimation.h"
 #include "SCHED_NR_UE/defs.h"
@@ -46,7 +46,14 @@
 #include "PHY/NR_REFSIG/refsig_defs_ue.h"
 #include "PHY/TOOLS/tools_defs.h"
 // #include "nr-uesoftmodem.h"
-
+int nr_slot_fep(PHY_VARS_NR_UE *ue,
+                const NR_DL_FRAME_PARMS *frame_parms,
+                unsigned int slot,
+                unsigned int symbol,
+                c16_t rxdataF[][frame_parms->samples_per_slot_wCP],
+                enum nr_Link linktype,
+                uint32_t sample_offset,
+                c16_t **rxdata);
 //#define DEBUG_INITIAL_SYNCH
 #define DUMP_PBCH_CH_ESTIMATES 0
 
@@ -247,6 +254,7 @@ void nr_scan_ssb(void *arg)
     for (int i = 0; i < NR_N_SYMBOLS_SSB; i++)
       nr_slot_fep(NULL, fp, 0, i, rxdataF, link_type_dl, frame_id * fp->samples_per_frame + ssbInfo->ssbOffset, (c16_t **)rxdata);
 
+    LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_ue.m", "rxdataF", 1, rxdataF_sz, rxdataF);
     int freq_offset_sss = 0;
     int32_t metric_tdd_ncp = 0;
     uint8_t phase_tdd_ncp;
@@ -336,7 +344,6 @@ nr_initial_sync_t nr_initial_sync(UE_nr_rxtx_proc_t *proc,
     ssbInfo->ans = &ans;
     task_t t = {.func = nr_scan_ssb, .args = ssbInfo};
     pushTpool(&ue->Tpool, t);
-    nr_scan_ssb(ssbInfo);
   }
 
   // Collect the scan results

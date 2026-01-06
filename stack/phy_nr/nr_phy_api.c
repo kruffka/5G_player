@@ -12,34 +12,6 @@
 
 extern double cpuf;
 
-#define LOG_MATLAB_F(fileName, num_beams_period, num_ant, samples, dataF) \
-  do {\
-    FILE *file = fopen(fileName, "w");\
-    fprintf(file, "freq = [\n");\
-    for (int i = 0; i < num_beams_period; ++i) {\
-      for (int aa = 0; aa < num_ant; aa++) { \
-          for (int s = 0; s < samples; s++) { \
-            fprintf(file, "%hd + j*(%hd)\n", dataF[i][aa][s].r, dataF[i][aa][s].i);\
-          }\
-      }\
-    }\
-    fprintf(file, "];\n");\
-    fclose(file); \
-  } while(0)
-
-#define LOG_MATLAB_T(fileName, num_ant, samples, dataT) \
-  do {\
-    FILE *file = fopen(fileName, "w");\
-    fprintf(file, "time = [\n");\
-      for (int aa = 0; aa < num_ant; aa++) { \
-          for (int s = 0; s < samples; s++) { \
-            fprintf(file, "%hd + j*(%hd)\n", dataT[aa][s].r, dataT[aa][s].i);\
-          }\
-      }\
-    fprintf(file, "];\n");\
-    fclose(file); \
-  } while(0)
-
 // set PHY vars from command line
 void set_options(PHY_VARS_NR_UE *UE, phy_config_t *phy_cfg){
   NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
@@ -280,7 +252,7 @@ void RCconfig_NR_L1(PHY_VARS_gNB *gNB)
       gNB->L1_rx_thread_core = -1; // todo config
       gNB->L1_tx_thread_core = -1; // todo config
       // LOG_I(NR_PHY, "L1_RX_THREAD_CORE %d (%d)\n", *(L1_ParamList.paramarray[j][L1_RX_THREAD_CORE].iptr), L1_RX_THREAD_CORE);
-      gNB->TX_AMP = 360; // todo config min(32767.0 / pow(10.0, .05 * (double)(*L1_ParamList.paramarray[j][L1_TX_AMP_BACKOFF_dB].uptr)), INT16_MAX);
+      gNB->TX_AMP = AMP; // min(32767.0 / pow(10.0, .05 * 3), INT16_MAX);
       gNB->phase_comp = 1; // todo config
       gNB->dmrs_num_antennas_per_thread = 1; // todo config
       gNB->enable_analog_das = 0; // todo config
@@ -486,20 +458,7 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
 #endif // ENABLE_GUI
 
 
-#if 0        
-  FILE *file = fopen("/tmp/test.log", "w");
-  fprintf(file, "rxdataF = [\n");
-
-  for (int i = 0; i < gNB->common_vars.num_beams_period; ++i) {
-    for (int aa = 0; aa < cfg->carrier_config.num_tx_ant.value; aa++) { 
-        for (int s = 0; s < gNB->frame_parms.samples_per_frame_wCP; s++) { 
-          fprintf(file, "%hd + j*(%hd)\n", 
-            gNB->common_vars.txdataF[i][aa][s].r, gNB->common_vars.txdataF[i][aa][s].i);
-        }
-    }
-  }
-  fclose(file);
-#endif
+  LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdataF_gNB.m", "txdataF", cfg->carrier_config.num_tx_ant.value, gNB->frame_parms.samples_per_frame_wCP, gNB->common_vars.txdataF[0]);
   // if (NFAPI_MODE == NFAPI_MONOLITHIC) {
   //   /* this thread is done with the sched_info, decrease the reference counter.
   //    * This only applies for monolithic; in the PNF, the memory is allocated in
@@ -519,6 +478,8 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
     ru->feptx_ofdm(ru, frame, slot);
   memcpy(data_out, &ru->common.txdata[0][gNB->frame_parms.get_samples_slot_timestamp(slot, &gNB->frame_parms, 0)], gNB->frame_parms.get_samples_per_slot(slot, &gNB->frame_parms) * sizeof(int32_t));
   LOG_D(PHY, "Copy txdata to data_out\n");
+  LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdata_gNB.m", "txdata", 1, gNB->frame_parms.samples_per_frame, ((c16_t**)ru->common.txdata));
+
 }
 typedef struct {
   PHY_VARS_NR_UE *UE;
@@ -611,8 +572,10 @@ static void UE_synch(void *arg) {
 }
 
 void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
+  memcpy(&UE->common_vars.rxdata[0][UE->frame_parms.get_samples_slot_timestamp(slot, &UE->frame_parms, 0)], data_in, UE->frame_parms.get_samples_per_slot(slot, &UE->frame_parms) * sizeof(int32_t));
 
-  LOG_MATLAB_T("rxdataUE_slot0.log", 1, UE->frame_parms.samples_per_slot0, UE->common_vars.rxdata);
+  LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata_ue.m", "rxdata", 1, UE->frame_parms.samples_per_frame, UE->common_vars.rxdata);
+
   if (!UE->is_synchronized) {
       syncData_t syncMsg = {0};
       NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
@@ -629,6 +592,7 @@ void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
       syncMsg.UE = UE;
       memset(&syncMsg.proc, 0, sizeof(syncMsg.proc));
     UE_synch(&syncMsg);
+    exit(1);
     return;
   }
 

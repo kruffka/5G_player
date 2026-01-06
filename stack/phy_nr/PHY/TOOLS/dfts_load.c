@@ -47,9 +47,10 @@ static loader_shlibfunc_t shlib_fdesc[2];
 static char *arg[64] = {"phytest", "-O", "cmdlineonly::dbgl0"};
 dftfunc_t dft;
 idftfunc_t idft;
+int dfts_init(void);
 int load_dftslib(void)
 {
-
+  dfts_init();
   dft = dft_implementation;
   idft = idft_implementation;
   return 0;

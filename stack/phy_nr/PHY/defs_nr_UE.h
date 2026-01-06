@@ -83,6 +83,27 @@
 /// suppress compiler warning for unused arguments
 #define UNUSED(x) (void)x;
 
+#define LOG_MATLAB_ENABLE 1
+
+#ifdef LOG_MATLAB_ENABLE
+#define LOG_MATLAB(fileName, arrName, num_ant, samples, data) \
+  do {\
+    FILE *file = fopen(fileName, "w");\
+    fprintf(file, arrName " = [\n");\
+      for (int aa = 0; aa < num_ant; aa++) { \
+          for (int s = 0; s < samples; s++) { \
+            fprintf(file, "%hd + j*(%hd)\n", data[aa][s].r, data[aa][s].i);\
+          }\
+      }\
+    fprintf(file, "];\n");\
+    fclose(file); \
+  } while(0)
+
+#else 
+#define LOG_MATLAB_1(fileName, arrName, num_ant, samples, data)
+#define LOG_MATLAB_2(fileName, arrName, num_beams_period, num_ant, samples, data)
+#endif // LOG_MATLAB_ENABLE
+
 // Set the number of barriers for processSlotTX to 512. This value has to be at least 483 for NTN where
 // DL-to-UL offset is up to 483. The selected value is also half of the frame range so that
 // (slot + frame * slots_per_frame) % NUM_PROCESS_SLOT_TX_BARRIERS is contiguous between the last slot of
