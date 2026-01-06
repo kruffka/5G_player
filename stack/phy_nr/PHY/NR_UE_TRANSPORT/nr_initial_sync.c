@@ -419,8 +419,7 @@ nr_initial_sync_t nr_initial_sync(UE_nr_rxtx_proc_t *proc,
                                + (res->symbolOffset - n_symb_prefix0) * (fp->ofdm_symbol_size + fp->nb_prefix_samples);
     // for a correct computation of frame number to sync with the one decoded at MIB we need to take into account in which of
     // the n_frames we got sync
-    // ue->init_sync_frame = n_frames - 1 - res->syncRes.frame_id;
-    abort();
+    ue->init_sync_frame = n_frames - 1 - res->syncRes.frame_id;
     // we also need to take into account the shift by samples_per_frame in case the if is true
     if (res->ssbOffset < sync_pos_frame) {
       res->syncRes.rx_offset = fp->samples_per_frame - sync_pos_frame + res->ssbOffset;

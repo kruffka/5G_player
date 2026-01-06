@@ -260,7 +260,8 @@ void nr_get_carrier_frequencies_sl(PHY_VARS_NR_UE *ue,
 void nr_rf_card_config_gain(openair0_config_t *openair0_cfg,
                             double rx_gain_off);
 
-void nr_rf_card_config_freq(openair0_config_t *openair0_cfg,
+void nr_rf_card_config_freq(PHY_VARS_NR_UE *ue,
+                            openair0_config_t *openair0_cfg,
                             uint64_t ul_Carrier,
                             uint64_t dl_Carrier,
                             int freq_offset);

@@ -543,8 +543,8 @@ static void UE_synch(void *arg) {
       UE->freq_offset = freq_offset;
     } else {
       // rerun with new cell parameters and frequency-offset
-      nr_rf_card_config_freq(cfg0, ul_carrier, dl_carrier, freq_offset);
-      UE->rfdevice.trx_set_freq_func(&UE->rfdevice, cfg0);
+      nr_rf_card_config_freq(UE, cfg0, ul_carrier, dl_carrier, freq_offset);
+      // UE->rfdevice.trx_set_freq_func(&UE->rfdevice, cfg0);
     }
 
     if (UE->agc) {
@@ -592,7 +592,6 @@ void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
       syncMsg.UE = UE;
       memset(&syncMsg.proc, 0, sizeof(syncMsg.proc));
     UE_synch(&syncMsg);
-    exit(1);
     return;
   }
 

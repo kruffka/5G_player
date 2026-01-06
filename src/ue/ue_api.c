@@ -83,7 +83,7 @@ void ue_rx_tick(void *arg, void *data_in, int frame, int slot) {
 
     // mac
     if (UE->stack.mac) {
-        mac_ue_rx_tick(UE->stack.mac, (NR_Sched_Rsp_t *)data_in);
+        // mac_ue_rx_tick(UE->stack.mac, (NR_Sched_Rsp_t *)data_in);
     }
 
     // rlc

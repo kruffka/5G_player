@@ -83,7 +83,7 @@
 /// suppress compiler warning for unused arguments
 #define UNUSED(x) (void)x;
 
-#define LOG_MATLAB_ENABLE 1
+// #define LOG_MATLAB_ENABLE 1
 
 #ifdef LOG_MATLAB_ENABLE
 #define LOG_MATLAB(fileName, arrName, num_ant, samples, data) \
@@ -100,8 +100,7 @@
   } while(0)
 
 #else 
-#define LOG_MATLAB_1(fileName, arrName, num_ant, samples, data)
-#define LOG_MATLAB_2(fileName, arrName, num_beams_period, num_ant, samples, data)
+#define LOG_MATLAB(fileName, arrName, num_ant, samples, data)
 #endif // LOG_MATLAB_ENABLE
 
 // Set the number of barriers for processSlotTX to 512. This value has to be at least 483 for NTN where
