@@ -15,8 +15,8 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         return NULL;
     }
 
-#define ITEM_SIZE 65536*2
-#define POOL_SIZE 10
+#define ITEM_SIZE 1024*1024
+#define POOL_SIZE 4
 
     // Инициализация пула
     if (memory_pool_init(&model->pool, ITEM_SIZE, POOL_SIZE) != 0) {

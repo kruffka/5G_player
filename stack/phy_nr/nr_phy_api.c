@@ -287,14 +287,25 @@ static void NRRCconfig_RU(PHY_VARS_gNB *gNB)
   if (!gNB->RU_list[0]) {
     return;
   }
+  RU_t *ru = gNB->RU_list[0];
+  ru->idx = gNB->Mod_id;
+  ru->nr_frame_parms = calloc(1, sizeof(*ru->nr_frame_parms));
+  ru->frame_parms = calloc(1, sizeof(*ru->frame_parms));
+  ru->if_timing = synch_to_ext_device;
+  ru->num_gNB = 1;
+  ru->config = gNB->gNB_config;
 
-  gNB->RU_list[0]->idx = gNB->Mod_id;
-  gNB->RU_list[0]->nr_frame_parms = calloc(1, sizeof(*gNB->RU_list[0]->nr_frame_parms));
-  gNB->RU_list[0]->frame_parms = calloc(1, sizeof(*gNB->RU_list[0]->frame_parms));
-  gNB->RU_list[0]->if_timing = synch_to_ext_device;
-  gNB->RU_list[0]->num_gNB = 1;
-  gNB->RU_list[0]->config = gNB->gNB_config;
+  ru->nb_tx = 1;
+  ru->nb_rx = 1;
+  NR_DL_FRAME_PARMS *fp = ru->nr_frame_parms;
 
+  LOG_D(PHY, "Copying frame parms from gNB in RC to gNB %d in ru %d and frame_parms in ru\n", gNB->Mod_id, ru->idx);
+  memcpy((void *)fp, &gNB->frame_parms, sizeof(NR_DL_FRAME_PARMS));
+  memcpy((void *)&gNB->frame_parms, (void *)&gNB->frame_parms, sizeof(NR_DL_FRAME_PARMS));
+  // attach all RU to all gNBs in its list/
+  LOG_D(PHY,"ru->num_gNB:%d gNB0->num_RU:%d\n", ru->num_gNB, gNB->num_RU);
+  gNB = ru->gNB_list;
+  gNB->RU_list[gNB->num_RU++] = ru;
 }
 
 int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
