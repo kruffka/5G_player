@@ -368,7 +368,8 @@ static void sl_schedule_rx_actions(nr_sidelink_indication_t *sl_ind, NR_UE_MAC_I
     sl_mac->future_ttis[sl_ind->slot_rx].sl_action = 0;
 
     if ((mac->if_module != NULL) && (mac->if_module->scheduled_response != NULL))
-      mac->if_module->scheduled_response(&scheduled_response);
+      // mac->if_module->scheduled_response(mac->phy_p, &scheduled_response);
+      abort();
   }
 }
 
@@ -415,7 +416,8 @@ static void sl_schedule_tx_actions(nr_sidelink_indication_t *sl_ind, NR_UE_MAC_I
     sl_mac->future_ttis[sl_ind->slot_tx].sl_action = 0;
 
     if ((mac->if_module != NULL) && (mac->if_module->scheduled_response != NULL))
-      mac->if_module->scheduled_response(&scheduled_response);
+      // mac->if_module->scheduled_response(mac->phy_p, &scheduled_response);
+      abort();
   }
 }
 

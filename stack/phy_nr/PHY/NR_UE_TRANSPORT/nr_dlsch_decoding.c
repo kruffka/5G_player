@@ -74,10 +74,9 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
     .frame = proc->frame_rx,
     .slot = proc->nr_slot_rx,
     .nb_TBs = nb_dlsch,
-    // .threadPool = &get_nrUE_params()->Tpool,
+    .threadPool = &phy_vars_ue->Tpool,
     .TBs = TBs
   };
-  abort();
 
   int max_num_segments = 0;
 

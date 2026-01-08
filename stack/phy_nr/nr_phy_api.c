@@ -243,7 +243,7 @@ void RCconfig_NR_L1(PHY_VARS_gNB *gNB)
     // }
 
     // L1 params
-      gNB->ofdm_offset_divisor = 8; // todo config
+      gNB->ofdm_offset_divisor = UINT_MAX; //UINT_MAX; // todo config
       gNB->pucch0_thres = 150; // todo config
       gNB->prach_thres = 200; // todo config
       gNB->pusch_thres = 50; // todo config
@@ -457,7 +457,7 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
   }
 #endif // ENABLE_GUI
 
-
+if (slot == 0)
   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdataF_gNB.m", "txdataF", cfg->carrier_config.num_tx_ant.value, gNB->frame_parms.samples_per_frame_wCP, gNB->common_vars.txdataF[0]);
   // if (NFAPI_MODE == NFAPI_MONOLITHIC) {
   //   /* this thread is done with the sched_info, decrease the reference counter.
@@ -478,6 +478,7 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
     ru->feptx_ofdm(ru, frame, slot);
   memcpy(data_out, &ru->common.txdata[0][gNB->frame_parms.get_samples_slot_timestamp(slot, &gNB->frame_parms, 0)], gNB->frame_parms.get_samples_per_slot(slot, &gNB->frame_parms) * sizeof(int32_t));
   LOG_D(PHY, "Copy txdata to data_out\n");
+if (slot == 0)
   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdata_gNB.m", "txdata", 1, gNB->frame_parms.samples_per_frame, ((c16_t**)ru->common.txdata));
 
 }
@@ -571,10 +572,154 @@ static void UE_synch(void *arg) {
   }
 }
 
+
+static int nr_ue_slot_select(const fapi_nr_config_request_t *cfg, int nr_slot)
+{
+  if (cfg->cell_config.frame_duplex_type == FDD)
+    return NR_UPLINK_SLOT | NR_DOWNLINK_SLOT;
+
+  const fapi_nr_tdd_table_t *tdd_table = &cfg->tdd_table;
+  int rel_slot = nr_slot % tdd_table->tdd_period_in_slots;
+
+  if (tdd_table->max_tdd_periodicity_list == NULL) // this happens before receiving TDD configuration
+    return NR_DOWNLINK_SLOT;
+
+  const fapi_nr_max_tdd_periodicity_t *current_slot = &tdd_table->max_tdd_periodicity_list[rel_slot];
+
+  // if the 1st symbol is UL the whole slot is UL
+  if (current_slot->max_num_of_symbol_per_slot_list[0].slot_config == 1)
+    return NR_UPLINK_SLOT;
+
+  // if the 1st symbol is flexible the whole slot is mixed
+  if (current_slot->max_num_of_symbol_per_slot_list[0].slot_config == 2)
+    return NR_MIXED_SLOT;
+
+  for (int i = 1; i < NR_NUMBER_OF_SYMBOLS_PER_SLOT; i++) {
+    // if the 1st symbol is DL and any other is not, the slot is mixed
+    if (current_slot->max_num_of_symbol_per_slot_list[i].slot_config != 0) {
+      return NR_MIXED_SLOT;
+    }
+  }
+
+  // if here, all the symbols where DL
+  return NR_DOWNLINK_SLOT;
+}
+static int UE_dl_preprocessing(PHY_VARS_NR_UE *UE,
+                               const UE_nr_rxtx_proc_t *proc,
+                               int *tx_wait_for_dlsch,
+                               nr_phy_data_t *phy_data,
+                               bool *stats_printed)
+{
+  int sampleShift = INT_MAX;
+  NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
+
+  // Таймеры
+  // if (UE->if_inst)
+  //   UE->if_inst->slot_indication(UE->Mod_id, false);
+
+  bool dl_slot = false;
+  if (proc->rx_slot_type == NR_DOWNLINK_SLOT || proc->rx_slot_type == NR_MIXED_SLOT) {
+    dl_slot = true;
+    if(UE->if_inst != NULL && UE->if_inst->dl_indication != NULL) {
+      nr_downlink_indication_t dl_indication;
+      nr_fill_dl_indication(&dl_indication, NULL, NULL, proc, UE, phy_data);
+      UE->if_inst->dl_indication(UE, &dl_indication);
+    }
+
+    sampleShift = pbch_pdcch_processing(UE, proc, phy_data);
+    if (phy_data->dlsch[0].active
+        && (phy_data->dlsch[0].rnti_type == TYPE_C_RNTI_ || phy_data->dlsch[0].rnti_type == TYPE_RA_RNTI_)) {
+      // indicate to tx thread to wait for DLSCH decoding
+      if (phy_data->dlsch[0].dlsch_config.k1_feedback) {  // if feedback is 0 there is no HARQ associated with this DLSCH
+        const int ack_nack_slot = (proc->nr_slot_rx + phy_data->dlsch[0].dlsch_config.k1_feedback) % fp->slots_per_frame;
+        tx_wait_for_dlsch[ack_nack_slot]++;
+      }
+    }
+  }
+  if (fp->frame_type == FDD || !dl_slot) {
+    // good time to print statistics, we don't have to spend time  to decode DCI
+    if (proc->frame_rx % 128 == 0) {
+      if (*stats_printed == false) {
+        print_ue_mac_stats(UE->mac_p, proc->frame_rx, proc->nr_slot_rx);
+        *stats_printed = true;
+      }
+    } else {
+      *stats_printed = false;
+    }
+  }
+
+  ue_ta_procedures(UE, proc->nr_slot_tx, proc->frame_tx);
+
+  return sampleShift;
+}
+
+void UE_dl_processing(void *arg) {
+  // TracyCZone(ctx, true);;
+  nr_rxtx_thread_data_t *rxtxD = (nr_rxtx_thread_data_t *) arg;
+  UE_nr_rxtx_proc_t *proc = &rxtxD->proc;
+  PHY_VARS_NR_UE    *UE   = rxtxD->UE;
+  nr_phy_data_t *phy_data = &rxtxD->phy_data;
+
+  pdsch_processing(UE, proc, phy_data);
+
+}
+
+static inline void apply_ntn_config(PHY_VARS_NR_UE *UE,
+                                    NR_DL_FRAME_PARMS *fp,
+                                    int frame_rx,
+                                    int slot_rx,
+                                    int *duration_rx_to_tx,
+                                    int *timing_advance,
+                                    int *ntn_koffset)
+{
+  if (UE->ntn_config_message->update) {
+    UE->ntn_config_message->update = false;
+
+    const int mu = fp->numerology_index;
+    const int koffset = UE->ntn_config_message->ntn_config_params.cell_specific_k_offset;
+
+    *duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX + (koffset << mu);
+    if (koffset > *ntn_koffset)
+      *timing_advance += fp->get_samples_slot_timestamp(slot_rx, fp, (koffset - *ntn_koffset) << mu);
+    else if (koffset < *ntn_koffset)
+      *timing_advance -= fp->get_samples_slot_timestamp(slot_rx, fp, (*ntn_koffset - koffset) << mu);
+    *ntn_koffset = koffset;
+
+    const int abs_subframe_tx = 10 * frame_rx + ((slot_rx + *duration_rx_to_tx) >> mu);
+    const int abs_subframe_epoch =
+        10 * UE->ntn_config_message->ntn_config_params.epoch_sfn + UE->ntn_config_message->ntn_config_params.epoch_subframe;
+    int ms_since_epoch = abs_subframe_tx - abs_subframe_epoch;
+    // cope with sfn wrap-around
+    //   this currently limits us to epoch times that are not more than 5.12 seconds in the future (allowed are up to 10.24 seconds)
+    //   and ntn-UlSyncValidityDuration < 5.12 seconds (allowed are up to 900 seconds)
+    //   TODO: fix this limitation by introducing the hyper frame number HFN
+    if (ms_since_epoch < -5120)
+      ms_since_epoch += 10240;
+    else if (ms_since_epoch > 5120)
+      ms_since_epoch -= 10240;
+
+    const double total_ta_ms = UE->ntn_config_message->ntn_config_params.ntn_total_time_advance_ms;
+    const double total_ta_drift = UE->ntn_config_message->ntn_config_params.ntn_total_time_advance_drift; // µs/s
+    const double total_ta_drift_variant = UE->ntn_config_message->ntn_config_params.ntn_total_time_advance_drift_variant; // µs/s²
+    UE->timing_advance = fp->samples_per_subframe * (total_ta_ms + (total_ta_drift / 1000.0) * (ms_since_epoch / 1000.0) + (total_ta_drift_variant / 1000.0) * (ms_since_epoch / 1000.0) * (ms_since_epoch / 1000.0));
+
+    LOG_I(PHY,
+          "k_offset = %d ms (%d slots), total_ta_ms = %f ms, total_ta_drift = %f µs/s, total_ta_drift_variant = %f µs/s², ms_since_epoch = %d ms, computed "
+          "timing_advance = %d samples\n",
+          *ntn_koffset,
+          *ntn_koffset << mu,
+          total_ta_ms,
+          total_ta_drift,
+          total_ta_drift_variant,
+          ms_since_epoch,
+          UE->timing_advance);
+  }
+}
+
 void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
   memcpy(&UE->common_vars.rxdata[0][UE->frame_parms.get_samples_slot_timestamp(slot, &UE->frame_parms, 0)], data_in, UE->frame_parms.get_samples_per_slot(slot, &UE->frame_parms) * sizeof(int32_t));
 
-  LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata_ue.m", "rxdata", 1, UE->frame_parms.samples_per_frame, UE->common_vars.rxdata);
+  // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata_ue.m", "rxdata", 1, UE->frame_parms.samples_per_frame, UE->common_vars.rxdata);
 
   if (!UE->is_synchronized) {
       syncData_t syncMsg = {0};
@@ -595,4 +740,78 @@ void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
     return;
   }
 
+  // if (stream_status == STREAM_STATUS_UNSYNC) {
+
+  // }
+  /* check if MAC has sent sync request */
+  // if (handle_sync_req_from_mac(UE) == 0)
+  //   continue;
+  int duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX;
+  NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
+  const int nb_slot_frame = fp->slots_per_frame;
+  int ntn_koffset = 0;
+
+  int timing_advance = UE->timing_advance;
+
+  // start of normal case, the UE is in sync
+  UE->absolute_slot++;
+
+  nr_rxtx_thread_data_t curMsg = {0};
+  curMsg.UE = UE;
+  // update thread index for received subframe
+  curMsg.proc.nr_slot_rx  = slot;
+  curMsg.proc.nr_slot_tx  = (UE->absolute_slot + duration_rx_to_tx) % nb_slot_frame;
+  curMsg.proc.frame_rx    = (UE->absolute_slot / nb_slot_frame) % MAX_FRAME_NUMBER;
+  curMsg.proc.frame_tx    = ((UE->absolute_slot + duration_rx_to_tx) / nb_slot_frame) % MAX_FRAME_NUMBER;
+  if (UE->received_config_request) {
+    curMsg.proc.rx_slot_type = nr_ue_slot_select(&UE->nrUE_config, curMsg.proc.nr_slot_rx);
+    curMsg.proc.tx_slot_type = nr_ue_slot_select(&UE->nrUE_config, curMsg.proc.nr_slot_tx);
+  } else {
+    curMsg.proc.rx_slot_type = NR_DOWNLINK_SLOT;
+    curMsg.proc.tx_slot_type = NR_DOWNLINK_SLOT;
+  }
+  // RX slot processing. We launch and forget.
+  notifiedFIFO_elt_t *newRx = newNotifiedFIFO_elt(sizeof(nr_rxtx_thread_data_t), curMsg.proc.nr_slot_tx, NULL, UE_dl_processing);
+  nr_rxtx_thread_data_t *curMsgRx = (nr_rxtx_thread_data_t *)NotifiedFifoData(newRx);
+  *curMsgRx = (nr_rxtx_thread_data_t){.proc = curMsg.proc, .UE = UE};
+  int tx_wait_for_dlsch[NR_MAX_SLOTS_PER_FRAME];
+  bool stats_printed = false;
+
+  int ret = UE_dl_preprocessing(UE, &curMsgRx->proc, tx_wait_for_dlsch, &curMsgRx->phy_data, &stats_printed);
+  // if (ret != INT_MAX)
+    // shiftForNextFrame = ret;
+  // if (get_nrUE_params()->num_dl_actors > 0) {
+  //   pushNotifiedFIFO(&UE->dl_actors[curMsg.proc.nr_slot_rx % get_nrUE_params()->num_dl_actors].fifo, newRx);
+  // } else {
+    newRx->processingFunc(curMsgRx);
+  // }
+
+
+  // apply new NTN timing information
+  apply_ntn_config(UE, fp, curMsg.proc.frame_rx, curMsg.proc.nr_slot_rx, &duration_rx_to_tx, &timing_advance, &ntn_koffset);
+
+  // Start TX slot processing here. It runs in parallel with RX slot processing
+  // in current code, DURATION_RX_TO_TX constant is the limit to get UL data to encode from a RX slot
+  // notifiedFIFO_elt_t *newTx = newNotifiedFIFO_elt(sizeof(nr_rxtx_thread_data_t), 0, 0, processSlotTX);
+  // nr_rxtx_thread_data_t *curMsgTx = NotifiedFifoData(newTx);
+  // memset(curMsgTx, 0, sizeof(*curMsgTx));
+  // curMsgTx->proc = curMsg.proc;
+  // curMsgTx->writeBlockSize = writeBlockSize;
+  // curMsgTx->proc.timestamp_tx = writeTimestamp;
+  // curMsgTx->UE = UE;
+  // curMsgTx->absolute_deadline_us = absolute_deadline_us;
+
+  // int slot = curMsgTx->proc.nr_slot_tx;
+  // int slot_and_frame = slot + curMsgTx->proc.frame_tx * UE->frame_parms.slots_per_frame;
+  // int next_tx_slot_and_frame = absolute_slot + duration_rx_to_tx + 1;
+  // int wait_for_prev_slot = stream_status == STREAM_STATUS_SYNCED ? 1 : 0;
+
+  // dynamic_barrier_t *next_barrier = &UE->process_slot_tx_barriers[next_tx_slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS];
+  // curMsgTx->next_barrier = next_barrier;
+  // dynamic_barrier_update(&UE->process_slot_tx_barriers[slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS],
+  //                         tx_wait_for_dlsch[slot] + wait_for_prev_slot,
+  //                         start_process_slot_tx,
+  //                         newTx);
+  // stream_status = STREAM_STATUS_SYNCED;
+  // tx_wait_for_dlsch[slot] = 0;
 }

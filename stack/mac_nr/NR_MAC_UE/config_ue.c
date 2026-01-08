@@ -1016,8 +1016,9 @@ static bool is_cset0_present(frequency_range_t const fr, uint8_t const kssb)
 
 void nr_rrc_mac_config_req_mib(nr_mac_ue_t *mac, NR_MIB_t *mib, int sched_sib, bool barred)
 {
-  int ret = pthread_mutex_lock(&mac->dl_if);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
+  // mutex alredy locked here
+  // int ret = pthread_mutex_lock(&mac->dl_if);
+  // AssertFatal(!ret, "mutex failed %d\n", ret);
   AssertFatal(mib, "MIB should not be NULL\n");
   if (!mac->mib)
     mac->mib = calloc(1, sizeof(*mac->mib));
@@ -1050,23 +1051,23 @@ void nr_rrc_mac_config_req_mib(nr_mac_ue_t *mac, NR_MIB_t *mib, int sched_sib, b
     // else
     //   mac->state = UE_PERFORMING_RA;
   }
-  if (mac->get_sib1) {
-    fapi_nr_dl_config_request_t dl_config = {};
-    ue_dci_configuration(mac, &dl_config, mac->mib_frame, 0);
-    // send to l1
-    // nr_scheduled_response_t scheduled_response = {.dl_config = dl_config,
-    //                                             .module_id = mac->ue_id,
-    //                                             .CC_id = dl_info->cc_id,
-    //                                             .phy_data = dl_info->phy_data,
-    //                                             .mac = mac};
-    // if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL) {
-    //   mac->if_module->scheduled_response(&scheduled_response);
-    // } else {
-    //   LOG_E(NR_MAC, "Internal error, no scheduled_response function\n");
-    // }
-  }
-  ret = pthread_mutex_unlock(&mac->dl_if);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
+  // if (mac->get_sib1) {
+  //   fapi_nr_dl_config_request_t dl_config = {};
+  //   ue_dci_configuration(mac, &dl_config, mac->mib_frame, 0);
+  //   // send to l1
+  //   nr_scheduled_response_t scheduled_response = {.dl_config = dl_config,
+  //                                               .module_id = mac->ue_id,
+  //                                               .CC_id = dl_info->cc_id,
+  //                                               .phy_data = dl_info->phy_data,
+  //                                               .mac = mac};
+  //   if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL) {
+  //     mac->if_module->scheduled_response(&scheduled_response);
+  //   } else {
+  //     LOG_E(NR_MAC, "Internal error, no scheduled_response function\n");
+  //   }
+  // }
+  // ret = pthread_mutex_unlock(&mac->dl_if);
+  // AssertFatal(!ret, "mutex failed %d\n", ret);
 }
 
 // static void setup_puschpowercontrol(nr_mac_ue_t *mac, NR_PUSCH_PowerControl_t *source, NR_PUSCH_PowerControl_t *target)

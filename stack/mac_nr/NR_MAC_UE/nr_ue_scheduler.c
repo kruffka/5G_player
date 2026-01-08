@@ -1126,7 +1126,7 @@ static bool nr_ue_periodic_srs_scheduling(NR_UE_MAC_INST_t *mac, frame_t frame, 
 // Performs :
 // 1. TODO: Call RRC for link status return to PHY
 // 2. TODO: Perform SR/BSR procedures for scheduling feedback
-void nr_ue_dl_scheduler(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info)
+void nr_ue_dl_scheduler(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info)
 {
   frame_t rx_frame = dl_info->frame;
   slot_t rx_slot = dl_info->slot;
@@ -1155,12 +1155,12 @@ void nr_ue_dl_scheduler(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info
   }
 
   nr_scheduled_response_t scheduled_response = {.dl_config = dl_config,
-                                                .module_id = mac->ue_id,
+                                                .module_id = mac->id,
                                                 .CC_id = dl_info->cc_id,
                                                 .phy_data = dl_info->phy_data,
                                                 .mac = mac};
   if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL)
-    mac->if_module->scheduled_response(&scheduled_response);
+    mac->if_module->scheduled_response(mac->phy_p, &scheduled_response);
   else
     LOG_E(NR_MAC, "Internal error, no scheduled_response function\n");
 }

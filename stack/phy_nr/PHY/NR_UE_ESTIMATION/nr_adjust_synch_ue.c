@@ -75,27 +75,26 @@ int nr_adjust_synch_ue(NR_DL_FRAME_PARMS *frame_parms,
       sampleShift = 0;
 
   // PI controller
-  // const double PID_P = get_nrUE_params()->time_sync_P;
-  // const double PID_I = get_nrUE_params()->time_sync_I;
-  // int sample_shift = -round(sampleShift * PID_P + ue->max_pos_acc * PID_I);
-  abort();
+  const double PID_P = 0.5;//get_nrUE_params()->time_sync_P;
+  const double PID_I = 0.0;//get_nrUE_params()->time_sync_I;
+  int sample_shift = -round(sampleShift * PID_P + ue->max_pos_acc * PID_I);
 
-  // LOG_D(PHY,
-  //       "Frame %d, Slot %d: max_pos = %d, max_pos filtered = %f, diff = %i, sampleShift = %i, max_pos_acc = %d, sample_shift (final) = %d, max_power = %d\n",
-  //       frame,
-  //       slot,
-  //       max_pos,
-  //       ue->max_pos_iir / 32768.0,
-  //       diff,
-  //       sampleShift,
-  //       ue->max_pos_acc,
-  //       sample_shift,
-  //       max_val);
+  LOG_D(PHY,
+        "Frame %d, Slot %d: max_pos = %d, max_pos filtered = %f, diff = %i, sampleShift = %i, max_pos_acc = %d, sample_shift (final) = %d, max_power = %d\n",
+        frame,
+        slot,
+        max_pos,
+        ue->max_pos_iir / 32768.0,
+        diff,
+        sampleShift,
+        ue->max_pos_acc,
+        sample_shift,
+        max_val);
 
-  // // reset IIR filter for next offset calculation
-  // ue->max_pos_iir += -round(sampleShift * PID_P) * 32768;
-  // ue->max_pos_acc += max_pos;
+  // reset IIR filter for next offset calculation
+  ue->max_pos_iir += -round(sampleShift * PID_P) * 32768;
+  ue->max_pos_acc += max_pos;
 
-  // // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_ADJUST_SYNCH, VCD_FUNCTION_OUT);
-  // return sample_shift;
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_ADJUST_SYNCH, VCD_FUNCTION_OUT);
+  return sample_shift;
 }

@@ -183,7 +183,7 @@ static void configure_NR_UE(PHY_VARS_NR_UE *UE, int mu, int N_RB)
     config.carrier_config.uplink_frequency = 2010000;
   }
   nr_init_frame_parms_ue(fp, &config, band);
-  fp->ofdm_offset_divisor = 8;
+  fp->ofdm_offset_divisor = UINT_MAX;
   nr_dump_frame_parms(fp);
 
   if (init_nr_ue_signal(UE, 1) != 0) {
@@ -198,7 +198,7 @@ static void sl_init_frame_parameters(PHY_VARS_NR_UE *UE)
   NR_DL_FRAME_PARMS *sl_fp = &UE->SL_UE_PHY_PARAMS.sl_frame_params;
 
   memcpy(sl_fp, nr_fp, sizeof(NR_DL_FRAME_PARMS));
-  sl_fp->ofdm_offset_divisor = 8; // What is this used for?
+  sl_fp->ofdm_offset_divisor = UINT_MAX; // What is this used for?
 
   sl_fp->att_tx = 1;
   sl_fp->att_rx = 1;

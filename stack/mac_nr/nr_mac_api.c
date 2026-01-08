@@ -35,6 +35,8 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
   nr_ue_init_mac(mac);
   ue_init_config_request(mac, get_slots_per_frame_from_scs(mac->numerology));
   // nr_ue_mac_default_configs(mac);
+  mac->if_module = nr_ue_if_module_init(mac->id);
+
 
   return mac;
 }

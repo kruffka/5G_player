@@ -50,7 +50,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         ue_cfg->phy->downlink_frequency = ue_cfg->mac->dl_CarrierFreq;
         ue_cfg->phy->uplink_frequency = ue_cfg->phy->downlink_frequency;
         ue_cfg->phy->nr_band = 78;
-        ue_cfg->phy->ofdm_offset_divisor = 8;
+        ue_cfg->phy->ofdm_offset_divisor = UINT_MAX; //UINT_MAX;
         ue_cfg->phy->numerology = ue_cfg->mac->numerology;
         ue_cfg->phy->nb_antennas_rx = 1;
         ue_cfg->phy->nb_antennas_tx = 1;
@@ -62,6 +62,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             goto exit;
         }
         ue->stack.phy->mac_p = ue->stack.mac;
+        ue->stack.mac->phy_p = ue->stack.phy;
     }
     return ue;
 

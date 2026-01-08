@@ -102,8 +102,10 @@ typedef struct nr_mac_ue_s {
     int ul_pdus_to_send;
     pthread_mutex_t dl_if;
     pthread_mutex_t ul_if;
+    nr_ue_if_module_t *if_module;
 
     void *stack_p;
+    void *phy_p;
 } nr_mac_ue_t;
 
 #endif // _NR_MAC_UE_ENTITY_H_

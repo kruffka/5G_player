@@ -38,7 +38,7 @@
 
 /**\brief NR UE FAPI-like P7 messages, scheduled response from L2 indicating L1
    \param scheduled_response including transmission config(dl_config, ul_config) and data transmission (tx_req)*/
-int8_t nr_ue_scheduled_response(nr_scheduled_response_t *scheduled_response);
+int8_t nr_ue_scheduled_response(void *phy_p, nr_scheduled_response_t *scheduled_response);
 void sl_handle_scheduled_response(nr_scheduled_response_t *scheduled_response);
 
 int8_t nr_ue_scheduled_response_stub(nr_scheduled_response_t *scheduled_response);

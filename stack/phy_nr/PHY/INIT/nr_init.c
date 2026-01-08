@@ -405,7 +405,7 @@ void nr_phy_config_request(PHY_VARS_gNB *gNB, NR_PHY_Config_t *phy_config)
   gNB->configured     = 1;
 
   // fp->ofdm_offset_divisor = gNB->ofdm_offset_divisor;
-  fp->ofdm_offset_divisor = 8;
+  fp->ofdm_offset_divisor = UINT_MAX; //UINT_MAX;
   init_symbol_rotation(fp);
   init_timeshift_rotation(fp);
 }

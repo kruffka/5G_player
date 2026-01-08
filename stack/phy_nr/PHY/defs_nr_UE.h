@@ -83,7 +83,7 @@
 /// suppress compiler warning for unused arguments
 #define UNUSED(x) (void)x;
 
-// #define LOG_MATLAB_ENABLE 1
+#define LOG_MATLAB_ENABLE 1
 
 #ifdef LOG_MATLAB_ENABLE
 #define LOG_MATLAB(fileName, arrName, num_ant, samples, data) \
@@ -418,6 +418,7 @@ typedef struct PHY_VARS_NR_UE_s {
   nr_ue_if_module_t *if_inst;
   void *mac_p;
   bool received_config_request;
+  uint64_t absolute_slot;
   fapi_nr_config_request_t nrUE_config;
   nr_synch_request_t synch_request;
 

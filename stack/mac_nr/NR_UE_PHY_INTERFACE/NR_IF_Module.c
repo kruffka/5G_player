@@ -60,9 +60,9 @@ queue_t nr_ul_dci_req_queue;
 queue_t nr_ul_tti_req_queue;
 static void save_pdsch_pdu_for_crnti(nfapi_nr_dl_tti_request_t *dl_tti_request);
 
-void print_ue_mac_stats(const module_id_t mod, const int frame_rx, const int slot_rx)
+void print_ue_mac_stats(void *mac_p, const int frame_rx, const int slot_rx)
 {
-  NR_UE_MAC_INST_t *mac = get_mac_inst(mod);
+  NR_UE_MAC_INST_t *mac = mac_p;
   if (mac->state != UE_CONNECTED)
     return;
   int ret = pthread_mutex_lock(&mac->if_mutex);
@@ -87,7 +87,7 @@ void print_ue_mac_stats(const module_id_t mod, const int frame_rx, const int slo
   cur += snprintf(cur,
                   end - cur,
                   "UE %d RNTI %04x stats sfn: %d.%d, cumulated bad DCI %d\n",
-                  mod,
+                  mac->ue_id,
                   mac->crnti,
                   frame_rx,
                   slot_rx,
@@ -978,7 +978,7 @@ void *nrue_standalone_pnf_task(void *context)
 }
 
 //  L2 Abstraction Layer
-static int handle_bcch_bch(NR_UE_MAC_INST_t *mac,
+static int handle_bcch_bch(nr_mac_ue_t *mac,
                            int cc_id,
                            unsigned int gNB_index,
                            void *phy_data,
@@ -1018,7 +1018,7 @@ static int handle_bcch_dlsch(NR_UE_MAC_INST_t *mac,
 }
 
 //  L2 Abstraction Layer
-static nr_dci_format_t handle_dci(NR_UE_MAC_INST_t *mac,
+static nr_dci_format_t handle_dci(nr_mac_ue_t *mac,
                                   unsigned int gNB_index,
                                   frame_t frame,
                                   int slot,
@@ -1119,21 +1119,22 @@ void update_harq_status(nr_mac_ue_t *mac, uint8_t harq_pid, uint8_t ack_nack)
 int nr_ue_ul_indication(nr_uplink_indication_t *ul_info)
 {
   module_id_t module_id = ul_info->module_id;
-  NR_UE_MAC_INST_t *mac = get_mac_inst(module_id);
-  int ret = pthread_mutex_lock(&mac->if_mutex);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
+  nr_mac_ue_t  *mac = get_mac_inst(module_id);
+  abort();
+  // int ret = pthread_mutex_lock(&mac->if_mutex);
+  // AssertFatal(!ret, "mutex failed %d\n", ret);
   LOG_D(PHY, "Locked in ul, slot %d\n", ul_info->slot);
 
   LOG_D(NR_MAC, "Not calling scheduler mac->ra.ra_state = %d\n", mac->ra.ra_state);
 
   // if (is_ul_slot(ul_info->slot, &mac->frame_structure))
     // nr_ue_ul_scheduler(mac, ul_info);
-  ret = pthread_mutex_unlock(&mac->if_mutex);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
+  // ret = pthread_mutex_unlock(&mac->if_mutex);
+  // AssertFatal(!ret, "mutex failed %d\n", ret);
   return 0;
 }
 
-static uint32_t nr_ue_dl_processing(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info)
+static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info)
 {
   uint32_t ret_mask = 0x0;
   DevAssert(mac != NULL && dl_info != NULL);
@@ -1166,7 +1167,7 @@ static uint32_t nr_ue_dl_processing(NR_UE_MAC_INST_t *mac, nr_downlink_indicatio
                                                     .module_id = dl_info->module_id,
                                                     .CC_id = dl_info->cc_id,
                                                     .phy_data = dl_info->phy_data};
-      nr_ue_if_module_inst[dl_info->module_id]->scheduled_response(&scheduled_response);
+      nr_ue_if_module_inst[dl_info->module_id]->scheduled_response(mac->phy_p, &scheduled_response);
       memset(def_dci_pdu_rel15, 0, sizeof(*def_dci_pdu_rel15));
     }
     dl_info->dci_ind = NULL;
@@ -1247,8 +1248,8 @@ static uint32_t nr_ue_dl_processing(NR_UE_MAC_INST_t *mac, nr_downlink_indicatio
 int nr_ue_dl_indication(void *ue, nr_downlink_indication_t *dl_info)
 {
   uint32_t ret2 = 0;
-  NR_UE_MAC_INST_t *mac = ((PHY_VARS_NR_UE *)ue)->mac_p;
-  int ret = pthread_mutex_lock(&mac->if_mutex);
+  nr_mac_ue_t  *mac = ((PHY_VARS_NR_UE *)ue)->mac_p;
+  int ret = pthread_mutex_lock(&mac->dl_if);
   AssertFatal(!ret, "mutex failed %d\n", ret);
   if (!dl_info->dci_ind && !dl_info->rx_ind)
     // DL indication to process DCI reception
@@ -1256,22 +1257,23 @@ int nr_ue_dl_indication(void *ue, nr_downlink_indication_t *dl_info)
   else
     // DL indication to process data channels
     ret2 = nr_ue_dl_processing(mac, dl_info);
-  ret = pthread_mutex_unlock(&mac->if_mutex);
+  ret = pthread_mutex_unlock(&mac->dl_if);
   AssertFatal(!ret, "mutex failed %d\n", ret);
   return ret2;
 }
 
 void nr_ue_slot_indication(uint8_t mod_id, bool is_tx)
 {
-  NR_UE_MAC_INST_t *mac = get_mac_inst(mod_id);
-  int ret = pthread_mutex_lock(&mac->if_mutex);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
+  nr_mac_ue_t  *mac = get_mac_inst(mod_id);
+  abort();
+  // int ret = pthread_mutex_lock(&mac->if_mutex);
+  // AssertFatal(!ret, "mutex failed %d\n", ret);
   if (is_tx)
     update_mac_ul_timers(mac);
   else
     update_mac_dl_timers(mac);
-  ret = pthread_mutex_unlock(&mac->if_mutex);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
+  // ret = pthread_mutex_unlock(&mac->if_mutex);
+  // AssertFatal(!ret, "mutex failed %d\n", ret);
 }
 
 nr_ue_if_module_t *nr_ue_if_module_init(uint32_t module_id)

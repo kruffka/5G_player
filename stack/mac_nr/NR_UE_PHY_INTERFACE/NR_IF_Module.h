@@ -210,7 +210,7 @@ typedef struct {
  *  -1: Failed to consume bytes. Abort the mission.
  * Non-negative return values indicate success, and ignored.
  */
-typedef int8_t (nr_ue_scheduled_response_f)(nr_scheduled_response_t *scheduled_response);
+typedef int8_t (nr_ue_scheduled_response_f)(void *phy_p, nr_scheduled_response_t *scheduled_response);
 
 /*
  * Generic type of an application-defined callback to return various
@@ -325,7 +325,7 @@ int nr_ue_ul_indication(nr_uplink_indication_t *ul_info);
 
 void nr_ue_sl_indication(nr_sidelink_indication_t *sl_indication);
 
-void print_ue_mac_stats(const module_id_t mod, const int frame_rx, const int slot_rx);
+void print_ue_mac_stats(void *mac_p, const int frame_rx, const int slot_rx);
 
 #endif
 

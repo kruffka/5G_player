@@ -254,7 +254,7 @@ void nr_scan_ssb(void *arg)
     for (int i = 0; i < NR_N_SYMBOLS_SSB; i++)
       nr_slot_fep(NULL, fp, 0, i, rxdataF, link_type_dl, frame_id * fp->samples_per_frame + ssbInfo->ssbOffset, (c16_t **)rxdata);
 
-    LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_ue.m", "rxdataF", 1, rxdataF_sz, rxdataF);
+    // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_ue.m", "rxdataF", 1, rxdataF_sz, rxdataF);
     int freq_offset_sss = 0;
     int32_t metric_tdd_ncp = 0;
     uint8_t phase_tdd_ncp;

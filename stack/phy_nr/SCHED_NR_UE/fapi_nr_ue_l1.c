@@ -567,9 +567,9 @@ static void nr_ue_scheduled_response_ul(PHY_VARS_NR_UE *phy, fapi_nr_ul_config_r
   release_ul_config(pdu, true);
 }
 
-int8_t nr_ue_scheduled_response(nr_scheduled_response_t *scheduled_response)
+int8_t nr_ue_scheduled_response(void *phy_p, nr_scheduled_response_t *scheduled_response)
 {
-  PHY_VARS_NR_UE *phy = NULL; abort();//PHY_vars_UE_g[scheduled_response->module_id][scheduled_response->CC_id];
+  PHY_VARS_NR_UE *phy = phy_p;
   AssertFatal(!scheduled_response->dl_config || !scheduled_response->ul_config || !scheduled_response->sl_rx_config
                   || !scheduled_response->sl_tx_config,
               "phy_data parameter will be cast to two different types!\n");
@@ -582,9 +582,9 @@ int8_t nr_ue_scheduled_response(nr_scheduled_response_t *scheduled_response)
   if (scheduled_response->ul_config)
     nr_ue_scheduled_response_ul(phy, scheduled_response->ul_config, (nr_phy_data_tx_t *)scheduled_response->phy_data);
 
-  if (scheduled_response->sl_rx_config || scheduled_response->sl_tx_config) {
-    sl_handle_scheduled_response(scheduled_response);
-  }
+  // if (scheduled_response->sl_rx_config || scheduled_response->sl_tx_config) {
+  //   sl_handle_scheduled_response(scheduled_response);
+  // }
 
   return 0;
 }
