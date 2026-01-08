@@ -1914,8 +1914,9 @@ static void configure_si_schedulingInfo(nr_mac_ue_t *mac,
 
 void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_start_ra)
 {
-  int ret = pthread_mutex_lock(&mac->dl_if);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
+  // уже должен быть залочен todo..
+  // int ret = pthread_mutex_lock(&mac->dl_if);
+  // AssertFatal(!ret, "mutex failed %d\n", ret);
   NR_SI_SchedulingInfo_t *si_SchedulingInfo = sib1->si_SchedulingInfo;
   NR_SI_SchedulingInfo_v1700_t *si_SchedulingInfo_v1700 = NULL;
   if (sib1->nonCriticalExtension && sib1->nonCriticalExtension->nonCriticalExtension
@@ -1957,8 +1958,8 @@ void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_star
 
   // if (!get_softmodem_params()->emulate_l1)
   // mac->if_module->phy_config_request(&mac->phy_config);
-  ret = pthread_mutex_unlock(&mac->dl_if);
-  AssertFatal(!ret, "mutex failed %d\n", ret);
+  // ret = pthread_mutex_unlock(&mac->dl_if);
+  // AssertFatal(!ret, "mutex failed %d\n", ret);
 }
 
 // void nr_rrc_mac_config_other_sib(module_id_t module_id, NR_SIB19_r17_t *sib19, bool can_start_ra)
