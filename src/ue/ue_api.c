@@ -56,6 +56,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         ue_cfg->phy->nb_antennas_tx = 1;
         ue_cfg->phy->N_RB_DL = ue_cfg->mac->N_RB_DL;
         ue_cfg->phy->ssb_start_subcarrier = ue->stack.mac->ssb_start_subcarrier;
+        ue_cfg->phy->max_ldpc_iterations = 8;
         ue->stack.phy = new_nr_ue_phy_entity(ue_cfg->phy);
         if (ue->stack.phy == NULL) {
             LOG_E(UE_APP, "Error calloc PHY vars\n");

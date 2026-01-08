@@ -707,6 +707,22 @@ int nr_rx_pdsch(PHY_VARS_NR_UE *ue,
                              dlsch);
     dl_valid_re[symbol] -= ptrs_re_per_slot[0][symbol];
   }
+
+  if (proc->nr_slot_rx == 0) {
+    LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF0.m", "rxdataF", 1, ue->frame_parms.samples_per_slot_wCP, rxdataF);
+do { 
+  FILE *file = fopen("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_comp0.m", "a+"); 
+  if (first_symbol_flag)
+  fprintf(file, "rxdataF_comp = [\n"); 
+  for (int aa = 0; aa < 1; aa++) {
+     for (int s = 0; s < rx_size_symbol; s++) { 
+    fprintf(file, "%hd + j*(%hd)\n", rxdataF_comp[0][aa][2*s], rxdataF_comp[0][aa][2*s + 1]); } 
+  }
+  //  fprintf(file, "];\n");
+    fclose(file); 
+  } while(0);
+ }
+
   start_meas_nr_ue_phy(ue, DLSCH_LLR_STATS);
   nr_dlsch_llr(rx_size_symbol,
                nbRx,

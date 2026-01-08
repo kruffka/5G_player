@@ -89,7 +89,7 @@
 #define LOG_MATLAB(fileName, arrName, num_ant, samples, data) \
   do {\
     FILE *file = fopen(fileName, "w");\
-    fprintf(file, arrName " = [\n");\
+    fprintf(file, arrName); fprintf(file, " = [\n");\
       for (int aa = 0; aa < num_ant; aa++) { \
           for (int s = 0; s < samples; s++) { \
             fprintf(file, "%hd + j*(%hd)\n", data[aa][s].r, data[aa][s].i);\

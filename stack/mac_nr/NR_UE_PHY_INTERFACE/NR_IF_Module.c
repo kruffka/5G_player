@@ -60,6 +60,9 @@ queue_t nr_ul_dci_req_queue;
 queue_t nr_ul_tti_req_queue;
 static void save_pdsch_pdu_for_crnti(nfapi_nr_dl_tti_request_t *dl_tti_request);
 
+void nr_ue_decode_BCCH_DL_SCH(nr_mac_ue_t *mac,
+                              uint8_t *pduP,
+                              uint32_t pdu_len);
 void print_ue_mac_stats(void *mac_p, const int frame_rx, const int slot_rx)
 {
   NR_UE_MAC_INST_t *mac = mac_p;
@@ -1003,17 +1006,18 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
   return 0;
 }
 
-//  L2 Abstraction Layer
-static int handle_bcch_dlsch(NR_UE_MAC_INST_t *mac,
-                             int cc_id,
-                             unsigned int gNB_index,
+//  L2 Abstraction Layer (SIB and SI)
+static int handle_bcch_dlsch(nr_mac_ue_t *mac,
                              uint8_t ack_nack,
                              uint8_t *pduP,
-                             uint32_t pdu_len,
-                             int frame,
-                             int slot)
+                             uint32_t pdu_len)
 {
-  nr_ue_decode_BCCH_DL_SCH(mac, cc_id, gNB_index, ack_nack, pduP, pdu_len, frame, slot);
+  if (!ack_nack) {
+    LOG_E(NR_MAC, "Got NACK on NR-BCCH-DL-SCH-Message (%s)\n", mac->get_sib1 ? "SIB1" : "other SI");
+    return 0;
+  }
+  
+  nr_ue_decode_BCCH_DL_SCH(mac, pduP, pdu_len);
   return 0;
 }
 
@@ -1209,13 +1213,10 @@ static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *
           break;
         case FAPI_NR_RX_PDU_TYPE_SIB:
           ret_mask |= (handle_bcch_dlsch(mac,
-                                         dl_info->cc_id,
-                                         dl_info->gNB_index,
                                          rx_indication_body.pdsch_pdu.ack_nack,
                                          rx_indication_body.pdsch_pdu.pdu,
-                                         rx_indication_body.pdsch_pdu.pdu_length,
-                                         dl_info->frame,
-                                         dl_info->slot)) << FAPI_NR_RX_PDU_TYPE_SIB;
+                                         rx_indication_body.pdsch_pdu.pdu_length)) << FAPI_NR_RX_PDU_TYPE_SIB;
+          
           break;
         case FAPI_NR_RX_PDU_TYPE_DLSCH:
           ret_mask |= (handle_dlsch(mac, dl_info, i)) << FAPI_NR_RX_PDU_TYPE_DLSCH;

@@ -673,6 +673,7 @@ static int nr_ue_pdsch_procedures(PHY_VARS_NR_UE *ue,
         return -1;
       }
     } // CRNTI active
+
     stop_meas_nr_ue_phy(ue, RX_PDSCH_STATS);
     if (scope_req.copy_chanest_to_scope) {
       UEunlockScopeData(ue, pdschChanEstimates);
@@ -680,6 +681,16 @@ static int nr_ue_pdsch_procedures(PHY_VARS_NR_UE *ue,
     if (scope_req.copy_rxdataF_to_scope) {
       UEunlockScopeData(ue, pdschRxdataF);
     }
+
+    if (proc->nr_slot_rx == 0) {
+      // char filename[100];
+      // snprintf(filename, 100, "/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_dlsch_comp%d.m", 0);
+      // char arrname[100];
+      // snprintf(arrname, 100, "rxdataF_comp%d", 0);
+      // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_dlsch0.m", "rxdataF", 1, ue->frame_parms.samples_per_slot_wCP, rxdataF);
+      // LOG_MATLAB(filename, arrname, 1, rx_size_symbol, ((c16_t ***)rxdataF_comp)[0]);
+    }
+
     free(toFree);
     free(toFree2);
   }
