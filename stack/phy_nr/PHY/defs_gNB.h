@@ -554,6 +554,7 @@ typedef struct PHY_VARS_gNB_s {
   struct processingData_L1tx *msgDataTx;
   void *scopeData;
   void (*updateWaterfall)(c16_t* txdataF, int samples_per_slot_wCP, int beam, int antenna, int offset);
+  void *mac_p;
 } PHY_VARS_gNB;
 
 struct puschSymbolReqId {

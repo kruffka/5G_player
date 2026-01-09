@@ -40,45 +40,29 @@
 #include "utils.h"
 // #include "nfapi/oai_integration/gnb_ind_vars.h"
 #include "nfapi/oai_integration/vendor_ext.h"
+#include "stack/mac_nr/nr_mac_gnb_entity.h"
 
 #define MAX_IF_MODULES 100
 
 static NR_IF_Module_t *nr_if_inst[MAX_IF_MODULES];
 
-static void handle_nr_rach(NR_UL_IND_t *UL_info)
-{
-  if (NFAPI_MODE == NFAPI_MODE_PNF) {
-    if (UL_info->rach_ind.number_of_pdus > 0) {
-      LOG_D(PHY,"UL_info->UL_info->rach_ind.number_of_pdus:%d SFN/Slot:%d.%d \n", UL_info->rach_ind.number_of_pdus, UL_info->rach_ind.sfn,UL_info->rach_ind.slot);
-      oai_nfapi_nr_rach_indication(&UL_info->rach_ind);
-      UL_info->rach_ind.number_of_pdus = 0;
-    }
-    return;
-  }
-  if (UL_info->rach_ind.number_of_pdus) {
-    LOG_D(MAC,
-          "UL_info[Frame %d, Slot %d] Calling initiate_ra_proc RACH:SFN/SLOT:%d/%d\n",
-          UL_info->frame,
-          UL_info->slot,
-          UL_info->rach_ind.sfn,
-          UL_info->rach_ind.slot);
-    for (int i = 0; i < UL_info->rach_ind.number_of_pdus; i++) {
-      nfapi_nr_prach_indication_pdu_t *rach = UL_info->rach_ind.pdu_list + i;
+static void handle_nr_rach(nr_mac_gnb_t *gNB, NR_UL_IND_t *ul_ind) {
+    LOG_D(MAC_gNB, "Calling initiate_ra_proc RACH:SFN/SLOT:%d/%d\n", ul_ind->frame, ul_ind->slot);
+
+    nfapi_nr_prach_indication_pdu_t *rach = &ul_ind->rach_ind;
       if (rach->num_preamble > 1) {
-        LOG_E(MAC, "Not more than 1 preamble per RACH PDU supported, ignoring the rest\n");
+        LOG_E(MAC_gNB, "Not more than 1 preamble per RACH PDU supported, ignoring the rest\n");
       }
-      nr_initiate_ra_proc(UL_info->module_id,
-                          UL_info->CC_id,
-                          UL_info->rach_ind.sfn,
-                          UL_info->rach_ind.slot,
+      nr_initiate_ra_proc(gNB,
+                          ul_ind->frame,
+                          ul_ind->slot,
                           rach->preamble_list[0].preamble_index,
                           rach->freq_index,
                           rach->symbol_index,
                           rach->preamble_list[0].timing_advance,
                           rach->preamble_list[0].preamble_pwr);
-    }
-  }
 }
+
 
 static void handle_nr_uci(NR_UL_IND_t *UL_info)
 {
@@ -427,7 +411,8 @@ queue_t gnb_rx_ind_queue;
 queue_t gnb_crc_ind_queue;
 queue_t gnb_uci_ind_queue;
 
-void NR_UL_indication(NR_UL_IND_t *UL_info) {
+void NR_UL_indication(void *gNB_p, NR_UL_IND_t *UL_info) {
+  nr_mac_gnb_t *gNB = gNB_p;
   AssertFatal(UL_info!=NULL,"UL_info is null\n");
   module_id_t module_id = UL_info->module_id;
   int CC_id = UL_info->CC_id;
@@ -482,7 +467,7 @@ void NR_UL_indication(NR_UL_IND_t *UL_info) {
   }
 
   if (UL_info->rach_ind.number_of_pdus > 0)
-    handle_nr_rach(UL_info);
+    handle_nr_rach(gNB, UL_info);
   handle_nr_uci(UL_info);
   handle_nr_ulsch(UL_info);
   handle_nr_srs(UL_info);
@@ -492,29 +477,29 @@ void NR_UL_indication(NR_UL_IND_t *UL_info) {
   }
 }
 
-// NR_IF_Module_t *NR_IF_Module_init(int Mod_id) {
-//   AssertFatal(Mod_id<MAX_MODULES,"Asking for Module %d > %d\n",Mod_id,MAX_IF_MODULES);
-//   LOG_D(PHY, "Installing callbacks for IF_Module - UL_indication\n");
+NR_IF_Module_t *NR_IF_Module_init(int Mod_id) {
+  AssertFatal(Mod_id<MAX_IF_MODULES,"Asking for Module %d > %d\n",Mod_id,MAX_IF_MODULES);
+  LOG_D(PHY, "Installing callbacks for IF_Module - UL_indication\n");
 
-//   if (nr_if_inst[Mod_id]==NULL) {
-//     nr_if_inst[Mod_id] = (NR_IF_Module_t*)malloc(sizeof(NR_IF_Module_t));
-//     memset((void*)nr_if_inst[Mod_id],0,sizeof(NR_IF_Module_t));
+  if (nr_if_inst[Mod_id]==NULL) {
+    nr_if_inst[Mod_id] = (NR_IF_Module_t*)malloc(sizeof(NR_IF_Module_t));
+    memset((void*)nr_if_inst[Mod_id],0,sizeof(NR_IF_Module_t));
 
-//     LOG_D(MAC, "Allocating shared L1/L2 interface structure for instance %d @ %p\n", Mod_id, nr_if_inst[Mod_id]);
+    LOG_D(MAC, "Allocating shared L1/L2 interface structure for instance %d @ %p\n", Mod_id, nr_if_inst[Mod_id]);
 
-//     nr_if_inst[Mod_id]->CC_mask=0;
-//     nr_if_inst[Mod_id]->NR_UL_indication = NR_UL_indication;
-//     if (NFAPI_MODE == NFAPI_MONOLITHIC)
-//       nr_if_inst[Mod_id]->NR_slot_indication = run_scheduler_monolithic;
-//     else if (NFAPI_MODE == NFAPI_MODE_PNF)
-//       nr_if_inst[Mod_id]->NR_slot_indication = pnf_send_slot_ind;
-//     else // NFAPI_MODE_VNF
-//       NULL;
-//     AssertFatal(pthread_mutex_init(&nr_if_inst[Mod_id]->if_mutex,NULL)==0,
-//                 "allocation of nr_if_inst[%d]->if_mutex fails\n",Mod_id);
-//   }
+    nr_if_inst[Mod_id]->CC_mask=0;
+    nr_if_inst[Mod_id]->NR_UL_indication = NR_UL_indication;
+    if (NFAPI_MODE == NFAPI_MONOLITHIC)
+      nr_if_inst[Mod_id]->NR_slot_indication = run_scheduler_monolithic;
+    else if (NFAPI_MODE == NFAPI_MODE_PNF)
+      nr_if_inst[Mod_id]->NR_slot_indication = pnf_send_slot_ind;
+    else // NFAPI_MODE_VNF
+      NULL;
+    AssertFatal(pthread_mutex_init(&nr_if_inst[Mod_id]->if_mutex,NULL)==0,
+                "allocation of nr_if_inst[%d]->if_mutex fails\n",Mod_id);
+  }
 
-//   init_sched_response();
+  init_sched_response();
 
-//   return nr_if_inst[Mod_id];
-// }
+  return nr_if_inst[Mod_id];
+}

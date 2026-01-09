@@ -42,7 +42,7 @@ int init_codebook_gNB(PHY_VARS_gNB *gNB);
 void nr_phy_config_request(PHY_VARS_gNB *, NR_PHY_Config_t *);
 void nr_phy_config_request_sim(PHY_VARS_gNB *gNB,int N_RB_DL,int N_RB_UL,int mu,int Nid_cell,uint64_t position_in_burst);
 void phy_free_nr_gNB(PHY_VARS_gNB *gNB);
-int l1_north_init_gNB(void);
+int l1_north_init_gNB(PHY_VARS_gNB *gNB);
 void init_nr_transport(PHY_VARS_gNB *gNB);
 void reset_nr_transport(PHY_VARS_gNB *gNB);
 

@@ -236,8 +236,8 @@ void RCconfig_NR_L1(PHY_VARS_gNB *gNB)
       // } else {
         // other midhaul, do nothing
       // }
-      // LOG_D(NR_PHY, "Initializing northbound interface for L1\n");
-      // l1_north_init_gNB();
+      LOG_D(NR_PHY, "Initializing northbound interface for L1\n");
+      l1_north_init_gNB(gNB);
 
 }
 
@@ -295,6 +295,7 @@ static void NRRCconfig_RU(PHY_VARS_gNB *gNB)
   ru->if_timing = synch_to_ext_device;
   ru->num_gNB = 1;
   ru->config = gNB->gNB_config;
+  ru->sl_ahead = 10;
 
   ru->nb_tx = 1;
   ru->nb_rx = 1;
@@ -365,7 +366,7 @@ int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
     //init_precoding_weights(gNB[inst]);
     // init_gNB_Tpool(inst);
     
-  // gNB->num_pusch_symbols_per_thread = 1;
+  gNB->num_pusch_symbols_per_thread = 1;
   // // ULSCH decoding threadpool
   // initTpool(get_softmodem_params()->threadPoolConfig, &gNB->threadPool, cpumeas(CPUMEAS_GETSTATE));
   // // ULSCH decoder result FIFO
@@ -921,7 +922,7 @@ static void rx_func(PHY_VARS_gNB *gNB, int frame_rx, int slot_rx)
     // Call the scheduler
     start_meas(&gNB->ul_indication_stats);
     if (gNB->if_inst && gNB->if_inst->NR_UL_indication) {
-      gNB->if_inst->NR_UL_indication(&UL_INFO);
+      gNB->if_inst->NR_UL_indication(gNB->mac_p, &UL_INFO);
     }
     stop_meas(&gNB->ul_indication_stats);
 

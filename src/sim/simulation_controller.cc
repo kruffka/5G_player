@@ -16,6 +16,7 @@ bool SimulationController::initialize(const std::string& config_path) {
         LOG_E(TEST_MAC, "Error initializing NR model\n");
         return false;
     }
+    // nr_model_prepare(model_);
 
     NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
     if (resource_grid && model_->cfg && model_->cfg->gNBs) {

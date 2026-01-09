@@ -105,7 +105,6 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         
     }
 
-
     return model;
 }
 
@@ -135,6 +134,31 @@ void nr_model_deinit(nr_model_t *model) {
     printf("Memory pool destroyed\n");
 }
 
+static void dl_tick_only_gnb(nr_model_t *model) {
+     if (!model->channel) {
+        return;
+    }
+    nr_model_config_t *cfg = model->cfg;
+    void *data[cfg->num_gNBs];
+
+    int numb_slots_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
+    int slot = model->tick % numb_slots_frame;
+    int frame = (model->tick / numb_slots_frame) % 1024;
+    
+    // Recv data from alls gNBs
+    for (int i = 0; i < cfg->num_gNBs; i++) {    
+        data[i] = memory_pool_alloc(&model->pool);
+        if (data[i] == NULL) {
+            LOG_E(MODEL, "memory pool alloc returned zero\n");
+            abort();
+        }        
+        nr_gnb_t *gNB = model->gNBs[i];
+        gnb_tx_tick(gNB, data[i], frame, slot);
+    }
+    for (int i = 0; i < cfg->num_gNBs; i++) {
+        memory_pool_free(&model->pool, data[i]);
+    }
+}
 
 //channel
 static void dl_tick(nr_model_t *model) {
@@ -153,7 +177,7 @@ static void dl_tick(nr_model_t *model) {
         data[i] = memory_pool_alloc(&model->pool);
         if (data[i] == NULL) {
             LOG_E(MODEL, "memory pool alloc returned zero\n");
-            continue;
+            abort();
         }        
         nr_gnb_t *gNB = model->gNBs[i];
         gnb_tx_tick(gNB, data[i], frame, slot);
@@ -196,7 +220,7 @@ static void ul_tick(nr_model_t *model) {
         data[i] = memory_pool_alloc(&model->pool);
         if (data[i] == NULL) {
             LOG_E(MODEL, "memory pool alloc returned zero\n");
-            continue;
+            abort();
         }
         nr_ue_t *UE = model->UEs[i];
         ue_tx_tick((void *)UE, (ul_model_request_t *)data[i], frame, slot);
@@ -219,6 +243,17 @@ static void ul_tick(nr_model_t *model) {
         memory_pool_free(&model->pool, data[i]);
     }
     
+}
+
+void nr_model_prepare(nr_model_t *model) {
+    if (model == NULL) {
+        LOG_E(NR_MODEL, "empty model in tick\n");
+        return;
+    }
+    for (model->tick = model->gNBs[0]->stack.phy->RU_list[0]->sl_ahead; model->tick < model->gNBs[0]->stack.phy->frame_parms.slots_per_frame; ++model->tick) {
+        dl_tick_only_gnb(model);
+    }
+    model->tick = 0;
 }
 
 void nr_model_tick(nr_model_t *model) {

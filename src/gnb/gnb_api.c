@@ -57,6 +57,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
             LOG_E(gNB_APP, "Error init PHY vars\n");
             goto exit;
         }
+        gnb->stack.phy->mac_p = gnb->stack.mac;
     // }
 
     return gnb;
@@ -226,7 +227,7 @@ void gnb_tx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
     if (gNB->stack.mac) {
         nr_mac_gnb_t *mac = gNB->stack.mac;
         mac->tx_frame = frame;
-        mac->tx_slot = slot;
+        mac->tx_slot = slot;// (slot + gNB->stack.phy->RU_list[0]->sl_ahead) % gNB->stack.phy->frame_parms.slots_per_frame;
         mac_gnb_tx_tick(mac, (NR_Sched_Rsp_t *)data);
     }
 

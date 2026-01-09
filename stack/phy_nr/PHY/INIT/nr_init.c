@@ -44,23 +44,18 @@
 #include "nfapi/open-nFAPI/fapi/inc/nr_fapi_p5_utils.h"
 #include "stack/phy_nr/PHY/CODING/nrLDPC_coding/nrLDPC_coding_segment/ldpc_func.h"
 
-int l1_north_init_gNB()
+int l1_north_init_gNB(PHY_VARS_gNB *gNB)
 {
-  // AssertFatal(RC.nb_nr_L1_inst > 0, "Failed to init PHY callbacks: nb_nr_L1_inst = %d\n", RC.nb_nr_L1_inst);
-  // AssertFatal(RC.gNB != NULL, "Failed to init PHY callbacks: RC.gNB is null\n");
+  AssertFatal(gNB != NULL, "Failed to init PHY callbacks: gNB is null\n");
 
-  // for (uint8_t i = 0; i < RC.nb_nr_L1_inst; i++) {
+  if ((gNB->if_inst = NR_IF_Module_init(gNB->Mod_id)) < 0) {
+    LOG_E(NR_PHY, "Error: Failed to initialize NR_IF_Module for gNB[%d]\n", gNB->Mod_id);
+    return -1;
+  }
 
-    // if ((RC.gNB[i]->if_inst = NR_IF_Module_init(i)) < 0) {
-    //   LOG_E(NR_PHY, "Error: Failed to initialize NR_IF_Module for gNB[%d]\n", i);
-    //   return -1;
-    // }
-
-    // LOG_D(NR_PHY, "RC.gNB[%d]: installing callbacks\n", i);
-    // RC.gNB[i]->if_inst->NR_PHY_config_req = nr_phy_config_request;
-    // RC.gNB[i]->if_inst->NR_Schedule_response = nr_schedule_response;
-  // }
-abort();
+  LOG_D(NR_PHY, "gNB[%d]: installing callbacks\n", gNB->Mod_id);
+  gNB->if_inst->NR_PHY_config_req = nr_phy_config_request;
+  gNB->if_inst->NR_Schedule_response = nr_schedule_response;
   return 0;
 }
 

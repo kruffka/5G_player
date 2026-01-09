@@ -18,6 +18,7 @@ typedef struct model_app_s {
 } nr_model_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);
+void nr_model_prepare(nr_model_t *model);
 
 void nr_model_deinit(nr_model_t *model);
 

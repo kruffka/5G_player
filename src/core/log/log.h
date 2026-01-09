@@ -14,7 +14,9 @@
 #define LOG_E(x, ...) do { printf(ANSI_COLOR_RED "[" #x "]" "[ E ] " __VA_ARGS__); printf(ANSI_COLOR_RESET); } while (0)
 #define LOG_W(x, ...) do { printf(ANSI_COLOR_YELLOW "[" #x "]" "[ W ] " __VA_ARGS__); printf(ANSI_COLOR_RESET); } while (0)
 #define LOG_I(x, ...) do { printf("[" #x "]" "[ I ] " __VA_ARGS__); printf(ANSI_COLOR_RESET); } while (0)
-#define LOG_D(x, ...) do { printf(ANSI_COLOR_BLUE "[" #x "]" "[ D ] " __VA_ARGS__); printf(ANSI_COLOR_RESET); } while (0)
+#define LOG_D(x, ...)
+
+//do { printf(ANSI_COLOR_BLUE "[" #x "]" "[ D ] " __VA_ARGS__); printf(ANSI_COLOR_RESET); } while (0)
 #define LOG_BUF(x, buf, size) do {                                  \
                                 printf("[" #x "] ");                \
                                 for (int i = 0; i < size; i++) {    \

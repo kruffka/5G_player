@@ -1166,22 +1166,6 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
 
 }
 
-static void handle_nr_rach(nr_mac_gnb_t *gNB, nfapi_nr_prach_indication_pdu_t *rach, int sfn, int slot) {
-    LOG_D(MAC_gNB, "Calling initiate_ra_proc RACH:SFN/SLOT:%d/%d\n", sfn, slot);
-
-      if (rach->num_preamble > 1) {
-        LOG_E(MAC_gNB, "Not more than 1 preamble per RACH PDU supported, ignoring the rest\n");
-      }
-      nr_initiate_ra_proc(gNB,
-                          sfn,
-                          slot,
-                          rach->preamble_list[0].preamble_index,
-                          rach->freq_index,
-                          rach->symbol_index,
-                          rach->preamble_list[0].timing_advance,
-                          rach->preamble_list[0].preamble_pwr);
-}
-
 static void handle_nr_ulsch(nr_mac_gnb_t *gNB, nfapi_nr_rx_data_pdu_t *rx, int sfn, int slot)
 {
       LOG_D(NR_MAC, "%4d.%2d Calling rx_sdu\n", sfn, slot);

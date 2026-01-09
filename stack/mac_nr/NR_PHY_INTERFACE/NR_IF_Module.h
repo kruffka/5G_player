@@ -119,7 +119,7 @@ typedef struct {
 
 typedef struct NR_IF_Module_s {
   //define the function pointer
-  void (*NR_UL_indication)(NR_UL_IND_t *UL_INFO);
+  void (*NR_UL_indication)(void *gNB, NR_UL_IND_t *UL_INFO);
   void (*NR_Schedule_response)(void *gNB, NR_Sched_Rsp_t *Sched_INFO);
   void (*NR_slot_indication)(module_id_t module_idP, int CC_id, int frame, int slot);
   void (*NR_PHY_config_req)(void *gNB, NR_PHY_Config_t *config_INFO);
@@ -135,7 +135,7 @@ NR_IF_Module_t *NR_IF_Module_init(int Mod_id);
 
 void NR_IF_Module_kill(int Mod_id);
 
-void NR_UL_indication(NR_UL_IND_t *UL_INFO);
+void NR_UL_indication(void *gNB_p, NR_UL_IND_t *UL_INFO);
 
 void RCconfig_nr_ue_macrlc(void);
 
