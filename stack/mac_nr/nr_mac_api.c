@@ -1300,10 +1300,21 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, sched_info);
 
   if (sched_info->TX_req.Number_of_PDUs > 0 && sched_info->TX_req.pdu_list[0].num_TLV > 0) {
-    for (int i = 0; i < sched_info->TX_req.pdu_list[0].TLVs[0].length; i++) {
-      printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[0].TLVs[0].value.direct)[i]);
+    for (int i = 0; i < sched_info->DL_req.dl_tti_request_body.nPDUs; i++) {
+      if (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType == NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE) {
+        nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdsch_pdu.pdsch_pdu_rel15;
+        LOG_I(MAC_UE, "[%d.%d] Got PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
+                        sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
+                        pdsch_pdu->rnti,
+                        pdsch_pdu->rbStart, pdsch_pdu->rbSize,
+                        pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
+                        pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
+        for (int i = 0; i < sched_info->TX_req.pdu_list[0].TLVs[0].length; i++) {
+          printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[0].TLVs[0].value.direct)[i]);
+        }
+        printf("\n");
+      }
     }
-    printf("\n");
   }
 
   // sched resp via fapi to l1 phy
