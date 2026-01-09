@@ -697,7 +697,8 @@ void polar_encoder_fast(uint64_t *A,
     }
     int n1 = n >> 6;
     int n2 = n - (n1 << 6);
-    printf("%lu", (out64[n1] >> n2) & 1);
+    // if (n1 < 12)
+      printf("%lu", (out64[n1] >> n2) & 1);
   }
   printf("\n");
 #endif

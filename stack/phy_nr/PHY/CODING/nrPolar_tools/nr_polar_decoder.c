@@ -679,6 +679,7 @@ uint32_t polar_decoder_int16(int16_t *input,
   t_nrPolar_params *polarParams = nr_polar_params(messageType, messageLength, aggregation_level);
   const uint N = polarParams->N;
 #ifdef POLAR_CODING_DEBUG
+// if (aggregation_level == 4){
   printf("\nRX\n");
   printf("rm:");
   for (int i = 0; i < N; i++) {
@@ -688,6 +689,7 @@ uint32_t polar_decoder_int16(int16_t *input,
     printf("%i", input[i] < 0 ? 1 : 0);
   }
   printf("\n");
+  // }
 #endif
 
   int16_t d_tilde[N];
