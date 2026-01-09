@@ -3,6 +3,7 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/log)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/config)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/mempool)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/barrier)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/actor)
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/threadPool)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/barrier)

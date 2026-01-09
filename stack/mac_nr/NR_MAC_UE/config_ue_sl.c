@@ -391,7 +391,8 @@ void nr_rrc_mac_config_req_sl_mib(module_id_t module_id,
                             sl_mac->sl_TDD_config->pattern1.nrofDownlinkSymbols,sl_mac->sl_TDD_config->pattern1.nrofUplinkSymbols);
 
     DevAssert(mac->if_module != NULL && mac->if_module->sl_phy_config_request != NULL);
-    mac->if_module->sl_phy_config_request(&sl_mac->sl_phy_config);
+    // mac->if_module->sl_phy_config_request(&sl_mac->sl_phy_config);
+    abort();
   }
 }
 

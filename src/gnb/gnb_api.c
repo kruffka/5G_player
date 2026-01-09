@@ -155,17 +155,62 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
 
+/* the structure nfapi_nr_ul_tti_request_t is very big, let's copy only what is necessary */
+static void copy_ul_tti_req(nfapi_nr_ul_tti_request_t *to, nfapi_nr_ul_tti_request_t *from)
+{
+  int i;
+
+  to->header = from->header;
+  to->SFN = from->SFN;
+  to->Slot = from->Slot;
+  to->n_pdus = from->n_pdus;
+  to->rach_present = from->rach_present;
+  to->n_ulsch = from->n_ulsch;
+  to->n_ulcch = from->n_ulcch;
+  to->n_group = from->n_group;
+
+  for (i = 0; i < from->n_pdus; i++) {
+    to->pdus_list[i].pdu_type = from->pdus_list[i].pdu_type;
+    to->pdus_list[i].pdu_size = from->pdus_list[i].pdu_size;
+
+    switch (from->pdus_list[i].pdu_type) {
+      case NFAPI_NR_UL_CONFIG_PRACH_PDU_TYPE:
+        to->pdus_list[i].prach_pdu = from->pdus_list[i].prach_pdu;
+        break;
+      case NFAPI_NR_UL_CONFIG_PUSCH_PDU_TYPE:
+        to->pdus_list[i].pusch_pdu = from->pdus_list[i].pusch_pdu;
+        break;
+      case NFAPI_NR_UL_CONFIG_PUCCH_PDU_TYPE:
+        to->pdus_list[i].pucch_pdu = from->pdus_list[i].pucch_pdu;
+        break;
+      case NFAPI_NR_UL_CONFIG_SRS_PDU_TYPE:
+        to->pdus_list[i].srs_pdu = from->pdus_list[i].srs_pdu;
+        break;
+    }
+  }
+
+  for (i = 0; i < from->n_group; i++)
+    to->groups_list[i] = from->groups_list[i];
+}
 void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info) {
     NR_SCHED_LOCK(&gNB->sched_lock);
 
-    // NR_COMMON_channels_t *cc = &gNB->common_channels[0];
-    // NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
-    // int slots_frame = gNB->frame_structure.numb_slots_frame;
+    NR_COMMON_channels_t *cc = &gNB->common_channels[0];
+    NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
+    int slots_frame = gNB->frame_structure.numb_slots_frame;
 
-    // const int n_slots_ahead = slots_frame - cc->prach_len + get_NTN_Koffset(scc);
-    // const frame_t f = (frame + (slot + n_slots_ahead) / slots_frame) % 1024;
-    // const slot_t s = (slot + n_slots_ahead) % slots_frame;
-    // schedule_nr_prach(gNB, f, s);
+    const int n_slots_ahead = slots_frame - cc->prach_len + get_NTN_Koffset(scc);
+    const frame_t f = (frame + (slot + n_slots_ahead) / slots_frame) % 1024;
+    const slot_t s = (slot + n_slots_ahead) % slots_frame;
+    schedule_nr_prach(gNB, f, s);
+
+    // nr_schedule_RA(module_idP, frame, slot, &sched_info->UL_dci_req, &sched_info->DL_req, &sched_info->TX_req);
+    /* TODO: we copy from gNB->UL_tti_req_ahead[0][current_index], ie. CC_id == 0,
+    * is more than 1 CC supported?
+    */
+    AssertFatal(MAX_NUM_CCs == 1, "only 1 CC supported\n");
+    const int current_index = ul_buffer_index(frame, slot, slots_frame, gNB->UL_tti_req_ahead_size);
+    copy_ul_tti_req(&sched_info->UL_tti_req, &gNB->UL_tti_req_ahead[0][current_index]);
 
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
@@ -198,12 +243,16 @@ void gnb_rx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
     // rlc
 
     // mac
-    if (gNB->stack.mac) {
-        nr_mac_gnb_t *mac = gNB->stack.mac;
-        mac->rx_frame = frame;
-        mac->rx_slot = slot;
-        mac_gnb_rx_tick(gNB->stack.mac, (ul_model_request_t *)data);
-    }
+    // if (gNB->stack.mac) {
+    //     nr_mac_gnb_t *mac = gNB->stack.mac;
+    //     mac->rx_frame = frame;
+    //     mac->rx_slot = slot;
+    //     mac_gnb_rx_tick(gNB->stack.mac, (ul_model_request_t *)data);
+    // }
 
     // phy
+    if (gNB->stack.phy) {
+        PHY_VARS_gNB *phy = gNB->stack.phy;
+        phy_gnb_rx_tick(phy, data, frame, slot);
+    }
 }

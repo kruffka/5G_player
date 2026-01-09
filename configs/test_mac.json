@@ -82,7 +82,7 @@
             "N2": 1,
             "XP": 1
             },
-            "pusch_AntennaPorts": 2,
+            "pusch_AntennaPorts": 1,
             "do_CSIRS": 1,
             "do_SRS": 1,
             "force_256qam_off": false,

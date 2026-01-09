@@ -63,7 +63,7 @@ int16_t find_nr_prach(PHY_VARS_gNB *gNB,int frame, int slot, find_type_t type) {
     LOG_D(PHY, "searching for PRACH in %d.%d prach_index %d=> %d.%d\n", frame, slot, i, p->frame, p->slot);
     if ((type == SEARCH_EXIST_OR_FREE) && (p->frame == -1) && (p->slot == -1)) {
       return i;
-    } else if ((type == SEARCH_EXIST) && (p->frame == frame) && (p->slot + p->num_slots - 1 == slot)) {
+    } else if ((type == SEARCH_EXIST) && (p->frame == frame) && (p->slot == slot)) { // + p->num_slots - 1
       return i;
     }
   }
@@ -121,7 +121,7 @@ int16_t find_nr_prach_ru(RU_t *ru,int frame,int slot, find_type_t type)
     if ((type == SEARCH_EXIST_OR_FREE) && (p->frame == -1) && (p->slot == -1)) {
       pthread_mutex_unlock(&ru->prach_list_mutex);
       return i;
-    } else if ((type == SEARCH_EXIST) && (p->frame == frame) && (p->slot + p->num_slots - 1 == slot)) {
+    } else if ((type == SEARCH_EXIST) && (p->frame == frame) && (p->slot == slot)) { // + p->num_slots - 1 
       pthread_mutex_unlock(&ru->prach_list_mutex);
       return i;
     }

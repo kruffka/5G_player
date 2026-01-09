@@ -8,6 +8,7 @@
 #include "stack/mac_nr/resource_grid_if.h"
 #include "stack/phy_nr/PHY/INIT/nr_phy_init.h"
 #include "stack/phy_nr/PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h"
+#include "stack/phy_nr/PHY/NR_TRANSPORT/nr_transport_proto.h"
 #include "src/core/time/time_meas.h"
 
 extern double cpuf;
@@ -89,6 +90,9 @@ PHY_VARS_NR_UE *new_nr_ue_phy_entity(phy_config_t *phy_cfg) {
                             phy_cfg->nr_band);
 
   init_nr_ue_vars(UE);
+  UE->curMsg = calloc(1, sizeof(*UE->curMsg));
+  UE->curMsg->UE = UE;
+
   // init_openair0(); // RF TODO
   // lock_memory_to_ram();
   // init_NR_UE_threads(UE);
@@ -119,54 +123,8 @@ void init_gNB(PHY_VARS_gNB *gNB, int inst)
   gNB->prach_energy_counter = 0;
   // gNB->chest_time = get_softmodem_params()->chest_time;
   // gNB->chest_freq = get_softmodem_params()->chest_freq;
-
-  
-    phy_init_nr_gNB(gNB);
-
-    // map antennas and PRACH signals to gNB RX
-    if (0) AssertFatal(gNB->num_RU>0,"Number of RU attached to gNB %d is zero\n",gNB->Mod_id);
-
-    LOG_D(NR_PHY, "Mapping RX ports from %d RUs to gNB %d\n", gNB->num_RU, gNB->Mod_id);
-    int aa = 0;
-    for (int ru_id = 0; ru_id < gNB->num_RU; ru_id++) {
-      AssertFatal(gNB->RU_list[ru_id]->common.rxdataF != NULL, "RU %d : common.rxdataF is NULL\n", gNB->RU_list[ru_id]->idx);
-      AssertFatal(gNB->RU_list[ru_id]->prach_rxsigF != NULL, "RU %d : prach_rxsigF is NULL\n", gNB->RU_list[ru_id]->idx);
-      for (int i = 0; i < gNB->RU_list[ru_id]->nb_rx; aa++, i++) {
-        LOG_I(PHY,"Attaching RU %d antenna %d to gNB antenna %d\n", gNB->RU_list[ru_id]->idx, i, aa);
-        gNB->prach_vars.rxsigF[aa] = gNB->RU_list[ru_id]->prach_rxsigF[0][i];
-        for (int b = 0; b < gNB->RU_list[ru_id]->num_beams_period; b++) {
-          int idx = i + b * gNB->RU_list[ru_id]->nb_rx;
-          gNB->common_vars.rxdataF[b][aa] = (c16_t *)gNB->RU_list[ru_id]->common.rxdataF[idx];
-        }
-      }
-    }
-    /* TODO: review this code, there is something wrong.
-     * In monolithic mode, we come here with nb_antennas_rx == 0
-     * (not tested in other modes).
-     */
-    //init_precoding_weights(gNB[inst]);
-    // init_gNB_Tpool(inst);
-    
-  // gNB->num_pusch_symbols_per_thread = 1;
-  // // ULSCH decoding threadpool
-  // initTpool(get_softmodem_params()->threadPoolConfig, &gNB->threadPool, cpumeas(CPUMEAS_GETSTATE));
-  // // ULSCH decoder result FIFO
-  // initNotifiedFIFO(&gNB->respPuschSymb);
-  // initNotifiedFIFO(&gNB->respDecode);
-
-  // // L1 RX result FIFO
-  // initNotifiedFIFO(&gNB->resp_L1);
-  // // L1 TX result FIFO 
-  // initNotifiedFIFO(&gNB->L1_tx_free);
-  // initNotifiedFIFO(&gNB->L1_tx_filled);
-  // initNotifiedFIFO(&gNB->L1_tx_out);
-  // initNotifiedFIFO(&gNB->L1_rx_out);
-
-  // // create the RX thread responsible for RX processing start event (resp_L1 msg queue), then launch rx_func()
-  // threadCreate(&gNB->L1_rx_thread, L1_rx_thread, (void *)gNB, "L1_rx_thread", gNB->L1_rx_thread_core, OAI_PRIORITY_RT_MAX);
-  // // create the TX thread responsible for TX processing start event (L1_tx_out msg queue), then launch tx_func()
-  // threadCreate(&gNB->L1_tx_thread, L1_tx_thread, (void *)gNB, "L1_tx_thread", gNB->L1_tx_thread_core, OAI_PRIORITY_RT_MAX);
-
+  init_sched_response();
+  phy_init_nr_gNB(gNB);
 
   notifiedFIFO_elt_t *msgL1Tx = newNotifiedFIFO_elt(sizeof(processingData_L1tx_t), 0, &gNB->L1_tx_out, NULL);
   processingData_L1tx_t *msgDataTx = (processingData_L1tx_t *)NotifiedFifoData(msgL1Tx);
@@ -383,7 +341,49 @@ int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
   nr_phy_init_RU(gNB->RU_list[0]);
   // fill_rf_config(ru, ru->rf_config_file);
   // fill_split7_2_config(&ru->openair0_cfg.split7, &ru->config, fp->slots_per_frame, fp->ofdm_symbol_size);
+ // map antennas and PRACH signals to gNB RX
+    if (0) AssertFatal(gNB->num_RU>0,"Number of RU attached to gNB %d is zero\n",gNB->Mod_id);
 
+    LOG_D(NR_PHY, "Mapping RX ports from %d RUs to gNB %d\n", gNB->num_RU, gNB->Mod_id);
+    int aa = 0;
+    for (int ru_id = 0; ru_id < gNB->num_RU; ru_id++) {
+      AssertFatal(gNB->RU_list[ru_id]->common.rxdataF != NULL, "RU %d : common.rxdataF is NULL\n", gNB->RU_list[ru_id]->idx);
+      AssertFatal(gNB->RU_list[ru_id]->prach_rxsigF != NULL, "RU %d : prach_rxsigF is NULL\n", gNB->RU_list[ru_id]->idx);
+      for (int i = 0; i < gNB->RU_list[ru_id]->nb_rx; aa++, i++) {
+        LOG_I(PHY,"Attaching RU %d antenna %d to gNB antenna %d\n", gNB->RU_list[ru_id]->idx, i, aa);
+        gNB->prach_vars.rxsigF[aa] = gNB->RU_list[ru_id]->prach_rxsigF[0][i];
+        for (int b = 0; b < gNB->RU_list[ru_id]->num_beams_period; b++) {
+          int idx = i + b * gNB->RU_list[ru_id]->nb_rx;
+          gNB->common_vars.rxdataF[b][aa] = (c16_t *)gNB->RU_list[ru_id]->common.rxdataF[idx];
+        }
+      }
+    }
+    /* TODO: review this code, there is something wrong.
+     * In monolithic mode, we come here with nb_antennas_rx == 0
+     * (not tested in other modes).
+     */
+    //init_precoding_weights(gNB[inst]);
+    // init_gNB_Tpool(inst);
+    
+  // gNB->num_pusch_symbols_per_thread = 1;
+  // // ULSCH decoding threadpool
+  // initTpool(get_softmodem_params()->threadPoolConfig, &gNB->threadPool, cpumeas(CPUMEAS_GETSTATE));
+  // // ULSCH decoder result FIFO
+  // initNotifiedFIFO(&gNB->respPuschSymb);
+  // initNotifiedFIFO(&gNB->respDecode);
+
+  // // L1 RX result FIFO
+  // initNotifiedFIFO(&gNB->resp_L1);
+  // // L1 TX result FIFO 
+  // initNotifiedFIFO(&gNB->L1_tx_free);
+  // initNotifiedFIFO(&gNB->L1_tx_filled);
+  // initNotifiedFIFO(&gNB->L1_tx_out);
+  // initNotifiedFIFO(&gNB->L1_rx_out);
+
+  // // create the RX thread responsible for RX processing start event (resp_L1 msg queue), then launch rx_func()
+  // threadCreate(&gNB->L1_rx_thread, L1_rx_thread, (void *)gNB, "L1_rx_thread", gNB->L1_rx_thread_core, OAI_PRIORITY_RT_MAX);
+  // // create the TX thread responsible for TX processing start event (L1_tx_out msg queue), then launch tx_func()
+  // threadCreate(&gNB->L1_tx_thread, L1_tx_thread, (void *)gNB, "L1_tx_thread", gNB->L1_tx_thread_core, OAI_PRIORITY_RT_MAX);
 
   return 0;
 
@@ -457,8 +457,8 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
   }
 #endif // ENABLE_GUI
 
-if (slot == 0)
-  LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdataF_gNB.m", "txdataF", cfg->carrier_config.num_tx_ant.value, gNB->frame_parms.samples_per_frame_wCP, gNB->common_vars.txdataF[0]);
+// if (slot == 0)
+  // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdataF_gNB.m", "txdataF", cfg->carrier_config.num_tx_ant.value, gNB->frame_parms.samples_per_frame_wCP, gNB->common_vars.txdataF[0]);
   // if (NFAPI_MODE == NFAPI_MONOLITHIC) {
   //   /* this thread is done with the sched_info, decrease the reference counter.
   //    * This only applies for monolithic; in the PNF, the memory is allocated in
@@ -478,8 +478,8 @@ if (slot == 0)
     ru->feptx_ofdm(ru, frame, slot);
   memcpy(data_out, &ru->common.txdata[0][gNB->frame_parms.get_samples_slot_timestamp(slot, &gNB->frame_parms, 0)], gNB->frame_parms.get_samples_per_slot(slot, &gNB->frame_parms) * sizeof(int32_t));
   LOG_D(PHY, "Copy txdata to data_out\n");
-if (slot == 0)
-  LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdata_gNB.m", "txdata", 1, gNB->frame_parms.samples_per_frame, ((c16_t**)ru->common.txdata));
+// if (slot == 0)
+//   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdata_gNB.m", "txdata", 1, gNB->frame_parms.samples_per_frame, ((c16_t**)ru->common.txdata));
 
 }
 typedef struct {
@@ -719,7 +719,7 @@ static inline void apply_ntn_config(PHY_VARS_NR_UE *UE,
 void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
   memcpy(&UE->common_vars.rxdata[0][UE->frame_parms.get_samples_slot_timestamp(slot, &UE->frame_parms, 0)], data_in, UE->frame_parms.get_samples_per_slot(slot, &UE->frame_parms) * sizeof(int32_t));
 
-  // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata_ue.m", "rxdata", 1, UE->frame_parms.samples_per_frame, UE->common_vars.rxdata);
+  // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata_ue.m", "rxdata", 1, fp->samples_per_frame, UE->common_vars.rxdata);
 
   if (!UE->is_synchronized) {
       syncData_t syncMsg = {0};
@@ -749,69 +749,249 @@ void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
   int duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX;
   NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
   const int nb_slot_frame = fp->slots_per_frame;
-  int ntn_koffset = 0;
 
-  int timing_advance = UE->timing_advance;
 
   // start of normal case, the UE is in sync
   UE->absolute_slot++;
 
-  nr_rxtx_thread_data_t curMsg = {0};
-  curMsg.UE = UE;
   // update thread index for received subframe
-  curMsg.proc.nr_slot_rx  = slot;
-  curMsg.proc.nr_slot_tx  = (UE->absolute_slot + duration_rx_to_tx) % nb_slot_frame;
-  curMsg.proc.frame_rx    = (UE->absolute_slot / nb_slot_frame) % MAX_FRAME_NUMBER;
-  curMsg.proc.frame_tx    = ((UE->absolute_slot + duration_rx_to_tx) / nb_slot_frame) % MAX_FRAME_NUMBER;
+  UE->curMsg->proc.nr_slot_rx  = slot;
+  UE->curMsg->proc.nr_slot_tx  = (UE->absolute_slot + duration_rx_to_tx) % nb_slot_frame;
+  UE->curMsg->proc.frame_rx    = (UE->absolute_slot / nb_slot_frame) % MAX_FRAME_NUMBER;
+  UE->curMsg->proc.frame_tx    = ((UE->absolute_slot + duration_rx_to_tx) / nb_slot_frame) % MAX_FRAME_NUMBER;
   if (UE->received_config_request) {
-    curMsg.proc.rx_slot_type = nr_ue_slot_select(&UE->nrUE_config, curMsg.proc.nr_slot_rx);
-    curMsg.proc.tx_slot_type = nr_ue_slot_select(&UE->nrUE_config, curMsg.proc.nr_slot_tx);
+    UE->curMsg->proc.rx_slot_type = nr_ue_slot_select(&UE->nrUE_config, UE->curMsg->proc.nr_slot_rx);
+    UE->curMsg->proc.tx_slot_type = nr_ue_slot_select(&UE->nrUE_config, UE->curMsg->proc.nr_slot_tx);
   } else {
-    curMsg.proc.rx_slot_type = NR_DOWNLINK_SLOT;
-    curMsg.proc.tx_slot_type = NR_DOWNLINK_SLOT;
+    UE->curMsg->proc.rx_slot_type = NR_DOWNLINK_SLOT;
+    UE->curMsg->proc.tx_slot_type = NR_DOWNLINK_SLOT;
   }
   // RX slot processing. We launch and forget.
-  notifiedFIFO_elt_t *newRx = newNotifiedFIFO_elt(sizeof(nr_rxtx_thread_data_t), curMsg.proc.nr_slot_tx, NULL, UE_dl_processing);
+  notifiedFIFO_elt_t *newRx = newNotifiedFIFO_elt(sizeof(nr_rxtx_thread_data_t), UE->curMsg->proc.nr_slot_tx, NULL, UE_dl_processing);
   nr_rxtx_thread_data_t *curMsgRx = (nr_rxtx_thread_data_t *)NotifiedFifoData(newRx);
-  *curMsgRx = (nr_rxtx_thread_data_t){.proc = curMsg.proc, .UE = UE};
-  int tx_wait_for_dlsch[NR_MAX_SLOTS_PER_FRAME];
+  *curMsgRx = (nr_rxtx_thread_data_t){.proc = UE->curMsg->proc, .UE = UE};
+  
   bool stats_printed = false;
 
-  int ret = UE_dl_preprocessing(UE, &curMsgRx->proc, tx_wait_for_dlsch, &curMsgRx->phy_data, &stats_printed);
+  int ret = UE_dl_preprocessing(UE, &curMsgRx->proc, UE->tx_wait_for_dlsch, &curMsgRx->phy_data, &stats_printed);
   // if (ret != INT_MAX)
     // shiftForNextFrame = ret;
   // if (get_nrUE_params()->num_dl_actors > 0) {
-  //   pushNotifiedFIFO(&UE->dl_actors[curMsg.proc.nr_slot_rx % get_nrUE_params()->num_dl_actors].fifo, newRx);
+  //   pushNotifiedFIFO(&UE->dl_actors[UE->curMsg->proc.nr_slot_rx % get_nrUE_params()->num_dl_actors].fifo, newRx);
   // } else {
     newRx->processingFunc(curMsgRx);
   // }
 
+}
+
+static void start_process_slot_tx(void* arg) {
+  notifiedFIFO_elt_t *newTx = arg;
+  nr_rxtx_thread_data_t *curMsgTx = NotifiedFifoData(newTx);
+  int num_ul_actors = curMsgTx->UE->num_ul_actors;
+  if (num_ul_actors > 0) {
+    pushNotifiedFIFO(&curMsgTx->UE->ul_actors[curMsgTx->proc.nr_slot_tx % num_ul_actors].fifo, newTx);
+  } else {
+    newTx->processingFunc(curMsgTx);
+  }
+}
+
+void processSlotTX(void *arg)
+{
+  // TracyCZone(ctx, true);
+  nr_rxtx_thread_data_t *rxtxD = arg;
+  const UE_nr_rxtx_proc_t *proc = &rxtxD->proc;
+  PHY_VARS_NR_UE *UE = rxtxD->UE;
+  nr_phy_data_tx_t phy_data = {0};
+  bool sl_tx_action = false;
+
+  // if (UE->if_inst)
+  //   UE->if_inst->slot_indication(UE->Mod_id, true);
+
+  LOG_D(PHY, "SlotTx %d.%d => slot type %d\n", proc->frame_tx, proc->nr_slot_tx, proc->tx_slot_type);
+
+  NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
+  c16_t *txp[fp->nb_antennas_tx];
+  for (int i = 0; i < fp->nb_antennas_tx; i++) {
+    txp[i] = UE->common_vars.txData[i] + fp->get_samples_slot_timestamp(proc->nr_slot_tx, fp, 0);
+  }
+
+  if (proc->tx_slot_type == NR_UPLINK_SLOT || proc->tx_slot_type == NR_MIXED_SLOT) {
+   
+      // trigger L2 to run ue_scheduler thru IF module
+      // [TODO] mapping right after NR initial sync
+      if (UE->if_inst != NULL && UE->if_inst->ul_indication != NULL) {
+        start_meas(&UE->ue_ul_indication_stats);
+        nr_uplink_indication_t ul_indication = {.module_id = UE->Mod_id,
+                                                .gNB_index = proc->gNB_id,
+                                                .cc_id = UE->CC_id,
+                                                .frame = proc->frame_tx,
+                                                .slot = proc->nr_slot_tx,
+                                                .phy_data = &phy_data};
+
+        UE->if_inst->ul_indication(UE->mac_p, &ul_indication);
+        stop_meas(&UE->ue_ul_indication_stats);
+      }
+      dynamic_barrier_join(rxtxD->next_barrier);
+
+      phy_procedures_nrUE_TX(UE, proc, &phy_data, txp);
+    
+  } else {
+    dynamic_barrier_join(rxtxD->next_barrier);
+  }
+  // RU_write(rxtxD, sl_tx_action, txp);
+  // TracyCZoneEnd(ctx);
+}
+void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
+  int duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX;
+  NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
+  int ntn_koffset = 0;
+  int timing_advance = UE->timing_advance;
 
   // apply new NTN timing information
-  apply_ntn_config(UE, fp, curMsg.proc.frame_rx, curMsg.proc.nr_slot_rx, &duration_rx_to_tx, &timing_advance, &ntn_koffset);
+  apply_ntn_config(UE, fp, UE->curMsg->proc.frame_rx, UE->curMsg->proc.nr_slot_rx, &duration_rx_to_tx, &timing_advance, &ntn_koffset);
 
   // Start TX slot processing here. It runs in parallel with RX slot processing
   // in current code, DURATION_RX_TO_TX constant is the limit to get UL data to encode from a RX slot
-  // notifiedFIFO_elt_t *newTx = newNotifiedFIFO_elt(sizeof(nr_rxtx_thread_data_t), 0, 0, processSlotTX);
-  // nr_rxtx_thread_data_t *curMsgTx = NotifiedFifoData(newTx);
-  // memset(curMsgTx, 0, sizeof(*curMsgTx));
-  // curMsgTx->proc = curMsg.proc;
+  notifiedFIFO_elt_t *newTx = newNotifiedFIFO_elt(sizeof(nr_rxtx_thread_data_t), 0, 0, processSlotTX);
+  nr_rxtx_thread_data_t *curMsgTx = NotifiedFifoData(newTx);
+  memset(curMsgTx, 0, sizeof(*curMsgTx));
+  curMsgTx->proc = UE->curMsg->proc;
   // curMsgTx->writeBlockSize = writeBlockSize;
   // curMsgTx->proc.timestamp_tx = writeTimestamp;
-  // curMsgTx->UE = UE;
+  curMsgTx->UE = UE;
   // curMsgTx->absolute_deadline_us = absolute_deadline_us;
 
-  // int slot = curMsgTx->proc.nr_slot_tx;
-  // int slot_and_frame = slot + curMsgTx->proc.frame_tx * UE->frame_parms.slots_per_frame;
-  // int next_tx_slot_and_frame = absolute_slot + duration_rx_to_tx + 1;
-  // int wait_for_prev_slot = stream_status == STREAM_STATUS_SYNCED ? 1 : 0;
+  int slot_tx = curMsgTx->proc.nr_slot_tx;
+  int slot_and_frame = slot_tx + curMsgTx->proc.frame_tx * fp->slots_per_frame;
+  int next_tx_slot_and_frame = UE->absolute_slot + duration_rx_to_tx + 1;
+  int wait_for_prev_slot = UE->stream_status == STREAM_STATUS_SYNCED ? 1 : 0;
 
-  // dynamic_barrier_t *next_barrier = &UE->process_slot_tx_barriers[next_tx_slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS];
-  // curMsgTx->next_barrier = next_barrier;
-  // dynamic_barrier_update(&UE->process_slot_tx_barriers[slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS],
-  //                         tx_wait_for_dlsch[slot] + wait_for_prev_slot,
-  //                         start_process_slot_tx,
-  //                         newTx);
-  // stream_status = STREAM_STATUS_SYNCED;
-  // tx_wait_for_dlsch[slot] = 0;
+  dynamic_barrier_t *next_barrier = &UE->process_slot_tx_barriers[next_tx_slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS];
+  curMsgTx->next_barrier = next_barrier;
+  dynamic_barrier_update(&UE->process_slot_tx_barriers[slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS],
+                          UE->tx_wait_for_dlsch[slot_tx] + wait_for_prev_slot,
+                          start_process_slot_tx,
+                          newTx);
+  UE->stream_status = STREAM_STATUS_SYNCED;
+  UE->tx_wait_for_dlsch[slot_tx] = 0;
+  memcpy(data_out, &UE->common_vars.txData[0][fp->get_samples_slot_timestamp(slot, fp, 0)], fp->get_samples_per_slot(slot, fp) * sizeof(int32_t));
+  LOG_D(PHY, "[UE %d] Copy txdata to data_out\n", UE->Mod_id);
+  // if (frame == 17) {
+  //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdata_ue.m", "txdata", 1, fp->samples_per_frame, ((c16_t**)UE->common_vars.txData));
+  //   printf("done copy matlab\n");
+  // }
+
+}
+
+
+static void rx_func(PHY_VARS_gNB *gNB, int frame_rx, int slot_rx)
+{
+  nfapi_nr_config_request_scf_t *cfg = &gNB->gNB_config;
+
+  // RX processing
+  int rx_slot_type = nr_slot_select(cfg, frame_rx, slot_rx);
+  if (rx_slot_type == NR_UPLINK_SLOT || rx_slot_type == NR_MIXED_SLOT) {
+    LOG_D(NR_PHY, "%d.%d Starting RX processing\n", frame_rx, slot_rx);
+
+    // UE-specific RX processing for subframe n
+    NR_UL_IND_t UL_INFO = {.frame = frame_rx, .slot = slot_rx, .module_id = gNB->Mod_id, .CC_id = gNB->CC_id};
+    // Do PRACH RU processing
+    UL_INFO.rach_ind.pdu_list = UL_INFO.prach_pdu_indication_list;
+    L1_nr_prach_procedures(gNB, frame_rx, slot_rx, &UL_INFO.rach_ind);
+
+    //WA: comment rotation in tx/rx
+    if (gNB->phase_comp) {
+      //apply the rx signal rotation here
+      int soffset = (slot_rx & 3) * gNB->frame_parms.symbols_per_slot * gNB->frame_parms.ofdm_symbol_size;
+      for (int bb = 0; bb < gNB->common_vars.num_beams_period; bb++) {
+        for (int aa = 0; aa < gNB->frame_parms.nb_antennas_rx; aa++) {
+          apply_nr_rotation_RX(&gNB->frame_parms,
+                               gNB->common_vars.rxdataF[bb][aa],
+                               gNB->frame_parms.symbol_rotation[1],
+                               slot_rx,
+                               gNB->frame_parms.N_RB_UL,
+                               soffset,
+                               0,
+                               gNB->frame_parms.Ncp == EXTENDED ? 12 : 14);
+        }
+      }
+    }
+    phy_procedures_gNB_uespec_RX(gNB, frame_rx, slot_rx, &UL_INFO);
+
+    // Call the scheduler
+    start_meas(&gNB->ul_indication_stats);
+    if (gNB->if_inst && gNB->if_inst->NR_UL_indication) {
+      gNB->if_inst->NR_UL_indication(&UL_INFO);
+    }
+    stop_meas(&gNB->ul_indication_stats);
+
+    notifiedFIFO_elt_t *res = newNotifiedFIFO_elt(sizeof(processingData_L1_t), 0, &gNB->L1_rx_out, NULL);
+    processingData_L1_t *syncMsg = NotifiedFifoData(res);
+    syncMsg->gNB = gNB;
+    syncMsg->frame_rx = frame_rx;
+    syncMsg->slot_rx = slot_rx;
+    res->key = slot_rx;
+    LOG_D(NR_PHY, "Signaling completion for %d.%d (mod_slot %d) on L1_rx_out\n", frame_rx, slot_rx, slot_rx % RU_RX_SLOT_DEPTH);
+    pushNotifiedFIFO(&gNB->L1_rx_out, res);
+  }
+
+}
+
+void phy_gnb_rx_tick(PHY_VARS_gNB *gNB, void *data_in, int frame, int slot) {
+  RU_t *ru = gNB->RU_list[0];
+  memcpy(&ru->common.rxdata[0][gNB->frame_parms.get_samples_slot_timestamp(slot, &gNB->frame_parms, 0)], data_in, gNB->frame_parms.get_samples_per_slot(slot, &gNB->frame_parms) * sizeof(int32_t));
+
+  // do RX front-end processing (frequency-shift, dft) if needed
+  int slot_type = nr_slot_select(&ru->config, frame, slot);
+  if (slot_type == NR_UPLINK_SLOT || slot_type == NR_MIXED_SLOT) {
+    // if (!wait_free_rx_tti(&gNB->L1_rx_out, rx_tti_busy, frame, slot))
+    //   break; // nothing to wait for: we have to stop
+    if (ru->feprx) {
+      ru->feprx(ru,slot);
+      LOG_D(NR_PHY, "Setting %d.%d (%d) to busy\n", frame, slot, slot % RU_RX_SLOT_DEPTH);
+      //LOG_M("rxdata.m","rxs",ru->common.rxdata[0],1228800,1,1);
+      LOG_D(PHY,"RU proc: frame_rx = %d, tti_rx = %d\n", frame, slot);
+        // gNBscopeCopy(RC.gNB[0],
+        //              gNBRxdataF,
+        //              ru->common.rxdataF[0],
+        //              sizeof(c16_t),
+        //              1,
+        //              gNB->frame_parms.samples_per_slot_wCP,
+        //              slot * gNB->frame_parms.samples_per_slot_wCP);
+
+      // Do PRACH RU processing
+      int prach_id = find_nr_prach_ru(ru, frame, slot, SEARCH_EXIST);
+      if (prach_id >= 0) {
+          // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME( VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_RU_PRACH_RX, 1 );
+
+          // T(T_GNB_PHY_PRACH_INPUT_SIGNAL,
+          //   T_INT(frame),
+          //   T_INT(slot),
+          //   T_INT(0),
+          //   T_BUFFER(&ru->common.rxdata[0][fp->get_samples_slot_timestamp(slot - 1, fp, 0) /*-ru->N_TA_offset*/],
+          //            (fp->get_samples_per_slot(slot - 1, fp) + fp->get_samples_per_slot(slot, fp)) * 4));
+          RU_PRACH_list_t *p = ru->prach_list + prach_id;
+          int N_dur = get_nr_prach_duration(p->fmt);
+
+          for (int prach_oc = 0; prach_oc < p->num_prach_ocas; prach_oc++) {
+            int prachStartSymbol = p->prachStartSymbol + prach_oc * N_dur;
+            int beam_id = ru->prach_list[prach_id].beam ? ru->prach_list[prach_id].beam[prach_oc] : 0;
+            //comment FK: the standard 38.211 section 5.3.2 has one extra term +14*N_RA_slot. This is because there prachStartSymbol is given wrt to start of the 15kHz slot or 60kHz slot. Here we work slot based, so this function is anyway only called in slots where there is PRACH. Its up to the MAC to schedule another PRACH PDU in the case there are there N_RA_slot \in {0,1}.
+            rx_nr_prach_ru(ru,
+                           p->fmt, // could also use format
+                           p->numRA,
+                           beam_id,
+                           prachStartSymbol,
+                           p->slot,
+                           prach_oc,
+                           frame,
+                           slot);
+        }
+        free_nr_ru_prach_entry(ru,prach_id);
+          // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_RU_PRACH_RX, 0);
+      } // end if (prach_id >= 0)
+    } // end if (ru->feprx)
+  } // end if (slot_type == NR_UPLINK_SLOT || slot_type == NR_MIXED_SLOT) {
+
+  rx_func(gNB, frame, slot);
 }

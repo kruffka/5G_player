@@ -93,15 +93,15 @@ void ue_rx_tick(void *arg, void *data_in, int frame, int slot) {
 
 }
 
-void ue_tx_tick(void *arg, ul_model_request_t *data_out) {
+void ue_tx_tick(void *arg, void *data_out, int frame, int slot) {
 
     nr_ue_t *UE = (nr_ue_t *)arg;
 
     // rlc
 
     // mac
-    mac_ue_tx_tick(UE->stack.mac, data_out);
+    // mac_ue_tx_tick(UE->stack.mac, data_out);
 
     // phy
-
+    phy_ue_tx_tick(UE->stack.phy, data_out, frame, slot);
 }

@@ -542,7 +542,7 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
 
   mac->fapi = calloc(1, sizeof(NR_IF_Module_t));
   mac->fapi->CC_mask=0;
-  mac->fapi->NR_UL_indication = NULL;// NR_UL_indication; TODO
+  mac->fapi->NR_UL_indication = NR_UL_indication;
   // if (NFAPI_MODE == NFAPI_MONOLITHIC)
     // gnb_*x_tick() вместо slot ind
     mac->fapi->NR_slot_indication = NULL; // run_scheduler_monolithic;
@@ -1241,7 +1241,7 @@ void handle_nr_uci(nr_mac_gnb_t *mac, nfapi_nr_uci_indication_t *uci_ind, const 
 
 }
 
-
+#if 0
 void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
   // LOG_I(MAC_gNB, "mac rx tick\n");
 
@@ -1295,8 +1295,16 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
       gNB->rx_frame = gNB->rx_frame;
   }
 }
-
+#endif
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
+
+  // slot ind rx
+  gNB->rx_slot = (gNB->rx_slot + 1) % gNB->frame_structure.numb_slots_frame;
+  if (gNB->rx_slot == 0) {
+      gNB->rx_frame = (gNB->rx_frame + 1) % 1024;
+  } else {
+      gNB->rx_frame = gNB->rx_frame;
+  }
   // LOG_I(MAC_gNB, "mac tx tick\n");
   sched_info->frame = gNB->tx_frame;
   sched_info->slot = gNB->tx_slot;
@@ -1305,7 +1313,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
 
   // clear_sched info
   gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, sched_info);
-  // gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, sched_info); // TODO
+  gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, sched_info);
 
   if (sched_info->TX_req.Number_of_PDUs > 0 && sched_info->TX_req.pdu_list[0].num_TLV > 0) {
     for (int i = 0; i < sched_info->TX_req.pdu_list[0].TLVs[0].length; i++) {
@@ -1327,4 +1335,5 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
           sched_info->slot,
           sched_info->DL_req.dl_tti_request_body.nPDUs);
   }
+
 }

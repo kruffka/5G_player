@@ -199,7 +199,7 @@ static void ul_tick(nr_model_t *model) {
             continue;
         }
         nr_ue_t *UE = model->UEs[i];
-        ue_tx_tick((void *)UE, (ul_model_request_t *)data[i]);
+        ue_tx_tick((void *)UE, (ul_model_request_t *)data[i], frame, slot);
     }
 
     // Channel TODO

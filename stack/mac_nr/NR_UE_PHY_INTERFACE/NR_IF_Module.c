@@ -1120,21 +1120,19 @@ void update_harq_status(nr_mac_ue_t *mac, uint8_t harq_pid, uint8_t ack_nack)
   }
 }
 
-int nr_ue_ul_indication(nr_uplink_indication_t *ul_info)
+int nr_ue_ul_indication(void *mac_p, nr_uplink_indication_t *ul_info)
 {
-  module_id_t module_id = ul_info->module_id;
-  nr_mac_ue_t  *mac = get_mac_inst(module_id);
-  abort();
-  // int ret = pthread_mutex_lock(&mac->if_mutex);
-  // AssertFatal(!ret, "mutex failed %d\n", ret);
+  nr_mac_ue_t *mac = mac_p;
+  int ret = pthread_mutex_lock(&mac->ul_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
   LOG_D(PHY, "Locked in ul, slot %d\n", ul_info->slot);
 
   LOG_D(NR_MAC, "Not calling scheduler mac->ra.ra_state = %d\n", mac->ra.ra_state);
 
-  // if (is_ul_slot(ul_info->slot, &mac->frame_structure))
-    // nr_ue_ul_scheduler(mac, ul_info);
-  // ret = pthread_mutex_unlock(&mac->if_mutex);
-  // AssertFatal(!ret, "mutex failed %d\n", ret);
+  if (is_ul_slot(ul_info->slot, &mac->frame_structure))
+    nr_ue_ul_scheduler(mac, ul_info);
+  ret = pthread_mutex_unlock(&mac->ul_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
   return 0;
 }
 

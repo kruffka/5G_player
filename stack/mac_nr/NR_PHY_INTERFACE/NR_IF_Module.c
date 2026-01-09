@@ -422,71 +422,75 @@ static void run_scheduler_monolithic(module_id_t module_id, int CC_id, int frame
 //         sched_info->slot,
 //         sched_info->DL_req.dl_tti_request_body.nPDUs);
 }
+queue_t gnb_rach_ind_queue;
+queue_t gnb_rx_ind_queue;
+queue_t gnb_crc_ind_queue;
+queue_t gnb_uci_ind_queue;
 
-// void NR_UL_indication(NR_UL_IND_t *UL_info) {
-//   AssertFatal(UL_info!=NULL,"UL_info is null\n");
-//   module_id_t module_id = UL_info->module_id;
-//   int CC_id = UL_info->CC_id;
+void NR_UL_indication(NR_UL_IND_t *UL_info) {
+  AssertFatal(UL_info!=NULL,"UL_info is null\n");
+  module_id_t module_id = UL_info->module_id;
+  int CC_id = UL_info->CC_id;
 
-//   LOG_D(NR_PHY,"SFN/SLOT:%d.%d module_id:%d CC_id:%d UL_info[rach_pdus:%zu rx_ind:%zu crcs:%zu]\n",
-//         UL_info->frame, UL_info->slot,
-//         module_id, CC_id,
-//         gnb_rach_ind_queue.num_items,
-//         gnb_rx_ind_queue.num_items,
-//         gnb_crc_ind_queue.num_items);
+  LOG_D(NR_PHY,"SFN/SLOT:%d.%d module_id:%d CC_id:%d UL_info[rach_pdus:%zu rx_ind:%zu crcs:%zu]\n",
+        UL_info->frame, UL_info->slot,
+        module_id, CC_id,
+        gnb_rach_ind_queue.num_items,
+        gnb_rx_ind_queue.num_items,
+        gnb_crc_ind_queue.num_items);
 
-//   nfapi_nr_rach_indication_t *rach_ind = NULL;
-//   nfapi_nr_uci_indication_t *uci_ind = NULL;
-//   nfapi_nr_rx_data_indication_t *rx_ind = NULL;
-//   nfapi_nr_crc_indication_t *crc_ind = NULL;
-//   if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL)
-//   {
-//     if (gnb_rach_ind_queue.num_items > 0) {
-//       LOG_D(NR_MAC, "gnb_rach_ind_queue size = %zu\n", gnb_rach_ind_queue.num_items);
-//       rach_ind = get_queue(&gnb_rach_ind_queue);
-//       AssertFatal(rach_ind->number_of_pdus > 0, "Invalid number of PDUs\n");
-//       UL_info->rach_ind = *rach_ind;
-//     }
-//     if (gnb_uci_ind_queue.num_items > 0) {
-//       LOG_D(NR_MAC, "gnb_uci_ind_queue size = %zu\n", gnb_uci_ind_queue.num_items);
-//       uci_ind = get_queue(&gnb_uci_ind_queue);
-//       AssertFatal(uci_ind->num_ucis > 0, "Invalid number of PDUs\n");
-//       UL_info->uci_ind = *uci_ind;
-//     }
-//     if (gnb_rx_ind_queue.num_items > 0 && gnb_crc_ind_queue.num_items > 0) {
-//       LOG_D(NR_MAC, "gnb_rx_ind_queue size = %zu and gnb_crc_ind_queue size = %zu\n",
-//             gnb_rx_ind_queue.num_items, gnb_crc_ind_queue.num_items);
-//       rx_ind = get_queue(&gnb_rx_ind_queue);
-//       struct sfn_slot sfn_slot = {.sfn = rx_ind->sfn, .slot = rx_ind->slot};
-//       // crc_ind = unqueue_matching(&gnb_crc_ind_queue,
-//       //                            MAX_QUEUE_SIZE,
-//       //                            crc_sfn_slot_matcher,
-//       //                            &sfn_slot);
-//       if (!crc_ind) {
-//         LOG_I(NR_PHY, "No crc indication with the same SFN SLOT of rx indication %u %u\n", rx_ind->sfn, rx_ind->slot);
-//         requeue(&gnb_rx_ind_queue, rx_ind);
-//       }
-//       else {
-//         AssertFatal(rx_ind->number_of_pdus > 0, "Invalid number of PDUs\n");
-//         AssertFatal(crc_ind->number_crcs > 0, "Invalid number of PDUs\n");
-//         if (crc_ind->number_crcs != rx_ind->number_of_pdus)
-//           match_crc_rx_pdu(rx_ind, crc_ind);
-//         UL_info->rx_ind = *rx_ind;
-//         UL_info->crc_ind = *crc_ind;
-//       }
-//     }
-//   }
+  nfapi_nr_rach_indication_t *rach_ind = NULL;
+  nfapi_nr_uci_indication_t *uci_ind = NULL;
+  nfapi_nr_rx_data_indication_t *rx_ind = NULL;
+  nfapi_nr_crc_indication_t *crc_ind = NULL;
+  if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL)
+  {
+    if (gnb_rach_ind_queue.num_items > 0) {
+      LOG_D(NR_MAC, "gnb_rach_ind_queue size = %zu\n", gnb_rach_ind_queue.num_items);
+      rach_ind = get_queue(&gnb_rach_ind_queue);
+      AssertFatal(rach_ind->number_of_pdus > 0, "Invalid number of PDUs\n");
+      UL_info->rach_ind = *rach_ind;
+    }
+    if (gnb_uci_ind_queue.num_items > 0) {
+      LOG_D(NR_MAC, "gnb_uci_ind_queue size = %zu\n", gnb_uci_ind_queue.num_items);
+      uci_ind = get_queue(&gnb_uci_ind_queue);
+      AssertFatal(uci_ind->num_ucis > 0, "Invalid number of PDUs\n");
+      UL_info->uci_ind = *uci_ind;
+    }
+    if (gnb_rx_ind_queue.num_items > 0 && gnb_crc_ind_queue.num_items > 0) {
+      LOG_D(NR_MAC, "gnb_rx_ind_queue size = %zu and gnb_crc_ind_queue size = %zu\n",
+            gnb_rx_ind_queue.num_items, gnb_crc_ind_queue.num_items);
+      rx_ind = get_queue(&gnb_rx_ind_queue);
+      struct sfn_slot sfn_slot = {.sfn = rx_ind->sfn, .slot = rx_ind->slot};
+      crc_ind = unqueue_matching(&gnb_crc_ind_queue,
+                                 MAX_QUEUE_SIZE,
+                                 crc_sfn_slot_matcher,
+                                 &sfn_slot);
+      if (!crc_ind) {
+        LOG_I(NR_PHY, "No crc indication with the same SFN SLOT of rx indication %u %u\n", rx_ind->sfn, rx_ind->slot);
+        requeue(&gnb_rx_ind_queue, rx_ind);
+      }
+      else {
+        AssertFatal(rx_ind->number_of_pdus > 0, "Invalid number of PDUs\n");
+        AssertFatal(crc_ind->number_crcs > 0, "Invalid number of PDUs\n");
+        if (crc_ind->number_crcs != rx_ind->number_of_pdus)
+          match_crc_rx_pdu(rx_ind, crc_ind);
+        UL_info->rx_ind = *rx_ind;
+        UL_info->crc_ind = *crc_ind;
+      }
+    }
+  }
 
-//   if (UL_info->rach_ind.number_of_pdus > 0)
-//     handle_nr_rach(UL_info);
-//   handle_nr_uci(UL_info);
-//   handle_nr_ulsch(UL_info);
-//   handle_nr_srs(UL_info);
+  if (UL_info->rach_ind.number_of_pdus > 0)
+    handle_nr_rach(UL_info);
+  handle_nr_uci(UL_info);
+  handle_nr_ulsch(UL_info);
+  handle_nr_srs(UL_info);
 
-//   if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL) {
-//     free_unqueued_nfapi_indications(rach_ind, uci_ind, rx_ind, crc_ind);
-//   }
-// }
+  if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL) {
+    free_unqueued_nfapi_indications(rach_ind, uci_ind, rx_ind, crc_ind);
+  }
+}
 
 // NR_IF_Module_t *NR_IF_Module_init(int Mod_id) {
 //   AssertFatal(Mod_id<MAX_MODULES,"Asking for Module %d > %d\n",Mod_id,MAX_IF_MODULES);

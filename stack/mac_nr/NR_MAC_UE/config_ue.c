@@ -1957,7 +1957,9 @@ void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_star
   }
 
   // if (!get_softmodem_params()->emulate_l1)
-  // mac->if_module->phy_config_request(&mac->phy_config);
+  if (mac->if_module && mac->if_module->phy_config_request) {
+    mac->if_module->phy_config_request(mac->phy_p, &mac->phy_config);
+  }
   // ret = pthread_mutex_unlock(&mac->dl_if);
   // AssertFatal(!ret, "mutex failed %d\n", ret);
 }

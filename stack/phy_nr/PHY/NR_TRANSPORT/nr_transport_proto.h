@@ -35,6 +35,7 @@
 
 #include "PHY/defs_nr_common.h"
 #include "PHY/defs_gNB.h"
+#include "PHY/LTE_TRANSPORT/transport_common.h"
 
 #define NR_PBCH_PDU_BITS 24
 
@@ -223,8 +224,8 @@ void rx_nr_prach(PHY_VARS_gNB *gNB,
 
 // void nr_fill_prach_ru(RU_t *ru,int SFN, int Slot, nfapi_nr_prach_pdu_t *prach_pdu, int *beam_nb);
 
-// int16_t find_nr_prach(PHY_VARS_gNB *gNB,int frame,int slot, find_type_t type);
-// int16_t find_nr_prach_ru(RU_t *ru,int frame,int slot, find_type_t type);
+int16_t find_nr_prach(PHY_VARS_gNB *gNB,int frame,int slot, find_type_t type);
+int16_t find_nr_prach_ru(RU_t *ru,int frame,int slot, find_type_t type);
 
 void nr_fill_pucch(PHY_VARS_gNB *gNB,
                    int frame,

@@ -226,7 +226,7 @@ typedef void (nr_sl_ue_scheduled_response_f)(nr_scheduled_response_t *sl_schedul
  * Generic type of an application-defined callback to return various
  * types of data to the application.
  */
-typedef void (nr_ue_phy_config_request_f)(nr_phy_config_t *phy_config);
+typedef void (nr_ue_phy_config_request_f)(void *phy_p, nr_phy_config_t *phy_config);
 
 /*
  * Generic type of an application-defined callback to return various
@@ -257,7 +257,7 @@ typedef int (nr_ue_dl_indication_f)(void *ue, nr_downlink_indication_t *dl_info)
  *  -1: Failed to consume bytes. Abort the mission.
  * Non-negative return values indicate success, and ignored.
  */
-typedef int (nr_ue_ul_indication_f)(nr_uplink_indication_t *ul_info);
+typedef int (nr_ue_ul_indication_f)(void *ue, nr_uplink_indication_t *ul_info);
 
 typedef void (nr_ue_slot_indication_f)(uint8_t mod_id, bool is_tx);
 
@@ -321,7 +321,7 @@ bool sfn_slot_matcher(void *sfn_slot_s, void *candidate);
    \param dl_info including dci_ind and rx_request messages*/
 int nr_ue_dl_indication(void *ue, nr_downlink_indication_t *dl_info);
 
-int nr_ue_ul_indication(nr_uplink_indication_t *ul_info);
+int nr_ue_ul_indication(void *mac_p,nr_uplink_indication_t *ul_info);
 
 void nr_ue_sl_indication(nr_sidelink_indication_t *sl_indication);
 

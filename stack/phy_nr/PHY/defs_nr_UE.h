@@ -52,7 +52,7 @@
 #include "assertions.h"
 #include "barrier/barrier.h"
 #include "src/core/threadPool/thread-pool.h"
-// #include "actor.h"
+#include "src/core/actor/actor.h"
 //#include "stack/phy_nr/SCHED_NR_UE/defs.h"
 #include "src/core/threadPool/task.h"
 #include "src/core/threadPool/task_ans.h"
@@ -353,6 +353,7 @@ typedef struct {
   bool update;
   fapi_nr_dl_ntn_config_command_pdu ntn_config_params;
 } ntn_config_message_t;
+enum stream_status_e { STREAM_STATUS_UNSYNC, STREAM_STATUS_SYNCING, STREAM_STATUS_SYNCED};
 
 /// Top-level PHY Data Structure for UE
 typedef struct PHY_VARS_NR_UE_s {
@@ -419,8 +420,10 @@ typedef struct PHY_VARS_NR_UE_s {
   void *mac_p;
   bool received_config_request;
   uint64_t absolute_slot;
+  enum stream_status_e stream_status;
   fapi_nr_config_request_t nrUE_config;
   nr_synch_request_t synch_request;
+  int tx_wait_for_dlsch[NR_MAX_SLOTS_PER_FRAME];
 
   NR_UE_PRACH     *prach_vars[NUMBER_OF_CONNECTED_gNB_MAX];
   NR_UE_PRS       *prs_vars[NR_MAX_PRS_COMB_SIZE];
@@ -540,14 +543,15 @@ typedef struct PHY_VARS_NR_UE_s {
   // sl_nr_ue_phy_params_t SL_UE_PHY_PARAMS;
   // Actor_t sync_actor;
   // Actor_t *dl_actors;
-  // Actor_t *ul_actors;
+  Actor_t *ul_actors;
+  int num_ul_actors;
   ntn_config_message_t* ntn_config_message;
   pthread_t main_thread;
   pthread_t stat_thread;
   tpool_t Tpool; // initial sync
   int dlsch_threads;
   openair0_config_t openair0_cfg[MAX_CARDS];
-
+  struct nr_rxtx_thread_data_s *curMsg;
 } PHY_VARS_NR_UE;
 
 typedef struct {
@@ -614,7 +618,6 @@ typedef struct nr_phy_data_s {
   NR_UE_CSI_IM csiim_vars;
 } nr_phy_data_t;
 
-enum stream_status_e { STREAM_STATUS_UNSYNC, STREAM_STATUS_SYNCING, STREAM_STATUS_SYNCED};
 /* this structure is used to pass both UE phy vars and
  * proc to the function UE_thread_rxn_txnp4
  */

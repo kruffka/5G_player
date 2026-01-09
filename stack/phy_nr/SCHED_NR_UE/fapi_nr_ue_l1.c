@@ -589,9 +589,9 @@ int8_t nr_ue_scheduled_response(void *phy_p, nr_scheduled_response_t *scheduled_
   return 0;
 }
 
-void nr_ue_phy_config_request(nr_phy_config_t *phy_config)
+void nr_ue_phy_config_request(void *phy_p, nr_phy_config_t *phy_config)
 {
-  PHY_VARS_NR_UE *phy = NULL; abort();//PHY_vars_UE_g[phy_config->Mod_id][phy_config->CC_id];
+  PHY_VARS_NR_UE *phy = phy_p;
   fapi_nr_config_request_t *nrUE_config = &phy->nrUE_config;
   if(phy_config != NULL) {
     phy->received_config_request = true;

@@ -51,7 +51,7 @@ void L1_nr_prach_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_nr_rac
 {
   uint16_t max_preamble[4]={0},max_preamble_energy[4]={0},max_preamble_delay[4]={0};
 
-  RU_t *ru;
+  
   int aa=0;
   int ru_aa;
 
@@ -61,8 +61,7 @@ void L1_nr_prach_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_nr_rac
   rach_ind->slot = slot;
   rach_ind->number_of_pdus = 0;
 
-  // ru=gNB->RU_list[0];
-  abort();
+  RU_t *ru=gNB->RU_list[0];
 
   int prach_id = find_nr_prach(gNB, frame, slot, SEARCH_EXIST);
   if (prach_id >= 0) {
@@ -97,7 +96,7 @@ void L1_nr_prach_procedures(PHY_VARS_gNB *gNB, int frame, int slot, nfapi_nr_rac
             max_preamble_energy[0]%10,
 	    max_preamble_delay[0],
 	    gNB->prach_energy_counter);
-#define NUM_PRACH_RX_FOR_NOISE_ESTIMATE 100
+#define NUM_PRACH_RX_FOR_NOISE_ESTIMATE 1
       if ((gNB->prach_energy_counter == NUM_PRACH_RX_FOR_NOISE_ESTIMATE)
           && (max_preamble_energy[0] > gNB->measurements.prach_I0 + gNB->prach_thres)
           && (rach_ind->number_of_pdus < MAX_NUM_NR_RX_RACH_PDUS)) {

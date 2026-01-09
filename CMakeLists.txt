@@ -6,6 +6,8 @@ include(FetchContent)
 
 set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
+option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
+
 add_definitions("-DMAX_NUM_CCs=1")
 add_definitions("-DNB_ANTENNAS_RX=1")
 add_definitions("-DNB_ANTENNAS_TX=1")
