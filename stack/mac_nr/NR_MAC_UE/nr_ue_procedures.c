@@ -3045,7 +3045,7 @@ static uint8_t get_rsrp_diff_index(int best_rsrp, int current_rsrp)
     return (diff>>1);
 }
 
-void nr_ue_send_sdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
+void nr_ue_send_sdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
 {
   // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_SEND_SDU, VCD_FUNCTION_IN);
 
@@ -4113,22 +4113,32 @@ static void handle_rar_reception(nr_mac_ue_t *mac, NR_MAC_RAR *rar, frame_t fram
 // - b buffer
 // - ulsch power offset
 // - optimize: mu_pusch, j and table_6_1_2_1_1_2_time_dom_res_alloc_A are already defined in nr_ue_procedures
-void nr_ue_process_rar(nr_mac_ue_t *mac, uint8_t *dlsch_buffer, uint32_t pdu_len)
+void nr_ue_process_rar(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
 {
-  frame_t frame = mac->frame;
-  int slot = mac->slot;
+  frame_t frame = dl_info->frame;
+  int slot = dl_info->slot;
+
+  if(dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.ack_nack == 0) {
+    LOG_W(NR_MAC,"[UE %d][RAPROC][%d.%d] CRC check failed on RAR (NAK)\n", mac->id, frame, slot);
+    return;
+  }
 
   RA_config_t *ra = &mac->ra;
   ra->t_crnti = 0;
   uint8_t n_subPDUs  = 0;  // number of RAR payloads
   uint8_t n_subheaders = 0;  // number of MAC RAR subheaders
-  NR_RA_HEADER_RAPID *rarh = (NR_RA_HEADER_RAPID *)dlsch_buffer; // RAR subheader pointer
+  uint8_t *dlsch_buffer = dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.pdu;
+  NR_RA_HEADER_RAPID *rarh = (NR_RA_HEADER_RAPID *) dlsch_buffer; // RAR subheader pointer
   NR_MAC_RAR *rar = (NR_MAC_RAR *) (dlsch_buffer + 1);   // RAR subPDU pointer
   uint8_t preamble_index = ra->ra_PreambleIndex;
   uint16_t rnti = mac->ra.ra_rnti;
 
+  // T(T_NRUE_MAC_DL_RAR_PDU_WITH_DATA, T_INT(rnti), T_INT(frame), T_INT(slot),
+  //   T_BUFFER(dlsch_buffer, dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.pdu_length));
+
   ra->RA_backoff_limit = 0;
-  LOG_D(NR_MAC, "[%d.%d]: [UE %d][RAPROC] MAC received RAR (current preamble %d)\n", frame, slot, mac->id, preamble_index);
+  LOG_D(NR_MAC, "[%d.%d]: [UE %d][RAPROC] MAC received RAR (current preamble %d)\n", frame, slot, mac->ue_id, preamble_index);
+
 
   while (1) {
     n_subheaders++;

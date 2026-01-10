@@ -42,7 +42,7 @@
 #include "stack/rlc_nr/nr_rlc_api.h"
 
 
-static void nr_fill_rar(uint8_t Mod_idP, NR_UE_info_t *UE, uint8_t *dlsch_buffer, nfapi_nr_pusch_pdu_t *pusch_pdu);
+static void nr_fill_rar(nr_mac_gnb_t *mac, NR_UE_info_t *UE, uint8_t *dlsch_buffer, nfapi_nr_pusch_pdu_t *pusch_pdu);
 
 static const float ssb_per_rach_occasion[8] = {0.125, 0.25, 0.5, 1, 2, 4, 8};
 
@@ -2020,7 +2020,7 @@ bool nr_check_Msg4_MsgB_Ack(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, NR
 // - sending only 1 RAR subPDU
 // - UL Grant: hardcoded CSI, TPC, time alloc
 // - padding
-static void nr_fill_rar(uint8_t Mod_idP, NR_UE_info_t *UE, uint8_t *dlsch_buffer, nfapi_nr_pusch_pdu_t *pusch_pdu)
+static void nr_fill_rar(nr_mac_gnb_t *mac, NR_UE_info_t *UE, uint8_t *dlsch_buffer, nfapi_nr_pusch_pdu_t *pusch_pdu)
 {
   NR_RA_t *ra = UE->ra;
   LOG_D(NR_MAC,

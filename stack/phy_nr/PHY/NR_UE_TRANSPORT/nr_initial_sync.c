@@ -32,6 +32,7 @@
 #include "PHY/types.h"
 #include "PHY/defs_nr_UE.h"
 #include "stack/phy_nr/PHY/MODULATION/nr_modulation.h"
+#include "stack/phy_nr/PHY/MODULATION/nr_modulation_ue.h"
 #include "nr_transport_proto_ue.h"
 #include "PHY/NR_UE_ESTIMATION/nr_estimation.h"
 #include "SCHED_NR_UE/defs.h"
@@ -46,14 +47,7 @@
 #include "PHY/NR_REFSIG/refsig_defs_ue.h"
 #include "PHY/TOOLS/tools_defs.h"
 // #include "nr-uesoftmodem.h"
-int nr_slot_fep(PHY_VARS_NR_UE *ue,
-                const NR_DL_FRAME_PARMS *frame_parms,
-                unsigned int slot,
-                unsigned int symbol,
-                c16_t rxdataF[][frame_parms->samples_per_slot_wCP],
-                enum nr_Link linktype,
-                uint32_t sample_offset,
-                c16_t **rxdata);
+
 //#define DEBUG_INITIAL_SYNCH
 #define DUMP_PBCH_CH_ESTIMATES 0
 

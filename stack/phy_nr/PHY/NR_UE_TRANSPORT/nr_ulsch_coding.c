@@ -48,12 +48,11 @@ int nr_ulsch_encoding(PHY_VARS_NR_UE *ue,
 
   nrLDPC_TB_encoding_parameters_t TBs[nb_ulsch];
   memset(TBs, 0, sizeof(TBs));
-  abort();
   nrLDPC_slot_encoding_parameters_t slot_parameters = {
     .frame = frame,
     .slot = slot,
     .nb_TBs = nb_ulsch,
-    // .threadPool = &get_nrUE_params()->Tpool,
+    .threadPool = &ue->Tpool,
     .tinput = NULL,
     .tprep = NULL,
     .tparity = NULL,

@@ -46,21 +46,23 @@
 
 static NR_IF_Module_t *nr_if_inst[MAX_IF_MODULES];
 
-static void handle_nr_rach(nr_mac_gnb_t *gNB, NR_UL_IND_t *ul_ind) {
+static void handle_nr_rach(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info) {
     LOG_D(MAC_gNB, "Calling initiate_ra_proc RACH:SFN/SLOT:%d/%d\n", ul_ind->frame, ul_ind->slot);
+    for (int i = 0; i < UL_info->rach_ind.number_of_pdus; i++) {
 
-    nfapi_nr_prach_indication_pdu_t *rach = &ul_ind->rach_ind;
+      nfapi_nr_prach_indication_pdu_t *rach = UL_info->rach_ind.pdu_list + i;
       if (rach->num_preamble > 1) {
         LOG_E(MAC_gNB, "Not more than 1 preamble per RACH PDU supported, ignoring the rest\n");
       }
       nr_initiate_ra_proc(gNB,
-                          ul_ind->frame,
-                          ul_ind->slot,
+                          UL_info->frame,
+                          UL_info->slot,
                           rach->preamble_list[0].preamble_index,
                           rach->freq_index,
                           rach->symbol_index,
                           rach->preamble_list[0].timing_advance,
                           rach->preamble_list[0].preamble_pwr);
+    }
 }
 
 
@@ -129,7 +131,7 @@ static bool crc_sfn_slot_matcher(void *wanted, void *candidate)
   return false;
 }
 
-static void handle_nr_ulsch(NR_UL_IND_t *UL_info)
+static void handle_nr_ulsch(nr_mac_gnb_t *mac, NR_UL_IND_t *UL_info)
 {
   if(NFAPI_MODE == NFAPI_MODE_PNF) {
     if (UL_info->crc_ind.number_crcs > 0) {
@@ -171,7 +173,7 @@ static void handle_nr_ulsch(NR_UL_IND_t *UL_info)
             crc->tb_crc_status);
 
       /* if CRC passes, pass PDU, otherwise pass NULL as error indication */
-      nr_rx_sdu(UL_info->module_id,
+      nr_rx_sdu(mac,
                 UL_info->rx_ind.sfn,
                 UL_info->rx_ind.slot,
                 crc->rnti,
@@ -469,7 +471,7 @@ void NR_UL_indication(void *gNB_p, NR_UL_IND_t *UL_info) {
   if (UL_info->rach_ind.number_of_pdus > 0)
     handle_nr_rach(gNB, UL_info);
   handle_nr_uci(UL_info);
-  handle_nr_ulsch(UL_info);
+  handle_nr_ulsch(gNB, UL_info);
   handle_nr_srs(UL_info);
 
   if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL) {

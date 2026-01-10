@@ -523,7 +523,8 @@ void nr_rx_pdcch(PHY_VARS_NR_UE *ue,
                                   n_rb); // log2_maxh+I0_shift
 
     UEscopeCopy(ue, pdcchRxdataF_comp, rxdataF_comp, sizeof(struct complex16), frame_parms->nb_antennas_rx, rx_size, 0);
-    // if (proc->nr_slot_rx == 0) {
+    // if (proc->nr_slot_rx == 10 && proc->frame_rx == 17) {
+    //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata.m", "rxdata", 1, ue->frame_parms.samples_per_frame, ue->common_vars.rxdata);
     //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF0.m", "rxdataF", 1, ue->frame_parms.samples_per_slot_wCP, rxdataF);
     //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_ext0.m", "rxdataF_ext", 1, rx_size, rxdataF_ext);
     //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_comp0.m", "rxdataF_comp", 1, rx_size, rxdataF_comp);
@@ -624,19 +625,67 @@ void nr_dci_decoding_procedure(PHY_VARS_NR_UE *ue,
             L,
             dci_length,
             rel15->dci_format_options[k]);
-
+#if DEBUG_CHANNEL_DECODING                          
+#define BIT(x) (x < 0 ? 1 : 0)
+    if (L == 4 && CCEind == 0) {
+      printf("L %d cce %d\nbefore unscrambled: ", L, CCEind);
+      for (int t = 0; t < 64; t++) {
+        unsigned int scrambled = 0;
+        for (int b = 0; b < 32; b++) {
+          int idx = (b / 2) + t * 16;
+          scrambled |= ((b % 2 == 0) ? BIT(pdcch_e_rx[idx].r) : BIT(pdcch_e_rx[idx].i)) << b;
+        }
+        printf("[%d]->0x%08x\t ", t, scrambled);
+      }
+      printf("\n");
+    }
+#endif
       int16_t tmp_e[16 * 108];
       nr_pdcch_unscrambling(&pdcch_e_rx[e_rx_cand_idx],
                             rel15->coreset.scrambling_rnti,
                             L * 108,
                             rel15->coreset.pdcch_dmrs_scrambling_id,
                             tmp_e);
+#if DEBUG_CHANNEL_DECODING         
+    uint32_t encoded_length = (L*108)>>5; //2(QPSK)*9(per RB)*6(REG per CCE)    
+    printf("To Decoder Payload (length:%u dwords):\n", encoded_length);
 
+    int flag = 0;
+      for (int t = 0; t < encoded_length; t++) {
+        unsigned int encoded = 0;
+        for (int b = 0; b < 32; b++) {
+          int idx = b + t * 32;
+          encoded |= BIT(tmp_e[idx]) << b;
+        }
+        printf("[%d]->0x%08x\t ", t, encoded);
+        if (encoded == 0xa2244fc9) {
+          flag = 1;
+        }
+      }
+      printf("\n");
+      if (flag) {
+      //   unsigned int rar_dci[] = {[0]=0xa2244fc9,         [1]=0x9117e563,         [2]=0x83059117,         [3]=0x6ee88305 ,        [4]=0x29af6ee8,         [5]=0x5ddb29af,         [6]=0x4fc95ddb,         [7]=0xa2244fc9,   [8]=0xe563a224,         [9]=0x9117e563,         [10]=0x6ee88305,        [11]=0x29af5ddb,        [12]=0xa2244fc9 };
+      //   for (int t = 0; t < 4; t++) {
+      //     unsigned int encoded = rar_dci[t];
+      //     for (int b = 0; b < 32; b++) {
+      //       int idx = b + t * 32 + 53*32;
+      //       // encoded |= BIT(tmp_e[idx]) << b;
+      //       ((int16_t*)pdcch_e_rx)[idx] = ((encoded >> b) & 1) == 1 ? -23:23;
+      //     }
+      //   }
+        printf("flag\n");
+      // nr_pdcch_unscrambling(&pdcch_e_rx[e_rx_cand_idx],
+      //                       rel15->coreset.scrambling_rnti,
+      //                       L * 108,
+      //                       rel15->coreset.pdcch_dmrs_scrambling_id,
+      //                       tmp_e);
+      }
+#endif
       const uint32_t crc = polar_decoder_int16(tmp_e, dci_estimation, 1, NR_POLAR_DCI_MESSAGE_TYPE, dci_length, L);
 
       rnti_t n_rnti = rel15->rnti;
       if (crc == n_rnti) {
-        LOG_D(NR_PHY_DCI,
+        LOG_I(NR_PHY_DCI,
               "(%i.%i) Received dci indication (rnti %x,dci format %d,n_CCE %d,payloadSize %d,payload %llx)\n",
               proc->frame_rx,
               proc->nr_slot_rx,

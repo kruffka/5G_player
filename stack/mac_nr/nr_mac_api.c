@@ -1312,7 +1312,6 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
                         *(unsigned long long *)pdcch_pdu->dci_pdu->Payload);
       } else if (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType == NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE) {
         nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdsch_pdu.pdsch_pdu_rel15;
-        if (pdsch_pdu->rnti != 0xffff) {sched_info->DL_req.dl_tti_request_body.nPDUs--;}
 
         LOG_I(MAC_UE, "[%d.%d] Send PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
                         sched_info->DL_req.SFN, sched_info->DL_req.Slot, 

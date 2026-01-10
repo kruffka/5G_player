@@ -1051,19 +1051,23 @@ static void handle_ssb_meas(NR_UE_MAC_INST_t *mac, uint8_t ssb_index, int16_t rs
 
 // L2 Abstraction Layer
 // Note: sdu should always be processed because data and timing advance updates are transmitted by the UE
-static int8_t handle_dlsch(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
+static int8_t handle_dlsch(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
 {
-  /* L1 assigns harq_pid, but in emulated L1 mode we need to assign
-     the harq_pid based on the saved global g_harq_pid. Because we are
-     emulating L1, no antenna measurements are conducted to calculate
-     a harq_pid, therefore we must set it here. */
-  // if (get_softmodem_params()->emulate_l1)
-    // dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.harq_pid = g_harq_pid;
-
   if (mac->ra.ra_state != nrRA_WAIT_RAR) // no HARQ for MSG2
     update_harq_status(mac,
                        dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.harq_pid,
                        dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.ack_nack);
+  if(dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.ack_nack)
+    nr_ue_send_sdu(mac, dl_info, pdu_id);
+
+  return 0;
+}
+
+// L2 Abstraction Layer
+// Note: sdu should always be processed because data and timing advance updates are transmitted by the UE
+static int8_t handle_rar(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
+{
+
   if(dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.ack_nack)
     nr_ue_send_sdu(mac, dl_info, pdu_id);
 
@@ -1227,7 +1231,7 @@ static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *
           } else {
             LOG_I(PHY, "RAR-Msg2 decoded\n");
           }
-          ret_mask |= (handle_dlsch(mac, dl_info, i)) << FAPI_NR_RX_PDU_TYPE_RAR;
+          ret_mask |= (handle_rar(mac, dl_info, i)) << FAPI_NR_RX_PDU_TYPE_RAR;
           break;
         case FAPI_NR_CSIRS_IND:
           ret_mask |= (handle_csirs_measurements(mac,

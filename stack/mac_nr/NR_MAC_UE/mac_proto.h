@@ -128,7 +128,7 @@ csi_payload_t nr_get_csi_payload(NR_UE_MAC_INST_t *mac,
 @param pdu_id             index of DL PDU
 @returns void
 */
-void nr_ue_send_sdu(NR_UE_MAC_INST_t *mac, nr_downlink_indication_t *dl_info, int pdu_id);
+void nr_ue_send_sdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int pdu_id);
 
 typedef struct {
   union {
@@ -316,7 +316,7 @@ random-access procedure
 @param selected_rar_buffer the output buffer for storing the selected RAR header and RAR payload
 @returns timing advance or 0xffff if preamble doesn't match
 */
-void nr_ue_process_rar(nr_mac_ue_t *mac, uint8_t *dlsch_buffer, uint32_t pdu_len);
+void nr_ue_process_rar(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int pdu_id);
 void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, uint8_t *dlsch_buffer, uint32_t pdu_len);
 
 int get_rnti_type(const nr_mac_ue_t *mac, const uint16_t rnti);
