@@ -188,7 +188,7 @@ int32_t LDPCdecoder(t_nrLDPC_dec_params* p_decParams,
   // Launch LDPC decoder core for one segment
   int numIter = nrLDPC_decoder_core(p_llr, p_out, numLLR, p_lut, p_decParams, p_profiler, ab);
   if (numIter >= p_decParams->numMaxIter) {
-    LOG_D(PHY, "set abort: %d, %d\n", numIter, p_decParams->numMaxIter);
+    LOG_W(PHY, "set abort: %d, %d\n", numIter, p_decParams->numMaxIter);
     set_abort(ab, true);
   }
     return numIter;

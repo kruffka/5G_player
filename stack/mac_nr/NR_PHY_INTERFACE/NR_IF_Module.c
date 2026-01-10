@@ -47,7 +47,7 @@
 static NR_IF_Module_t *nr_if_inst[MAX_IF_MODULES];
 
 static void handle_nr_rach(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info) {
-    LOG_D(MAC_gNB, "Calling initiate_ra_proc RACH:SFN/SLOT:%d/%d\n", ul_ind->frame, ul_ind->slot);
+    LOG_D(MAC_gNB, "Calling initiate_ra_proc RACH:SFN/SLOT:%d/%d\n", UL_info->frame, UL_info->slot);
     for (int i = 0; i < UL_info->rach_ind.number_of_pdus; i++) {
 
       nfapi_nr_prach_indication_pdu_t *rach = UL_info->rach_ind.pdu_list + i;

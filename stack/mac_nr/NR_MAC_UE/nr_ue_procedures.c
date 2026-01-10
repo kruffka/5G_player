@@ -4137,7 +4137,7 @@ void nr_ue_process_rar(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int 
   //   T_BUFFER(dlsch_buffer, dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.pdu_length));
 
   ra->RA_backoff_limit = 0;
-  LOG_D(NR_MAC, "[%d.%d]: [UE %d][RAPROC] MAC received RAR (current preamble %d)\n", frame, slot, mac->ue_id, preamble_index);
+  LOG_D(NR_MAC, "[%d.%d]: [UE %d][RAPROC] MAC received RAR (current preamble %d)\n", frame, slot, mac->id, preamble_index);
 
 
   while (1) {

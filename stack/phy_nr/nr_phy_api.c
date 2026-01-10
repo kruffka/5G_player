@@ -329,12 +329,12 @@ int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
     return -1;
   }
   gNB->max_nb_pdsch = MAX_MOBILES_PER_GNB; // MAX HARQ processes
-
-  // Initialize gNB structure in RAN context
-  init_gNB(gNB, phy_cfg->id);
-  // Initialize L1
+    // Initialize L1
   RCconfig_NR_L1(gNB);
   
+  // Initialize gNB structure in RAN context
+  init_gNB(gNB, phy_cfg->id);
+
   NR_DL_FRAME_PARMS *fp = &gNB->frame_parms;
   nr_init_frame_parms(&gNB->gNB_config, fp);
   nr_dump_frame_parms(fp);
@@ -877,7 +877,7 @@ void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
   UE->tx_wait_for_dlsch[slot_tx] = 0;
   memcpy(data_out, &UE->common_vars.txData[0][fp->get_samples_slot_timestamp(slot, fp, 0)], fp->get_samples_per_slot(slot, fp) * sizeof(int32_t));
   LOG_D(PHY, "[UE %d] Copy txdata to data_out\n", UE->Mod_id);
-  // if (frame == 17) {
+  // if (frame == 17 && slot == 19) {
   //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdata_ue.m", "txdata", 1, fp->samples_per_frame, ((c16_t**)UE->common_vars.txData));
   //   printf("done copy matlab\n");
   // }
@@ -917,6 +917,11 @@ static void rx_func(PHY_VARS_gNB *gNB, int frame_rx, int slot_rx)
         }
       }
     }
+    
+// if (frame_rx == 17 && slot_rx == 19) {
+//   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_gNB.m", "rxdataF", cfg->carrier_config.num_rx_ant.value, RU_RX_SLOT_DEPTH * gNB->frame_parms.symbols_per_slot *  gNB->frame_parms.ofdm_symbol_size, gNB->common_vars.rxdataF[0]);
+//   printf("rxdataF gNB\n");
+// }
     phy_procedures_gNB_uespec_RX(gNB, frame_rx, slot_rx, &UL_INFO);
 
     // Call the scheduler
@@ -948,6 +953,7 @@ void phy_gnb_rx_tick(PHY_VARS_gNB *gNB, void *data_in, int frame, int slot) {
     // if (!wait_free_rx_tti(&gNB->L1_rx_out, rx_tti_busy, frame, slot))
     //   break; // nothing to wait for: we have to stop
     if (ru->feprx) {
+      ru->proc.tti_rx = slot;
       ru->feprx(ru,slot);
       LOG_D(NR_PHY, "Setting %d.%d (%d) to busy\n", frame, slot, slot % RU_RX_SLOT_DEPTH);
       //LOG_M("rxdata.m","rxs",ru->common.rxdata[0],1228800,1,1);
