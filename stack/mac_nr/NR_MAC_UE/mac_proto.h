@@ -317,7 +317,7 @@ random-access procedure
 @returns timing advance or 0xffff if preamble doesn't match
 */
 void nr_ue_process_rar(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int pdu_id);
-void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, uint8_t *dlsch_buffer, uint32_t pdu_len);
+void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int pdu_id);
 
 int get_rnti_type(const nr_mac_ue_t *mac, const uint16_t rnti);
 

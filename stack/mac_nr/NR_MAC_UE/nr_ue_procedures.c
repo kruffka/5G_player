@@ -3671,15 +3671,15 @@ static int nr_ue_validate_successrar(uint8_t *pduP,
 //  F:    lenght of L is 0:8 or 1:16 bits wide
 //  R:    Reserved bit, set to zero.
 ////////////////////////////////
-void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, uint8_t *pduP, uint32_t pdu_len)
+void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int pdu_id)
 {
-  frame_t frameP = mac->frame;
-  int slot = mac->slot;
-  // fapi_nr_pdsch_pdu_t *pdsch_pdu = &(dl_info->rx_ind->rx_indication_body + pdu_id)->pdsch_pdu;
-  // uint8_t *pduP = pdsch_pdu->pdu;
-  // int32_t pdu_len = (int32_t)pdsch_pdu->pdu_length;
-  // uint8_t gNB_index = dl_info->gNB_index;
-  // uint8_t CC_id = dl_info->cc_id;
+  frame_t frameP = dl_info->frame;
+  int slot = dl_info->slot;
+  fapi_nr_pdsch_pdu_t *pdsch_pdu = &(dl_info->rx_ind->rx_indication_body + pdu_id)->pdsch_pdu;
+  uint8_t *pduP = pdsch_pdu->pdu;
+  int32_t pdu_len = (int32_t)pdsch_pdu->pdu_length;
+  uint8_t gNB_index = dl_info->gNB_index;
+  uint8_t CC_id = dl_info->cc_id;
   uint8_t done = 0;
   RA_config_t *ra = &mac->ra;
 
