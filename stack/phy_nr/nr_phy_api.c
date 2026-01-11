@@ -846,6 +846,10 @@ void processSlotTX(void *arg)
 void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
   int duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX;
   NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
+
+  int clear_slot = (slot + 10) % fp->slots_per_frame;
+  memset(&UE->common_vars.txData[0][fp->get_samples_slot_timestamp(clear_slot, fp, 0)], 0, fp->get_samples_per_slot(clear_slot, fp) * sizeof(int32_t));
+
   int ntn_koffset = 0;
   int timing_advance = UE->timing_advance;
 
@@ -947,7 +951,10 @@ static void rx_func(PHY_VARS_gNB *gNB, int frame_rx, int slot_rx)
 void phy_gnb_rx_tick(PHY_VARS_gNB *gNB, void *data_in, int frame, int slot) {
   RU_t *ru = gNB->RU_list[0];
   memcpy(&ru->common.rxdata[0][gNB->frame_parms.get_samples_slot_timestamp(slot, &gNB->frame_parms, 0)], data_in, gNB->frame_parms.get_samples_per_slot(slot, &gNB->frame_parms) * sizeof(int32_t));
-
+// if (frame == 33 && slot == 9) {
+//   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata_gNB.m", "rxdata", 1, gNB->frame_parms.samples_per_frame, ((c16_t**)ru->common.rxdata));
+//   printf("done\n");
+// }
   // do RX front-end processing (frequency-shift, dft) if needed
   int slot_type = nr_slot_select(&ru->config, frame, slot);
   if (slot_type == NR_UPLINK_SLOT || slot_type == NR_MIXED_SLOT) {

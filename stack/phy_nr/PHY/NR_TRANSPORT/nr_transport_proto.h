@@ -212,15 +212,15 @@ void rx_nr_prach(PHY_VARS_gNB *gNB,
                  uint16_t *max_preamble_energy,
                  uint16_t *max_preamble_delay);
 
-// void rx_nr_prach_ru(RU_t *ru,
-//                     int prach_fmt,
-//                     int numRA,
-//                     int beam,
-//                     int prachStartSymbol,
-//                     int prachStartSlot,
-//                     int prachOccasion,
-//                     int frame,
-//                     int subframe);
+void rx_nr_prach_ru(RU_t *ru,
+                    int prach_fmt,
+                    int numRA,
+                    int beam,
+                    int prachStartSymbol,
+                    int prachStartSlot,
+                    int prachOccasion,
+                    int frame,
+                    int subframe);
 
 // void nr_fill_prach_ru(RU_t *ru,int SFN, int Slot, nfapi_nr_prach_pdu_t *prach_pdu, int *beam_nb);
 

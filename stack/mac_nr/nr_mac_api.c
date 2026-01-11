@@ -1327,10 +1327,12 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
                         pdsch_pdu->rbStart, pdsch_pdu->rbSize,
                         pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
                         pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
+#if 0
         for (int i = 0; i < sched_info->TX_req.pdu_list[0].TLVs[0].length; i++) {
           printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[0].TLVs[0].value.direct)[i]);
         }
         printf("\n");
+#endif
       }
     }
   }
