@@ -535,6 +535,18 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   }
   mac->mac_config = mac_cfg;
   mac->tx_frame = mac->tx_slot = mac->rx_frame = mac->rx_slot = 0;
+  mac->min_grant_prb = 6;
+  NR_bler_options_t *dl_bler_options = &mac->dl_bler;
+  NR_bler_options_t *ul_bler_options = &mac->ul_bler;
+
+  if (0) //disable_harq)
+    dl_bler_options->harq_round_max = 1;
+  else 
+    dl_bler_options->harq_round_max = 4; // todo config
+  if (0) //disable_harq)
+    ul_bler_options->harq_round_max = 1;
+  else
+    ul_bler_options->harq_round_max = 4;// todo config
 
   RCconfig_nr_macrlc(mac);
 

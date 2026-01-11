@@ -1846,6 +1846,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
                   int n_rb_sched[num_beams])
 {
   NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels[0].ServingCellConfigCommon;
+  int CC_id = 0;
   int slots_per_frame = nr_mac->frame_structure.numb_slots_frame;
   const int min_rb = nr_mac->min_grant_prb;
   // UEs that could be scheduled
@@ -1934,317 +1935,316 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       continue;
     }
 
-    abort();
-    // const int B = max(0, sched_ctrl->estimated_ul_buffer - sched_ctrl->sched_ul_bytes);
-    // /* preprocessor computed sched_frame/sched_slot */
-    // const bool do_sched = nr_UE_is_to_be_scheduled(&nr_mac->frame_structure,
-    //                                                UE,
-    //                                                sched_frame,
-    //                                                sched_slot,
-    //                                                nr_mac->ulsch_max_frame_inactivity);
+    const int B = max(0, sched_ctrl->estimated_ul_buffer - sched_ctrl->sched_ul_bytes);
+    /* preprocessor computed sched_frame/sched_slot */
+    const bool do_sched = nr_UE_is_to_be_scheduled(&nr_mac->frame_structure,
+                                                   UE,
+                                                   sched_frame,
+                                                   sched_slot,
+                                                   nr_mac->ulsch_max_frame_inactivity);
 
-    // LOG_D(NR_MAC,"pf_ul: do_sched UE %04x => %s\n", UE->rnti, do_sched ? "yes" : "no");
-    // if ((B == 0 && !do_sched) || nr_timer_is_active(&sched_ctrl->transm_interrupt)) {
-    //   reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
-    //   reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
-    //   continue;
-    // }
+    LOG_D(NR_MAC,"pf_ul: do_sched UE %04x => %s\n", UE->rnti, do_sched ? "yes" : "no");
+    if ((B == 0 && !do_sched) || nr_timer_is_active(&sched_ctrl->transm_interrupt)) {
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      continue;
+    }
 
-    // const NR_bler_options_t *bo = &nr_mac->ul_bler;
-    // const int max_mcs_table = (current_BWP->mcs_table == 0 || current_BWP->mcs_table == 2) ? 28 : 27;
-    // const int max_mcs = min(bo->max_mcs, max_mcs_table); /* no per-user maximum MCS yet */
-    // if (bo->harq_round_max == 1) {
-    //   sched_pusch->mcs = max_mcs;
-    //   sched_ctrl->ul_bler_stats.mcs = sched_pusch->mcs;
-    // } else {
-    //   sched_pusch->mcs = get_mcs_from_bler(bo, stats, &sched_ctrl->ul_bler_stats, max_mcs, frame);
-    //   LOG_D(NR_MAC, "%d.%d starting mcs %d bler %f\n", frame, slot, sched_pusch->mcs, sched_ctrl->ul_bler_stats.bler);
-    // }
-    // /* Schedule UE on SR or UL inactivity and no data (otherwise, will be scheduled
-    //  * based on data to transmit) */
-    // if (B == 0 && do_sched) {
-    //   /* if no data, pre-allocate 5RB */
-    //   /* Find a free CCE */
-    //   int CCEIndex = get_cce_index(nr_mac,
-    //                                CC_id, slot, UE->rnti,
-    //                                &sched_ctrl->aggregation_level,
-    //                                dci_beam.idx,
-    //                                sched_ctrl->search_space,
-    //                                sched_ctrl->coreset,
-    //                                &sched_ctrl->sched_pdcch,
-    //                                false,
-    //                                sched_ctrl->pdcch_cl_adjust);
-    //   if (CCEIndex < 0) {
-    //     LOG_D(NR_MAC, "[UE %04x][%4d.%2d] no free CCE for UL DCI (BSR 0)\n", UE->rnti, frame, slot);
-    //     reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
-    //     reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
-    //     continue;
-    //   }
+    const NR_bler_options_t *bo = &nr_mac->ul_bler;
+    const int max_mcs_table = (current_BWP->mcs_table == 0 || current_BWP->mcs_table == 2) ? 28 : 27;
+    const int max_mcs = min(bo->max_mcs, max_mcs_table); /* no per-user maximum MCS yet */
+    if (bo->harq_round_max == 1) {
+      sched_pusch->mcs = max_mcs;
+      sched_ctrl->ul_bler_stats.mcs = sched_pusch->mcs;
+    } else {
+      sched_pusch->mcs = get_mcs_from_bler(bo, stats, &sched_ctrl->ul_bler_stats, max_mcs, frame);
+      LOG_D(NR_MAC, "%d.%d starting mcs %d bler %f\n", frame, slot, sched_pusch->mcs, sched_ctrl->ul_bler_stats.bler);
+    }
+    /* Schedule UE on SR or UL inactivity and no data (otherwise, will be scheduled
+     * based on data to transmit) */
+    if (B == 0 && do_sched) {
+      /* if no data, pre-allocate 5RB */
+      /* Find a free CCE */
+      int CCEIndex = get_cce_index(nr_mac,
+                                   CC_id, slot, UE->rnti,
+                                   &sched_ctrl->aggregation_level,
+                                   dci_beam.idx,
+                                   sched_ctrl->search_space,
+                                   sched_ctrl->coreset,
+                                   &sched_ctrl->sched_pdcch,
+                                   false,
+                                   sched_ctrl->pdcch_cl_adjust);
+      if (CCEIndex < 0) {
+        LOG_D(NR_MAC, "[UE %04x][%4d.%2d] no free CCE for UL DCI (BSR 0)\n", UE->rnti, frame, slot);
+        reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
+        reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+        continue;
+      }
 
-  //     sched_pusch->nrOfLayers = get_ul_nrOfLayers(sched_ctrl, current_BWP->dci_format);
-  //     sched_pusch->time_domain_allocation = get_ul_tda(nr_mac, sched_frame, sched_slot);
-  //     sched_pusch->tda_info = get_ul_tda_info(current_BWP,
-  //                                             sched_ctrl->coreset->controlResourceSetId,
-  //                                             sched_ctrl->search_space->searchSpaceType->present,
-  //                                             TYPE_C_RNTI_,
-  //                                             sched_pusch->time_domain_allocation);
-  //     AssertFatal(sched_pusch->tda_info.valid_tda, "Invalid TDA from get_ul_tda_info\n");
-  //     sched_pusch->dmrs_info = get_ul_dmrs_params(scc, current_BWP, &sched_pusch->tda_info, sched_pusch->nrOfLayers);
+      sched_pusch->nrOfLayers = get_ul_nrOfLayers(sched_ctrl, current_BWP->dci_format);
+      sched_pusch->time_domain_allocation = get_ul_tda(nr_mac, sched_frame, sched_slot);
+      sched_pusch->tda_info = get_ul_tda_info(current_BWP,
+                                              sched_ctrl->coreset->controlResourceSetId,
+                                              sched_ctrl->search_space->searchSpaceType->present,
+                                              TYPE_C_RNTI_,
+                                              sched_pusch->time_domain_allocation);
+      AssertFatal(sched_pusch->tda_info.valid_tda, "Invalid TDA from get_ul_tda_info\n");
+      sched_pusch->dmrs_info = get_ul_dmrs_params(scc, current_BWP, &sched_pusch->tda_info, sched_pusch->nrOfLayers);
 
-  //     int rbStart = 0; // wrt BWP start
-  //     LOG_D(NR_MAC,
-  //           "Looking for min_rb %d RBs, starting at %d num_dmrs_cdm_grps_no_data %d\n",
-  //           min_rb,
-  //           rbStart,
-  //           sched_pusch->dmrs_info.num_dmrs_cdm_grps_no_data);
-  //     bwp_info_t bwp_info = get_pusch_bwp_start_size(UE);
-  //     const uint32_t bwpStart = bwp_info.bwpStart;
-  //     const uint32_t bwpSize = bwp_info.bwpSize;
-  //     const uint16_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
-  //     while (rbStart < bwpSize && (rballoc_mask[rbStart + bwpStart] & slbitmap))
-  //       rbStart++;
-  //     if (rbStart + min_rb > bwpSize) {
-  //       LOG_D(NR_MAC,
-  //             "[UE %04x][%4d.%2d] could not allocate continuous UL data: no resources (rbStart %d, min_rb %d, bwpSize %d)\n",
-  //             UE->rnti,
-  //             frame,
-  //             slot,
-  //             rbStart,
-  //             min_rb,
-  //             bwpSize);
-  //       reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
-  //       reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
-  //       continue;
-  //     }
+      int rbStart = 0; // wrt BWP start
+      LOG_D(NR_MAC,
+            "Looking for min_rb %d RBs, starting at %d num_dmrs_cdm_grps_no_data %d\n",
+            min_rb,
+            rbStart,
+            sched_pusch->dmrs_info.num_dmrs_cdm_grps_no_data);
+      bwp_info_t bwp_info = get_pusch_bwp_start_size(UE);
+      const uint32_t bwpStart = bwp_info.bwpStart;
+      const uint32_t bwpSize = bwp_info.bwpSize;
+      const uint16_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
+      while (rbStart < bwpSize && (rballoc_mask[rbStart + bwpStart] & slbitmap))
+        rbStart++;
+      if (rbStart + min_rb > bwpSize) {
+        LOG_D(NR_MAC,
+              "[UE %04x][%4d.%2d] could not allocate continuous UL data: no resources (rbStart %d, min_rb %d, bwpSize %d)\n",
+              UE->rnti,
+              frame,
+              slot,
+              rbStart,
+              min_rb,
+              bwpSize);
+        reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
+        reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+        continue;
+      }
 
-  //     sched_ctrl->cce_index = CCEIndex;
-  //     fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx);
+      sched_ctrl->cce_index = CCEIndex;
+      fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx);
 
-  //     NR_sched_pusch_t *sched_pusch = &sched_ctrl->sched_pusch;
-  //     update_ul_ue_R_Qm(sched_pusch->mcs, current_BWP->mcs_table, current_BWP->pusch_Config, &sched_pusch->R, &sched_pusch->Qm);
-  //     sched_pusch->rbStart = rbStart;
-  //     sched_pusch->rbSize = min_rb;
-  //     sched_pusch->bwp_info = bwp_info;
-  //     sched_pusch->frame = sched_frame;
-  //     sched_pusch->slot = sched_slot;
-  //     sched_pusch->tb_size = nr_compute_tbs(sched_pusch->Qm,
-  //                                           sched_pusch->R,
-  //                                           sched_pusch->rbSize,
-  //                                           sched_pusch->tda_info.nrOfSymbols,
-  //                                           sched_pusch->dmrs_info.N_PRB_DMRS * sched_pusch->dmrs_info.num_dmrs_symb,
-  //                                           0, // nb_rb_oh
-  //                                           0,
-  //                                           sched_pusch->nrOfLayers) >> 3;
-  //     long *deltaMCS = current_BWP->pusch_Config ? current_BWP->pusch_Config->pusch_PowerControl->deltaMCS : NULL;
+      NR_sched_pusch_t *sched_pusch = &sched_ctrl->sched_pusch;
+      update_ul_ue_R_Qm(sched_pusch->mcs, current_BWP->mcs_table, current_BWP->pusch_Config, &sched_pusch->R, &sched_pusch->Qm);
+      sched_pusch->rbStart = rbStart;
+      sched_pusch->rbSize = min_rb;
+      sched_pusch->bwp_info = bwp_info;
+      sched_pusch->frame = sched_frame;
+      sched_pusch->slot = sched_slot;
+      sched_pusch->tb_size = nr_compute_tbs(sched_pusch->Qm,
+                                            sched_pusch->R,
+                                            sched_pusch->rbSize,
+                                            sched_pusch->tda_info.nrOfSymbols,
+                                            sched_pusch->dmrs_info.N_PRB_DMRS * sched_pusch->dmrs_info.num_dmrs_symb,
+                                            0, // nb_rb_oh
+                                            0,
+                                            sched_pusch->nrOfLayers) >> 3;
+      long *deltaMCS = current_BWP->pusch_Config ? current_BWP->pusch_Config->pusch_PowerControl->deltaMCS : NULL;
 
-  //     sched_pusch->phr_txpower_calc = compute_ph_factor(current_BWP->scs,
-  //                                                       sched_pusch->tb_size << 3,
-  //                                                       sched_pusch->rbSize,
-  //                                                       sched_pusch->nrOfLayers,
-  //                                                       sched_pusch->tda_info.nrOfSymbols,
-  //                                                       sched_pusch->dmrs_info.N_PRB_DMRS * sched_pusch->dmrs_info.num_dmrs_symb,
-  //                                                       deltaMCS,
-  //                                                       false);
-  //     LOG_D(NR_MAC,
-  //           "pf_ul %d.%d UE %x Scheduling PUSCH (no data) nrb %d mcs %d tbs %d bits phr_txpower %d\n",
-  //           frame,
-  //           slot,
-  //           UE->rnti,
-  //           sched_pusch->rbSize,
-  //           sched_pusch->mcs,
-  //           sched_pusch->tb_size << 3,
-  //           sched_pusch->phr_txpower_calc);
+      sched_pusch->phr_txpower_calc = compute_ph_factor(current_BWP->scs,
+                                                        sched_pusch->tb_size << 3,
+                                                        sched_pusch->rbSize,
+                                                        sched_pusch->nrOfLayers,
+                                                        sched_pusch->tda_info.nrOfSymbols,
+                                                        sched_pusch->dmrs_info.N_PRB_DMRS * sched_pusch->dmrs_info.num_dmrs_symb,
+                                                        deltaMCS,
+                                                        false);
+      LOG_I(NR_MAC,
+            "pf_ul %d.%d UE %x Scheduling PUSCH (no data) nrb %d mcs %d tbs %d bits phr_txpower %d\n",
+            frame,
+            slot,
+            UE->rnti,
+            sched_pusch->rbSize,
+            sched_pusch->mcs,
+            sched_pusch->tb_size << 3,
+            sched_pusch->phr_txpower_calc);
 
-  //     /* Mark the corresponding RBs as used */
-  //     n_rb_sched[beam.idx] -= sched_pusch->rbSize;
-  //     for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
-  //       rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap;
+      /* Mark the corresponding RBs as used */
+      n_rb_sched[beam.idx] -= sched_pusch->rbSize;
+      for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
+        rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap;
 
-  //     remainUEs[beam.idx]--;
-  //     continue;
-  //   }
+      remainUEs[beam.idx]--;
+      continue;
+    }
 
-  //   /* Create UE_sched for UEs eligibale for new data transmission*/
-  //   /* Calculate coefficient*/
-  //   const uint32_t tbs = ul_pf_tbs[current_BWP->mcs_table][sched_pusch->mcs];
-  //   float coeff_ue = (float) tbs / UE->ul_thr_ue;
-  //   LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, ul_thr_ue %f, tbs %d, coeff_ue %f\n",
-  //         UE->rnti,
-  //         frame,
-  //         slot,
-  //         b,
-  //         UE->ul_thr_ue,
-  //         tbs,
-  //         coeff_ue);
-  //   UE_sched[curUE].coef = coeff_ue;
-  //   UE_sched[curUE].UE = UE;
-  //   curUE++;
-  // }
+    /* Create UE_sched for UEs eligibale for new data transmission*/
+    /* Calculate coefficient*/
+    const uint32_t tbs = ul_pf_tbs[current_BWP->mcs_table][sched_pusch->mcs];
+    float coeff_ue = (float) tbs / UE->ul_thr_ue;
+    LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, ul_thr_ue %f, tbs %d, coeff_ue %f\n",
+          UE->rnti,
+          frame,
+          slot,
+          b,
+          UE->ul_thr_ue,
+          tbs,
+          coeff_ue);
+    UE_sched[curUE].coef = coeff_ue;
+    UE_sched[curUE].UE = UE;
+    curUE++;
+  }
 
-  // qsort(UE_sched, sizeofArray(UE_sched), sizeof(UEsched_t), comparator);
-  // UEsched_t *iterator=UE_sched;
+  qsort(UE_sched, sizeofArray(UE_sched), sizeof(UEsched_t), comparator);
+  UEsched_t *iterator=UE_sched;
 
-  // /* Loop UE_sched to find max coeff and allocate transmission */
-  // while (iterator->UE != NULL) {
-  //   NR_UE_UL_BWP_t *current_BWP = &iterator->UE->current_UL_BWP;
-  //   NR_UE_sched_ctrl_t *sched_ctrl = &iterator->UE->UE_sched_ctrl;
-  //   NR_sched_pusch_t *sched_pusch = &sched_ctrl->sched_pusch;
+  /* Loop UE_sched to find max coeff and allocate transmission */
+  while (iterator->UE != NULL) {
+    NR_UE_UL_BWP_t *current_BWP = &iterator->UE->current_UL_BWP;
+    NR_UE_sched_ctrl_t *sched_ctrl = &iterator->UE->UE_sched_ctrl;
+    NR_sched_pusch_t *sched_pusch = &sched_ctrl->sched_pusch;
 
-  //   NR_beam_alloc_t beam = beam_allocation_procedure(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame);
-  //   if (beam.idx < 0) {
-  //     LOG_D(NR_MAC, "[UE %04x][%4d.%2d] Beam could not be allocated\n", iterator->UE->rnti, frame, slot);
-  //     iterator++;
-  //     continue;
-  //   }
+    NR_beam_alloc_t beam = beam_allocation_procedure(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame);
+    if (beam.idx < 0) {
+      LOG_D(NR_MAC, "[UE %04x][%4d.%2d] Beam could not be allocated\n", iterator->UE->rnti, frame, slot);
+      iterator++;
+      continue;
+    }
 
-  //   if (remainUEs[beam.idx] == 0 || n_rb_sched[beam.idx] < min_rb) {
-  //     reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
-  //     iterator++;
-  //     continue;
-  //   }
+    if (remainUEs[beam.idx] == 0 || n_rb_sched[beam.idx] < min_rb) {
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      iterator++;
+      continue;
+    }
 
-  //   NR_beam_alloc_t dci_beam = beam_allocation_procedure(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame);
-  //   if (dci_beam.idx < 0) {
-  //     LOG_D(NR_MAC, "[UE %04x][%4d.%2d] Beam could not be allocated\n", iterator->UE->rnti, frame, slot);
-  //     reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
-  //     iterator++;
-  //     continue;
-  //   }
+    NR_beam_alloc_t dci_beam = beam_allocation_procedure(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame);
+    if (dci_beam.idx < 0) {
+      LOG_D(NR_MAC, "[UE %04x][%4d.%2d] Beam could not be allocated\n", iterator->UE->rnti, frame, slot);
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      iterator++;
+      continue;
+    }
 
-  //   int CCEIndex = get_cce_index(nr_mac,
-  //                                CC_id, slot, iterator->UE->rnti,
-  //                                &sched_ctrl->aggregation_level,
-  //                                dci_beam.idx,
-  //                                sched_ctrl->search_space,
-  //                                sched_ctrl->coreset,
-  //                                &sched_ctrl->sched_pdcch,
-  //                                false,
-  //                                sched_ctrl->pdcch_cl_adjust);
+    int CCEIndex = get_cce_index(nr_mac,
+                                 CC_id, slot, iterator->UE->rnti,
+                                 &sched_ctrl->aggregation_level,
+                                 dci_beam.idx,
+                                 sched_ctrl->search_space,
+                                 sched_ctrl->coreset,
+                                 &sched_ctrl->sched_pdcch,
+                                 false,
+                                 sched_ctrl->pdcch_cl_adjust);
 
-  //   if (CCEIndex < 0) {
-  //     reset_beam_status(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
-  //     reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
-  //     LOG_D(NR_MAC, "[UE %04x][%4d.%2d] no free CCE for UL DCI\n", iterator->UE->rnti, frame, slot);
-  //     iterator++;
-  //     continue;
-  //   }
-  //   else
-  //     LOG_D(NR_MAC, "%4d.%2d free CCE for UL DCI UE %04x\n", frame, slot, iterator->UE->rnti);
-
+    if (CCEIndex < 0) {
+      reset_beam_status(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      LOG_D(NR_MAC, "[UE %04x][%4d.%2d] no free CCE for UL DCI\n", iterator->UE->rnti, frame, slot);
+      iterator++;
+      continue;
+    }
+    else
+      LOG_D(NR_MAC, "%4d.%2d free CCE for UL DCI UE %04x\n", frame, slot, iterator->UE->rnti);
 
 
-  //   sched_pusch->nrOfLayers = get_ul_nrOfLayers(sched_ctrl, current_BWP->dci_format);
-  //   sched_pusch->time_domain_allocation = get_ul_tda(nr_mac, sched_frame, sched_slot);
-  //   sched_pusch->tda_info = get_ul_tda_info(current_BWP,
-  //                                           sched_ctrl->coreset->controlResourceSetId,
-  //                                           sched_ctrl->search_space->searchSpaceType->present,
-  //                                           TYPE_C_RNTI_,
-  //                                           sched_pusch->time_domain_allocation);
-  //   AssertFatal(sched_pusch->tda_info.valid_tda, "Invalid TDA from get_ul_tda_info\n");
-  //   sched_pusch->dmrs_info = get_ul_dmrs_params(scc, current_BWP, &sched_pusch->tda_info, sched_pusch->nrOfLayers);
 
-  //   const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
-  //   uint16_t *rballoc_mask = &nr_mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+    sched_pusch->nrOfLayers = get_ul_nrOfLayers(sched_ctrl, current_BWP->dci_format);
+    sched_pusch->time_domain_allocation = get_ul_tda(nr_mac, sched_frame, sched_slot);
+    sched_pusch->tda_info = get_ul_tda_info(current_BWP,
+                                            sched_ctrl->coreset->controlResourceSetId,
+                                            sched_ctrl->search_space->searchSpaceType->present,
+                                            TYPE_C_RNTI_,
+                                            sched_pusch->time_domain_allocation);
+    AssertFatal(sched_pusch->tda_info.valid_tda, "Invalid TDA from get_ul_tda_info\n");
+    sched_pusch->dmrs_info = get_ul_dmrs_params(scc, current_BWP, &sched_pusch->tda_info, sched_pusch->nrOfLayers);
 
-  //   int rbStart = 0;
-  //   const uint16_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
-  //   bwp_info_t bwp_info = get_pusch_bwp_start_size(iterator->UE);
-  //   const uint32_t bwpStart = bwp_info.bwpStart;
-  //   const uint32_t bwpSize = bwp_info.bwpSize;
-  //   while (rbStart < bwpSize && (rballoc_mask[rbStart + bwpStart] & slbitmap))
-  //     rbStart++;
-  //   sched_pusch->rbStart = rbStart;
-  //   uint16_t max_rbSize = 1;
-  //   while (rbStart + max_rbSize < bwpSize && !(rballoc_mask[rbStart + bwpStart + max_rbSize] & slbitmap))
-  //     max_rbSize++;
+    const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
+    uint16_t *rballoc_mask = &nr_mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
-  //   if (rbStart + min_rb > bwpSize || max_rbSize < min_rb) {
-  //     reset_beam_status(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
-  //     reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
-  //     LOG_D(NR_MAC, "[UE %04x][%4d.%2d] could not allocate UL data: no resources (rbStart %d, min_rb %d, bwpSize %d)\n",
-  //           iterator->UE->rnti,
-  //           frame,
-  //           slot,
-  //           rbStart,
-  //           min_rb,
-  //           bwpSize);
-  //     iterator++;
-  //     continue;
-  //   } else
-  //     LOG_D(NR_MAC,
-  //           "allocating UL data for RNTI %04x (rbStart %d, min_rb %d, max_rbSize %d, bwpSize %d)\n",
-  //           iterator->UE->rnti,
-  //           rbStart,
-  //           min_rb,
-  //           max_rbSize,
-  //           bwpSize);
+    int rbStart = 0;
+    const uint16_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
+    bwp_info_t bwp_info = get_pusch_bwp_start_size(iterator->UE);
+    const uint32_t bwpStart = bwp_info.bwpStart;
+    const uint32_t bwpSize = bwp_info.bwpSize;
+    while (rbStart < bwpSize && (rballoc_mask[rbStart + bwpStart] & slbitmap))
+      rbStart++;
+    sched_pusch->rbStart = rbStart;
+    uint16_t max_rbSize = 1;
+    while (rbStart + max_rbSize < bwpSize && !(rballoc_mask[rbStart + bwpStart + max_rbSize] & slbitmap))
+      max_rbSize++;
 
-  //   /* Calculate the current scheduling bytes */
-  //   const int B = cmax(sched_ctrl->estimated_ul_buffer - sched_ctrl->sched_ul_bytes, 0);
-  //   /* adjust rbSize and MCS according to PHR and BPRE */
-  //   if(sched_ctrl->pcmax != 0 || sched_ctrl->ph != 0) // verify if the PHR related parameter have been initialized
-  //     nr_ue_max_mcs_min_rb(current_BWP->scs, sched_ctrl->ph, sched_pusch, current_BWP, min_rb, B, &max_rbSize, &sched_pusch->mcs);
+    if (rbStart + min_rb > bwpSize || max_rbSize < min_rb) {
+      reset_beam_status(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
+      LOG_D(NR_MAC, "[UE %04x][%4d.%2d] could not allocate UL data: no resources (rbStart %d, min_rb %d, bwpSize %d)\n",
+            iterator->UE->rnti,
+            frame,
+            slot,
+            rbStart,
+            min_rb,
+            bwpSize);
+      iterator++;
+      continue;
+    } else
+      LOG_D(NR_MAC,
+            "allocating UL data for RNTI %04x (rbStart %d, min_rb %d, max_rbSize %d, bwpSize %d)\n",
+            iterator->UE->rnti,
+            rbStart,
+            min_rb,
+            max_rbSize,
+            bwpSize);
 
-  //   if (sched_pusch->mcs < sched_ctrl->ul_bler_stats.mcs)
-  //     sched_ctrl->ul_bler_stats.mcs = sched_pusch->mcs; /* force estimated MCS down */
+    /* Calculate the current scheduling bytes */
+    const int B = cmax(sched_ctrl->estimated_ul_buffer - sched_ctrl->sched_ul_bytes, 0);
+    /* adjust rbSize and MCS according to PHR and BPRE */
+    if(sched_ctrl->pcmax != 0 || sched_ctrl->ph != 0) // verify if the PHR related parameter have been initialized
+      nr_ue_max_mcs_min_rb(current_BWP->scs, sched_ctrl->ph, sched_pusch, current_BWP, min_rb, B, &max_rbSize, &sched_pusch->mcs);
 
-  //   update_ul_ue_R_Qm(sched_pusch->mcs, current_BWP->mcs_table, current_BWP->pusch_Config, &sched_pusch->R, &sched_pusch->Qm);
-  //   uint16_t rbSize = 0;
-  //   uint32_t TBS = 0;
-  //   nr_find_nb_rb(sched_pusch->Qm,
-  //                 sched_pusch->R,
-  //                 current_BWP->transform_precoding,
-  //                 sched_pusch->nrOfLayers,
-  //                 sched_pusch->tda_info.nrOfSymbols,
-  //                 sched_pusch->dmrs_info.N_PRB_DMRS * sched_pusch->dmrs_info.num_dmrs_symb,
-  //                 B,
-  //                 min_rb,
-  //                 max_rbSize,
-  //                 &TBS,
-  //                 &rbSize);
+    if (sched_pusch->mcs < sched_ctrl->ul_bler_stats.mcs)
+      sched_ctrl->ul_bler_stats.mcs = sched_pusch->mcs; /* force estimated MCS down */
 
-  //   // Calacualte the normalized tx_power for PHR
-  //   long *deltaMCS = current_BWP->pusch_Config ? current_BWP->pusch_Config->pusch_PowerControl->deltaMCS : NULL;
-  //   int tbs_bits = TBS << 3;
+    update_ul_ue_R_Qm(sched_pusch->mcs, current_BWP->mcs_table, current_BWP->pusch_Config, &sched_pusch->R, &sched_pusch->Qm);
+    uint16_t rbSize = 0;
+    uint32_t TBS = 0;
+    nr_find_nb_rb(sched_pusch->Qm,
+                  sched_pusch->R,
+                  current_BWP->transform_precoding,
+                  sched_pusch->nrOfLayers,
+                  sched_pusch->tda_info.nrOfSymbols,
+                  sched_pusch->dmrs_info.N_PRB_DMRS * sched_pusch->dmrs_info.num_dmrs_symb,
+                  B,
+                  min_rb,
+                  max_rbSize,
+                  &TBS,
+                  &rbSize);
 
-  //   sched_pusch->phr_txpower_calc = compute_ph_factor(current_BWP->scs,
-  //                                                     tbs_bits,
-  //                                                     rbSize,
-  //                                                     sched_pusch->nrOfLayers,
-  //                                                     sched_pusch->tda_info.nrOfSymbols,
-  //                                                     sched_pusch->dmrs_info.N_PRB_DMRS * sched_pusch->dmrs_info.num_dmrs_symb,
-  //                                                     deltaMCS,
-  //                                                     false);
+    // Calacualte the normalized tx_power for PHR
+    long *deltaMCS = current_BWP->pusch_Config ? current_BWP->pusch_Config->pusch_PowerControl->deltaMCS : NULL;
+    int tbs_bits = TBS << 3;
 
-  //   sched_pusch->rbSize = rbSize;
-  //   sched_pusch->tb_size = TBS;
-  //   sched_pusch->bwp_info = bwp_info;
-  //   sched_pusch->frame = sched_frame;
-  //   sched_pusch->slot = sched_slot;
-  //   LOG_D(NR_MAC,
-  //         "rbSize %d (max_rbSize %d), TBS %d, est buf %d, sched_ul %d, B %d, CCE %d, num_dmrs_symb %d, N_PRB_DMRS %d\n",
-  //         rbSize,
-  //         max_rbSize,
-  //         sched_pusch->tb_size,
-  //         sched_ctrl->estimated_ul_buffer,
-  //         sched_ctrl->sched_ul_bytes,
-  //         B,
-  //         sched_ctrl->cce_index,
-  //         sched_pusch->dmrs_info.num_dmrs_symb,
-  //         sched_pusch->dmrs_info.N_PRB_DMRS);
+    sched_pusch->phr_txpower_calc = compute_ph_factor(current_BWP->scs,
+                                                      tbs_bits,
+                                                      rbSize,
+                                                      sched_pusch->nrOfLayers,
+                                                      sched_pusch->tda_info.nrOfSymbols,
+                                                      sched_pusch->dmrs_info.N_PRB_DMRS * sched_pusch->dmrs_info.num_dmrs_symb,
+                                                      deltaMCS,
+                                                      false);
 
-  //   /* Mark the corresponding RBs as used */
+    sched_pusch->rbSize = rbSize;
+    sched_pusch->tb_size = TBS;
+    sched_pusch->bwp_info = bwp_info;
+    sched_pusch->frame = sched_frame;
+    sched_pusch->slot = sched_slot;
+    LOG_D(NR_MAC,
+          "rbSize %d (max_rbSize %d), TBS %d, est buf %d, sched_ul %d, B %d, CCE %d, num_dmrs_symb %d, N_PRB_DMRS %d\n",
+          rbSize,
+          max_rbSize,
+          sched_pusch->tb_size,
+          sched_ctrl->estimated_ul_buffer,
+          sched_ctrl->sched_ul_bytes,
+          B,
+          sched_ctrl->cce_index,
+          sched_pusch->dmrs_info.num_dmrs_symb,
+          sched_pusch->dmrs_info.N_PRB_DMRS);
 
-  //   sched_ctrl->cce_index = CCEIndex;
-  //   fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx);
+    /* Mark the corresponding RBs as used */
 
-  //   n_rb_sched[beam.idx] -= sched_pusch->rbSize;
-  //   for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
-  //     rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap;
+    sched_ctrl->cce_index = CCEIndex;
+    fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx);
 
-  //   /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
-  //   remainUEs[beam.idx]--;
-  //   iterator++;
+    n_rb_sched[beam.idx] -= sched_pusch->rbSize;
+    for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
+      rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap;
+
+    /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
+    remainUEs[beam.idx]--;
+    iterator++;
   }
 }
 
@@ -2351,37 +2351,37 @@ nfapi_nr_pusch_pdu_t *prepare_pusch_pdu(nfapi_nr_ul_tti_request_t *future_ul_tti
 static bool nr_ulsch_preprocessor(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot)
 {
   // no UEs
-  // if (nr_mac->UE_info.connected_ue_list[0] == NULL)
-  //   return false;
+  if (nr_mac->UE_info.connected_ue_list[0] == NULL)
+    return false;
 
-  // NR_COMMON_channels_t *cc = nr_mac->common_channels;
-  // NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
-  // const NR_SIB1_t *sib1 = nr_mac->common_channels[0].sib1 ? nr_mac->common_channels[0].sib1->message.choice.c1->choice.systemInformationBlockType1 : NULL;
-  // NR_ServingCellConfigCommonSIB_t *scc_sib1 = sib1 ? sib1->servingCellConfigCommon : NULL;
-  // AssertFatal(scc || scc_sib1, "We need one serving cell config common\n");
-  // const int slots_frame = nr_mac->frame_structure.numb_slots_frame;
-  // // TODO we assume the same K2 for all UEs
-  // const int K2 = nr_mac->radio_config.minRXTXTIME + get_NTN_Koffset(scc);
-  // const int sched_frame = (frame + (slot + K2) / slots_frame) % MAX_FRAME_NUMBER;
-  // const int sched_slot = (slot + K2) % slots_frame;
-  // if (!is_ul_slot(sched_slot, &nr_mac->frame_structure))
-  //   return false;
+  NR_COMMON_channels_t *cc = nr_mac->common_channels;
+  NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
+  const NR_SIB1_t *sib1 = nr_mac->common_channels[0].sib1 ? nr_mac->common_channels[0].sib1->message.choice.c1->choice.systemInformationBlockType1 : NULL;
+  NR_ServingCellConfigCommonSIB_t *scc_sib1 = sib1 ? sib1->servingCellConfigCommon : NULL;
+  AssertFatal(scc || scc_sib1, "We need one serving cell config common\n");
+  const int slots_frame = nr_mac->frame_structure.numb_slots_frame;
+  // TODO we assume the same K2 for all UEs
+  const int K2 = nr_mac->radio_config.minRXTXTIME + get_NTN_Koffset(scc);
+  const int sched_frame = (frame + (slot + K2) / slots_frame) % MAX_FRAME_NUMBER;
+  const int sched_slot = (slot + K2) % slots_frame;
+  if (!is_ul_slot(sched_slot, &nr_mac->frame_structure))
+    return false;
 
-  // int num_beams = nr_mac->beam_info.beam_allocation ? nr_mac->beam_info.beams_per_period : 1;
-  // int bw = scc->uplinkConfigCommon->frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
-  // int len[num_beams];
-  // for (int i = 0; i < num_beams; i++)
-  //   len[i] = bw;
+  int num_beams = nr_mac->beam_info.beam_allocation ? nr_mac->beam_info.beams_per_period : 1;
+  int bw = scc->uplinkConfigCommon->frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
+  int len[num_beams];
+  for (int i = 0; i < num_beams; i++)
+    len[i] = bw;
 
-  // int average_agg_level = 4; // TODO find a better estimation
-  // int max_sched_ues = bw / (average_agg_level * NR_NB_REG_PER_CCE);
+  int average_agg_level = 4; // TODO find a better estimation
+  int max_sched_ues = bw / (average_agg_level * NR_NB_REG_PER_CCE);
 
-  // // FAPI cannot handle more than MAX_DCI_CORESET DCIs
-  // max_sched_ues = min(max_sched_ues, MAX_DCI_CORESET);
+  // FAPI cannot handle more than MAX_DCI_CORESET DCIs
+  max_sched_ues = min(max_sched_ues, MAX_DCI_CORESET);
 
-  // /* proportional fair scheduling algorithm */
-  // pf_ul(nr_mac, frame, slot, sched_frame, sched_slot, nr_mac->UE_info.connected_ue_list, max_sched_ues, num_beams, len);
-  // return true;
+  /* proportional fair scheduling algorithm */
+  pf_ul(nr_mac, frame, slot, sched_frame, sched_slot, nr_mac->UE_info.connected_ue_list, max_sched_ues, num_beams, len);
+  return true;
 }
 
 nr_pp_impl_ul nr_init_ulsch_preprocessor(int CC_id)

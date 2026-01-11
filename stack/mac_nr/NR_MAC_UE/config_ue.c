@@ -2778,7 +2778,9 @@ void release_PUCCH_SRS(nr_mac_ue_t *mac)
 // {
 //   LOG_I(MAC,"[UE %d] Applying CellGroupConfig from gNodeB\n", module_id);
 //   nr_mac_ue_t *mac = get_mac_inst(module_id);
-//   int ret = pthread_mutex_lock(&mac->if_mutex);
+//   int ret = pthread_mutex_lock(&mac->dl_if);
+//   AssertFatal(!ret, "mutex failed %d\n", ret);
+//   ret = pthread_mutex_lock(&mac->ul_if);
 //   AssertFatal(!ret, "mutex failed %d\n", ret);
 //   AssertFatal(cell_group_config, "CellGroupConfig should not be NULL\n");
 
@@ -2816,6 +2818,8 @@ void release_PUCCH_SRS(nr_mac_ue_t *mac)
 
 //   if (!mac->dl_config_request || !mac->ul_config_request)
 //     ue_init_config_request(mac, mac->frame_structure.numb_slots_frame);
-//   ret = pthread_mutex_unlock(&mac->if_mutex);
+//   ret = pthread_mutex_unlock(&mac->dl_if);
+//   AssertFatal(!ret, "mutex failed %d\n", ret);
+//   ret = pthread_mutex_unlock(&mac->ul_if);
 //   AssertFatal(!ret, "mutex failed %d\n", ret);
 // }

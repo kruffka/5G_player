@@ -865,10 +865,10 @@ bool init_RA(nr_mac_ue_t *mac)
   // if PRACH occasions are not configured for the active UL BWP
   if (!current_UL_BWP->rach_ConfigCommon) {
     // switch the active UL BWP to BWP indicated by initialUplinkBWP
-    // current_UL_BWP = get_ul_bwp_structure(mac, 0, false);
+    current_UL_BWP = get_ul_bwp_structure(mac, 0, false);
     // if the Serving Cell is an SpCell
     // switch the active DL BWP to BWP indicated by initialDownlinkBWP
-    // mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
+    mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
   } else {
     // if the active DL BWP does not have the same bwp-Id as the active UL BWP
     if (current_UL_BWP->bwp_id != mac->current_DL_BWP->bwp_id) {

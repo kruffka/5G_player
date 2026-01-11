@@ -17,6 +17,8 @@ typedef struct nr_mac_gnb_s {
     NR_Type0_PDCCH_CSS_config_t type0_PDCCH_CSS_config[64];    
     NR_beam_info_t beam_info;
     frame_structure_t frame_structure;
+    /// maximum number of slots before a UE will be scheduled ULSCH automatically
+    uint32_t ulsch_max_frame_inactivity;
     /// Subcarrier Offset
     int ssb_SubcarrierOffset;
     int ssb_OffsetPointA;

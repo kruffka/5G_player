@@ -2048,7 +2048,7 @@ int extract_length(int startSymbolAndLength) {
 void dump_nr_list(NR_UE_info_t **list)
 {
   UE_iterator(list, UE) {
-    LOG_D(NR_MAC, "NR list UEs rntis %04x\n", (*list)->rnti);
+    LOG_I(NR_MAC, "NR list UEs rntis %04x\n", (*list)->rnti);
   }
 }
 
@@ -2736,44 +2736,44 @@ bool transition_ra_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
 
   free_and_zero(UE->ra);
 
-  // return add_connected_nr_ue(nr_mac, UE);
+  return add_connected_nr_ue(nr_mac, UE);
 }
 
 /** @brief Add a UE to the list of UEs in * connected mode.
  *
  * To remove the UE, use mac_remove_nr_ue(). */
-// bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
-// {
-//   LOG_I(NR_MAC, "Adding new UE context with RNTI 0x%04x\n", UE->rnti);
-//   NR_UEs_t *UE_info = &nr_mac->UE_info;
-//   dump_nr_list(UE_info->connected_ue_list);
-//   AssertFatal(!UE->ra, "UE in connected cannot have RA process\n");
+bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
+{
+  LOG_I(NR_MAC, "Adding new UE context with RNTI 0x%04x\n", UE->rnti);
+  NR_UEs_t *UE_info = &nr_mac->UE_info;
+  dump_nr_list(UE_info->connected_ue_list);
+  AssertFatal(!UE->ra, "UE in connected cannot have RA process\n");
 
-//   NR_SCHED_LOCK(&UE_info->mutex);
+  NR_SCHED_LOCK(&UE_info->mutex);
 
-//   bool success = add_UE_to_list(MAX_MOBILES_PER_GNB, UE_info->connected_ue_list, UE);
-//   if (!success) {
-//     LOG_E(NR_MAC,"Try to add UE %04x but the list is full\n", UE->rnti);
-//     delete_nr_ue_data(UE, NULL, &UE_info->uid_allocator);
-//     NR_SCHED_UNLOCK(&UE_info->mutex);
-//     return false;
-//   }
+  bool success = add_UE_to_list(MAX_MOBILES_PER_GNB, UE_info->connected_ue_list, UE);
+  if (!success) {
+    LOG_E(NR_MAC,"Try to add UE %04x but the list is full\n", UE->rnti);
+    delete_nr_ue_data(UE, NULL, &UE_info->uid_allocator);
+    NR_SCHED_UNLOCK(&UE_info->mutex);
+    return false;
+  }
 
-//   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
-//   sched_ctrl->dl_max_mcs = 28; /* do not limit MCS for individual UEs */
-//   sched_ctrl->sched_srs.frame = -1;
-//   sched_ctrl->sched_srs.slot = -1;
-//   sched_ctrl->pdcch_cl_adjust = 0;
-//   reset_srs_stats(UE);
+  NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
+  sched_ctrl->dl_max_mcs = 28; /* do not limit MCS for individual UEs */
+  sched_ctrl->sched_srs.frame = -1;
+  sched_ctrl->sched_srs.slot = -1;
+  sched_ctrl->pdcch_cl_adjust = 0;
+  reset_srs_stats(UE);
 
-//   // Initialize bler_stats
-//   init_bler_stats(&nr_mac->dl_bler, &sched_ctrl->dl_bler_stats, nr_mac->frame);
-//   init_bler_stats(&nr_mac->ul_bler, &sched_ctrl->ul_bler_stats, nr_mac->frame);
+  // Initialize bler_stats
+  init_bler_stats(&nr_mac->dl_bler, &sched_ctrl->dl_bler_stats, nr_mac->frame);
+  init_bler_stats(&nr_mac->ul_bler, &sched_ctrl->ul_bler_stats, nr_mac->frame);
 
-//   NR_SCHED_UNLOCK(&UE_info->mutex);
-//   dump_nr_list(UE_info->connected_ue_list);
-//   return true;
-// }
+  NR_SCHED_UNLOCK(&UE_info->mutex);
+  dump_nr_list(UE_info->connected_ue_list);
+  return true;
+}
 
 void free_sched_pucch_list(NR_UE_sched_ctrl_t *sched_ctrl)
 {
