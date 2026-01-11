@@ -522,6 +522,12 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
   return scc;
 }
 
+static void RCconfig_nr_macrlc(nr_mac_gnb_t *gNB)
+{
+  gNB->pre_processor_dl = nr_init_dlsch_preprocessor(0);
+  gNB->pre_processor_ul = nr_init_ulsch_preprocessor(0);
+
+}
 int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
 
   if (mac == NULL || mac_cfg == NULL) {
@@ -529,6 +535,8 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   }
   mac->mac_config = mac_cfg;
   mac->tx_frame = mac->tx_slot = mac->rx_frame = mac->rx_slot = 0;
+
+  RCconfig_nr_macrlc(mac);
 
   mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
   mac->common_channels[0].mib = get_new_MIB_NR(mac->common_channels[0].ServingCellConfigCommon);

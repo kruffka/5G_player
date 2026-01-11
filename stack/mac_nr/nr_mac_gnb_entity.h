@@ -79,8 +79,31 @@ typedef struct nr_mac_gnb_s {
     void (*updateGrid)(NR_Sched_Rsp_t *sched_info, int frame, int slot);
 
     NR_IF_Module_t *fapi;
+    
+    // MAC function execution peformance profiler
+    /// processing time of gNB scheduler
+    time_stats_t gNB_scheduler;
+    /// processing time of gNB scheduler for Random access
+    time_stats_t schedule_ra;
+    /// processing time of gNB DLSCH scheduler
+    time_stats_t schedule_ulsch;  // include preprocessor
+    /// processing time of gNB DLSCH scheduler
+    time_stats_t schedule_dlsch;  // include rlc_data_req + MAC header + preprocessor
+    /// processing time of rlc_data_req
+    time_stats_t rlc_data_req;
+    /// processing time of nr_srs_ri_computation
+    time_stats_t nr_srs_ri_computation_timer;
+    /// processing time of nr_srs_tpmi_estimation
+    time_stats_t nr_srs_tpmi_computation_timer;
+    /// processing time of gNB ULSCH reception
+    time_stats_t rx_ulsch_sdu;  // include rlc_data_ind
+    mac_stats_t mac_stats;
+    /// DL preprocessor for differentiated scheduling
+    nr_pp_impl_dl pre_processor_dl;
+    /// UL preprocessor for differentiated scheduling
+    nr_pp_impl_ul pre_processor_ul;
 
-} nr_mac_gnb_t;
+    gnb_mac_config_t radio_config;} nr_mac_gnb_t;
 
 
 

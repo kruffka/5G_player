@@ -328,6 +328,7 @@ int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
   if (!gNB) {
     return -1;
   }
+
   gNB->max_nb_pdsch = MAX_MOBILES_PER_GNB; // MAX HARQ processes
     // Initialize L1
   RCconfig_NR_L1(gNB);

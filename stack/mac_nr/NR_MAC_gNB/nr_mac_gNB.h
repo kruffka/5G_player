@@ -46,6 +46,7 @@
 #include "stack/mac_nr/NR_MAC_COMMON/nr_common.h"
 #include "byte_array.h"
 #include "stack/mac_nr/mac_config.h"
+#include "stack/rlc_nr/nr_rlc_api.h"
 
 #define NR_SCHED_LOCK(lock)                                        \
   do {                                                             \
@@ -575,7 +576,7 @@ typedef struct {
   uint32_t num_total_bytes;
   uint16_t dl_pdus_total;
   /// per-LC status data
-  // mac_rlc_status_resp_t rlc_status[NR_MAX_NUM_LCID];
+  mac_rlc_status_resp_t rlc_status[NR_MAX_NUM_LCID];
 
   /// Estimation of HARQ from BLER
   NR_bler_stats_t dl_bler_stats;
@@ -785,8 +786,8 @@ typedef struct {
 
 #define UE_iterator(BaSe, VaR) NR_UE_info_t ** VaR##pptr=BaSe, *VaR; while ((VaR=*(VaR##pptr++)))
 
-typedef void (*nr_pp_impl_dl)(module_id_t mod_id, frame_t frame, slot_t slot);
-typedef bool (*nr_pp_impl_ul)(module_id_t mod_id, frame_t frame, slot_t slot);
+typedef void (*nr_pp_impl_dl)(struct nr_mac_gnb_s*, frame_t frame, slot_t slot);
+typedef bool (*nr_pp_impl_ul)(struct nr_mac_gnb_s*, frame_t frame, slot_t slot);
 
 typedef struct f1_config_t {
   // f1ap_setup_req_t *setup_req;

@@ -1960,7 +1960,7 @@ bool nr_check_Msg4_MsgB_Ack(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, NR
   if (harq->round == 0) {
     if (success) {
       NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels[0].ServingCellConfigCommon;
-      LOG_D(NR_MAC,
+      LOG_I(NR_MAC,
             "%4d.%2d UE %04x: Received Ack of %s. CBRA procedure succeeded (%s)\n",
             frame,
             slot,

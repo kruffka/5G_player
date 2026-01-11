@@ -193,19 +193,61 @@ static void copy_ul_tti_req(nfapi_nr_ul_tti_request_t *to, nfapi_nr_ul_tti_reque
   for (i = 0; i < from->n_group; i++)
     to->groups_list[i] = from->groups_list[i];
 }
+
+static void clear_beam_information(NR_beam_info_t *beam_info, int frame, int slot, int slots_per_frame)
+{
+  // for now we use the same logic of UL_tti_req_ahead
+  // reset after 1 frame with the exception of 15kHz
+  if(!beam_info->beam_allocation)
+    return;
+  // initialization done only once
+  AssertFatal(beam_info->beam_allocation_size >= 0, "Beam information not initialized\n");
+  int idx_to_clear = (frame * slots_per_frame + slot) / beam_info->beam_duration;
+  idx_to_clear = (idx_to_clear + beam_info->beam_allocation_size - 1) % beam_info->beam_allocation_size;
+  if (slot % beam_info->beam_duration == 0) {
+    // resetting previous period allocation
+    LOG_D(NR_MAC, "%d.%d Clear beam information for index %d\n", frame, slot, idx_to_clear);
+    for (int i = 0; i < beam_info->beams_per_period; i++)
+      beam_info->beam_allocation[i][idx_to_clear] = -1;
+  }
+}
+
 void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info) {
     NR_SCHED_LOCK(&gNB->sched_lock);
 
+    int slots_frame = gNB->frame_structure.numb_slots_frame;
+    clear_beam_information(&gNB->beam_info, frame, slot, slots_frame);
+
     NR_COMMON_channels_t *cc = &gNB->common_channels[0];
     NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
-    int slots_frame = gNB->frame_structure.numb_slots_frame;
 
     const int n_slots_ahead = slots_frame - cc->prach_len + get_NTN_Koffset(scc);
     const frame_t f = (frame + (slot + n_slots_ahead) / slots_frame) % 1024;
     const slot_t s = (slot + n_slots_ahead) % slots_frame;
     schedule_nr_prach(gNB, f, s);
 
-    // nr_schedule_RA(module_idP, frame, slot, &sched_info->UL_dci_req, &sched_info->DL_req, &sched_info->TX_req);
+    // Schedule CSI-RS transmission
+    // nr_csirs_scheduling(module_idP, frame, slot, &sched_info->DL_req);
+
+    // Schedule CSI measurement reporting
+    // nr_csi_meas_reporting(module_idP, frame, slot);
+
+    // nr_schedule_srs(module_idP, frame, slot);
+
+    // This schedules the DCI for Uplink and subsequently PUSCH
+    start_meas(&gNB->schedule_ulsch);
+    nr_schedule_ulsch(gNB, frame, slot, &sched_info->UL_dci_req);
+    stop_meas(&gNB->schedule_ulsch);
+
+    // This schedules the DCI for Downlink and PDSCH
+    start_meas(&gNB->schedule_dlsch);
+    nr_schedule_ue_spec(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
+    stop_meas(&gNB->schedule_dlsch);
+
+    nr_sr_reporting(gNB, frame, slot);
+
+    nr_schedule_pucch(gNB, frame, slot);
+
     /* TODO: we copy from gNB->UL_tti_req_ahead[0][current_index], ie. CC_id == 0,
     * is more than 1 CC supported?
     */

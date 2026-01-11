@@ -66,7 +66,7 @@ static void handle_nr_rach(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info) {
 }
 
 
-static void handle_nr_uci(NR_UL_IND_t *UL_info)
+static void handle_nr_uci(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info)
 {
   if(NFAPI_MODE == NFAPI_MODE_PNF) {
     if (UL_info->uci_ind.num_ucis > 0) {
@@ -93,13 +93,13 @@ static void handle_nr_uci(NR_UL_IND_t *UL_info)
         const nfapi_nr_uci_pucch_pdu_format_0_1_t *uci_pdu = &uci_list[i].pucch_pdu_format_0_1;
         LOG_D(NR_MAC, "The received uci has sfn slot %d %d, num_ucis %d and pdu_size %d\n",
                 UL_info->uci_ind.sfn, UL_info->uci_ind.slot, num_ucis, uci_list[i].pdu_size);
-        handle_nr_uci_pucch_0_1(mod_id, frame, slot, uci_pdu);
+        handle_nr_uci_pucch_0_1(gNB, frame, slot, uci_pdu);
         break;
       }
 
         case NFAPI_NR_UCI_FORMAT_2_3_4_PDU_TYPE: {
           const nfapi_nr_uci_pucch_pdu_format_2_3_4_t *uci_pdu = &uci_list[i].pucch_pdu_format_2_3_4;
-          handle_nr_uci_pucch_2_3_4(mod_id, frame, slot, uci_pdu);
+          handle_nr_uci_pucch_2_3_4(gNB, frame, slot, uci_pdu);
           break;
         }
       LOG_D(MAC, "UCI handled \n");
@@ -189,7 +189,7 @@ static void handle_nr_ulsch(nr_mac_gnb_t *mac, NR_UL_IND_t *UL_info)
   }
 }
 
-static void handle_nr_srs(NR_UL_IND_t *UL_info)
+static void handle_nr_srs(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info)
 {
   if(NFAPI_MODE == NFAPI_MODE_PNF) {
     if (UL_info->srs_ind.number_of_pdus > 0) {
@@ -212,7 +212,7 @@ static void handle_nr_srs(NR_UL_IND_t *UL_info)
   for (int i = 0; i < num_srs; i++) {
     nfapi_nr_srs_indication_pdu_t *srs_ind = &srs_list[i];
     LOG_D(NR_PHY, "(%d.%d) UL_info->srs_ind.pdu_list[%d].rnti: 0x%04x\n", frame, slot, i, srs_ind->rnti);
-    handle_nr_srs_measurements(module_id,
+    handle_nr_srs_measurements(gNB,
                                frame,
                                slot,
                                srs_ind);
@@ -470,9 +470,9 @@ void NR_UL_indication(void *gNB_p, NR_UL_IND_t *UL_info) {
 
   if (UL_info->rach_ind.number_of_pdus > 0)
     handle_nr_rach(gNB, UL_info);
-  handle_nr_uci(UL_info);
+  handle_nr_uci(gNB, UL_info);
   handle_nr_ulsch(gNB, UL_info);
-  handle_nr_srs(UL_info);
+  handle_nr_srs(gNB, UL_info);
 
   if (NFAPI_MODE == NFAPI_MODE_VNF || NFAPI_MODE == NFAPI_MODE_AERIAL) {
     free_unqueued_nfapi_indications(rach_ind, uci_ind, rx_ind, crc_ind);
