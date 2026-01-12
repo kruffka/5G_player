@@ -582,11 +582,10 @@ static void handle_nr_ul_harq(nr_mac_gnb_t *nr_mac,
                               int crc_harq_id,
                               bool crc_status)
 {
-  // if (nr_mac->radio_config.disable_harq) {
-  //   LOG_D(NR_MAC, "skipping UL feedback handling as HARQ is disabled\n");
-  //   return;
-  // }
-  abort();
+  if (nr_mac->radio_config.disable_harq) {
+    LOG_D(NR_MAC, "skipping UL feedback handling as HARQ is disabled\n");
+    return;
+  }
 
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   int8_t harq_pid = sched_ctrl->feedback_ul_harq.head;

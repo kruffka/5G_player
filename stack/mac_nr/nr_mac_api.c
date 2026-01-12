@@ -122,8 +122,17 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   pdcchCCSetup->controlResourceSetZero = calloc_or_fail(1, sizeof(*pdcchCCSetup->controlResourceSetZero));
   *pdcchCCSetup->controlResourceSetZero = config->initialDLBWPcontrolResourceSetZero;
   pdcchCCSetup->searchSpaceZero = calloc_or_fail(1, sizeof(*pdcchCCSetup->searchSpaceZero));
-  pdcchCCSetup->commonControlResourceSet = NULL;
-
+  pdcchCCSetup->commonControlResourceSet = calloc_or_fail(1, sizeof(*pdcchCCSetup->commonControlResourceSet));
+  pdcchCCSetup->commonControlResourceSet->controlResourceSetId = 1;
+  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf = CALLOC(1, 5);
+  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[0] = 0xff;
+  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[1] = 0;
+  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[2] = 0;
+  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[3] = 0;
+  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[4] = 0;
+  pdcchCCSetup->commonControlResourceSet->duration = 2;
+  pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.present = NR_ControlResourceSet__cce_REG_MappingType_PR_nonInterleaved;
+  // pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.nonInterleaved
   INIT_SETUP_RELEASE(PDSCH_ConfigCommon, scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon);
   NR_SetupRelease_PDSCH_ConfigCommon_t *pdsch_ConfigCommon = scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon;
   pdsch_ConfigCommon->choice.setup->pdsch_TimeDomainAllocationList =
@@ -562,6 +571,10 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->sib1_tda = mac_cfg->sib1_tda;
   mac->ssb_bitmap = mac_cfg->ssb_bitmap;
   mac->minRXTXTIME = mac_cfg->minRXTXTIME;
+  mac->pusch_failure_thres = 100;
+  mac->pucch_failure_thres = 100;
+  mac->pusch_target_snrx10 = 300;
+  mac->pucch_target_snrx10 = 250;
 
   mac->fapi = calloc(1, sizeof(NR_IF_Module_t));
   mac->fapi->CC_mask=0;

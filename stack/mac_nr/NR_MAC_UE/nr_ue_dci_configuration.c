@@ -318,7 +318,7 @@ static void config_dci_pdu(nr_mac_ue_t *mac,
   fill_dci_search_candidates(ss, rel15, Y);
   // not scheduling DCI reception if there are no candidates
   if (rel15->number_of_candidates == 0) {
-    LOG_E(NR_MAC, "No candidates in this DCI, not scheduling it");
+    LOG_E(NR_MAC, "No candidates in this DCI, not scheduling it\n");
     return;
   }
 
