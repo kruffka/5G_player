@@ -569,8 +569,8 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
 
   ulsch_ue->Nid_cell = frame_parms->Nid_cell;
 
-  LOG_D(PHY,
-        "ulsch TX %x : start_rb %d nb_rb %d mod_order %d Nl %d Tpmi %d bwp_start %d start_sc %d start_symbol %d num_symbols %d "
+  LOG_I(PHY,
+        "ulsch TX 0x%x: start_rb %d nb_rb %d mod_order %d Nl %d Tpmi %d bwp_start %d start_sc %d start_symbol %d num_symbols %d "
         "cdmgrpsnodata %d "
         "num_dmrs %d dmrs_re_per_rb %d\n",
         rnti,
