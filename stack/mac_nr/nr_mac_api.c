@@ -8,6 +8,9 @@
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
 #include "resource_grid_if.h"
 #include "SCHED_NR/fapi_nr_l1.h"    
+#include "NR_DL-CCCH-Message.h"
+
+bool print_asn1 = false;
 
 nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 
@@ -706,7 +709,7 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(nr_rrc_ue_t *rrc,
     LOG_E(NR_RRC, "NR_BCCH_BCH decode error\n");
     return;
   }
-  if (0)
+  if (print_asn1)
     xer_fprint(stdout, &asn_DEF_NR_BCCH_BCH_Message, (void *)bcch_message);
     
   bool barred = bcch_message->message.choice.mib->cellBarred == NR_MIB__cellBarred_barred;
@@ -761,7 +764,7 @@ static void nr_rrc_configure_default_SI(NR_UE_RRC_SI_INFO *SI_info,
 }
 static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR_SIB1_t *sib1)
 {
-  if(0)
+  if (print_asn1)
     xer_fprint(stdout, &asn_DEF_NR_SIB1, (const void *) sib1);
   LOG_D(NR_RRC, "SIB1 decoded\n");
   // nr_timer_start(&SI_info->sib1_timer);
@@ -821,7 +824,7 @@ static void nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(nr_rrc_ue_t *rrc,
     return;
   }
 
-  if (0) {
+  if (print_asn1) {
     xer_fprint(stdout, &asn_DEF_NR_BCCH_DL_SCH_Message,(void *)bcch_message);
   }
 
@@ -845,6 +848,133 @@ static void nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(nr_rrc_ue_t *rrc,
   SEQUENCE_free(&asn_DEF_NR_BCCH_DL_SCH_Message, bcch_message, ASFM_FREE_EVERYTHING);
 }
 
+
+
+static void nr_rrc_ue_process_masterCellGroup(nr_rrc_ue_t *rrc,
+                                              OCTET_STRING_t *masterCellGroup,
+                                              long *fullConfig,
+                                              int gNB_index)
+{
+  AssertFatal(!fullConfig, "fullConfig not supported yet\n");
+  NR_CellGroupConfig_t *cellGroupConfig = NULL;
+  asn_dec_rval_t dec_rval = uper_decode(NULL,
+                                        &asn_DEF_NR_CellGroupConfig, //might be added prefix later
+                                        (void **)&cellGroupConfig,
+                                        (uint8_t *)masterCellGroup->buf,
+                                        masterCellGroup->size, 0, 0);
+  if ((dec_rval.code != RC_OK) && (dec_rval.consumed == 0)) {
+    LOG_E(NR_RRC, "CellGroupConfig decode error\n");
+    return;
+  }
+  if (print_asn1) {
+    xer_fprint(stdout, &asn_DEF_NR_CellGroupConfig, (const void *) cellGroupConfig);
+  }
+
+  // nr_rrc_cellgroup_configuration(rrc, cellGroupConfig, gNB_index, false);
+
+  LOG_D(RRC, "Sending CellGroupConfig to MAC\n"); //  the pointer will be managed by mac
+  nr_rrc_mac_config_req_cg(rrc->stack_p,
+                           0,
+                           cellGroupConfig,
+                           NULL);
+  ASN_STRUCT_FREE(asn_DEF_NR_CellGroupConfig, cellGroupConfig);
+}
+
+static void nr_rrc_process_rrcsetup(nr_rrc_ue_t *rrc, const NR_RRCSetup_t *rrcSetup)
+{
+  // if the RRCSetup is received in response to an RRCReestablishmentRequest
+  // or RRCResumeRequest or RRCResumeRequest1
+  // if (rrc->ra_trigger == RRC_CONNECTION_REESTABLISHMENT || rrc->ra_trigger == RRC_RESUME_REQUEST)
+  //   nr_rrc_rrcsetup_fallback(rrc);
+
+  // perform the cell group configuration procedure in accordance with the received masterCellGroup
+  nr_rrc_ue_process_masterCellGroup(rrc, &rrcSetup->criticalExtensions.choice.rrcSetup->masterCellGroup, NULL, 0);
+  // perform the radio bearer configuration procedure in accordance with the received radioBearerConfig
+  // nr_rrc_ue_process_RadioBearerConfig(rrc, &rrcSetup->criticalExtensions.choice.rrcSetup->radioBearerConfig);
+
+  // TODO (not handled) if stored, discard the cell reselection priority information provided by
+  // the cellReselectionPriorities or inherited from another RAT
+
+  // stop timer T300, T301, T319, T320 if running;
+  // NR_UE_Timers_Constants_t *timers = &rrc->timers_and_constants;
+  // nr_timer_stop(&timers->T300);
+  // nr_timer_stop(&timers->T301);
+  // nr_timer_stop(&timers->T319);
+  // nr_timer_stop(&timers->T320);
+
+  // if T390 (not implemented) and T302 are running
+  // stop timer
+  // perform the actions as specified in 5.3.14.4
+  // nr_timer_stop(&timers->T302);
+  // handle_302_expired_stopped(rrc);
+
+  // if the RRCSetup is received in response to an RRCResumeRequest, RRCResumeRequest1 or RRCSetupRequest
+  // enter RRC_CONNECTED
+  // rrc->nrRrcState = RRC_STATE_CONNECTED_NR;
+
+  // Indicate to NAS that the RRC connection has been established (5.3.1.3 of 3GPP TS 24.501)
+  // MessageDef *msg_p = itti_alloc_new_message(TASK_RRC_NRUE, 0, NR_NAS_CONN_ESTABLISH_IND);
+  // itti_send_msg_to_task(TASK_NAS_NRUE, rrc->ue_id, msg_p);
+
+  // resetting the RA trigger state after receiving MSG4 with RRCSetup
+  // rrc->ra_trigger = RA_NOT_RUNNING;
+
+  // set the content of RRCSetupComplete message
+  // TODO procedues described in 5.3.3.4 seems more complex than what we actualy do
+  // rrc_ue_generate_RRCSetupComplete(rrc, rrcSetup->rrc_TransactionIdentifier);
+}
+
+static int8_t nr_rrc_ue_decode_ccch(nr_rrc_ue_t *rrc, uint8_t *const sdu, const uint8_t sdu_size)
+{
+  NR_DL_CCCH_Message_t *dl_ccch_msg = NULL;
+  asn_dec_rval_t dec_rval;
+  int rval=0;
+  // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_DECODE_CCCH, VCD_FUNCTION_IN);
+  LOG_D(RRC, "[NR UE%ld] Decoding DL-CCCH message (%d bytes), State %d\n", rrc->ue_id, sdu_size, rrc->nrRrcState);
+
+  dec_rval = uper_decode(NULL, &asn_DEF_NR_DL_CCCH_Message, (void **)&dl_ccch_msg, sdu, sdu_size, 0, 0);
+
+  if (print_asn1)
+    xer_fprint(stdout, &asn_DEF_NR_DL_CCCH_Message, (void *)dl_ccch_msg);
+
+  if ((dec_rval.code != RC_OK) && (dec_rval.consumed == 0)) {
+    LOG_E(RRC, "[UE %ld] Failed to decode DL-CCCH-Message (%zu bytes)\n", rrc->ue_id, dec_rval.consumed);
+    // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_DECODE_CCCH, VCD_FUNCTION_OUT);
+    return -1;
+   }
+
+   if (dl_ccch_msg->message.present == NR_DL_CCCH_MessageType_PR_c1) {
+     switch (dl_ccch_msg->message.choice.c1->present) {
+       case NR_DL_CCCH_MessageType__c1_PR_NOTHING:
+         LOG_I(NR_RRC, "[UE%ld] Received PR_NOTHING on DL-CCCH-Message\n", rrc->ue_id);
+         rval = 0;
+         break;
+
+       case NR_DL_CCCH_MessageType__c1_PR_rrcReject:
+         LOG_W(NR_RRC, "[UE%ld] Logical Channel DL-CCCH (SRB0), Received RRCReject \n", rrc->ue_id);
+          //  nr_rrc_process_rrcreject(rrc, dl_ccch_msg->message.choice.c1->choice.rrcReject);
+          abort();
+         rval = 0;
+         break;
+
+       case NR_DL_CCCH_MessageType__c1_PR_rrcSetup:
+         LOG_I(NR_RRC, "[UE%ld][RAPROC] Logical Channel DL-CCCH (SRB0), Received NR_RRCSetup\n", rrc->ue_id);
+         nr_rrc_process_rrcsetup(rrc, dl_ccch_msg->message.choice.c1->choice.rrcSetup);
+         rval = 0;
+         break;
+
+       default:
+         LOG_E(NR_RRC, "[UE%ld] Unknown message\n", rrc->ue_id);
+         rval = -1;
+         break;
+     }
+   }
+
+   ASN_STRUCT_FREE(asn_DEF_NR_DL_CCCH_Message, dl_ccch_msg);
+  //  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_UE_DECODE_CCCH, VCD_FUNCTION_OUT);
+   return rval;
+}
+
 // mac -> rrc
 int8_t nr_mac_rrc_data_ind_ue(const void *stack_p,
                               const int channel,
@@ -861,6 +991,9 @@ int8_t nr_mac_rrc_data_ind_ue(const void *stack_p,
         nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(&rrc_ue, pduP, pdu_len);
       break;
 
+    case NR_CCCH_DL:
+      nr_rrc_ue_decode_ccch(&rrc_ue, pduP, pdu_len);
+      break;
     default:
       LOG_W(NR_RRC, "Unknown channel %d\n", channel);
 
@@ -889,6 +1022,16 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
 }
 
 
+//  L2 Abstraction Layer
+int handle_ccch_dl(nr_mac_ue_t *mac,
+                   const uint8_t *pduP,
+                   const sdu_size_t pdu_len)
+{
+
+  //  fixed 3 bytes MIB PDU
+  nr_mac_rrc_data_ind_ue(mac, NR_CCCH_DL, (uint8_t *)pduP, pdu_len);
+  return 0;
+}
 
 static int handle_dci(nr_mac_ue_t *mac, int frame, int slot, int dci_idx, nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu) {
 

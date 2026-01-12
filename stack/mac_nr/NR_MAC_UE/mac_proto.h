@@ -65,15 +65,13 @@ void nr_ue_mac_default_configs(NR_UE_MAC_INST_t *mac);
 void nr_ue_decode_mib(nr_mac_ue_t *mac, int cc_id);
 
 void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_start_ra);
-
-void release_dl_BWP(NR_UE_MAC_INST_t *mac, int index);
-void release_ul_BWP(NR_UE_MAC_INST_t *mac, int index);
-void nr_release_mac_config_logicalChannelBearer(NR_UE_MAC_INST_t *mac, long channel_identity);
-
-void nr_rrc_mac_config_req_cg(module_id_t module_id,
+void nr_rrc_mac_config_req_cg(nr_mac_ue_t *mac,
                               int cc_idP,
                               NR_CellGroupConfig_t *cell_group_config,
                               NR_UE_NR_Capability_t *ue_Capability);
+void release_dl_BWP(nr_mac_ue_t *mac, int index);
+void release_ul_BWP(nr_mac_ue_t *mac, int index);
+void nr_release_mac_config_logicalChannelBearer(NR_UE_MAC_INST_t *mac, long channel_identity);
 
 void nr_rrc_mac_config_req_mib(nr_mac_ue_t *mac, NR_MIB_t *mib, int sched_sib, bool barred);
 

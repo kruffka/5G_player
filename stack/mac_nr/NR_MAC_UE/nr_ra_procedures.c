@@ -1077,7 +1077,8 @@ static uint8_t *fill_msg3_crnti_pdu(RA_config_t *ra, uint8_t *pdu, uint16_t crnt
   return pdu;
 }
 
-static uint8_t msg3_payload[8] = { 0x12, 0x34, 0x56, 0x78, 0xaa, 0xbb, 0xcc, 0xdd };
+// this is from random pcap file, 3gpp asn.1, contention res bytes hardcoded. TODO..
+static uint8_t msg3_payload[] = {0x1f, 0x75, 0x16, 0x37, 0x66, 0xa6};
 
 static uint8_t *fill_msg3_pdu_from_rlc(nr_mac_ue_t *mac, uint8_t *pdu, int TBS_max)
 {

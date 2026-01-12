@@ -95,7 +95,7 @@ typedef struct nr_mac_ue_s {
     int delta_msg2;
     bool msg3_C_RNTI;
     NR_TAG_Id_t tag_Id;
-
+    A_SEQUENCE_OF(NR_TAG_t) TAG_list;
     int frame;
     int slot;
 
@@ -103,6 +103,7 @@ typedef struct nr_mac_ue_s {
     pthread_mutex_t dl_if;
     pthread_mutex_t ul_if;
     nr_ue_if_module_t *if_module;
+    nr_csi_report_t csi_report_template[MAX_CSI_REPORTCONFIG];
 
     void *stack_p;
     void *phy_p;

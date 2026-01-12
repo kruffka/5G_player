@@ -3728,6 +3728,11 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
         }
 
         if (mac_len > 0) {
+          
+          int handle_ccch_dl(nr_mac_ue_t *mac,
+                   const uint8_t *pduP,
+                   const sdu_size_t pdu_len);
+          handle_ccch_dl(mac, (char *)(pduP + mac_subheader_len), mac_len);
           // LOG_DDUMP(NR_MAC, (void *)pduP, mac_subheader_len + mac_len, LOG_DUMP_CHAR, "DL_SCH_LCID_CCCH (e.g. RRCSetup) payload: ");
           // nr_mac_rlc_data_ind(mac->ue_id, mac->ue_id, false, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
         }
@@ -3850,7 +3855,8 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
           break;
         }
         LOG_D(NR_MAC, "%4d.%2d : DLSCH -> LCID %d %d bytes\n", frameP, slot, rx_lcid, mac_len);
-        // nr_mac_rlc_data_ind(mac->ue_id, mac->ue_id, false, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
+        abort();
+        // nr_mac_rlc_data_ind(mac, mac->ue_id, false, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
         break;
       default:
         LOG_W(MAC, "unknown lcid %02x\n", rx_lcid);

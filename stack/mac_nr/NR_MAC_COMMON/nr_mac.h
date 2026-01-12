@@ -61,6 +61,7 @@
 #define TABLE_38213_13_12_NUM_INDEXES 14
 
 // Definitions for MAC control and data
+#define NR_CCCH_DL 1
 #define NR_BCCH_DL_SCH 3 // SI
 #define NR_BCCH_BCH 5    // MIB
 #define NR_CCCH_PAYLOAD_SIZE_MAX 512

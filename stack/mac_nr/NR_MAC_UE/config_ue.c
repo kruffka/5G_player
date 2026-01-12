@@ -1070,489 +1070,489 @@ void nr_rrc_mac_config_req_mib(nr_mac_ue_t *mac, NR_MIB_t *mib, int sched_sib, b
   // AssertFatal(!ret, "mutex failed %d\n", ret);
 }
 
-// static void setup_puschpowercontrol(nr_mac_ue_t *mac, NR_PUSCH_PowerControl_t *source, NR_PUSCH_PowerControl_t *target)
-// {
-//   UPDATE_IE(target->tpc_Accumulation, source->tpc_Accumulation, long);
-//   UPDATE_IE(target->msg3_Alpha, source->msg3_Alpha, NR_Alpha_t);
-//   if (source->p0_NominalWithoutGrant)
-//     UPDATE_IE(target->p0_NominalWithoutGrant, source->p0_NominalWithoutGrant, long);
-//   if (source->p0_AlphaSets) {
-//     UPDATE_IE(target->p0_AlphaSets, source->p0_AlphaSets, struct NR_PUSCH_PowerControl__p0_AlphaSets);
-//     if (target->p0_AlphaSets->list.array[0]->alpha) {
-//       mac->f_b_f_c = 0;
-//     }
-//     if (target->p0_AlphaSets->list.array[0]->p0) {
-//       mac->f_b_f_c = 0;
-//     }
-//   }
-//   UPDATE_IE(target->twoPUSCH_PC_AdjustmentStates, source->twoPUSCH_PC_AdjustmentStates, long);
-//   UPDATE_IE(target->deltaMCS, source->deltaMCS, long);
-//   if (source->pathlossReferenceRSToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->pathlossReferenceRSToReleaseList,
-//                         target->pathlossReferenceRSToAddModList,
-//                         pusch_PathlossReferenceRS_Id);
-//   }
-//   if (source->pathlossReferenceRSToAddModList) {
-//     if (!target->pathlossReferenceRSToAddModList)
-//       target->pathlossReferenceRSToAddModList = calloc(1, sizeof(*target->pathlossReferenceRSToAddModList));
-//     ADDMOD_IE_FROMLIST(source->pathlossReferenceRSToAddModList,
-//                        target->pathlossReferenceRSToAddModList,
-//                        pusch_PathlossReferenceRS_Id,
-//                        NR_PUSCH_PathlossReferenceRS_t);
-//   }
-//   if (source->sri_PUSCH_MappingToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->sri_PUSCH_MappingToReleaseList,
-//                         target->sri_PUSCH_MappingToAddModList,
-//                         sri_PUSCH_PowerControlId);
-//   }
-//   if (source->sri_PUSCH_MappingToAddModList) {
-//     LOG_E(NR_MAC, "NR_SRI_PUSCH_PowerControl not implemented, power control will not work as intended\n");
-//     if (!target->sri_PUSCH_MappingToAddModList)
-//       target->sri_PUSCH_MappingToAddModList = calloc(1, sizeof(*target->sri_PUSCH_MappingToAddModList));
-//     ADDMOD_IE_FROMLIST(source->sri_PUSCH_MappingToAddModList,
-//                        target->sri_PUSCH_MappingToAddModList,
-//                        sri_PUSCH_PowerControlId,
-//                        NR_SRI_PUSCH_PowerControl_t);
-//   }
-// }
+static void setup_puschpowercontrol(nr_mac_ue_t *mac, NR_PUSCH_PowerControl_t *source, NR_PUSCH_PowerControl_t *target)
+{
+  UPDATE_IE(target->tpc_Accumulation, source->tpc_Accumulation, long);
+  UPDATE_IE(target->msg3_Alpha, source->msg3_Alpha, NR_Alpha_t);
+  if (source->p0_NominalWithoutGrant)
+    UPDATE_IE(target->p0_NominalWithoutGrant, source->p0_NominalWithoutGrant, long);
+  if (source->p0_AlphaSets) {
+    UPDATE_IE(target->p0_AlphaSets, source->p0_AlphaSets, struct NR_PUSCH_PowerControl__p0_AlphaSets);
+    if (target->p0_AlphaSets->list.array[0]->alpha) {
+      mac->f_b_f_c = 0;
+    }
+    if (target->p0_AlphaSets->list.array[0]->p0) {
+      mac->f_b_f_c = 0;
+    }
+  }
+  UPDATE_IE(target->twoPUSCH_PC_AdjustmentStates, source->twoPUSCH_PC_AdjustmentStates, long);
+  UPDATE_IE(target->deltaMCS, source->deltaMCS, long);
+  if (source->pathlossReferenceRSToReleaseList) {
+    RELEASE_IE_FROMLIST(source->pathlossReferenceRSToReleaseList,
+                        target->pathlossReferenceRSToAddModList,
+                        pusch_PathlossReferenceRS_Id);
+  }
+  if (source->pathlossReferenceRSToAddModList) {
+    if (!target->pathlossReferenceRSToAddModList)
+      target->pathlossReferenceRSToAddModList = calloc(1, sizeof(*target->pathlossReferenceRSToAddModList));
+    ADDMOD_IE_FROMLIST(source->pathlossReferenceRSToAddModList,
+                       target->pathlossReferenceRSToAddModList,
+                       pusch_PathlossReferenceRS_Id,
+                       NR_PUSCH_PathlossReferenceRS_t);
+  }
+  if (source->sri_PUSCH_MappingToReleaseList) {
+    RELEASE_IE_FROMLIST(source->sri_PUSCH_MappingToReleaseList,
+                        target->sri_PUSCH_MappingToAddModList,
+                        sri_PUSCH_PowerControlId);
+  }
+  if (source->sri_PUSCH_MappingToAddModList) {
+    LOG_E(NR_MAC, "NR_SRI_PUSCH_PowerControl not implemented, power control will not work as intended\n");
+    if (!target->sri_PUSCH_MappingToAddModList)
+      target->sri_PUSCH_MappingToAddModList = calloc(1, sizeof(*target->sri_PUSCH_MappingToAddModList));
+    ADDMOD_IE_FROMLIST(source->sri_PUSCH_MappingToAddModList,
+                       target->sri_PUSCH_MappingToAddModList,
+                       sri_PUSCH_PowerControlId,
+                       NR_SRI_PUSCH_PowerControl_t);
+  }
+}
 
-// static void setup_puschconfig(nr_mac_ue_t *mac, NR_PUSCH_Config_t *source, NR_PUSCH_Config_t *target)
-// {
-//   UPDATE_IE(target->dataScramblingIdentityPUSCH, source->dataScramblingIdentityPUSCH, long);
-//   UPDATE_IE(target->txConfig, source->txConfig, long);
-//   if (source->dmrs_UplinkForPUSCH_MappingTypeA)
-//     HANDLE_SETUPRELEASE_IE(target->dmrs_UplinkForPUSCH_MappingTypeA,
-//                            source->dmrs_UplinkForPUSCH_MappingTypeA,
-//                            NR_DMRS_UplinkConfig_t,
-//                            asn_DEF_NR_SetupRelease_DMRS_UplinkConfig);
-//   if (source->dmrs_UplinkForPUSCH_MappingTypeB)
-//     HANDLE_SETUPRELEASE_IE(target->dmrs_UplinkForPUSCH_MappingTypeB,
-//                            source->dmrs_UplinkForPUSCH_MappingTypeB,
-//                            NR_DMRS_UplinkConfig_t,
-//                            asn_DEF_NR_SetupRelease_DMRS_UplinkConfig);
-//   if (source->pusch_PowerControl) {
-//     if (!target->pusch_PowerControl)
-//       target->pusch_PowerControl = calloc(1, sizeof(*target->pusch_PowerControl));
-//     setup_puschpowercontrol(mac, source->pusch_PowerControl, target->pusch_PowerControl);
-//   }
-//   UPDATE_IE(target->frequencyHopping, source->frequencyHopping, long);
-//   if (source->frequencyHoppingOffsetLists)
-//     UPDATE_IE(target->frequencyHoppingOffsetLists,
-//               source->frequencyHoppingOffsetLists,
-//               struct NR_PUSCH_Config__frequencyHoppingOffsetLists);
-//   target->resourceAllocation = source->resourceAllocation;
-//   if (source->pusch_TimeDomainAllocationList)
-//     HANDLE_SETUPRELEASE_IE(target->pusch_TimeDomainAllocationList,
-//                            source->pusch_TimeDomainAllocationList,
-//                            NR_PUSCH_TimeDomainResourceAllocationList_t,
-//                            asn_DEF_NR_SetupRelease_PUSCH_TimeDomainResourceAllocationList);
-//   UPDATE_IE(target->pusch_AggregationFactor, source->pusch_AggregationFactor, long);
-//   UPDATE_IE(target->mcs_Table, source->mcs_Table, long);
-//   UPDATE_IE(target->mcs_TableTransformPrecoder, source->mcs_TableTransformPrecoder, long);
-//   UPDATE_IE(target->transformPrecoder, source->transformPrecoder, long);
-//   UPDATE_IE(target->codebookSubset, source->codebookSubset, long);
-//   UPDATE_IE(target->maxRank, source->maxRank, long);
-//   UPDATE_IE(target->rbg_Size, source->rbg_Size, long);
-//   UPDATE_IE(target->tp_pi2BPSK, source->tp_pi2BPSK, long);
-//   if (source->uci_OnPUSCH) {
-//     if (source->uci_OnPUSCH->present == NR_SetupRelease_UCI_OnPUSCH_PR_release)
-//       asn1cFreeStruc(asn_DEF_NR_UCI_OnPUSCH, target->uci_OnPUSCH);
-//     if (source->uci_OnPUSCH->present == NR_SetupRelease_UCI_OnPUSCH_PR_setup) {
-//       if (!target->uci_OnPUSCH) {
-//         target->uci_OnPUSCH = calloc(1, sizeof(*target->uci_OnPUSCH));
-//         target->uci_OnPUSCH->choice.setup = calloc(1, sizeof(*target->uci_OnPUSCH->choice.setup));
-//       }
-//       target->uci_OnPUSCH->choice.setup->scaling = source->uci_OnPUSCH->choice.setup->scaling;
-//       if (source->uci_OnPUSCH->choice.setup->betaOffsets)
-//         UPDATE_IE(target->uci_OnPUSCH->choice.setup->betaOffsets,
-//                   source->uci_OnPUSCH->choice.setup->betaOffsets,
-//                   struct NR_UCI_OnPUSCH__betaOffsets);
-//     }
-//   }
-//   if (source->ext2) {
-//     if (!target->ext2)
-//       target->ext2 = calloc(1, sizeof(*target->ext2));
-//     UPDATE_IE(target->ext2->harq_ProcessNumberSizeDCI_0_1_r17, source->ext2->harq_ProcessNumberSizeDCI_0_1_r17, long);
-//   } else if (target->ext2) {
-//     free_and_zero(target->ext2->harq_ProcessNumberSizeDCI_0_1_r17);
-//   }
-// }
+static void setup_puschconfig(nr_mac_ue_t *mac, NR_PUSCH_Config_t *source, NR_PUSCH_Config_t *target)
+{
+  UPDATE_IE(target->dataScramblingIdentityPUSCH, source->dataScramblingIdentityPUSCH, long);
+  UPDATE_IE(target->txConfig, source->txConfig, long);
+  if (source->dmrs_UplinkForPUSCH_MappingTypeA)
+    HANDLE_SETUPRELEASE_IE(target->dmrs_UplinkForPUSCH_MappingTypeA,
+                           source->dmrs_UplinkForPUSCH_MappingTypeA,
+                           NR_DMRS_UplinkConfig_t,
+                           asn_DEF_NR_SetupRelease_DMRS_UplinkConfig);
+  if (source->dmrs_UplinkForPUSCH_MappingTypeB)
+    HANDLE_SETUPRELEASE_IE(target->dmrs_UplinkForPUSCH_MappingTypeB,
+                           source->dmrs_UplinkForPUSCH_MappingTypeB,
+                           NR_DMRS_UplinkConfig_t,
+                           asn_DEF_NR_SetupRelease_DMRS_UplinkConfig);
+  if (source->pusch_PowerControl) {
+    if (!target->pusch_PowerControl)
+      target->pusch_PowerControl = calloc(1, sizeof(*target->pusch_PowerControl));
+    setup_puschpowercontrol(mac, source->pusch_PowerControl, target->pusch_PowerControl);
+  }
+  UPDATE_IE(target->frequencyHopping, source->frequencyHopping, long);
+  if (source->frequencyHoppingOffsetLists)
+    UPDATE_IE(target->frequencyHoppingOffsetLists,
+              source->frequencyHoppingOffsetLists,
+              struct NR_PUSCH_Config__frequencyHoppingOffsetLists);
+  target->resourceAllocation = source->resourceAllocation;
+  if (source->pusch_TimeDomainAllocationList)
+    HANDLE_SETUPRELEASE_IE(target->pusch_TimeDomainAllocationList,
+                           source->pusch_TimeDomainAllocationList,
+                           NR_PUSCH_TimeDomainResourceAllocationList_t,
+                           asn_DEF_NR_SetupRelease_PUSCH_TimeDomainResourceAllocationList);
+  UPDATE_IE(target->pusch_AggregationFactor, source->pusch_AggregationFactor, long);
+  UPDATE_IE(target->mcs_Table, source->mcs_Table, long);
+  UPDATE_IE(target->mcs_TableTransformPrecoder, source->mcs_TableTransformPrecoder, long);
+  UPDATE_IE(target->transformPrecoder, source->transformPrecoder, long);
+  UPDATE_IE(target->codebookSubset, source->codebookSubset, long);
+  UPDATE_IE(target->maxRank, source->maxRank, long);
+  UPDATE_IE(target->rbg_Size, source->rbg_Size, long);
+  UPDATE_IE(target->tp_pi2BPSK, source->tp_pi2BPSK, long);
+  if (source->uci_OnPUSCH) {
+    if (source->uci_OnPUSCH->present == NR_SetupRelease_UCI_OnPUSCH_PR_release)
+      asn1cFreeStruc(asn_DEF_NR_UCI_OnPUSCH, target->uci_OnPUSCH);
+    if (source->uci_OnPUSCH->present == NR_SetupRelease_UCI_OnPUSCH_PR_setup) {
+      if (!target->uci_OnPUSCH) {
+        target->uci_OnPUSCH = calloc(1, sizeof(*target->uci_OnPUSCH));
+        target->uci_OnPUSCH->choice.setup = calloc(1, sizeof(*target->uci_OnPUSCH->choice.setup));
+      }
+      target->uci_OnPUSCH->choice.setup->scaling = source->uci_OnPUSCH->choice.setup->scaling;
+      if (source->uci_OnPUSCH->choice.setup->betaOffsets)
+        UPDATE_IE(target->uci_OnPUSCH->choice.setup->betaOffsets,
+                  source->uci_OnPUSCH->choice.setup->betaOffsets,
+                  struct NR_UCI_OnPUSCH__betaOffsets);
+    }
+  }
+  if (source->ext2) {
+    if (!target->ext2)
+      target->ext2 = calloc(1, sizeof(*target->ext2));
+    UPDATE_IE(target->ext2->harq_ProcessNumberSizeDCI_0_1_r17, source->ext2->harq_ProcessNumberSizeDCI_0_1_r17, long);
+  } else if (target->ext2) {
+    free_and_zero(target->ext2->harq_ProcessNumberSizeDCI_0_1_r17);
+  }
+}
 
-// static void configure_csi_resourcemapping(NR_CSI_RS_ResourceMapping_t *target, NR_CSI_RS_ResourceMapping_t *source)
-// {
-//   if (target->frequencyDomainAllocation.present != source->frequencyDomainAllocation.present) {
-//     UPDATE_NP_IE(target->frequencyDomainAllocation,
-//                  source->frequencyDomainAllocation,
-//                  struct NR_CSI_RS_ResourceMapping__frequencyDomainAllocation);
-//   }
-//   else {
-//     switch (source->frequencyDomainAllocation.present) {
-//       case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row1:
-//         target->frequencyDomainAllocation.choice.row1.size = source->frequencyDomainAllocation.choice.row1.size;
-//         target->frequencyDomainAllocation.choice.row1.bits_unused = source->frequencyDomainAllocation.choice.row1.bits_unused;
-//         if (!target->frequencyDomainAllocation.choice.row1.buf)
-//           target->frequencyDomainAllocation.choice.row1.buf =
-//               calloc(target->frequencyDomainAllocation.choice.row1.size, sizeof(uint8_t));
-//         for (int i = 0; i < target->frequencyDomainAllocation.choice.row1.size; i++)
-//           target->frequencyDomainAllocation.choice.row1.buf[i] = source->frequencyDomainAllocation.choice.row1.buf[i];
-//         break;
-//       case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row2:
-//         target->frequencyDomainAllocation.choice.row2.size = source->frequencyDomainAllocation.choice.row2.size;
-//         target->frequencyDomainAllocation.choice.row2.bits_unused = source->frequencyDomainAllocation.choice.row2.bits_unused;
-//         if (!target->frequencyDomainAllocation.choice.row2.buf)
-//           target->frequencyDomainAllocation.choice.row2.buf =
-//               calloc(target->frequencyDomainAllocation.choice.row2.size, sizeof(uint8_t));
-//         for (int i = 0; i < target->frequencyDomainAllocation.choice.row2.size; i++)
-//           target->frequencyDomainAllocation.choice.row2.buf[i] = source->frequencyDomainAllocation.choice.row2.buf[i];
-//         break;
-//       case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row4:
-//         target->frequencyDomainAllocation.choice.row4.size = source->frequencyDomainAllocation.choice.row4.size;
-//         target->frequencyDomainAllocation.choice.row4.bits_unused = source->frequencyDomainAllocation.choice.row4.bits_unused;
-//         if (!target->frequencyDomainAllocation.choice.row4.buf)
-//           target->frequencyDomainAllocation.choice.row4.buf =
-//               calloc(target->frequencyDomainAllocation.choice.row4.size, sizeof(uint8_t));
-//         for (int i = 0; i < target->frequencyDomainAllocation.choice.row4.size; i++)
-//           target->frequencyDomainAllocation.choice.row4.buf[i] = source->frequencyDomainAllocation.choice.row4.buf[i];
-//         break;
-//       case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_other:
-//         target->frequencyDomainAllocation.choice.other.size = source->frequencyDomainAllocation.choice.other.size;
-//         target->frequencyDomainAllocation.choice.other.bits_unused = source->frequencyDomainAllocation.choice.other.bits_unused;
-//         if (!target->frequencyDomainAllocation.choice.other.buf)
-//           target->frequencyDomainAllocation.choice.other.buf =
-//               calloc(target->frequencyDomainAllocation.choice.other.size, sizeof(uint8_t));
-//         for (int i = 0; i < target->frequencyDomainAllocation.choice.other.size; i++)
-//           target->frequencyDomainAllocation.choice.other.buf[i] = source->frequencyDomainAllocation.choice.other.buf[i];
-//         break;
-//       default:
-//         AssertFatal(false, "Invalid entry\n");
-//     }
-//   }
-//   target->nrofPorts = source->nrofPorts;
-//   target->firstOFDMSymbolInTimeDomain = source->firstOFDMSymbolInTimeDomain;
-//   UPDATE_IE(target->firstOFDMSymbolInTimeDomain2, source->firstOFDMSymbolInTimeDomain2, long);
-//   target->cdm_Type = source->cdm_Type;
-//   target->density = source->density;
-//   target->freqBand = source->freqBand;
-// }
+static void configure_csi_resourcemapping(NR_CSI_RS_ResourceMapping_t *target, NR_CSI_RS_ResourceMapping_t *source)
+{
+  if (target->frequencyDomainAllocation.present != source->frequencyDomainAllocation.present) {
+    UPDATE_NP_IE(target->frequencyDomainAllocation,
+                 source->frequencyDomainAllocation,
+                 struct NR_CSI_RS_ResourceMapping__frequencyDomainAllocation);
+  }
+  else {
+    switch (source->frequencyDomainAllocation.present) {
+      case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row1:
+        target->frequencyDomainAllocation.choice.row1.size = source->frequencyDomainAllocation.choice.row1.size;
+        target->frequencyDomainAllocation.choice.row1.bits_unused = source->frequencyDomainAllocation.choice.row1.bits_unused;
+        if (!target->frequencyDomainAllocation.choice.row1.buf)
+          target->frequencyDomainAllocation.choice.row1.buf =
+              calloc(target->frequencyDomainAllocation.choice.row1.size, sizeof(uint8_t));
+        for (int i = 0; i < target->frequencyDomainAllocation.choice.row1.size; i++)
+          target->frequencyDomainAllocation.choice.row1.buf[i] = source->frequencyDomainAllocation.choice.row1.buf[i];
+        break;
+      case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row2:
+        target->frequencyDomainAllocation.choice.row2.size = source->frequencyDomainAllocation.choice.row2.size;
+        target->frequencyDomainAllocation.choice.row2.bits_unused = source->frequencyDomainAllocation.choice.row2.bits_unused;
+        if (!target->frequencyDomainAllocation.choice.row2.buf)
+          target->frequencyDomainAllocation.choice.row2.buf =
+              calloc(target->frequencyDomainAllocation.choice.row2.size, sizeof(uint8_t));
+        for (int i = 0; i < target->frequencyDomainAllocation.choice.row2.size; i++)
+          target->frequencyDomainAllocation.choice.row2.buf[i] = source->frequencyDomainAllocation.choice.row2.buf[i];
+        break;
+      case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row4:
+        target->frequencyDomainAllocation.choice.row4.size = source->frequencyDomainAllocation.choice.row4.size;
+        target->frequencyDomainAllocation.choice.row4.bits_unused = source->frequencyDomainAllocation.choice.row4.bits_unused;
+        if (!target->frequencyDomainAllocation.choice.row4.buf)
+          target->frequencyDomainAllocation.choice.row4.buf =
+              calloc(target->frequencyDomainAllocation.choice.row4.size, sizeof(uint8_t));
+        for (int i = 0; i < target->frequencyDomainAllocation.choice.row4.size; i++)
+          target->frequencyDomainAllocation.choice.row4.buf[i] = source->frequencyDomainAllocation.choice.row4.buf[i];
+        break;
+      case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_other:
+        target->frequencyDomainAllocation.choice.other.size = source->frequencyDomainAllocation.choice.other.size;
+        target->frequencyDomainAllocation.choice.other.bits_unused = source->frequencyDomainAllocation.choice.other.bits_unused;
+        if (!target->frequencyDomainAllocation.choice.other.buf)
+          target->frequencyDomainAllocation.choice.other.buf =
+              calloc(target->frequencyDomainAllocation.choice.other.size, sizeof(uint8_t));
+        for (int i = 0; i < target->frequencyDomainAllocation.choice.other.size; i++)
+          target->frequencyDomainAllocation.choice.other.buf[i] = source->frequencyDomainAllocation.choice.other.buf[i];
+        break;
+      default:
+        AssertFatal(false, "Invalid entry\n");
+    }
+  }
+  target->nrofPorts = source->nrofPorts;
+  target->firstOFDMSymbolInTimeDomain = source->firstOFDMSymbolInTimeDomain;
+  UPDATE_IE(target->firstOFDMSymbolInTimeDomain2, source->firstOFDMSymbolInTimeDomain2, long);
+  target->cdm_Type = source->cdm_Type;
+  target->density = source->density;
+  target->freqBand = source->freqBand;
+}
 
-// static void config_zp_CSI_RS_Resource(NR_ZP_CSI_RS_Resource_t *target, NR_ZP_CSI_RS_Resource_t *source)
-// {
-//   target->zp_CSI_RS_ResourceId = source->zp_CSI_RS_ResourceId;
-//   configure_csi_resourcemapping(&target->resourceMapping, &source->resourceMapping);
-//   if (source->periodicityAndOffset)
-//     UPDATE_IE(target->periodicityAndOffset,
-//               source->periodicityAndOffset,
-//               NR_CSI_ResourcePeriodicityAndOffset_t);
-// }
+static void config_zp_CSI_RS_Resource(NR_ZP_CSI_RS_Resource_t *target, NR_ZP_CSI_RS_Resource_t *source)
+{
+  target->zp_CSI_RS_ResourceId = source->zp_CSI_RS_ResourceId;
+  configure_csi_resourcemapping(&target->resourceMapping, &source->resourceMapping);
+  if (source->periodicityAndOffset)
+    UPDATE_IE(target->periodicityAndOffset,
+              source->periodicityAndOffset,
+              NR_CSI_ResourcePeriodicityAndOffset_t);
+}
 
-// static void setup_pdschconfig(NR_PDSCH_Config_t *source, NR_PDSCH_Config_t *target)
-// {
-//   UPDATE_IE(target->dataScramblingIdentityPDSCH, source->dataScramblingIdentityPDSCH, long);
-//   if (source->dmrs_DownlinkForPDSCH_MappingTypeA)
-//     HANDLE_SETUPRELEASE_IE(target->dmrs_DownlinkForPDSCH_MappingTypeA,
-//                            source->dmrs_DownlinkForPDSCH_MappingTypeA,
-//                            NR_DMRS_DownlinkConfig_t,
-//                            asn_DEF_NR_SetupRelease_DMRS_DownlinkConfig);
-//   if (source->dmrs_DownlinkForPDSCH_MappingTypeB)
-//     HANDLE_SETUPRELEASE_IE(target->dmrs_DownlinkForPDSCH_MappingTypeB,
-//                            source->dmrs_DownlinkForPDSCH_MappingTypeB,
-//                            NR_DMRS_DownlinkConfig_t,
-//                            asn_DEF_NR_SetupRelease_DMRS_DownlinkConfig);
-//   // TCI States
-//   if (source->tci_StatesToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->tci_StatesToReleaseList,
-//                         target->tci_StatesToAddModList,
-//                         tci_StateId);
-//   }
-//   if (source->tci_StatesToAddModList) {
-//     if (!target->tci_StatesToAddModList)
-//       target->tci_StatesToAddModList = calloc(1, sizeof(*target->tci_StatesToAddModList));
-//     ADDMOD_IE_FROMLIST(source->tci_StatesToAddModList,
-//                        target->tci_StatesToAddModList,
-//                        tci_StateId,
-//                        NR_TCI_State_t);
-//   }
-//   // end TCI States
-//   UPDATE_IE(target->vrb_ToPRB_Interleaver, source->vrb_ToPRB_Interleaver, long);
-//   target->resourceAllocation = source->resourceAllocation;
-//   if (source->pdsch_TimeDomainAllocationList)
-//     HANDLE_SETUPRELEASE_IE(target->pdsch_TimeDomainAllocationList,
-//                            source->pdsch_TimeDomainAllocationList,
-//                            NR_PDSCH_TimeDomainResourceAllocationList_t,
-//                            asn_DEF_NR_SetupRelease_PDSCH_TimeDomainResourceAllocationList);
-//   UPDATE_IE(target->pdsch_AggregationFactor, source->pdsch_AggregationFactor, long);
-//   // rateMatchPattern
-//   if (source->rateMatchPatternToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->rateMatchPatternToReleaseList,
-//                         target->rateMatchPatternToAddModList,
-//                         rateMatchPatternId);
-//   }
-//   if (source->rateMatchPatternToAddModList) {
-//     if (!target->rateMatchPatternToAddModList)
-//       target->rateMatchPatternToAddModList = calloc(1, sizeof(*target->rateMatchPatternToAddModList));
-//     ADDMOD_IE_FROMLIST(source->rateMatchPatternToAddModList,
-//                        target->rateMatchPatternToAddModList,
-//                        rateMatchPatternId,
-//                        NR_RateMatchPattern_t);
-//   }
-//   // end rateMatchPattern
-//   UPDATE_IE(target->rateMatchPatternGroup1, source->rateMatchPatternGroup1, NR_RateMatchPatternGroup_t);
-//   UPDATE_IE(target->rateMatchPatternGroup2, source->rateMatchPatternGroup2, NR_RateMatchPatternGroup_t);
-//   target->rbg_Size = source->rbg_Size;
-//   UPDATE_IE(target->mcs_Table, source->mcs_Table, long);
-//   UPDATE_IE(target->maxNrofCodeWordsScheduledByDCI, source->maxNrofCodeWordsScheduledByDCI, long);
-//   UPDATE_NP_IE(target->prb_BundlingType, source->prb_BundlingType, struct NR_PDSCH_Config__prb_BundlingType);
-//   if (source->zp_CSI_RS_ResourceToAddModList) {
-//     if (!target->zp_CSI_RS_ResourceToAddModList)
-//       target->zp_CSI_RS_ResourceToAddModList = calloc(1, sizeof(*target->zp_CSI_RS_ResourceToAddModList));
-//     ADDMOD_IE_FROMLIST_WFUNCTION(source->zp_CSI_RS_ResourceToAddModList,
-//                                  target->zp_CSI_RS_ResourceToAddModList,
-//                                  zp_CSI_RS_ResourceId,
-//                                  NR_ZP_CSI_RS_Resource_t,
-//                                  config_zp_CSI_RS_Resource);
-//   }
-//   if (source->zp_CSI_RS_ResourceToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->zp_CSI_RS_ResourceToReleaseList,
-//                         target->zp_CSI_RS_ResourceToAddModList,
-//                         zp_CSI_RS_ResourceId);
-//   }
-//   if (source->p_ZP_CSI_RS_ResourceSet)
-//     HANDLE_SETUPRELEASE_IE(target->p_ZP_CSI_RS_ResourceSet,
-//                            source->p_ZP_CSI_RS_ResourceSet,
-//                            NR_ZP_CSI_RS_ResourceSet_t,
-//                            asn_DEF_NR_ZP_CSI_RS_ResourceSet);
-//   AssertFatal(source->aperiodic_ZP_CSI_RS_ResourceSetsToAddModList == NULL, "Not handled\n");
-//   AssertFatal(source->sp_ZP_CSI_RS_ResourceSetsToAddModList == NULL, "Not handled\n");
-//   if (source->ext3) {
-//     if (!target->ext3)
-//       target->ext3 = calloc(1, sizeof(*target->ext3));
-//     UPDATE_IE(target->ext3->harq_ProcessNumberSizeDCI_1_1_r17, source->ext3->harq_ProcessNumberSizeDCI_1_1_r17, long);
-//   } else if (target->ext3) {
-//     free_and_zero(target->ext3->harq_ProcessNumberSizeDCI_1_1_r17);
-//   }
-// }
+static void setup_pdschconfig(NR_PDSCH_Config_t *source, NR_PDSCH_Config_t *target)
+{
+  UPDATE_IE(target->dataScramblingIdentityPDSCH, source->dataScramblingIdentityPDSCH, long);
+  if (source->dmrs_DownlinkForPDSCH_MappingTypeA)
+    HANDLE_SETUPRELEASE_IE(target->dmrs_DownlinkForPDSCH_MappingTypeA,
+                           source->dmrs_DownlinkForPDSCH_MappingTypeA,
+                           NR_DMRS_DownlinkConfig_t,
+                           asn_DEF_NR_SetupRelease_DMRS_DownlinkConfig);
+  if (source->dmrs_DownlinkForPDSCH_MappingTypeB)
+    HANDLE_SETUPRELEASE_IE(target->dmrs_DownlinkForPDSCH_MappingTypeB,
+                           source->dmrs_DownlinkForPDSCH_MappingTypeB,
+                           NR_DMRS_DownlinkConfig_t,
+                           asn_DEF_NR_SetupRelease_DMRS_DownlinkConfig);
+  // TCI States
+  if (source->tci_StatesToReleaseList) {
+    RELEASE_IE_FROMLIST(source->tci_StatesToReleaseList,
+                        target->tci_StatesToAddModList,
+                        tci_StateId);
+  }
+  if (source->tci_StatesToAddModList) {
+    if (!target->tci_StatesToAddModList)
+      target->tci_StatesToAddModList = calloc(1, sizeof(*target->tci_StatesToAddModList));
+    ADDMOD_IE_FROMLIST(source->tci_StatesToAddModList,
+                       target->tci_StatesToAddModList,
+                       tci_StateId,
+                       NR_TCI_State_t);
+  }
+  // end TCI States
+  UPDATE_IE(target->vrb_ToPRB_Interleaver, source->vrb_ToPRB_Interleaver, long);
+  target->resourceAllocation = source->resourceAllocation;
+  if (source->pdsch_TimeDomainAllocationList)
+    HANDLE_SETUPRELEASE_IE(target->pdsch_TimeDomainAllocationList,
+                           source->pdsch_TimeDomainAllocationList,
+                           NR_PDSCH_TimeDomainResourceAllocationList_t,
+                           asn_DEF_NR_SetupRelease_PDSCH_TimeDomainResourceAllocationList);
+  UPDATE_IE(target->pdsch_AggregationFactor, source->pdsch_AggregationFactor, long);
+  // rateMatchPattern
+  if (source->rateMatchPatternToReleaseList) {
+    RELEASE_IE_FROMLIST(source->rateMatchPatternToReleaseList,
+                        target->rateMatchPatternToAddModList,
+                        rateMatchPatternId);
+  }
+  if (source->rateMatchPatternToAddModList) {
+    if (!target->rateMatchPatternToAddModList)
+      target->rateMatchPatternToAddModList = calloc(1, sizeof(*target->rateMatchPatternToAddModList));
+    ADDMOD_IE_FROMLIST(source->rateMatchPatternToAddModList,
+                       target->rateMatchPatternToAddModList,
+                       rateMatchPatternId,
+                       NR_RateMatchPattern_t);
+  }
+  // end rateMatchPattern
+  UPDATE_IE(target->rateMatchPatternGroup1, source->rateMatchPatternGroup1, NR_RateMatchPatternGroup_t);
+  UPDATE_IE(target->rateMatchPatternGroup2, source->rateMatchPatternGroup2, NR_RateMatchPatternGroup_t);
+  target->rbg_Size = source->rbg_Size;
+  UPDATE_IE(target->mcs_Table, source->mcs_Table, long);
+  UPDATE_IE(target->maxNrofCodeWordsScheduledByDCI, source->maxNrofCodeWordsScheduledByDCI, long);
+  UPDATE_NP_IE(target->prb_BundlingType, source->prb_BundlingType, struct NR_PDSCH_Config__prb_BundlingType);
+  if (source->zp_CSI_RS_ResourceToAddModList) {
+    if (!target->zp_CSI_RS_ResourceToAddModList)
+      target->zp_CSI_RS_ResourceToAddModList = calloc(1, sizeof(*target->zp_CSI_RS_ResourceToAddModList));
+    ADDMOD_IE_FROMLIST_WFUNCTION(source->zp_CSI_RS_ResourceToAddModList,
+                                 target->zp_CSI_RS_ResourceToAddModList,
+                                 zp_CSI_RS_ResourceId,
+                                 NR_ZP_CSI_RS_Resource_t,
+                                 config_zp_CSI_RS_Resource);
+  }
+  if (source->zp_CSI_RS_ResourceToReleaseList) {
+    RELEASE_IE_FROMLIST(source->zp_CSI_RS_ResourceToReleaseList,
+                        target->zp_CSI_RS_ResourceToAddModList,
+                        zp_CSI_RS_ResourceId);
+  }
+  if (source->p_ZP_CSI_RS_ResourceSet)
+    HANDLE_SETUPRELEASE_IE(target->p_ZP_CSI_RS_ResourceSet,
+                           source->p_ZP_CSI_RS_ResourceSet,
+                           NR_ZP_CSI_RS_ResourceSet_t,
+                           asn_DEF_NR_ZP_CSI_RS_ResourceSet);
+  AssertFatal(source->aperiodic_ZP_CSI_RS_ResourceSetsToAddModList == NULL, "Not handled\n");
+  AssertFatal(source->sp_ZP_CSI_RS_ResourceSetsToAddModList == NULL, "Not handled\n");
+  if (source->ext3) {
+    if (!target->ext3)
+      target->ext3 = calloc(1, sizeof(*target->ext3));
+    UPDATE_IE(target->ext3->harq_ProcessNumberSizeDCI_1_1_r17, source->ext3->harq_ProcessNumberSizeDCI_1_1_r17, long);
+  } else if (target->ext3) {
+    free_and_zero(target->ext3->harq_ProcessNumberSizeDCI_1_1_r17);
+  }
+}
 
-// static void setup_sr_resource(NR_SchedulingRequestResourceConfig_t *target, NR_SchedulingRequestResourceConfig_t *source)
-// {
-//   target->schedulingRequestResourceId = source->schedulingRequestResourceId;
-//   target->schedulingRequestID = source->schedulingRequestID;
-//   if (source->periodicityAndOffset)
-//     UPDATE_IE(target->periodicityAndOffset,
-//               source->periodicityAndOffset,
-//               struct NR_SchedulingRequestResourceConfig__periodicityAndOffset);
-//   if (source->resource)
-//     UPDATE_IE(target->resource, source->resource, NR_PUCCH_ResourceId_t);
-// }
+static void setup_sr_resource(NR_SchedulingRequestResourceConfig_t *target, NR_SchedulingRequestResourceConfig_t *source)
+{
+  target->schedulingRequestResourceId = source->schedulingRequestResourceId;
+  target->schedulingRequestID = source->schedulingRequestID;
+  if (source->periodicityAndOffset)
+    UPDATE_IE(target->periodicityAndOffset,
+              source->periodicityAndOffset,
+              struct NR_SchedulingRequestResourceConfig__periodicityAndOffset);
+  if (source->resource)
+    UPDATE_IE(target->resource, source->resource, NR_PUCCH_ResourceId_t);
+}
 
-// static void setup_pucchconfig(NR_PUCCH_Config_t *source, NR_PUCCH_Config_t *target)
-// {
-//   // PUCCH-ResourceSet
-//   if (source->resourceSetToAddModList) {
-//     if (!target->resourceSetToAddModList)
-//       target->resourceSetToAddModList = calloc(1, sizeof(*target->resourceSetToAddModList));
-//     ADDMOD_IE_FROMLIST(source->resourceSetToAddModList,
-//                        target->resourceSetToAddModList,
-//                        pucch_ResourceSetId,
-//                        NR_PUCCH_ResourceSet_t);
-//   }
-//   if (source->resourceSetToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->resourceSetToReleaseList,
-//                         target->resourceSetToAddModList,
-//                         pucch_ResourceSetId);
-//   }
-//   // PUCCH-Resource
-//   if (source->resourceToAddModList) {
-//     if (!target->resourceToAddModList)
-//       target->resourceToAddModList = calloc(1, sizeof(*target->resourceToAddModList));
-//     ADDMOD_IE_FROMLIST(source->resourceToAddModList,
-//                        target->resourceToAddModList,
-//                        pucch_ResourceId,
-//                        NR_PUCCH_Resource_t);
-//   }
-//   if (source->resourceToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->resourceToReleaseList,
-//                         target->resourceToAddModList,
-//                         pucch_ResourceId);
-//   }
-//   // PUCCH-FormatConfig
-//   // if (source->format1)
-//   //   HANDLE_SETUPRELEASE_IE(target->format1,
-//   //                          source->format1,
-//   //                          NR_PUCCH_FormatConfig_t,
-//   //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
-//   // if (source->format2)
-//   //   HANDLE_SETUPRELEASE_IE(target->format2,
-//   //                          source->format2,
-//   //                          NR_PUCCH_FormatConfig_t,
-//   //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
-//   // if (source->format3)
-//   //   HANDLE_SETUPRELEASE_IE(target->format3,
-//   //                          source->format3,
-//   //                          NR_PUCCH_FormatConfig_t,
-//   //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
-//   // if (source->format4)
-//   //   HANDLE_SETUPRELEASE_IE(target->format4,
-//   //                          source->format4,
-//   //                          NR_PUCCH_FormatConfig_t,
-//   //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
-//   // SchedulingRequestResourceConfig
-//   if (source->schedulingRequestResourceToAddModList) {
-//     if (!target->schedulingRequestResourceToAddModList)
-//       target->schedulingRequestResourceToAddModList = calloc(1, sizeof(*target->schedulingRequestResourceToAddModList));
-//     ADDMOD_IE_FROMLIST_WFUNCTION(source->schedulingRequestResourceToAddModList,
-//                                  target->schedulingRequestResourceToAddModList,
-//                                  schedulingRequestResourceId,
-//                                  NR_SchedulingRequestResourceConfig_t,
-//                                  setup_sr_resource);
-//   }
-//   if (source->schedulingRequestResourceToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->schedulingRequestResourceToReleaseList,
-//                         target->schedulingRequestResourceToAddModList,
-//                         schedulingRequestResourceId);
-//   }
+static void setup_pucchconfig(NR_PUCCH_Config_t *source, NR_PUCCH_Config_t *target)
+{
+  // PUCCH-ResourceSet
+  if (source->resourceSetToAddModList) {
+    if (!target->resourceSetToAddModList)
+      target->resourceSetToAddModList = calloc(1, sizeof(*target->resourceSetToAddModList));
+    ADDMOD_IE_FROMLIST(source->resourceSetToAddModList,
+                       target->resourceSetToAddModList,
+                       pucch_ResourceSetId,
+                       NR_PUCCH_ResourceSet_t);
+  }
+  if (source->resourceSetToReleaseList) {
+    RELEASE_IE_FROMLIST(source->resourceSetToReleaseList,
+                        target->resourceSetToAddModList,
+                        pucch_ResourceSetId);
+  }
+  // PUCCH-Resource
+  if (source->resourceToAddModList) {
+    if (!target->resourceToAddModList)
+      target->resourceToAddModList = calloc(1, sizeof(*target->resourceToAddModList));
+    ADDMOD_IE_FROMLIST(source->resourceToAddModList,
+                       target->resourceToAddModList,
+                       pucch_ResourceId,
+                       NR_PUCCH_Resource_t);
+  }
+  if (source->resourceToReleaseList) {
+    RELEASE_IE_FROMLIST(source->resourceToReleaseList,
+                        target->resourceToAddModList,
+                        pucch_ResourceId);
+  }
+  // PUCCH-FormatConfig
+  // if (source->format1)
+  //   HANDLE_SETUPRELEASE_IE(target->format1,
+  //                          source->format1,
+  //                          NR_PUCCH_FormatConfig_t,
+  //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
+  // if (source->format2)
+  //   HANDLE_SETUPRELEASE_IE(target->format2,
+  //                          source->format2,
+  //                          NR_PUCCH_FormatConfig_t,
+  //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
+  // if (source->format3)
+  //   HANDLE_SETUPRELEASE_IE(target->format3,
+  //                          source->format3,
+  //                          NR_PUCCH_FormatConfig_t,
+  //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
+  // if (source->format4)
+  //   HANDLE_SETUPRELEASE_IE(target->format4,
+  //                          source->format4,
+  //                          NR_PUCCH_FormatConfig_t,
+  //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
+  // SchedulingRequestResourceConfig
+  if (source->schedulingRequestResourceToAddModList) {
+    if (!target->schedulingRequestResourceToAddModList)
+      target->schedulingRequestResourceToAddModList = calloc(1, sizeof(*target->schedulingRequestResourceToAddModList));
+    ADDMOD_IE_FROMLIST_WFUNCTION(source->schedulingRequestResourceToAddModList,
+                                 target->schedulingRequestResourceToAddModList,
+                                 schedulingRequestResourceId,
+                                 NR_SchedulingRequestResourceConfig_t,
+                                 setup_sr_resource);
+  }
+  if (source->schedulingRequestResourceToReleaseList) {
+    RELEASE_IE_FROMLIST(source->schedulingRequestResourceToReleaseList,
+                        target->schedulingRequestResourceToAddModList,
+                        schedulingRequestResourceId);
+  }
 
-//   if (source->multi_CSI_PUCCH_ResourceList)
-//     UPDATE_IE(target->multi_CSI_PUCCH_ResourceList,
-//               source->multi_CSI_PUCCH_ResourceList,
-//               struct NR_PUCCH_Config__multi_CSI_PUCCH_ResourceList);
-//   if (source->dl_DataToUL_ACK)
-//     UPDATE_IE(target->dl_DataToUL_ACK, source->dl_DataToUL_ACK, struct NR_PUCCH_Config__dl_DataToUL_ACK);
-//   // PUCCH-SpatialRelationInfo
-//   if (source->spatialRelationInfoToAddModList) {
-//     if (!target->spatialRelationInfoToAddModList)
-//       target->spatialRelationInfoToAddModList = calloc(1, sizeof(*target->spatialRelationInfoToAddModList));
-//     ADDMOD_IE_FROMLIST(source->spatialRelationInfoToAddModList,
-//                        target->spatialRelationInfoToAddModList,
-//                        pucch_SpatialRelationInfoId,
-//                        NR_PUCCH_SpatialRelationInfo_t);
-//   }
-//   if (source->spatialRelationInfoToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->spatialRelationInfoToReleaseList,
-//                         target->spatialRelationInfoToAddModList,
-//                         pucch_SpatialRelationInfoId);
-//   }
+  if (source->multi_CSI_PUCCH_ResourceList)
+    UPDATE_IE(target->multi_CSI_PUCCH_ResourceList,
+              source->multi_CSI_PUCCH_ResourceList,
+              struct NR_PUCCH_Config__multi_CSI_PUCCH_ResourceList);
+  if (source->dl_DataToUL_ACK)
+    UPDATE_IE(target->dl_DataToUL_ACK, source->dl_DataToUL_ACK, struct NR_PUCCH_Config__dl_DataToUL_ACK);
+  // PUCCH-SpatialRelationInfo
+  if (source->spatialRelationInfoToAddModList) {
+    if (!target->spatialRelationInfoToAddModList)
+      target->spatialRelationInfoToAddModList = calloc(1, sizeof(*target->spatialRelationInfoToAddModList));
+    ADDMOD_IE_FROMLIST(source->spatialRelationInfoToAddModList,
+                       target->spatialRelationInfoToAddModList,
+                       pucch_SpatialRelationInfoId,
+                       NR_PUCCH_SpatialRelationInfo_t);
+  }
+  if (source->spatialRelationInfoToReleaseList) {
+    RELEASE_IE_FROMLIST(source->spatialRelationInfoToReleaseList,
+                        target->spatialRelationInfoToAddModList,
+                        pucch_SpatialRelationInfoId);
+  }
 
-//   if (source->pucch_PowerControl) {
-//     if (!target->pucch_PowerControl)
-//       target->pucch_PowerControl = calloc(1, sizeof(*target->pucch_PowerControl));
-//     UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f0, source->pucch_PowerControl->deltaF_PUCCH_f0, long);
-//     UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f1, source->pucch_PowerControl->deltaF_PUCCH_f1, long);
-//     UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f2, source->pucch_PowerControl->deltaF_PUCCH_f2, long);
-//     UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f3, source->pucch_PowerControl->deltaF_PUCCH_f3, long);
-//     UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f4, source->pucch_PowerControl->deltaF_PUCCH_f4, long);
-//     if (source->pucch_PowerControl->p0_Set)
-//       UPDATE_IE(target->pucch_PowerControl->p0_Set, source->pucch_PowerControl->p0_Set, struct NR_PUCCH_PowerControl__p0_Set);
-//     if (source->pucch_PowerControl->pathlossReferenceRSs)
-//       UPDATE_IE(target->pucch_PowerControl->pathlossReferenceRSs,
-//                 source->pucch_PowerControl->pathlossReferenceRSs,
-//                 struct NR_PUCCH_PowerControl__pathlossReferenceRSs);
-//     UPDATE_IE(target->pucch_PowerControl->twoPUCCH_PC_AdjustmentStates,
-//               source->pucch_PowerControl->twoPUCCH_PC_AdjustmentStates,
-//               long);
-//   }
-// }
+  if (source->pucch_PowerControl) {
+    if (!target->pucch_PowerControl)
+      target->pucch_PowerControl = calloc(1, sizeof(*target->pucch_PowerControl));
+    UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f0, source->pucch_PowerControl->deltaF_PUCCH_f0, long);
+    UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f1, source->pucch_PowerControl->deltaF_PUCCH_f1, long);
+    UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f2, source->pucch_PowerControl->deltaF_PUCCH_f2, long);
+    UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f3, source->pucch_PowerControl->deltaF_PUCCH_f3, long);
+    UPDATE_IE(target->pucch_PowerControl->deltaF_PUCCH_f4, source->pucch_PowerControl->deltaF_PUCCH_f4, long);
+    if (source->pucch_PowerControl->p0_Set)
+      UPDATE_IE(target->pucch_PowerControl->p0_Set, source->pucch_PowerControl->p0_Set, struct NR_PUCCH_PowerControl__p0_Set);
+    if (source->pucch_PowerControl->pathlossReferenceRSs)
+      UPDATE_IE(target->pucch_PowerControl->pathlossReferenceRSs,
+                source->pucch_PowerControl->pathlossReferenceRSs,
+                struct NR_PUCCH_PowerControl__pathlossReferenceRSs);
+    UPDATE_IE(target->pucch_PowerControl->twoPUCCH_PC_AdjustmentStates,
+              source->pucch_PowerControl->twoPUCCH_PC_AdjustmentStates,
+              long);
+  }
+}
 
-// static void handle_aperiodic_srs_type(struct NR_SRS_ResourceSet__resourceType__aperiodic *source,
-//                                       struct NR_SRS_ResourceSet__resourceType__aperiodic *target)
-// {
-//   target->aperiodicSRS_ResourceTrigger = source->aperiodicSRS_ResourceTrigger;
-//   if (source->csi_RS)
-//     UPDATE_IE(target->csi_RS, source->csi_RS, NR_NZP_CSI_RS_ResourceId_t);
-//   UPDATE_IE(target->slotOffset, source->slotOffset, long);
-//   if (source->ext1 && source->ext1->aperiodicSRS_ResourceTriggerList)
-//     UPDATE_IE(target->ext1->aperiodicSRS_ResourceTriggerList,
-//               source->ext1->aperiodicSRS_ResourceTriggerList,
-//               struct NR_SRS_ResourceSet__resourceType__aperiodic__ext1__aperiodicSRS_ResourceTriggerList);
-// }
+static void handle_aperiodic_srs_type(struct NR_SRS_ResourceSet__resourceType__aperiodic *source,
+                                      struct NR_SRS_ResourceSet__resourceType__aperiodic *target)
+{
+  target->aperiodicSRS_ResourceTrigger = source->aperiodicSRS_ResourceTrigger;
+  if (source->csi_RS)
+    UPDATE_IE(target->csi_RS, source->csi_RS, NR_NZP_CSI_RS_ResourceId_t);
+  UPDATE_IE(target->slotOffset, source->slotOffset, long);
+  if (source->ext1 && source->ext1->aperiodicSRS_ResourceTriggerList)
+    UPDATE_IE(target->ext1->aperiodicSRS_ResourceTriggerList,
+              source->ext1->aperiodicSRS_ResourceTriggerList,
+              struct NR_SRS_ResourceSet__resourceType__aperiodic__ext1__aperiodicSRS_ResourceTriggerList);
+}
 
-// static void setup_srsresourceset(NR_UE_UL_BWP_t *bwp, NR_SRS_ResourceSet_t *target, NR_SRS_ResourceSet_t *source)
-// {
-//   target->srs_ResourceSetId = source->srs_ResourceSetId;
-//   if (source->srs_ResourceIdList)
-//     UPDATE_IE(target->srs_ResourceIdList, source->srs_ResourceIdList, struct NR_SRS_ResourceSet__srs_ResourceIdList);
+static void setup_srsresourceset(NR_UE_UL_BWP_t *bwp, NR_SRS_ResourceSet_t *target, NR_SRS_ResourceSet_t *source)
+{
+  target->srs_ResourceSetId = source->srs_ResourceSetId;
+  if (source->srs_ResourceIdList)
+    UPDATE_IE(target->srs_ResourceIdList, source->srs_ResourceIdList, struct NR_SRS_ResourceSet__srs_ResourceIdList);
 
-//   if (target->resourceType.present != source->resourceType.present) {
-//     UPDATE_NP_IE(target->resourceType, source->resourceType, struct NR_SRS_ResourceSet__resourceType);
-//   }
-//   else {
-//     switch (source->resourceType.present) {
-//       case NR_SRS_ResourceSet__resourceType_PR_aperiodic:
-//         handle_aperiodic_srs_type(source->resourceType.choice.aperiodic, target->resourceType.choice.aperiodic);
-//         break;
-//       case NR_SRS_ResourceSet__resourceType_PR_periodic:
-//         if (source->resourceType.choice.periodic->associatedCSI_RS)
-//           UPDATE_IE(target->resourceType.choice.periodic->associatedCSI_RS,
-//                     source->resourceType.choice.periodic->associatedCSI_RS,
-//                     NR_NZP_CSI_RS_ResourceId_t);
-//         break;
-//       case NR_SRS_ResourceSet__resourceType_PR_semi_persistent:
-//         if (source->resourceType.choice.semi_persistent->associatedCSI_RS)
-//           UPDATE_IE(target->resourceType.choice.semi_persistent->associatedCSI_RS,
-//                     source->resourceType.choice.semi_persistent->associatedCSI_RS,
-//                     NR_NZP_CSI_RS_ResourceId_t);
-//         break;
-//       default:
-//         break;
-//     }
-//   }
-//   target->usage = source->usage;
-//   if (source->alpha) {
-//     bwp->h_b_f_c = 0;
-//   }
-//   UPDATE_IE(target->alpha, source->alpha, NR_Alpha_t);
-//   if (source->p0) {
-//     bwp->h_b_f_c = 0;
-//     UPDATE_IE(target->p0, source->p0, long);
-//   }
-//   if (source->pathlossReferenceRS)
-//     UPDATE_IE(target->pathlossReferenceRS, source->pathlossReferenceRS, struct NR_PathlossReferenceRS_Config);
-//   UPDATE_IE(target->srs_PowerControlAdjustmentStates, source->srs_PowerControlAdjustmentStates, long);
-// }
+  if (target->resourceType.present != source->resourceType.present) {
+    UPDATE_NP_IE(target->resourceType, source->resourceType, struct NR_SRS_ResourceSet__resourceType);
+  }
+  else {
+    switch (source->resourceType.present) {
+      case NR_SRS_ResourceSet__resourceType_PR_aperiodic:
+        handle_aperiodic_srs_type(source->resourceType.choice.aperiodic, target->resourceType.choice.aperiodic);
+        break;
+      case NR_SRS_ResourceSet__resourceType_PR_periodic:
+        if (source->resourceType.choice.periodic->associatedCSI_RS)
+          UPDATE_IE(target->resourceType.choice.periodic->associatedCSI_RS,
+                    source->resourceType.choice.periodic->associatedCSI_RS,
+                    NR_NZP_CSI_RS_ResourceId_t);
+        break;
+      case NR_SRS_ResourceSet__resourceType_PR_semi_persistent:
+        if (source->resourceType.choice.semi_persistent->associatedCSI_RS)
+          UPDATE_IE(target->resourceType.choice.semi_persistent->associatedCSI_RS,
+                    source->resourceType.choice.semi_persistent->associatedCSI_RS,
+                    NR_NZP_CSI_RS_ResourceId_t);
+        break;
+      default:
+        break;
+    }
+  }
+  target->usage = source->usage;
+  if (source->alpha) {
+    bwp->h_b_f_c = 0;
+  }
+  UPDATE_IE(target->alpha, source->alpha, NR_Alpha_t);
+  if (source->p0) {
+    bwp->h_b_f_c = 0;
+    UPDATE_IE(target->p0, source->p0, long);
+  }
+  if (source->pathlossReferenceRS)
+    UPDATE_IE(target->pathlossReferenceRS, source->pathlossReferenceRS, struct NR_PathlossReferenceRS_Config);
+  UPDATE_IE(target->srs_PowerControlAdjustmentStates, source->srs_PowerControlAdjustmentStates, long);
+}
 
-// static void setup_srsconfig(NR_UE_UL_BWP_t *bwp, NR_SRS_Config_t *source, NR_SRS_Config_t *target)
-// {
-//   UPDATE_IE(target->tpc_Accumulation, source->tpc_Accumulation, long);
-//   // SRS-Resource
-//   if (source->srs_ResourceToAddModList) {
-//     if (!target->srs_ResourceToAddModList)
-//       target->srs_ResourceToAddModList = calloc(1, sizeof(*target->srs_ResourceToAddModList));
-//     ADDMOD_IE_FROMLIST(source->srs_ResourceToAddModList,
-//                        target->srs_ResourceToAddModList,
-//                        srs_ResourceId,
-//                        NR_SRS_Resource_t);
-//   }
-//   if (source->srs_ResourceToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->srs_ResourceToReleaseList,
-//                         target->srs_ResourceToAddModList,
-//                         srs_ResourceId);
-//   }
-//   // SRS-ResourceSet
-//   struct NR_SRS_Config__srs_ResourceSetToAddModList *source_srs_list = source->srs_ResourceSetToAddModList;
-//   if (source_srs_list) {
-//     if (!target->srs_ResourceSetToAddModList)
-//       target->srs_ResourceSetToAddModList = calloc(1, sizeof(*target->srs_ResourceSetToAddModList));
-//     struct NR_SRS_Config__srs_ResourceSetToAddModList *target_srs_list = target->srs_ResourceSetToAddModList;
+static void setup_srsconfig(NR_UE_UL_BWP_t *bwp, NR_SRS_Config_t *source, NR_SRS_Config_t *target)
+{
+  UPDATE_IE(target->tpc_Accumulation, source->tpc_Accumulation, long);
+  // SRS-Resource
+  if (source->srs_ResourceToAddModList) {
+    if (!target->srs_ResourceToAddModList)
+      target->srs_ResourceToAddModList = calloc(1, sizeof(*target->srs_ResourceToAddModList));
+    ADDMOD_IE_FROMLIST(source->srs_ResourceToAddModList,
+                       target->srs_ResourceToAddModList,
+                       srs_ResourceId,
+                       NR_SRS_Resource_t);
+  }
+  if (source->srs_ResourceToReleaseList) {
+    RELEASE_IE_FROMLIST(source->srs_ResourceToReleaseList,
+                        target->srs_ResourceToAddModList,
+                        srs_ResourceId);
+  }
+  // SRS-ResourceSet
+  struct NR_SRS_Config__srs_ResourceSetToAddModList *source_srs_list = source->srs_ResourceSetToAddModList;
+  if (source_srs_list) {
+    if (!target->srs_ResourceSetToAddModList)
+      target->srs_ResourceSetToAddModList = calloc(1, sizeof(*target->srs_ResourceSetToAddModList));
+    struct NR_SRS_Config__srs_ResourceSetToAddModList *target_srs_list = target->srs_ResourceSetToAddModList;
 
-//     for (int i = 0; i < source_srs_list->list.count; i++) {
-//       long srs_resource_id = source_srs_list->list.array[i]->srs_ResourceSetId;
-//       int j;
-//       for (j = 0; j < target_srs_list->list.count; j++) {
-//         if (srs_resource_id == target_srs_list->list.array[j]->srs_ResourceSetId)
-//           break;
-//       }
-//       if (j == target_srs_list->list.count) {
-//         NR_SRS_ResourceSet_t *new = calloc(1, sizeof(*new));
-//         ASN_SEQUENCE_ADD(&target_srs_list->list, new);
-//       }
-//       setup_srsresourceset(bwp, target_srs_list->list.array[j], source_srs_list->list.array[i]);
-//     }
-//   }
-//   if (source->srs_ResourceSetToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->srs_ResourceSetToReleaseList,
-//                         target->srs_ResourceSetToAddModList,
-//                         srs_ResourceSetId);
-//   }
-// }
+    for (int i = 0; i < source_srs_list->list.count; i++) {
+      long srs_resource_id = source_srs_list->list.array[i]->srs_ResourceSetId;
+      int j;
+      for (j = 0; j < target_srs_list->list.count; j++) {
+        if (srs_resource_id == target_srs_list->list.array[j]->srs_ResourceSetId)
+          break;
+      }
+      if (j == target_srs_list->list.count) {
+        NR_SRS_ResourceSet_t *new = calloc(1, sizeof(*new));
+        ASN_SEQUENCE_ADD(&target_srs_list->list, new);
+      }
+      setup_srsresourceset(bwp, target_srs_list->list.array[j], source_srs_list->list.array[i]);
+    }
+  }
+  if (source->srs_ResourceSetToReleaseList) {
+    RELEASE_IE_FROMLIST(source->srs_ResourceSetToReleaseList,
+                        target->srs_ResourceSetToAddModList,
+                        srs_ResourceSetId);
+  }
+}
 
 NR_UE_DL_BWP_t *get_dl_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup)
 {
@@ -1602,70 +1602,70 @@ NR_UE_UL_BWP_t *get_ul_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup)
   return bwp;
 }
 
-// static void configure_dedicated_BWP_dl(nr_mac_ue_t *mac, int bwp_id, NR_BWP_DownlinkDedicated_t *dl_dedicated)
-// {
-//   if (dl_dedicated) {
-//     NR_UE_DL_BWP_t *bwp = get_dl_bwp_structure(mac, bwp_id, true);
-//     bwp->bwp_id = bwp_id;
-//     NR_BWP_PDCCH_t *pdcch = &mac->config_BWP_PDCCH[bwp_id];
-//     if(dl_dedicated->pdsch_Config) {
-//       // if (dl_dedicated->pdsch_Config->present == NR_SetupRelease_PDSCH_Config_PR_release)
-//         // asn1cFreeStruc(asn_DEF_NR_PDSCH_Config, bwp->pdsch_Config);
-//       if (dl_dedicated->pdsch_Config->present == NR_SetupRelease_PDSCH_Config_PR_setup) {
-//         if (!bwp->pdsch_Config)
-//           bwp->pdsch_Config = calloc(1, sizeof(*bwp->pdsch_Config));
-//         setup_pdschconfig(dl_dedicated->pdsch_Config->choice.setup, bwp->pdsch_Config);
-//       }
-//     }
-//     if (dl_dedicated->pdcch_Config) {
-//       if (dl_dedicated->pdcch_Config->present == NR_SetupRelease_PDCCH_Config_PR_release) {
-//         for (int i = pdcch->list_Coreset.count; i > 0 ; i--)
-//           asn_sequence_del(&pdcch->list_Coreset, i - 1, 1);
-//         for (int i = pdcch->list_SS.count; i > 0 ; i--)
-//           asn_sequence_del(&pdcch->list_SS, i - 1, 1);
-//       }
-//       if (dl_dedicated->pdcch_Config->present == NR_SetupRelease_PDCCH_Config_PR_setup)
-//         configure_ss_coreset(pdcch, dl_dedicated->pdcch_Config->choice.setup);
-//     }
-//     AssertFatal(!dl_dedicated->sps_Config, "SPS handling not implemented\n");
-//   }
-// }
+static void configure_dedicated_BWP_dl(nr_mac_ue_t *mac, int bwp_id, NR_BWP_DownlinkDedicated_t *dl_dedicated)
+{
+  if (dl_dedicated) {
+    NR_UE_DL_BWP_t *bwp = get_dl_bwp_structure(mac, bwp_id, true);
+    bwp->bwp_id = bwp_id;
+    NR_BWP_PDCCH_t *pdcch = &mac->config_BWP_PDCCH[bwp_id];
+    if(dl_dedicated->pdsch_Config) {
+      // if (dl_dedicated->pdsch_Config->present == NR_SetupRelease_PDSCH_Config_PR_release)
+        // asn1cFreeStruc(asn_DEF_NR_PDSCH_Config, bwp->pdsch_Config);
+      if (dl_dedicated->pdsch_Config->present == NR_SetupRelease_PDSCH_Config_PR_setup) {
+        if (!bwp->pdsch_Config)
+          bwp->pdsch_Config = calloc(1, sizeof(*bwp->pdsch_Config));
+        setup_pdschconfig(dl_dedicated->pdsch_Config->choice.setup, bwp->pdsch_Config);
+      }
+    }
+    if (dl_dedicated->pdcch_Config) {
+      if (dl_dedicated->pdcch_Config->present == NR_SetupRelease_PDCCH_Config_PR_release) {
+        for (int i = pdcch->list_Coreset.count; i > 0 ; i--)
+          asn_sequence_del(&pdcch->list_Coreset, i - 1, 1);
+        for (int i = pdcch->list_SS.count; i > 0 ; i--)
+          asn_sequence_del(&pdcch->list_SS, i - 1, 1);
+      }
+      if (dl_dedicated->pdcch_Config->present == NR_SetupRelease_PDCCH_Config_PR_setup)
+        configure_ss_coreset(pdcch, dl_dedicated->pdcch_Config->choice.setup);
+    }
+    AssertFatal(!dl_dedicated->sps_Config, "SPS handling not implemented\n");
+  }
+}
 
-// static void configure_dedicated_BWP_ul(nr_mac_ue_t *mac, int bwp_id, NR_BWP_UplinkDedicated_t *ul_dedicated)
-// {
-//   if (ul_dedicated) {
-//     NR_UE_UL_BWP_t *bwp = get_ul_bwp_structure(mac, bwp_id, true);
-//     bwp->bwp_id = bwp_id;
-//     if(ul_dedicated->pucch_Config) {
-//       if (ul_dedicated->pucch_Config->present == NR_SetupRelease_PUCCH_Config_PR_release)
-//         asn1cFreeStruc(asn_DEF_NR_PUCCH_Config, bwp->pucch_Config);
-//       if (ul_dedicated->pucch_Config->present == NR_SetupRelease_PUCCH_Config_PR_setup) {
-//         if (!bwp->pucch_Config)
-//           bwp->pucch_Config = calloc(1, sizeof(*bwp->pucch_Config));
-//         setup_pucchconfig(ul_dedicated->pucch_Config->choice.setup, bwp->pucch_Config);
-//       }
-//     }
-//     if(ul_dedicated->pusch_Config) {
-//       if (ul_dedicated->pusch_Config->present == NR_SetupRelease_PUSCH_Config_PR_release)
-//         asn1cFreeStruc(asn_DEF_NR_PUSCH_Config, bwp->pusch_Config);
-//       if (ul_dedicated->pusch_Config->present == NR_SetupRelease_PUSCH_Config_PR_setup) {
-//         if (!bwp->pusch_Config)
-//           bwp->pusch_Config = calloc(1, sizeof(*bwp->pusch_Config));
-//         setup_puschconfig(mac, ul_dedicated->pusch_Config->choice.setup, bwp->pusch_Config);
-//       }
-//     }
-//     if(ul_dedicated->srs_Config) {
-//       if (ul_dedicated->srs_Config->present == NR_SetupRelease_SRS_Config_PR_release)
-//         asn1cFreeStruc(asn_DEF_NR_SRS_Config, bwp->srs_Config);
-//       if (ul_dedicated->srs_Config->present == NR_SetupRelease_SRS_Config_PR_setup) {
-//         if (!bwp->srs_Config)
-//           bwp->srs_Config = calloc(1, sizeof(*bwp->srs_Config));
-//         setup_srsconfig(bwp, ul_dedicated->srs_Config->choice.setup, bwp->srs_Config);
-//       }
-//     }
-//     AssertFatal(!ul_dedicated->configuredGrantConfig, "configuredGrantConfig not supported\n");
-//   }
-// }
+static void configure_dedicated_BWP_ul(nr_mac_ue_t *mac, int bwp_id, NR_BWP_UplinkDedicated_t *ul_dedicated)
+{
+  if (ul_dedicated) {
+    NR_UE_UL_BWP_t *bwp = get_ul_bwp_structure(mac, bwp_id, true);
+    bwp->bwp_id = bwp_id;
+    if(ul_dedicated->pucch_Config) {
+      if (ul_dedicated->pucch_Config->present == NR_SetupRelease_PUCCH_Config_PR_release)
+        asn1cFreeStruc(asn_DEF_NR_PUCCH_Config, bwp->pucch_Config);
+      if (ul_dedicated->pucch_Config->present == NR_SetupRelease_PUCCH_Config_PR_setup) {
+        if (!bwp->pucch_Config)
+          bwp->pucch_Config = calloc(1, sizeof(*bwp->pucch_Config));
+        setup_pucchconfig(ul_dedicated->pucch_Config->choice.setup, bwp->pucch_Config);
+      }
+    }
+    if(ul_dedicated->pusch_Config) {
+      if (ul_dedicated->pusch_Config->present == NR_SetupRelease_PUSCH_Config_PR_release)
+        asn1cFreeStruc(asn_DEF_NR_PUSCH_Config, bwp->pusch_Config);
+      if (ul_dedicated->pusch_Config->present == NR_SetupRelease_PUSCH_Config_PR_setup) {
+        if (!bwp->pusch_Config)
+          bwp->pusch_Config = calloc(1, sizeof(*bwp->pusch_Config));
+        setup_puschconfig(mac, ul_dedicated->pusch_Config->choice.setup, bwp->pusch_Config);
+      }
+    }
+    if(ul_dedicated->srs_Config) {
+      if (ul_dedicated->srs_Config->present == NR_SetupRelease_SRS_Config_PR_release)
+        asn1cFreeStruc(asn_DEF_NR_SRS_Config, bwp->srs_Config);
+      if (ul_dedicated->srs_Config->present == NR_SetupRelease_SRS_Config_PR_setup) {
+        if (!bwp->srs_Config)
+          bwp->srs_Config = calloc(1, sizeof(*bwp->srs_Config));
+        setup_srsconfig(bwp, ul_dedicated->srs_Config->choice.setup, bwp->srs_Config);
+      }
+    }
+    AssertFatal(!ul_dedicated->configuredGrantConfig, "configuredGrantConfig not supported\n");
+  }
+}
 
 static void configure_common_BWP_dl(nr_mac_ue_t *mac, int bwp_id, NR_BWP_DownlinkCommon_t *dl_common)
 {
@@ -2027,588 +2027,588 @@ void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_star
 //   // }
 // }
 
-// static void configure_physicalcellgroup(nr_mac_ue_t *mac,
-//                                         const NR_PhysicalCellGroupConfig_t *phyConfig)
-// {
-//   mac->pdsch_HARQ_ACK_Codebook = phyConfig->pdsch_HARQ_ACK_Codebook;
-//   mac->harq_ACK_SpatialBundlingPUCCH = phyConfig->harq_ACK_SpatialBundlingPUCCH ? true : false;
-//   mac->harq_ACK_SpatialBundlingPUSCH = phyConfig->harq_ACK_SpatialBundlingPUSCH ? true : false;
-//   AssertFatal(!phyConfig->ext1 || !phyConfig->ext1->mcs_C_RNTI, "Handling of mcs-C-RNTI not implemented\n");
-//   NR_P_Max_t *p_NR_FR1 = phyConfig->p_NR_FR1;
-//   NR_P_Max_t *p_UE_FR1 = phyConfig->ext1 ? phyConfig->ext1->p_UE_FR1 : NULL;
-//   if (p_NR_FR1 == NULL)
-//     mac->p_Max_alt = p_UE_FR1 == NULL ? INT_MIN : *p_UE_FR1;
-//   else
-//     mac->p_Max_alt = p_UE_FR1 == NULL ? *p_NR_FR1 : (*p_UE_FR1 < *p_NR_FR1 ? *p_UE_FR1 : *p_NR_FR1);
-// }
+static void configure_physicalcellgroup(nr_mac_ue_t *mac,
+                                        const NR_PhysicalCellGroupConfig_t *phyConfig)
+{
+  mac->pdsch_HARQ_ACK_Codebook = phyConfig->pdsch_HARQ_ACK_Codebook;
+  mac->harq_ACK_SpatialBundlingPUCCH = phyConfig->harq_ACK_SpatialBundlingPUCCH ? true : false;
+  mac->harq_ACK_SpatialBundlingPUSCH = phyConfig->harq_ACK_SpatialBundlingPUSCH ? true : false;
+  AssertFatal(!phyConfig->ext1 || !phyConfig->ext1->mcs_C_RNTI, "Handling of mcs-C-RNTI not implemented\n");
+  NR_P_Max_t *p_NR_FR1 = phyConfig->p_NR_FR1;
+  NR_P_Max_t *p_UE_FR1 = phyConfig->ext1 ? phyConfig->ext1->p_UE_FR1 : NULL;
+  if (p_NR_FR1 == NULL)
+    mac->p_Max_alt = p_UE_FR1 == NULL ? INT_MIN : *p_UE_FR1;
+  else
+    mac->p_Max_alt = p_UE_FR1 == NULL ? *p_NR_FR1 : (*p_UE_FR1 < *p_NR_FR1 ? *p_UE_FR1 : *p_NR_FR1);
+}
 
-// static uint32_t get_sr_DelayTimer(long logicalChannelSR_DelayTimer)
-// {
-//   uint32_t timer = 0;
-//   switch (logicalChannelSR_DelayTimer) {
-//     case NR_BSR_Config__logicalChannelSR_DelayTimer_sf20 :
-//       timer = 20;
-//       break;
-//     case NR_BSR_Config__logicalChannelSR_DelayTimer_sf40 :
-//       timer = 40;
-//       break;
-//     case NR_BSR_Config__logicalChannelSR_DelayTimer_sf64 :
-//       timer = 64;
-//       break;
-//     case NR_BSR_Config__logicalChannelSR_DelayTimer_sf128 :
-//       timer = 128;
-//       break;
-//     case NR_BSR_Config__logicalChannelSR_DelayTimer_sf512 :
-//       timer = 512;
-//       break;
-//     case NR_BSR_Config__logicalChannelSR_DelayTimer_sf1024 :
-//       timer = 1024;
-//       break;
-//     case NR_BSR_Config__logicalChannelSR_DelayTimer_sf2560 :
-//       timer = 2560;
-//       break;
-//     default :
-//       AssertFatal(false, "Invalid SR_DelayTimer %ld\n", logicalChannelSR_DelayTimer);
-//   }
-//   return timer;
-// }
+static uint32_t get_sr_DelayTimer(long logicalChannelSR_DelayTimer)
+{
+  uint32_t timer = 0;
+  switch (logicalChannelSR_DelayTimer) {
+    case NR_BSR_Config__logicalChannelSR_DelayTimer_sf20 :
+      timer = 20;
+      break;
+    case NR_BSR_Config__logicalChannelSR_DelayTimer_sf40 :
+      timer = 40;
+      break;
+    case NR_BSR_Config__logicalChannelSR_DelayTimer_sf64 :
+      timer = 64;
+      break;
+    case NR_BSR_Config__logicalChannelSR_DelayTimer_sf128 :
+      timer = 128;
+      break;
+    case NR_BSR_Config__logicalChannelSR_DelayTimer_sf512 :
+      timer = 512;
+      break;
+    case NR_BSR_Config__logicalChannelSR_DelayTimer_sf1024 :
+      timer = 1024;
+      break;
+    case NR_BSR_Config__logicalChannelSR_DelayTimer_sf2560 :
+      timer = 2560;
+      break;
+    default :
+      AssertFatal(false, "Invalid SR_DelayTimer %ld\n", logicalChannelSR_DelayTimer);
+  }
+  return timer;
+}
 
-// static uint32_t nr_get_sf_retxBSRTimer(long retxBSR_Timer)
-// {
-//   uint32_t timer = 0;
-//   switch (retxBSR_Timer) {
-//     case NR_BSR_Config__retxBSR_Timer_sf10:
-//       timer = 10;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf20:
-//       timer = 20;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf40:
-//       timer = 40;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf80:
-//       timer = 80;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf160:
-//       timer = 160;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf320:
-//       timer = 320;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf640:
-//       timer = 640;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf1280:
-//       timer = 1280;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf2560:
-//       timer = 2560;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf5120:
-//       timer = 5120;
-//       break;
-//     case NR_BSR_Config__retxBSR_Timer_sf10240:
-//       timer = 10240;
-//       break;
-//     default:
-//       AssertFatal(false, "Invalid retxBSR_Timer %ld\n", retxBSR_Timer);
-//   }
-//   return timer;
-// }
+static uint32_t nr_get_sf_retxBSRTimer(long retxBSR_Timer)
+{
+  uint32_t timer = 0;
+  switch (retxBSR_Timer) {
+    case NR_BSR_Config__retxBSR_Timer_sf10:
+      timer = 10;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf20:
+      timer = 20;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf40:
+      timer = 40;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf80:
+      timer = 80;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf160:
+      timer = 160;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf320:
+      timer = 320;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf640:
+      timer = 640;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf1280:
+      timer = 1280;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf2560:
+      timer = 2560;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf5120:
+      timer = 5120;
+      break;
+    case NR_BSR_Config__retxBSR_Timer_sf10240:
+      timer = 10240;
+      break;
+    default:
+      AssertFatal(false, "Invalid retxBSR_Timer %ld\n", retxBSR_Timer);
+  }
+  return timer;
+}
 
-// static uint32_t nr_get_sf_periodicBSRTimer(long periodicBSR)
-// {
-//   uint32_t timer = 0;
-//   switch (periodicBSR) {
-//     case NR_BSR_Config__periodicBSR_Timer_sf1:
-//       timer = 1;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf5:
-//       timer = 5;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf10:
-//       timer = 10;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf16:
-//       timer = 16;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf20:
-//       timer = 20;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf32:
-//       timer = 32;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf40:
-//       timer = 40;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf64:
-//       timer = 64;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf80:
-//       timer = 80;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf128:
-//       timer = 128;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf160:
-//       timer = 160;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf320:
-//       timer = 320;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf640:
-//       timer = 640;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf1280:
-//       timer = 1280;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_sf2560:
-//       timer = 2560;
-//       break;
-//     case NR_BSR_Config__periodicBSR_Timer_infinity:
-//       timer = UINT_MAX;
-//       break;
-//     default:
-//       AssertFatal(false, "Invalid periodicBSR_Timer %ld\n", periodicBSR);
-//   }
-//   return timer;
-// }
+static uint32_t nr_get_sf_periodicBSRTimer(long periodicBSR)
+{
+  uint32_t timer = 0;
+  switch (periodicBSR) {
+    case NR_BSR_Config__periodicBSR_Timer_sf1:
+      timer = 1;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf5:
+      timer = 5;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf10:
+      timer = 10;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf16:
+      timer = 16;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf20:
+      timer = 20;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf32:
+      timer = 32;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf40:
+      timer = 40;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf64:
+      timer = 64;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf80:
+      timer = 80;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf128:
+      timer = 128;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf160:
+      timer = 160;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf320:
+      timer = 320;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf640:
+      timer = 640;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf1280:
+      timer = 1280;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_sf2560:
+      timer = 2560;
+      break;
+    case NR_BSR_Config__periodicBSR_Timer_infinity:
+      timer = UINT_MAX;
+      break;
+    default:
+      AssertFatal(false, "Invalid periodicBSR_Timer %ld\n", periodicBSR);
+  }
+  return timer;
+}
 
-// static uint32_t get_data_inactivity_timer(long setup)
-// {
-//   uint32_t timer_s = 0;
-//   switch (setup) {
-//     case NR_DataInactivityTimer_s1 :
-//       timer_s = 1;
-//       break;
-//     case NR_DataInactivityTimer_s2 :
-//       timer_s = 2;
-//       break;
-//     case NR_DataInactivityTimer_s3 :
-//       timer_s = 3;
-//       break;
-//     case NR_DataInactivityTimer_s5 :
-//       timer_s = 5;
-//       break;
-//     case NR_DataInactivityTimer_s7 :
-//       timer_s = 7;
-//       break;
-//     case NR_DataInactivityTimer_s10 :
-//       timer_s = 10;
-//       break;
-//     case NR_DataInactivityTimer_s15 :
-//       timer_s = 15;
-//       break;
-//     case NR_DataInactivityTimer_s20 :
-//       timer_s = 20;
-//       break;
-//     case NR_DataInactivityTimer_s40 :
-//       timer_s = 40;
-//       break;
-//     case NR_DataInactivityTimer_s50 :
-//       timer_s = 50;
-//       break;
-//     case NR_DataInactivityTimer_s60 :
-//       timer_s = 60;
-//       break;
-//     case NR_DataInactivityTimer_s80 :
-//       timer_s = 80;
-//       break;
-//     case NR_DataInactivityTimer_s100 :
-//       timer_s = 100;
-//       break;
-//     case NR_DataInactivityTimer_s120 :
-//       timer_s = 120;
-//       break;
-//     case NR_DataInactivityTimer_s150 :
-//       timer_s = 150;
-//       break;
-//     case NR_DataInactivityTimer_s180 :
-//       timer_s = 180;
-//       break;
-//     default :
-//       AssertFatal(false, "Invalid data inactivity timer\n");
-//   }
-//   return timer_s;
-// }
+static uint32_t get_data_inactivity_timer(long setup)
+{
+  uint32_t timer_s = 0;
+  switch (setup) {
+    case NR_DataInactivityTimer_s1 :
+      timer_s = 1;
+      break;
+    case NR_DataInactivityTimer_s2 :
+      timer_s = 2;
+      break;
+    case NR_DataInactivityTimer_s3 :
+      timer_s = 3;
+      break;
+    case NR_DataInactivityTimer_s5 :
+      timer_s = 5;
+      break;
+    case NR_DataInactivityTimer_s7 :
+      timer_s = 7;
+      break;
+    case NR_DataInactivityTimer_s10 :
+      timer_s = 10;
+      break;
+    case NR_DataInactivityTimer_s15 :
+      timer_s = 15;
+      break;
+    case NR_DataInactivityTimer_s20 :
+      timer_s = 20;
+      break;
+    case NR_DataInactivityTimer_s40 :
+      timer_s = 40;
+      break;
+    case NR_DataInactivityTimer_s50 :
+      timer_s = 50;
+      break;
+    case NR_DataInactivityTimer_s60 :
+      timer_s = 60;
+      break;
+    case NR_DataInactivityTimer_s80 :
+      timer_s = 80;
+      break;
+    case NR_DataInactivityTimer_s100 :
+      timer_s = 100;
+      break;
+    case NR_DataInactivityTimer_s120 :
+      timer_s = 120;
+      break;
+    case NR_DataInactivityTimer_s150 :
+      timer_s = 150;
+      break;
+    case NR_DataInactivityTimer_s180 :
+      timer_s = 180;
+      break;
+    default :
+      AssertFatal(false, "Invalid data inactivity timer\n");
+  }
+  return timer_s;
+}
 
-// static void configure_maccellgroup(nr_mac_ue_t *mac, const NR_MAC_CellGroupConfig_t *mcg)
-// {
-//   NR_UE_SCHEDULING_INFO *si = &mac->scheduling_info;
-//   int scs = mac->current_UL_BWP->scs;
-//   if (mcg->drx_Config)
-//     LOG_E(NR_MAC, "DRX not implemented! Configuration not handled!\n");
-//   if (mcg->schedulingRequestConfig) {
-//     const NR_SchedulingRequestConfig_t *src = mcg->schedulingRequestConfig;
-//     if (src->schedulingRequestToReleaseList) {
-//       for (int i = 0; i < src->schedulingRequestToReleaseList->list.count; i++) {
-//         NR_SchedulingRequestId_t id = *src->schedulingRequestToReleaseList->list.array[i];
-//         memset(&si->sr_info[id], 0, sizeof(si->sr_info[id]));
-//       }
-//     }
-//     if (src->schedulingRequestToAddModList) {
-//       for (int i = 0; i < src->schedulingRequestToAddModList->list.count; i++) {
-//         NR_SchedulingRequestToAddMod_t *sr = src->schedulingRequestToAddModList->list.array[i];
-//         nr_sr_info_t *sr_info = &si->sr_info[sr->schedulingRequestId];
-//         sr_info->active_SR_ID = true;
-//         // NR_SchedulingRequestToAddMod__sr_TransMax_n4	= 0 and so on
-//         // to obtain the value to configure we need to right shift 4 by the RRC parameter
-//         sr_info->maxTransmissions = 4 << sr->sr_TransMax;
-//         int target_ms = 0;
-//         if (sr->sr_ProhibitTimer)
-//           target_ms = 1 << *sr->sr_ProhibitTimer;
-//         if (mcg->ext4 && mcg->ext4->schedulingRequestConfig_v1700) {
-//           const NR_SchedulingRequestConfig_v1700_t *src_v1700 = mcg->ext4->schedulingRequestConfig_v1700;
-//           if (src_v1700->schedulingRequestToAddModListExt_v1700) {
-//             if (i < src_v1700->schedulingRequestToAddModListExt_v1700->list.count) {
-//               const NR_SchedulingRequestToAddModExt_v1700_t *sr_v1700 = src_v1700->schedulingRequestToAddModListExt_v1700->list.array[i];
-//               if (sr_v1700->sr_ProhibitTimer_v1700) {
-//                 target_ms = 192 + 64 * *sr_v1700->sr_ProhibitTimer_v1700;
-//               }
-//             }
-//           }
-//         }
-//         // length of slot is (1/2^scs)ms
-//         nr_timer_setup(&sr_info->prohibitTimer, target_ms << scs, 1); // 1 slot update rate
-//       }
-//     }
-//   }
-//   int slots_per_subframe = mac->frame_structure.numb_slots_frame / 10;
-//   if (mcg->bsr_Config) {
-//     uint32_t periodic_sf = nr_get_sf_periodicBSRTimer(mcg->bsr_Config->periodicBSR_Timer);
-//     uint32_t target = periodic_sf < UINT_MAX ? periodic_sf * slots_per_subframe : periodic_sf;
-//     nr_timer_setup(&si->periodicBSR_Timer, target, 1); // 1 slot update rate
-//     nr_timer_start(&si->periodicBSR_Timer);
-//     uint32_t retx_sf = nr_get_sf_retxBSRTimer(mcg->bsr_Config->retxBSR_Timer);
-//     nr_timer_setup(&si->retxBSR_Timer, retx_sf * slots_per_subframe, 1); // 1 slot update rate
-//     if (mcg->bsr_Config->logicalChannelSR_DelayTimer) {
-//       uint32_t dt_sf = get_sr_DelayTimer(*mcg->bsr_Config->logicalChannelSR_DelayTimer);
-//       nr_timer_setup(&si->sr_DelayTimer, dt_sf * slots_per_subframe, 1); // 1 slot update rate
-//     }
-//   }
-//   if (mcg->tag_Config) {
-//     if (mcg->tag_Config->tag_ToReleaseList) {
-//       for (int i = 0; i < mcg->tag_Config->tag_ToReleaseList->list.count; i++) {
-//         for (int j = 0; j < mac->TAG_list.count; j++) {
-//           if (*mcg->tag_Config->tag_ToReleaseList->list.array[i] == mac->TAG_list.array[j]->tag_Id)
-//             asn_sequence_del(&mac->TAG_list, j, 1);
-//         }
-//       }
-//     }
-//     if (mcg->tag_Config->tag_ToAddModList) {
-//       for (int i = 0; i < mcg->tag_Config->tag_ToAddModList->list.count; i++) {
-//         int j;
-//         for (j = 0; j < mac->TAG_list.count; j++) {
-//           if (mac->TAG_list.array[j]->tag_Id == mcg->tag_Config->tag_ToAddModList->list.array[i]->tag_Id)
-//             break;
-//         }
-//         if (j < mac->TAG_list.count) {
-//           UPDATE_IE(mac->TAG_list.array[j], mcg->tag_Config->tag_ToAddModList->list.array[i], NR_TAG_t);
-//         }
-//         else {
-//           NR_TAG_t *local_tag = NULL;
-//           UPDATE_IE(local_tag, mcg->tag_Config->tag_ToAddModList->list.array[i], NR_TAG_t);
-//           ASN_SEQUENCE_ADD(&mac->TAG_list, local_tag);
-//         }
-//       }
-//     }
-//   }
-//   if (mcg->phr_Config) {
-//     nr_phr_info_t *phr_info = &si->phr_info;
-//     phr_info->is_configured = mcg->phr_Config->choice.setup != NULL;
-//     if (phr_info->is_configured) {
-//       struct NR_PHR_Config *config = mcg->phr_Config->choice.setup;
-//       AssertFatal(config->multiplePHR == 0, "mulitplePHR not supported");
-//       phr_info->PathlossChange_db = config->phr_Tx_PowerFactorChange;
-//       const int periodic_timer_sf_enum_to_sf[] = {10, 20, 50, 100, 200, 500, 1000, UINT_MAX};
-//       int periodic_timer_sf = periodic_timer_sf_enum_to_sf[config->phr_PeriodicTimer];
-//       nr_timer_setup(&phr_info->periodicPHR_Timer, periodic_timer_sf * slots_per_subframe, 1);
-//       const int prohibit_timer_sf_enum_to_sf[] = {0, 10, 20, 50, 100, 200, 500, 1000};
-//       int prohibit_timer_sf = prohibit_timer_sf_enum_to_sf[config->phr_ProhibitTimer];
-//       nr_timer_setup(&phr_info->prohibitPHR_Timer, prohibit_timer_sf * slots_per_subframe, 1);
-//       phr_info->phr_reporting = (1 << phr_cause_phr_config);
-//     }
-//   }
+static void configure_maccellgroup(nr_mac_ue_t *mac, const NR_MAC_CellGroupConfig_t *mcg)
+{
+  NR_UE_SCHEDULING_INFO *si = &mac->scheduling_info;
+  int scs = mac->current_UL_BWP->scs;
+  if (mcg->drx_Config)
+    LOG_E(NR_MAC, "DRX not implemented! Configuration not handled!\n");
+  if (mcg->schedulingRequestConfig) {
+    const NR_SchedulingRequestConfig_t *src = mcg->schedulingRequestConfig;
+    if (src->schedulingRequestToReleaseList) {
+      for (int i = 0; i < src->schedulingRequestToReleaseList->list.count; i++) {
+        NR_SchedulingRequestId_t id = *src->schedulingRequestToReleaseList->list.array[i];
+        memset(&si->sr_info[id], 0, sizeof(si->sr_info[id]));
+      }
+    }
+    if (src->schedulingRequestToAddModList) {
+      for (int i = 0; i < src->schedulingRequestToAddModList->list.count; i++) {
+        NR_SchedulingRequestToAddMod_t *sr = src->schedulingRequestToAddModList->list.array[i];
+        nr_sr_info_t *sr_info = &si->sr_info[sr->schedulingRequestId];
+        sr_info->active_SR_ID = true;
+        // NR_SchedulingRequestToAddMod__sr_TransMax_n4	= 0 and so on
+        // to obtain the value to configure we need to right shift 4 by the RRC parameter
+        sr_info->maxTransmissions = 4 << sr->sr_TransMax;
+        int target_ms = 0;
+        if (sr->sr_ProhibitTimer)
+          target_ms = 1 << *sr->sr_ProhibitTimer;
+        if (mcg->ext4 && mcg->ext4->schedulingRequestConfig_v1700) {
+          const NR_SchedulingRequestConfig_v1700_t *src_v1700 = mcg->ext4->schedulingRequestConfig_v1700;
+          if (src_v1700->schedulingRequestToAddModListExt_v1700) {
+            if (i < src_v1700->schedulingRequestToAddModListExt_v1700->list.count) {
+              const NR_SchedulingRequestToAddModExt_v1700_t *sr_v1700 = src_v1700->schedulingRequestToAddModListExt_v1700->list.array[i];
+              if (sr_v1700->sr_ProhibitTimer_v1700) {
+                target_ms = 192 + 64 * *sr_v1700->sr_ProhibitTimer_v1700;
+              }
+            }
+          }
+        }
+        // length of slot is (1/2^scs)ms
+        nr_timer_setup(&sr_info->prohibitTimer, target_ms << scs, 1); // 1 slot update rate
+      }
+    }
+  }
+  int slots_per_subframe = mac->frame_structure.numb_slots_frame / 10;
+  if (mcg->bsr_Config) {
+    uint32_t periodic_sf = nr_get_sf_periodicBSRTimer(mcg->bsr_Config->periodicBSR_Timer);
+    uint32_t target = periodic_sf < UINT_MAX ? periodic_sf * slots_per_subframe : periodic_sf;
+    nr_timer_setup(&si->periodicBSR_Timer, target, 1); // 1 slot update rate
+    nr_timer_start(&si->periodicBSR_Timer);
+    uint32_t retx_sf = nr_get_sf_retxBSRTimer(mcg->bsr_Config->retxBSR_Timer);
+    nr_timer_setup(&si->retxBSR_Timer, retx_sf * slots_per_subframe, 1); // 1 slot update rate
+    if (mcg->bsr_Config->logicalChannelSR_DelayTimer) {
+      uint32_t dt_sf = get_sr_DelayTimer(*mcg->bsr_Config->logicalChannelSR_DelayTimer);
+      nr_timer_setup(&si->sr_DelayTimer, dt_sf * slots_per_subframe, 1); // 1 slot update rate
+    }
+  }
+  if (mcg->tag_Config) {
+    if (mcg->tag_Config->tag_ToReleaseList) {
+      for (int i = 0; i < mcg->tag_Config->tag_ToReleaseList->list.count; i++) {
+        for (int j = 0; j < mac->TAG_list.count; j++) {
+          if (*mcg->tag_Config->tag_ToReleaseList->list.array[i] == mac->TAG_list.array[j]->tag_Id)
+            asn_sequence_del(&mac->TAG_list, j, 1);
+        }
+      }
+    }
+    if (mcg->tag_Config->tag_ToAddModList) {
+      for (int i = 0; i < mcg->tag_Config->tag_ToAddModList->list.count; i++) {
+        int j;
+        for (j = 0; j < mac->TAG_list.count; j++) {
+          if (mac->TAG_list.array[j]->tag_Id == mcg->tag_Config->tag_ToAddModList->list.array[i]->tag_Id)
+            break;
+        }
+        if (j < mac->TAG_list.count) {
+          UPDATE_IE(mac->TAG_list.array[j], mcg->tag_Config->tag_ToAddModList->list.array[i], NR_TAG_t);
+        }
+        else {
+          NR_TAG_t *local_tag = NULL;
+          UPDATE_IE(local_tag, mcg->tag_Config->tag_ToAddModList->list.array[i], NR_TAG_t);
+          ASN_SEQUENCE_ADD(&mac->TAG_list, local_tag);
+        }
+      }
+    }
+  }
+  if (mcg->phr_Config) {
+    nr_phr_info_t *phr_info = &si->phr_info;
+    phr_info->is_configured = mcg->phr_Config->choice.setup != NULL;
+    if (phr_info->is_configured) {
+      struct NR_PHR_Config *config = mcg->phr_Config->choice.setup;
+      AssertFatal(config->multiplePHR == 0, "mulitplePHR not supported");
+      phr_info->PathlossChange_db = config->phr_Tx_PowerFactorChange;
+      const int periodic_timer_sf_enum_to_sf[] = {10, 20, 50, 100, 200, 500, 1000, UINT_MAX};
+      int periodic_timer_sf = periodic_timer_sf_enum_to_sf[config->phr_PeriodicTimer];
+      nr_timer_setup(&phr_info->periodicPHR_Timer, periodic_timer_sf * slots_per_subframe, 1);
+      const int prohibit_timer_sf_enum_to_sf[] = {0, 10, 20, 50, 100, 200, 500, 1000};
+      int prohibit_timer_sf = prohibit_timer_sf_enum_to_sf[config->phr_ProhibitTimer];
+      nr_timer_setup(&phr_info->prohibitPHR_Timer, prohibit_timer_sf * slots_per_subframe, 1);
+      phr_info->phr_reporting = (1 << phr_cause_phr_config);
+    }
+  }
 
-//   if (mcg->ext1 && mcg->ext1->dataInactivityTimer) {
-//     struct NR_SetupRelease_DataInactivityTimer *setup_release = mcg->ext1->dataInactivityTimer;
-//     if (setup_release->present == NR_SetupRelease_DataInactivityTimer_PR_release)
-//       free(mac->data_inactivity_timer);
-//     if (setup_release->present == NR_SetupRelease_DataInactivityTimer_PR_setup) {
-//       if (!mac->data_inactivity_timer)
-//         mac->data_inactivity_timer = calloc(1, sizeof(*mac->data_inactivity_timer));
-//       uint32_t timer_s = get_data_inactivity_timer(setup_release->choice.setup); // timer in seconds
-//       int scs = mac->current_DL_BWP->scs;
-//       nr_timer_setup(mac->data_inactivity_timer, (timer_s * 1000) << scs, 1); // 1 slot update rate
-//     }
-//   }
-// }
+  if (mcg->ext1 && mcg->ext1->dataInactivityTimer) {
+    struct NR_SetupRelease_DataInactivityTimer *setup_release = mcg->ext1->dataInactivityTimer;
+    if (setup_release->present == NR_SetupRelease_DataInactivityTimer_PR_release)
+      free(mac->data_inactivity_timer);
+    if (setup_release->present == NR_SetupRelease_DataInactivityTimer_PR_setup) {
+      if (!mac->data_inactivity_timer)
+        mac->data_inactivity_timer = calloc(1, sizeof(*mac->data_inactivity_timer));
+      uint32_t timer_s = get_data_inactivity_timer(setup_release->choice.setup); // timer in seconds
+      int scs = mac->current_DL_BWP->scs;
+      nr_timer_setup(mac->data_inactivity_timer, (timer_s * 1000) << scs, 1); // 1 slot update rate
+    }
+  }
+}
 
-// static void configure_csirs_resource(NR_NZP_CSI_RS_Resource_t *target, NR_NZP_CSI_RS_Resource_t *source)
-// {
-//   configure_csi_resourcemapping(&target->resourceMapping, &source->resourceMapping);
-//   target->powerControlOffset = source->powerControlOffset;
-//   UPDATE_IE(target->powerControlOffsetSS, source->powerControlOffsetSS, long);
-//   target->scramblingID = source->scramblingID;
-//   if (source->periodicityAndOffset)
-//     UPDATE_IE(target->periodicityAndOffset, source->periodicityAndOffset, NR_CSI_ResourcePeriodicityAndOffset_t);
-//   if (source->qcl_InfoPeriodicCSI_RS)
-//     UPDATE_IE(target->qcl_InfoPeriodicCSI_RS, source->qcl_InfoPeriodicCSI_RS, NR_TCI_StateId_t);
-// }
+static void configure_csirs_resource(NR_NZP_CSI_RS_Resource_t *target, NR_NZP_CSI_RS_Resource_t *source)
+{
+  configure_csi_resourcemapping(&target->resourceMapping, &source->resourceMapping);
+  target->powerControlOffset = source->powerControlOffset;
+  UPDATE_IE(target->powerControlOffsetSS, source->powerControlOffsetSS, long);
+  target->scramblingID = source->scramblingID;
+  if (source->periodicityAndOffset)
+    UPDATE_IE(target->periodicityAndOffset, source->periodicityAndOffset, NR_CSI_ResourcePeriodicityAndOffset_t);
+  if (source->qcl_InfoPeriodicCSI_RS)
+    UPDATE_IE(target->qcl_InfoPeriodicCSI_RS, source->qcl_InfoPeriodicCSI_RS, NR_TCI_StateId_t);
+}
 
-// static void configure_csiim_resource(NR_CSI_IM_Resource_t *target, NR_CSI_IM_Resource_t *source)
-// {
-//   if (source->csi_IM_ResourceElementPattern)
-//     UPDATE_IE(target->csi_IM_ResourceElementPattern,
-//               source->csi_IM_ResourceElementPattern,
-//               struct NR_CSI_IM_Resource__csi_IM_ResourceElementPattern);
-//   if (source->freqBand)
-//     UPDATE_IE(target->freqBand, source->freqBand, NR_CSI_FrequencyOccupation_t);
-//   if (source->periodicityAndOffset)
-//     UPDATE_IE(target->periodicityAndOffset, source->periodicityAndOffset, NR_CSI_ResourcePeriodicityAndOffset_t);
-// }
+static void configure_csiim_resource(NR_CSI_IM_Resource_t *target, NR_CSI_IM_Resource_t *source)
+{
+  if (source->csi_IM_ResourceElementPattern)
+    UPDATE_IE(target->csi_IM_ResourceElementPattern,
+              source->csi_IM_ResourceElementPattern,
+              struct NR_CSI_IM_Resource__csi_IM_ResourceElementPattern);
+  if (source->freqBand)
+    UPDATE_IE(target->freqBand, source->freqBand, NR_CSI_FrequencyOccupation_t);
+  if (source->periodicityAndOffset)
+    UPDATE_IE(target->periodicityAndOffset, source->periodicityAndOffset, NR_CSI_ResourcePeriodicityAndOffset_t);
+}
 
-// static void modify_csi_measconfig(NR_CSI_MeasConfig_t *source, NR_CSI_MeasConfig_t *target)
-// {
-//   if (source->reportTriggerSize)
-//     UPDATE_IE(target->reportTriggerSize, source->reportTriggerSize, long);
-//   if (source->semiPersistentOnPUSCH_TriggerStateList)
-//     HANDLE_SETUPRELEASE_IE(target->semiPersistentOnPUSCH_TriggerStateList,
-//                            source->semiPersistentOnPUSCH_TriggerStateList,
-//                            NR_CSI_SemiPersistentOnPUSCH_TriggerStateList_t,
-//                            asn_DEF_NR_SetupRelease_CSI_SemiPersistentOnPUSCH_TriggerStateList);
-//   // NZP-CSI-RS-Resources
-//   if (source->nzp_CSI_RS_ResourceToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->nzp_CSI_RS_ResourceToReleaseList,
-//                         target->nzp_CSI_RS_ResourceToAddModList,
-//                         nzp_CSI_RS_ResourceId);
-//   }
-//   if (source->nzp_CSI_RS_ResourceToAddModList) {
-//     if (!target->nzp_CSI_RS_ResourceToAddModList)
-//       target->nzp_CSI_RS_ResourceToAddModList = calloc(1, sizeof(*target->nzp_CSI_RS_ResourceToAddModList));
-//     ADDMOD_IE_FROMLIST_WFUNCTION(source->nzp_CSI_RS_ResourceToAddModList,
-//                                  target->nzp_CSI_RS_ResourceToAddModList,
-//                                  nzp_CSI_RS_ResourceId,
-//                                  NR_NZP_CSI_RS_Resource_t,
-//                                  configure_csirs_resource);
-//   }
-//   // NZP-CSI-RS-ResourceSets
-//   if (source->nzp_CSI_RS_ResourceSetToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->nzp_CSI_RS_ResourceSetToReleaseList,
-//                         target->nzp_CSI_RS_ResourceSetToAddModList,
-//                         nzp_CSI_ResourceSetId);
-//   }
-//   if (source->nzp_CSI_RS_ResourceSetToAddModList) {
-//     if (!target->nzp_CSI_RS_ResourceSetToAddModList)
-//       target->nzp_CSI_RS_ResourceSetToAddModList = calloc(1, sizeof(*target->nzp_CSI_RS_ResourceSetToAddModList));
-//     ADDMOD_IE_FROMLIST(source->nzp_CSI_RS_ResourceSetToAddModList,
-//                        target->nzp_CSI_RS_ResourceSetToAddModList,
-//                        nzp_CSI_ResourceSetId,
-//                        NR_NZP_CSI_RS_ResourceSet_t);
-//   }
-//   // CSI-IM-Resource
-//   if (source->csi_IM_ResourceToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->csi_IM_ResourceToReleaseList,
-//                         target->csi_IM_ResourceToAddModList,
-//                         csi_IM_ResourceId);
-//   }
-//   if (source->csi_IM_ResourceToAddModList) {
-//     if (!target->csi_IM_ResourceToAddModList)
-//       target->csi_IM_ResourceToAddModList = calloc(1, sizeof(*target->csi_IM_ResourceToAddModList));
-//     ADDMOD_IE_FROMLIST_WFUNCTION(source->csi_IM_ResourceToAddModList,
-//                                  target->csi_IM_ResourceToAddModList,
-//                                  csi_IM_ResourceId,
-//                                  NR_CSI_IM_Resource_t,
-//                                  configure_csiim_resource);
-//   }
-//   // CSI-IM-ResourceSets
-//   if (source->csi_IM_ResourceSetToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->csi_IM_ResourceSetToReleaseList,
-//                         target->csi_IM_ResourceSetToAddModList,
-//                         csi_IM_ResourceSetId);
-//   }
-//   if (source->csi_IM_ResourceSetToAddModList) {
-//     if (!target->csi_IM_ResourceSetToAddModList)
-//       target->csi_IM_ResourceSetToAddModList = calloc(1, sizeof(*target->csi_IM_ResourceSetToAddModList));
-//     ADDMOD_IE_FROMLIST(source->csi_IM_ResourceSetToAddModList,
-//                        target->csi_IM_ResourceSetToAddModList,
-//                        csi_IM_ResourceSetId,
-//                        NR_CSI_IM_ResourceSet_t);
-//   }
-//   // CSI-SSB-ResourceSets
-//   if (source->csi_SSB_ResourceSetToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->csi_SSB_ResourceSetToReleaseList,
-//                         target->csi_SSB_ResourceSetToAddModList,
-//                         csi_SSB_ResourceSetId);
-//   }
-//   if (source->csi_SSB_ResourceSetToAddModList) {
-//     if (!target->csi_SSB_ResourceSetToAddModList)
-//       target->csi_SSB_ResourceSetToAddModList = calloc(1, sizeof(*target->csi_SSB_ResourceSetToAddModList));
-//     ADDMOD_IE_FROMLIST(source->csi_SSB_ResourceSetToAddModList,
-//                        target->csi_SSB_ResourceSetToAddModList,
-//                        csi_SSB_ResourceSetId,
-//                        NR_CSI_SSB_ResourceSet_t);
-//   }
-//   // CSI-ResourceConfigs
-//   if (source->csi_ResourceConfigToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->csi_ResourceConfigToReleaseList,
-//                         target->csi_ResourceConfigToAddModList,
-//                         csi_ResourceConfigId);
-//   }
-//   if (source->csi_ResourceConfigToAddModList) {
-//     if (!target->csi_ResourceConfigToAddModList)
-//       target->csi_ResourceConfigToAddModList = calloc(1, sizeof(*target->csi_ResourceConfigToAddModList));
-//     ADDMOD_IE_FROMLIST(source->csi_ResourceConfigToAddModList,
-//                        target->csi_ResourceConfigToAddModList,
-//                        csi_ResourceConfigId,
-//                        NR_CSI_ResourceConfig_t);
-//   }
-//   // CSI-ReportConfigs
-//   if (source->csi_ReportConfigToReleaseList) {
-//     RELEASE_IE_FROMLIST(source->csi_ReportConfigToReleaseList,
-//                         target->csi_ReportConfigToAddModList,
-//                         reportConfigId);
-//   }
-//   if (source->csi_ReportConfigToAddModList) {
-//     if (!target->csi_ReportConfigToAddModList)
-//       target->csi_ReportConfigToAddModList = calloc(1, sizeof(*target->csi_ReportConfigToAddModList));
-//     ADDMOD_IE_FROMLIST(source->csi_ReportConfigToAddModList,
-//                        target->csi_ReportConfigToAddModList,
-//                        reportConfigId,
-//                        NR_CSI_ReportConfig_t);
-//   }
-// }
+static void modify_csi_measconfig(NR_CSI_MeasConfig_t *source, NR_CSI_MeasConfig_t *target)
+{
+  if (source->reportTriggerSize)
+    UPDATE_IE(target->reportTriggerSize, source->reportTriggerSize, long);
+  if (source->semiPersistentOnPUSCH_TriggerStateList)
+    HANDLE_SETUPRELEASE_IE(target->semiPersistentOnPUSCH_TriggerStateList,
+                           source->semiPersistentOnPUSCH_TriggerStateList,
+                           NR_CSI_SemiPersistentOnPUSCH_TriggerStateList_t,
+                           asn_DEF_NR_SetupRelease_CSI_SemiPersistentOnPUSCH_TriggerStateList);
+  // NZP-CSI-RS-Resources
+  if (source->nzp_CSI_RS_ResourceToReleaseList) {
+    RELEASE_IE_FROMLIST(source->nzp_CSI_RS_ResourceToReleaseList,
+                        target->nzp_CSI_RS_ResourceToAddModList,
+                        nzp_CSI_RS_ResourceId);
+  }
+  if (source->nzp_CSI_RS_ResourceToAddModList) {
+    if (!target->nzp_CSI_RS_ResourceToAddModList)
+      target->nzp_CSI_RS_ResourceToAddModList = calloc(1, sizeof(*target->nzp_CSI_RS_ResourceToAddModList));
+    ADDMOD_IE_FROMLIST_WFUNCTION(source->nzp_CSI_RS_ResourceToAddModList,
+                                 target->nzp_CSI_RS_ResourceToAddModList,
+                                 nzp_CSI_RS_ResourceId,
+                                 NR_NZP_CSI_RS_Resource_t,
+                                 configure_csirs_resource);
+  }
+  // NZP-CSI-RS-ResourceSets
+  if (source->nzp_CSI_RS_ResourceSetToReleaseList) {
+    RELEASE_IE_FROMLIST(source->nzp_CSI_RS_ResourceSetToReleaseList,
+                        target->nzp_CSI_RS_ResourceSetToAddModList,
+                        nzp_CSI_ResourceSetId);
+  }
+  if (source->nzp_CSI_RS_ResourceSetToAddModList) {
+    if (!target->nzp_CSI_RS_ResourceSetToAddModList)
+      target->nzp_CSI_RS_ResourceSetToAddModList = calloc(1, sizeof(*target->nzp_CSI_RS_ResourceSetToAddModList));
+    ADDMOD_IE_FROMLIST(source->nzp_CSI_RS_ResourceSetToAddModList,
+                       target->nzp_CSI_RS_ResourceSetToAddModList,
+                       nzp_CSI_ResourceSetId,
+                       NR_NZP_CSI_RS_ResourceSet_t);
+  }
+  // CSI-IM-Resource
+  if (source->csi_IM_ResourceToReleaseList) {
+    RELEASE_IE_FROMLIST(source->csi_IM_ResourceToReleaseList,
+                        target->csi_IM_ResourceToAddModList,
+                        csi_IM_ResourceId);
+  }
+  if (source->csi_IM_ResourceToAddModList) {
+    if (!target->csi_IM_ResourceToAddModList)
+      target->csi_IM_ResourceToAddModList = calloc(1, sizeof(*target->csi_IM_ResourceToAddModList));
+    ADDMOD_IE_FROMLIST_WFUNCTION(source->csi_IM_ResourceToAddModList,
+                                 target->csi_IM_ResourceToAddModList,
+                                 csi_IM_ResourceId,
+                                 NR_CSI_IM_Resource_t,
+                                 configure_csiim_resource);
+  }
+  // CSI-IM-ResourceSets
+  if (source->csi_IM_ResourceSetToReleaseList) {
+    RELEASE_IE_FROMLIST(source->csi_IM_ResourceSetToReleaseList,
+                        target->csi_IM_ResourceSetToAddModList,
+                        csi_IM_ResourceSetId);
+  }
+  if (source->csi_IM_ResourceSetToAddModList) {
+    if (!target->csi_IM_ResourceSetToAddModList)
+      target->csi_IM_ResourceSetToAddModList = calloc(1, sizeof(*target->csi_IM_ResourceSetToAddModList));
+    ADDMOD_IE_FROMLIST(source->csi_IM_ResourceSetToAddModList,
+                       target->csi_IM_ResourceSetToAddModList,
+                       csi_IM_ResourceSetId,
+                       NR_CSI_IM_ResourceSet_t);
+  }
+  // CSI-SSB-ResourceSets
+  if (source->csi_SSB_ResourceSetToReleaseList) {
+    RELEASE_IE_FROMLIST(source->csi_SSB_ResourceSetToReleaseList,
+                        target->csi_SSB_ResourceSetToAddModList,
+                        csi_SSB_ResourceSetId);
+  }
+  if (source->csi_SSB_ResourceSetToAddModList) {
+    if (!target->csi_SSB_ResourceSetToAddModList)
+      target->csi_SSB_ResourceSetToAddModList = calloc(1, sizeof(*target->csi_SSB_ResourceSetToAddModList));
+    ADDMOD_IE_FROMLIST(source->csi_SSB_ResourceSetToAddModList,
+                       target->csi_SSB_ResourceSetToAddModList,
+                       csi_SSB_ResourceSetId,
+                       NR_CSI_SSB_ResourceSet_t);
+  }
+  // CSI-ResourceConfigs
+  if (source->csi_ResourceConfigToReleaseList) {
+    RELEASE_IE_FROMLIST(source->csi_ResourceConfigToReleaseList,
+                        target->csi_ResourceConfigToAddModList,
+                        csi_ResourceConfigId);
+  }
+  if (source->csi_ResourceConfigToAddModList) {
+    if (!target->csi_ResourceConfigToAddModList)
+      target->csi_ResourceConfigToAddModList = calloc(1, sizeof(*target->csi_ResourceConfigToAddModList));
+    ADDMOD_IE_FROMLIST(source->csi_ResourceConfigToAddModList,
+                       target->csi_ResourceConfigToAddModList,
+                       csi_ResourceConfigId,
+                       NR_CSI_ResourceConfig_t);
+  }
+  // CSI-ReportConfigs
+  if (source->csi_ReportConfigToReleaseList) {
+    RELEASE_IE_FROMLIST(source->csi_ReportConfigToReleaseList,
+                        target->csi_ReportConfigToAddModList,
+                        reportConfigId);
+  }
+  if (source->csi_ReportConfigToAddModList) {
+    if (!target->csi_ReportConfigToAddModList)
+      target->csi_ReportConfigToAddModList = calloc(1, sizeof(*target->csi_ReportConfigToAddModList));
+    ADDMOD_IE_FROMLIST(source->csi_ReportConfigToAddModList,
+                       target->csi_ReportConfigToAddModList,
+                       reportConfigId,
+                       NR_CSI_ReportConfig_t);
+  }
+}
 
-// static void configure_csiconfig(NR_UE_ServingCell_Info_t *sc_info, struct NR_SetupRelease_CSI_MeasConfig *csi_MeasConfig_sr)
-// {
-//   // switch (csi_MeasConfig_sr->present) {
-//   //   case NR_SetupRelease_CSI_MeasConfig_PR_NOTHING:
-//   //     break;
-//   //   case NR_SetupRelease_CSI_MeasConfig_PR_release:
-//   //     asn1cFreeStruc(asn_DEF_NR_CSI_MeasConfig, sc_info->csi_MeasConfig);
-//   //     // asn1cFreeStruc(asn_DEF_NR_CSI_AperiodicTriggerStateList, sc_info->aperiodicTriggerStateList);
-//   //     break;
-//   //   case NR_SetupRelease_CSI_MeasConfig_PR_setup: {
-//   //     // separately handling aperiodicTriggerStateList
-//   //     // because it is set directly into sc_info structure
-//   //     if (csi_MeasConfig_sr->choice.setup->aperiodicTriggerStateList)
-//   //       HANDLE_SETUPRELEASE_DIRECT(sc_info->aperiodicTriggerStateList,
-//   //                                  csi_MeasConfig_sr->choice.setup->aperiodicTriggerStateList,
-//   //                                  NR_CSI_AperiodicTriggerStateList_t,
-//   //                                  asn_DEF_NR_CSI_AperiodicTriggerStateList);
-//   //     if (!sc_info->csi_MeasConfig) { // setup
-//   //       UPDATE_IE(sc_info->csi_MeasConfig, csi_MeasConfig_sr->choice.setup, NR_CSI_MeasConfig_t);
-//   //     } else { // modification
-//   //       modify_csi_measconfig(csi_MeasConfig_sr->choice.setup, sc_info->csi_MeasConfig);
-//   //     }
-//   //     break;
-//   //   }
-//   //   default:
-//   //     AssertFatal(false, "Invalid case\n");
-//   // }
-// }
+static void configure_csiconfig(NR_UE_ServingCell_Info_t *sc_info, struct NR_SetupRelease_CSI_MeasConfig *csi_MeasConfig_sr)
+{
+  switch (csi_MeasConfig_sr->present) {
+    case NR_SetupRelease_CSI_MeasConfig_PR_NOTHING:
+      break;
+    case NR_SetupRelease_CSI_MeasConfig_PR_release:
+      asn1cFreeStruc(asn_DEF_NR_CSI_MeasConfig, sc_info->csi_MeasConfig);
+      // asn1cFreeStruc(asn_DEF_NR_CSI_AperiodicTriggerStateList, sc_info->aperiodicTriggerStateList);
+      break;
+    case NR_SetupRelease_CSI_MeasConfig_PR_setup: {
+      // separately handling aperiodicTriggerStateList
+      // because it is set directly into sc_info structure
+      if (csi_MeasConfig_sr->choice.setup->aperiodicTriggerStateList)
+        HANDLE_SETUPRELEASE_DIRECT(sc_info->aperiodicTriggerStateList,
+                                   csi_MeasConfig_sr->choice.setup->aperiodicTriggerStateList,
+                                   NR_CSI_AperiodicTriggerStateList_t,
+                                   asn_DEF_NR_CSI_AperiodicTriggerStateList);
+      if (!sc_info->csi_MeasConfig) { // setup
+        UPDATE_IE(sc_info->csi_MeasConfig, csi_MeasConfig_sr->choice.setup, NR_CSI_MeasConfig_t);
+      } else { // modification
+        modify_csi_measconfig(csi_MeasConfig_sr->choice.setup, sc_info->csi_MeasConfig);
+      }
+      break;
+    }
+    default:
+      AssertFatal(false, "Invalid case\n");
+  }
+}
 
-// static void configure_servingcell_info(nr_mac_ue_t *mac, NR_ServingCellConfig_t *scd)
-// {
-//   NR_UE_ServingCell_Info_t *sc_info = &mac->sc_info;
-//   if (scd->csi_MeasConfig) {
-//     configure_csiconfig(sc_info, scd->csi_MeasConfig);
-//     compute_csi_bitlen(sc_info->csi_MeasConfig, mac->csi_report_template);
-//   }
+static void configure_servingcell_info(nr_mac_ue_t *mac, NR_ServingCellConfig_t *scd)
+{
+  NR_UE_ServingCell_Info_t *sc_info = &mac->sc_info;
+  if (scd->csi_MeasConfig) {
+    configure_csiconfig(sc_info, scd->csi_MeasConfig);
+    compute_csi_bitlen(sc_info->csi_MeasConfig, mac->csi_report_template);
+  }
 
-//   if (scd->supplementaryUplink)
-//     UPDATE_IE(sc_info->supplementaryUplink, scd->supplementaryUplink, NR_UplinkConfig_t);
-//   if (scd->crossCarrierSchedulingConfig)
-//     UPDATE_IE(sc_info->crossCarrierSchedulingConfig, scd->crossCarrierSchedulingConfig, NR_CrossCarrierSchedulingConfig_t);
-//   if (scd->pdsch_ServingCellConfig) {
-//     switch (scd->pdsch_ServingCellConfig->present) {
-//       case NR_SetupRelease_PDSCH_ServingCellConfig_PR_NOTHING:
-//         break;
-//       case NR_SetupRelease_PDSCH_ServingCellConfig_PR_release:
-//         // release all configurations
-//         asn1cFreeStruc(asn_DEF_NR_PDSCH_CodeBlockGroupTransmission, sc_info->pdsch_CGB_Transmission);
-//         free_and_zero(sc_info->xOverhead_PDSCH);
-//         free_and_zero(sc_info->maxMIMO_Layers_PDSCH);
-//         free_and_zero(sc_info->nrofHARQ_ProcessesForPDSCH);
-//         free_and_zero(sc_info->nrofHARQ_ProcessesForPDSCH_v1700);
-//         asn1cFreeStruc(asn_DEF_NR_DownlinkHARQ_FeedbackDisabled_r17, sc_info->downlinkHARQ_FeedbackDisabled_r17);
-//         break;
-//       case NR_SetupRelease_PDSCH_ServingCellConfig_PR_setup: {
-//         NR_PDSCH_ServingCellConfig_t *pdsch_servingcellconfig = scd->pdsch_ServingCellConfig->choice.setup;
-//         if (pdsch_servingcellconfig->codeBlockGroupTransmission)
-//           HANDLE_SETUPRELEASE_DIRECT(sc_info->pdsch_CGB_Transmission,
-//                                      pdsch_servingcellconfig->codeBlockGroupTransmission,
-//                                      NR_PDSCH_CodeBlockGroupTransmission_t,
-//                                      asn_DEF_NR_PDSCH_CodeBlockGroupTransmission);
-//         UPDATE_IE(sc_info->xOverhead_PDSCH, pdsch_servingcellconfig->xOverhead, long);
-//         if (pdsch_servingcellconfig->ext1 && pdsch_servingcellconfig->ext1->maxMIMO_Layers)
-//           UPDATE_IE(sc_info->maxMIMO_Layers_PDSCH, pdsch_servingcellconfig->ext1->maxMIMO_Layers, long);
-//         UPDATE_IE(sc_info->nrofHARQ_ProcessesForPDSCH, pdsch_servingcellconfig->nrofHARQ_ProcessesForPDSCH, long);
-//         if (pdsch_servingcellconfig->ext3)
-//           UPDATE_IE(sc_info->nrofHARQ_ProcessesForPDSCH_v1700, pdsch_servingcellconfig->ext3->nrofHARQ_ProcessesForPDSCH_v1700, long);
-//         else
-//           free_and_zero(sc_info->nrofHARQ_ProcessesForPDSCH_v1700);
-//         if (pdsch_servingcellconfig->ext3 && pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17) {
-//           switch (pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17->present) {
-//             case NR_SetupRelease_DownlinkHARQ_FeedbackDisabled_r17_PR_NOTHING:
-//               break;
-//             case NR_SetupRelease_DownlinkHARQ_FeedbackDisabled_r17_PR_release:
-//               asn1cFreeStruc(asn_DEF_NR_DownlinkHARQ_FeedbackDisabled_r17, sc_info->downlinkHARQ_FeedbackDisabled_r17);
-//               break;
-//             case NR_SetupRelease_DownlinkHARQ_FeedbackDisabled_r17_PR_setup:
-//               if (sc_info->downlinkHARQ_FeedbackDisabled_r17 == NULL) {
-//                 sc_info->downlinkHARQ_FeedbackDisabled_r17 = calloc(1, sizeof(*sc_info->downlinkHARQ_FeedbackDisabled_r17));
-//                 sc_info->downlinkHARQ_FeedbackDisabled_r17->buf = calloc(4, sizeof(*sc_info->downlinkHARQ_FeedbackDisabled_r17->buf));
-//               }
-//               sc_info->downlinkHARQ_FeedbackDisabled_r17->size = pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17->choice.setup.size;
-//               sc_info->downlinkHARQ_FeedbackDisabled_r17->bits_unused = pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17->choice.setup.bits_unused;
-//               for (int i = 0; i < sc_info->downlinkHARQ_FeedbackDisabled_r17->size; i++)
-//                 sc_info->downlinkHARQ_FeedbackDisabled_r17->buf[i] = pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17->choice.setup.buf[i];
-//               break;
-//             default:
-//               AssertFatal(false, "Invalid case\n");
-//           }
-//         }
-//         break;
-//       }
-//       default:
-//         AssertFatal(false, "Invalid case\n");
-//     }
-//   }
-//   if (scd->uplinkConfig && scd->uplinkConfig->pusch_ServingCellConfig) {
-//     switch (scd->uplinkConfig->pusch_ServingCellConfig->present) {
-//       case NR_SetupRelease_PUSCH_ServingCellConfig_PR_NOTHING:
-//         break;
-//       case NR_SetupRelease_PUSCH_ServingCellConfig_PR_release:
-//         // release all configurations
-//         asn1cFreeStruc(asn_DEF_NR_PUSCH_CodeBlockGroupTransmission, sc_info->pusch_CGB_Transmission);
-//         free_and_zero(sc_info->rateMatching_PUSCH);
-//         free_and_zero(sc_info->xOverhead_PUSCH);
-//         free_and_zero(sc_info->maxMIMO_Layers_PUSCH);
-//         free_and_zero(sc_info->nrofHARQ_ProcessesForPUSCH_r17);
-//         break;
-//       case NR_SetupRelease_PUSCH_ServingCellConfig_PR_setup: {
-//         NR_PUSCH_ServingCellConfig_t *pusch_servingcellconfig = scd->uplinkConfig->pusch_ServingCellConfig->choice.setup;
-//         UPDATE_IE(sc_info->rateMatching_PUSCH, pusch_servingcellconfig->rateMatching, long);
-//         UPDATE_IE(sc_info->xOverhead_PUSCH, pusch_servingcellconfig->xOverhead, long);
-//         if (pusch_servingcellconfig->ext1 && pusch_servingcellconfig->ext1->maxMIMO_Layers)
-//           UPDATE_IE(sc_info->maxMIMO_Layers_PUSCH, pusch_servingcellconfig->ext1->maxMIMO_Layers, long);
-//         if (pusch_servingcellconfig->codeBlockGroupTransmission)
-//           HANDLE_SETUPRELEASE_DIRECT(sc_info->pusch_CGB_Transmission,
-//                                      pusch_servingcellconfig->codeBlockGroupTransmission,
-//                                      NR_PUSCH_CodeBlockGroupTransmission_t,
-//                                      asn_DEF_NR_PUSCH_CodeBlockGroupTransmission);
-//         if (pusch_servingcellconfig->ext3)
-//           UPDATE_IE(sc_info->nrofHARQ_ProcessesForPUSCH_r17, pusch_servingcellconfig->ext3->nrofHARQ_ProcessesForPUSCH_r17, long);
-//         else
-//           free_and_zero(sc_info->nrofHARQ_ProcessesForPUSCH_r17);
-//         break;
-//       }
-//       default:
-//         AssertFatal(false, "Invalid case\n");
-//     }
-//   }
-// }
+  if (scd->supplementaryUplink)
+    UPDATE_IE(sc_info->supplementaryUplink, scd->supplementaryUplink, NR_UplinkConfig_t);
+  if (scd->crossCarrierSchedulingConfig)
+    UPDATE_IE(sc_info->crossCarrierSchedulingConfig, scd->crossCarrierSchedulingConfig, NR_CrossCarrierSchedulingConfig_t);
+  if (scd->pdsch_ServingCellConfig) {
+    switch (scd->pdsch_ServingCellConfig->present) {
+      case NR_SetupRelease_PDSCH_ServingCellConfig_PR_NOTHING:
+        break;
+      case NR_SetupRelease_PDSCH_ServingCellConfig_PR_release:
+        // release all configurations
+        asn1cFreeStruc(asn_DEF_NR_PDSCH_CodeBlockGroupTransmission, sc_info->pdsch_CGB_Transmission);
+        free_and_zero(sc_info->xOverhead_PDSCH);
+        free_and_zero(sc_info->maxMIMO_Layers_PDSCH);
+        free_and_zero(sc_info->nrofHARQ_ProcessesForPDSCH);
+        free_and_zero(sc_info->nrofHARQ_ProcessesForPDSCH_v1700);
+        asn1cFreeStruc(asn_DEF_NR_DownlinkHARQ_FeedbackDisabled_r17, sc_info->downlinkHARQ_FeedbackDisabled_r17);
+        break;
+      case NR_SetupRelease_PDSCH_ServingCellConfig_PR_setup: {
+        NR_PDSCH_ServingCellConfig_t *pdsch_servingcellconfig = scd->pdsch_ServingCellConfig->choice.setup;
+        if (pdsch_servingcellconfig->codeBlockGroupTransmission)
+          HANDLE_SETUPRELEASE_DIRECT(sc_info->pdsch_CGB_Transmission,
+                                     pdsch_servingcellconfig->codeBlockGroupTransmission,
+                                     NR_PDSCH_CodeBlockGroupTransmission_t,
+                                     asn_DEF_NR_PDSCH_CodeBlockGroupTransmission);
+        UPDATE_IE(sc_info->xOverhead_PDSCH, pdsch_servingcellconfig->xOverhead, long);
+        if (pdsch_servingcellconfig->ext1 && pdsch_servingcellconfig->ext1->maxMIMO_Layers)
+          UPDATE_IE(sc_info->maxMIMO_Layers_PDSCH, pdsch_servingcellconfig->ext1->maxMIMO_Layers, long);
+        UPDATE_IE(sc_info->nrofHARQ_ProcessesForPDSCH, pdsch_servingcellconfig->nrofHARQ_ProcessesForPDSCH, long);
+        if (pdsch_servingcellconfig->ext3)
+          UPDATE_IE(sc_info->nrofHARQ_ProcessesForPDSCH_v1700, pdsch_servingcellconfig->ext3->nrofHARQ_ProcessesForPDSCH_v1700, long);
+        else
+          free_and_zero(sc_info->nrofHARQ_ProcessesForPDSCH_v1700);
+        if (pdsch_servingcellconfig->ext3 && pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17) {
+          switch (pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17->present) {
+            case NR_SetupRelease_DownlinkHARQ_FeedbackDisabled_r17_PR_NOTHING:
+              break;
+            case NR_SetupRelease_DownlinkHARQ_FeedbackDisabled_r17_PR_release:
+              asn1cFreeStruc(asn_DEF_NR_DownlinkHARQ_FeedbackDisabled_r17, sc_info->downlinkHARQ_FeedbackDisabled_r17);
+              break;
+            case NR_SetupRelease_DownlinkHARQ_FeedbackDisabled_r17_PR_setup:
+              if (sc_info->downlinkHARQ_FeedbackDisabled_r17 == NULL) {
+                sc_info->downlinkHARQ_FeedbackDisabled_r17 = calloc(1, sizeof(*sc_info->downlinkHARQ_FeedbackDisabled_r17));
+                sc_info->downlinkHARQ_FeedbackDisabled_r17->buf = calloc(4, sizeof(*sc_info->downlinkHARQ_FeedbackDisabled_r17->buf));
+              }
+              sc_info->downlinkHARQ_FeedbackDisabled_r17->size = pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17->choice.setup.size;
+              sc_info->downlinkHARQ_FeedbackDisabled_r17->bits_unused = pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17->choice.setup.bits_unused;
+              for (int i = 0; i < sc_info->downlinkHARQ_FeedbackDisabled_r17->size; i++)
+                sc_info->downlinkHARQ_FeedbackDisabled_r17->buf[i] = pdsch_servingcellconfig->ext3->downlinkHARQ_FeedbackDisabled_r17->choice.setup.buf[i];
+              break;
+            default:
+              AssertFatal(false, "Invalid case\n");
+          }
+        }
+        break;
+      }
+      default:
+        AssertFatal(false, "Invalid case\n");
+    }
+  }
+  if (scd->uplinkConfig && scd->uplinkConfig->pusch_ServingCellConfig) {
+    switch (scd->uplinkConfig->pusch_ServingCellConfig->present) {
+      case NR_SetupRelease_PUSCH_ServingCellConfig_PR_NOTHING:
+        break;
+      case NR_SetupRelease_PUSCH_ServingCellConfig_PR_release:
+        // release all configurations
+        asn1cFreeStruc(asn_DEF_NR_PUSCH_CodeBlockGroupTransmission, sc_info->pusch_CGB_Transmission);
+        free_and_zero(sc_info->rateMatching_PUSCH);
+        free_and_zero(sc_info->xOverhead_PUSCH);
+        free_and_zero(sc_info->maxMIMO_Layers_PUSCH);
+        free_and_zero(sc_info->nrofHARQ_ProcessesForPUSCH_r17);
+        break;
+      case NR_SetupRelease_PUSCH_ServingCellConfig_PR_setup: {
+        NR_PUSCH_ServingCellConfig_t *pusch_servingcellconfig = scd->uplinkConfig->pusch_ServingCellConfig->choice.setup;
+        UPDATE_IE(sc_info->rateMatching_PUSCH, pusch_servingcellconfig->rateMatching, long);
+        UPDATE_IE(sc_info->xOverhead_PUSCH, pusch_servingcellconfig->xOverhead, long);
+        if (pusch_servingcellconfig->ext1 && pusch_servingcellconfig->ext1->maxMIMO_Layers)
+          UPDATE_IE(sc_info->maxMIMO_Layers_PUSCH, pusch_servingcellconfig->ext1->maxMIMO_Layers, long);
+        if (pusch_servingcellconfig->codeBlockGroupTransmission)
+          HANDLE_SETUPRELEASE_DIRECT(sc_info->pusch_CGB_Transmission,
+                                     pusch_servingcellconfig->codeBlockGroupTransmission,
+                                     NR_PUSCH_CodeBlockGroupTransmission_t,
+                                     asn_DEF_NR_PUSCH_CodeBlockGroupTransmission);
+        if (pusch_servingcellconfig->ext3)
+          UPDATE_IE(sc_info->nrofHARQ_ProcessesForPUSCH_r17, pusch_servingcellconfig->ext3->nrofHARQ_ProcessesForPUSCH_r17, long);
+        else
+          free_and_zero(sc_info->nrofHARQ_ProcessesForPUSCH_r17);
+        break;
+      }
+      default:
+        AssertFatal(false, "Invalid case\n");
+    }
+  }
+}
 
 // /// This function implements 38.331 Section 5.3.12: UE actions upon PUCCH/SRS release request
 void release_PUCCH_SRS(nr_mac_ue_t *mac)
@@ -2653,92 +2653,93 @@ void release_PUCCH_SRS(nr_mac_ue_t *mac)
 //   }
 }
 
-// void release_dl_BWP(nr_mac_ue_t *mac, int index)
-// {
-//   NR_UE_DL_BWP_t *bwp = mac->dl_BWPs.array[index];
-//   int bwp_id = bwp->bwp_id;
-//   asn_sequence_del(&mac->dl_BWPs, index, 0);
+void release_dl_BWP(nr_mac_ue_t *mac, int index)
+{
+  NR_UE_DL_BWP_t *bwp = mac->dl_BWPs.array[index];
+  int bwp_id = bwp->bwp_id;
+  asn_sequence_del(&mac->dl_BWPs, index, 0);
 
-//   free(bwp->cyclicprefix);
-//   asn1cFreeStruc(asn_DEF_NR_PDSCH_TimeDomainResourceAllocationList, bwp->tdaList_Common);
-//   // asn1cFreeStruc(asn_DEF_NR_PDSCH_Config, bwp->pdsch_Config);
-//   free(bwp);
+  free(bwp->cyclicprefix);
+  asn1cFreeStruc(asn_DEF_NR_PDSCH_TimeDomainResourceAllocationList, bwp->tdaList_Common);
+  // asn1cFreeStruc(asn_DEF_NR_PDSCH_Config, bwp->pdsch_Config);
+  free(bwp);
 
-//   NR_BWP_PDCCH_t *pdcch = &mac->config_BWP_PDCCH[bwp_id];
-//   release_common_ss_cset(pdcch);
-//   for (int i = pdcch->list_Coreset.count; i > 0 ; i--)
-//     asn_sequence_del(&pdcch->list_Coreset, i - 1, 1);
-//   for (int i = pdcch->list_SS.count; i > 0 ; i--)
-//     asn_sequence_del(&pdcch->list_SS, i - 1, 1);
-// }
+  NR_BWP_PDCCH_t *pdcch = &mac->config_BWP_PDCCH[bwp_id];
+  release_common_ss_cset(pdcch);
+  for (int i = pdcch->list_Coreset.count; i > 0 ; i--)
+    asn_sequence_del(&pdcch->list_Coreset, i - 1, 1);
+  for (int i = pdcch->list_SS.count; i > 0 ; i--)
+    asn_sequence_del(&pdcch->list_SS, i - 1, 1);
+}
 
-// void release_ul_BWP(nr_mac_ue_t *mac, int index)
-// {
-//   NR_UE_UL_BWP_t *bwp = mac->ul_BWPs.array[index];
-//   asn_sequence_del(&mac->ul_BWPs, index, 0);
+void release_ul_BWP(nr_mac_ue_t *mac, int index)
+{
+  NR_UE_UL_BWP_t *bwp = mac->ul_BWPs.array[index];
+  asn_sequence_del(&mac->ul_BWPs, index, 0);
 
-//   free(bwp->cyclicprefix);
-//   asn1cFreeStruc(asn_DEF_NR_RACH_ConfigCommon, bwp->rach_ConfigCommon);
-//   asn1cFreeStruc(asn_DEF_NR_PUSCH_TimeDomainResourceAllocationList, bwp->tdaList_Common);
-//   asn1cFreeStruc(asn_DEF_NR_ConfiguredGrantConfig, bwp->configuredGrantConfig);
-//   asn1cFreeStruc(asn_DEF_NR_PUSCH_Config, bwp->pusch_Config);
-//   asn1cFreeStruc(asn_DEF_NR_PUCCH_Config, bwp->pucch_Config);
-//   asn1cFreeStruc(asn_DEF_NR_PUCCH_ConfigCommon, bwp->pucch_ConfigCommon);
-//   asn1cFreeStruc(asn_DEF_NR_SRS_Config, bwp->srs_Config);
-//   free_and_zero(bwp->msg3_DeltaPreamble);
-//   free_and_zero(bwp->p0_NominalWithGrant);
-//   free(bwp);
-// }
+  free(bwp->cyclicprefix);
+  asn1cFreeStruc(asn_DEF_NR_RACH_ConfigCommon, bwp->rach_ConfigCommon);
+  asn1cFreeStruc(asn_DEF_NR_PUSCH_TimeDomainResourceAllocationList, bwp->tdaList_Common);
+  asn1cFreeStruc(asn_DEF_NR_ConfiguredGrantConfig, bwp->configuredGrantConfig);
+  asn1cFreeStruc(asn_DEF_NR_PUSCH_Config, bwp->pusch_Config);
+  asn1cFreeStruc(asn_DEF_NR_PUCCH_Config, bwp->pucch_Config);
+  asn1cFreeStruc(asn_DEF_NR_PUCCH_ConfigCommon, bwp->pucch_ConfigCommon);
+  asn1cFreeStruc(asn_DEF_NR_SRS_Config, bwp->srs_Config);
+  free_and_zero(bwp->msg3_DeltaPreamble);
+  free_and_zero(bwp->p0_NominalWithGrant);
+  free(bwp);
+}
 
-// static void configure_BWPs(nr_mac_ue_t *mac, NR_ServingCellConfig_t *scd)
-// {
-//   configure_dedicated_BWP_dl(mac, 0, scd->initialDownlinkBWP);
-//   if (scd->downlinkBWP_ToReleaseList) {
-//     for (int i = 0; i < scd->downlinkBWP_ToReleaseList->list.count; i++) {
-//       for (int j = 0; j < mac->dl_BWPs.count; j++) {
-//         if (*scd->downlinkBWP_ToReleaseList->list.array[i] == mac->dl_BWPs.array[i]->bwp_id)
-//           release_dl_BWP(mac, i);
-//       }
-//     }
-//   }
-//   if (scd->downlinkBWP_ToAddModList) {
-//     for (int i = 0; i < scd->downlinkBWP_ToAddModList->list.count; i++) {
-//       NR_BWP_Downlink_t *bwp = scd->downlinkBWP_ToAddModList->list.array[i];
-//       configure_common_BWP_dl(mac, bwp->bwp_Id, bwp->bwp_Common);
-//       configure_dedicated_BWP_dl(mac, bwp->bwp_Id, bwp->bwp_Dedicated);
-//     }
-//   }
-//   if (scd->firstActiveDownlinkBWP_Id) {
-//     mac->current_DL_BWP = get_dl_bwp_structure(mac, *scd->firstActiveDownlinkBWP_Id, false);
-//     AssertFatal(mac->current_DL_BWP, "Couldn't find DL-BWP %ld\n", *scd->firstActiveDownlinkBWP_Id);
-//   }
+static void configure_BWPs(nr_mac_ue_t *mac, NR_ServingCellConfig_t *scd)
+{
+  configure_dedicated_BWP_dl(mac, 0, scd->initialDownlinkBWP);
+  if (scd->downlinkBWP_ToReleaseList) {
+    for (int i = 0; i < scd->downlinkBWP_ToReleaseList->list.count; i++) {
+      for (int j = 0; j < mac->dl_BWPs.count; j++) {
+        if (*scd->downlinkBWP_ToReleaseList->list.array[i] == mac->dl_BWPs.array[i]->bwp_id)
+          release_dl_BWP(mac, i);
+      }
+    }
+  }
+  if (scd->downlinkBWP_ToAddModList) {
+    for (int i = 0; i < scd->downlinkBWP_ToAddModList->list.count; i++) {
+      NR_BWP_Downlink_t *bwp = scd->downlinkBWP_ToAddModList->list.array[i];
+      configure_common_BWP_dl(mac, bwp->bwp_Id, bwp->bwp_Common);
+      configure_dedicated_BWP_dl(mac, bwp->bwp_Id, bwp->bwp_Dedicated);
+    }
+  }
+  if (scd->firstActiveDownlinkBWP_Id) {
+    mac->current_DL_BWP = get_dl_bwp_structure(mac, *scd->firstActiveDownlinkBWP_Id, false);
+    AssertFatal(mac->current_DL_BWP, "Couldn't find DL-BWP %ld\n", *scd->firstActiveDownlinkBWP_Id);
+  }
 
-//   if (scd->uplinkConfig) {
-//     configure_dedicated_BWP_ul(mac, 0, scd->uplinkConfig->initialUplinkBWP);
-//     if (scd->uplinkConfig->uplinkBWP_ToReleaseList) {
-//       for (int i = 0; i < scd->uplinkConfig->uplinkBWP_ToReleaseList->list.count; i++) {
-//         for (int j = 0; j < mac->ul_BWPs.count; j++) {
-//           if (*scd->uplinkConfig->uplinkBWP_ToReleaseList->list.array[i] == mac->ul_BWPs.array[i]->bwp_id)
-//             release_ul_BWP(mac, i);
-//         }
-//       }
-//     }
-//     if (scd->uplinkConfig->uplinkBWP_ToAddModList) {
-//       for (int i = 0; i < scd->uplinkConfig->uplinkBWP_ToAddModList->list.count; i++) {
-//         NR_BWP_Uplink_t *bwp = scd->uplinkConfig->uplinkBWP_ToAddModList->list.array[i];
-//         configure_common_BWP_ul(mac, bwp->bwp_Id, bwp->bwp_Common);
-//         configure_dedicated_BWP_ul(mac, bwp->bwp_Id, bwp->bwp_Dedicated);
-//       }
-//     }
-//     if (scd->uplinkConfig->firstActiveUplinkBWP_Id) {
-//       mac->current_UL_BWP = get_ul_bwp_structure(mac, *scd->uplinkConfig->firstActiveUplinkBWP_Id, false);
-//       AssertFatal(mac->current_UL_BWP, "Couldn't find UL-BWP %ld\n", *scd->uplinkConfig->firstActiveUplinkBWP_Id);
-//     }
-//   }
-// }
+  if (scd->uplinkConfig) {
+    configure_dedicated_BWP_ul(mac, 0, scd->uplinkConfig->initialUplinkBWP);
+    if (scd->uplinkConfig->uplinkBWP_ToReleaseList) {
+      for (int i = 0; i < scd->uplinkConfig->uplinkBWP_ToReleaseList->list.count; i++) {
+        for (int j = 0; j < mac->ul_BWPs.count; j++) {
+          if (*scd->uplinkConfig->uplinkBWP_ToReleaseList->list.array[i] == mac->ul_BWPs.array[i]->bwp_id)
+            release_ul_BWP(mac, i);
+        }
+      }
+    }
+    if (scd->uplinkConfig->uplinkBWP_ToAddModList) {
+      for (int i = 0; i < scd->uplinkConfig->uplinkBWP_ToAddModList->list.count; i++) {
+        NR_BWP_Uplink_t *bwp = scd->uplinkConfig->uplinkBWP_ToAddModList->list.array[i];
+        configure_common_BWP_ul(mac, bwp->bwp_Id, bwp->bwp_Common);
+        configure_dedicated_BWP_ul(mac, bwp->bwp_Id, bwp->bwp_Dedicated);
+      }
+    }
+    if (scd->uplinkConfig->firstActiveUplinkBWP_Id) {
+      mac->current_UL_BWP = get_ul_bwp_structure(mac, *scd->uplinkConfig->firstActiveUplinkBWP_Id, false);
+      AssertFatal(mac->current_UL_BWP, "Couldn't find UL-BWP %ld\n", *scd->uplinkConfig->firstActiveUplinkBWP_Id);
+    }
+  }
+}
 
-// static void handle_mac_uecap_info(nr_mac_ue_t *mac, NR_UE_NR_Capability_t *ue_Capability)
-// {
+static void handle_mac_uecap_info(nr_mac_ue_t *mac, NR_UE_NR_Capability_t *ue_Capability)
+{
+  abort();
 //   if (!ue_Capability->featureSets)
 //     return;
 //   if (ue_Capability->featureSets->featureSetsDownlinkPerCC) {
@@ -2769,57 +2770,54 @@ void release_PUCCH_SRS(nr_mac_ue_t *mac)
 //         mac->uecap_maxMIMO_PUSCH_layers_cb = 1 << *fs_ul_cc->mimo_CB_PUSCH->maxNumberMIMO_LayersCB_PUSCH;
 //     }
 //   }
-// }
+}
 
-// void nr_rrc_mac_config_req_cg(module_id_t module_id,
-//                               int cc_idP,
-//                               NR_CellGroupConfig_t *cell_group_config,
-//                               NR_UE_NR_Capability_t *ue_Capability)
-// {
-//   LOG_I(MAC,"[UE %d] Applying CellGroupConfig from gNodeB\n", module_id);
-//   nr_mac_ue_t *mac = get_mac_inst(module_id);
-//   int ret = pthread_mutex_lock(&mac->dl_if);
-//   AssertFatal(!ret, "mutex failed %d\n", ret);
-//   ret = pthread_mutex_lock(&mac->ul_if);
-//   AssertFatal(!ret, "mutex failed %d\n", ret);
-//   AssertFatal(cell_group_config, "CellGroupConfig should not be NULL\n");
+void nr_rrc_mac_config_req_cg(nr_mac_ue_t *mac,
+                              int cc_idP,
+                              NR_CellGroupConfig_t *cell_group_config,
+                              NR_UE_NR_Capability_t *ue_Capability)
+{
+  LOG_I(MAC,"[UE %d] Applying CellGroupConfig from gNodeB\n", mac->id);
+  // dl already locked
+  int ret = pthread_mutex_lock(&mac->ul_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+  AssertFatal(cell_group_config, "CellGroupConfig should not be NULL\n");
 
-//   if (cell_group_config->physicalCellGroupConfig)
-//     configure_physicalcellgroup(mac, cell_group_config->physicalCellGroupConfig);
+  if (cell_group_config->physicalCellGroupConfig)
+    configure_physicalcellgroup(mac, cell_group_config->physicalCellGroupConfig);
 
-//   if (cell_group_config->spCellConfig) {
-//     NR_SpCellConfig_t *spCellConfig = cell_group_config->spCellConfig;
-//     NR_ServingCellConfig_t *scd = spCellConfig->spCellConfigDedicated;
-//     mac->servCellIndex = spCellConfig->servCellIndex ? *spCellConfig->servCellIndex : 0;
-//     if (spCellConfig->reconfigurationWithSync) {
-//       LOG_D(NR_MAC, "Received reconfigurationWithSync\n");
-//       handle_reconfiguration_with_sync(mac, cc_idP, spCellConfig->reconfigurationWithSync);
-//     }
-//     if (scd) {
-//       mac->tag_Id = scd->tag_Id;
-//       configure_servingcell_info(mac, scd);
-//       configure_BWPs(mac, scd);
-//     }
-//   }
+  if (cell_group_config->spCellConfig) {
+    NR_SpCellConfig_t *spCellConfig = cell_group_config->spCellConfig;
+    NR_ServingCellConfig_t *scd = spCellConfig->spCellConfigDedicated;
+    mac->servCellIndex = spCellConfig->servCellIndex ? *spCellConfig->servCellIndex : 0;
+  //   if (spCellConfig->reconfigurationWithSync) {
+  //     LOG_D(NR_MAC, "Received reconfigurationWithSync\n");
+  //     handle_reconfiguration_with_sync(mac, cc_idP, spCellConfig->reconfigurationWithSync);
+  //   }
+    if (scd) {
+      mac->tag_Id = scd->tag_Id;
+      configure_servingcell_info(mac, scd);
+      configure_BWPs(mac, scd);
+    }
+  }
 
-//   if (cell_group_config->mac_CellGroupConfig)
-//     configure_maccellgroup(mac, cell_group_config->mac_CellGroupConfig);
+  if (cell_group_config->mac_CellGroupConfig)
+    configure_maccellgroup(mac, cell_group_config->mac_CellGroupConfig);
 
-//   for (int j = 0; j < mac->TAG_list.count; j++) {
-//     // apply the Timing Advance Command for the indicated TAG
-//     if (mac->TAG_list.array[j]->tag_Id == mac->tag_Id)
-//       configure_timeAlignmentTimer(&mac->time_alignment_timer, mac->TAG_list.array[j]->timeAlignmentTimer, mac->current_UL_BWP->scs);
-//   }
+  for (int j = 0; j < mac->TAG_list.count; j++) {
+    // apply the Timing Advance Command for the indicated TAG
+    if (mac->TAG_list.array[j]->tag_Id == mac->tag_Id)
+      configure_timeAlignmentTimer(&mac->time_alignment_timer, mac->TAG_list.array[j]->timeAlignmentTimer, mac->current_UL_BWP->scs);
+  }
 
-//   configure_logicalChannelBearer(mac, cell_group_config->rlc_BearerToAddModList, cell_group_config->rlc_BearerToReleaseList);
+  // configure_logicalChannelBearer(mac, cell_group_config->rlc_BearerToAddModList, cell_group_config->rlc_BearerToReleaseList);
 
-//   if (ue_Capability)
-//     handle_mac_uecap_info(mac, ue_Capability);
+  if (ue_Capability)
+    handle_mac_uecap_info(mac, ue_Capability);
 
-//   if (!mac->dl_config_request || !mac->ul_config_request)
-//     ue_init_config_request(mac, mac->frame_structure.numb_slots_frame);
-//   ret = pthread_mutex_unlock(&mac->dl_if);
-//   AssertFatal(!ret, "mutex failed %d\n", ret);
-//   ret = pthread_mutex_unlock(&mac->ul_if);
-//   AssertFatal(!ret, "mutex failed %d\n", ret);
-// }
+  if (!mac->dl_config_request || !mac->ul_config_request)
+    ue_init_config_request(mac, mac->frame_structure.numb_slots_frame);
+
+  ret = pthread_mutex_unlock(&mac->ul_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+}
