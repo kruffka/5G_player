@@ -124,12 +124,14 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   pdcchCCSetup->searchSpaceZero = calloc_or_fail(1, sizeof(*pdcchCCSetup->searchSpaceZero));
   pdcchCCSetup->commonControlResourceSet = calloc_or_fail(1, sizeof(*pdcchCCSetup->commonControlResourceSet));
   pdcchCCSetup->commonControlResourceSet->controlResourceSetId = 1;
-  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf = CALLOC(1, 5);
+  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf = CALLOC(1, 6);
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[0] = 0xff;
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[1] = 0;
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[2] = 0;
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[3] = 0;
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[4] = 0;
+  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[5] = 0;
+  pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.size = 6;
   pdcchCCSetup->commonControlResourceSet->duration = 2;
   pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.present = NR_ControlResourceSet__cce_REG_MappingType_PR_nonInterleaved;
   // pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.nonInterleaved
