@@ -35,7 +35,18 @@ inline float c16_db(c16_t c) {
     }
     
     void NRWaterfallVisualizer::SetTRxData(c16_t* data, int samples, int prod, int beam, int ant, int offset) {
+
+#if 0 // просто копирование
         memcpy(&trxdataF[prod][beam][ant][offset], data, samples * sizeof(c16_t));
+#else
+        // fftshift
+        int half = (ofdm_symbol_size / 2);
+        for (int i = 0; i < symbols_per_tti; i++) {
+            memcpy(&trxdataF[prod][beam][ant][offset + half + i * ofdm_symbol_size], &data[0 + i * ofdm_symbol_size], half * sizeof(c16_t));
+            memcpy(&trxdataF[prod][beam][ant][offset + i * ofdm_symbol_size], &data[half + i * ofdm_symbol_size], half * sizeof(c16_t));
+        }
+#endif
+
     }
     
     void NRWaterfallVisualizer::InitializeColormaps() {
