@@ -34,8 +34,8 @@ inline float c16_db(c16_t c) {
         abort();
     }
     
-    void NRWaterfallVisualizer::SetTxData(c16_t* data, int samples, int beam, int ant, int offset) {
-        memcpy(&txdataF[beam][ant][offset], data, samples * sizeof(c16_t));
+    void NRWaterfallVisualizer::SetTRxData(c16_t* data, int samples, int prod, int beam, int ant, int offset) {
+        memcpy(&trxdataF[prod][beam][ant][offset], data, samples * sizeof(c16_t));
     }
     
     void NRWaterfallVisualizer::InitializeColormaps() {
@@ -117,12 +117,13 @@ inline float c16_db(c16_t c) {
     }
     
     void NRWaterfallVisualizer::DrawWaterfall() {
-        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-        ImGui::Begin("5G NR Waterfall Visualizer", nullptr, 
-            ImGuiWindowFlags_NoCollapse | 
-            ImGuiWindowFlags_NoMove |
-            ImGuiWindowFlags_MenuBar);
+        ImGui::BeginChild("SplitTabContent", ImVec2(0, 0), true);
+    
+        static float splitter_height = 0.1f; // Относительная высота (0.0-1.0)
+        float available_height = ImGui::GetContentRegionAvail().y;
         
+        ImGui::BeginChild("BottomPane", ImVec2(0, 0), true);
+
         DrawMenuBar();
         ImGui::Separator();
         DrawControlPanel();
@@ -131,7 +132,8 @@ inline float c16_db(c16_t c) {
         ImGui::Separator();
         DrawStatistics();
         
-        ImGui::End();
+        ImGui::EndChild();
+        ImGui::EndChild();
     }
     
     void NRWaterfallVisualizer::DrawMenuBar() {
@@ -162,9 +164,8 @@ inline float c16_db(c16_t c) {
         
         // Выбор данных для отображения
         ImGui::Text("Data Source:");
-        ImGui::RadioButton("RX Data", &show_rx_data, true);
-        ImGui::SameLine();
-        ImGui::RadioButton("TX Data", &show_tx_data, false);
+        ImGui::RadioButton("gNB TX DataF", &cur_prod, 0);
+        ImGui::RadioButton("UE RX DataF", &cur_prod, 1);
         
         if (show_rx_data && rxdataF) {
             ImGui::Text("RX Antenna: %d/%d", current_antenna_rx + 1, nb_antennas_rx);
@@ -175,7 +176,7 @@ inline float c16_db(c16_t c) {
             ImGui::SliderInt("##RXAnt", &current_antenna_rx, 0, nb_antennas_rx - 1);
         }
         
-        if (show_tx_data && txdataF) {
+        if (show_tx_data && trxdataF) {
             ImGui::Text("TX Antenna: %d/%d", current_antenna_tx + 1, nb_antennas_tx);
             ImGui::SliderInt("##TXAnt", &current_antenna_tx, 0, nb_antennas_tx - 1);
             
@@ -228,7 +229,7 @@ inline float c16_db(c16_t c) {
         int width = 0;
         int height = 0;
         
-        if (show_tx_data && txdataF) {
+        if (show_tx_data && trxdataF) {
             width = ofdm_symbol_size;         // Частота: поднесущие
             height = symbols_per_tti * 20;  // Время: символы OFDM
         }
@@ -296,7 +297,7 @@ inline float c16_db(c16_t c) {
     }
     
     float NRWaterfallVisualizer::GetDataValue(int x, int y) {
-    if (show_tx_data && txdataF && txdataF[current_beam]) {
+    if (show_tx_data && trxdataF && trxdataF[cur_prod][current_beam]) {
         if (current_beam < 1 && current_antenna_tx < nb_antennas_tx) {
             int symbol_idx = y % 14;      // Номер символа
             int sc_idx = x;          // Номер поднесущей
@@ -305,7 +306,7 @@ inline float c16_db(c16_t c) {
             c16_t sample = {0};
             // Проверяем границы
             if (data_idx < samples_per_frame) {
-                sample = txdataF[current_beam][current_antenna_tx][data_idx];
+                sample = trxdataF[cur_prod][current_beam][current_antenna_tx][data_idx];
             }
 
             if (show_phase) {

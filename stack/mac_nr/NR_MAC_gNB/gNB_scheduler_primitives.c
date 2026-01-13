@@ -956,7 +956,7 @@ void config_uldci(const NR_UE_ServingCell_Info_t *sc_info,
       AssertFatal(0, "Valid UL formats are 0_0 and 0_1\n");
   }
 
-  LOG_D(NR_MAC,
+  LOG_I(NR_MAC,
         "%s() ULDCI type 0 payload: dci_format %d, freq_alloc %d, time_alloc %d, freq_hop_flag %d, precoding_information.val %d antenna_ports.val %d mcs %d tpc %d ndi %d rv %d\n",
         __func__,
         dci_format,

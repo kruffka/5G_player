@@ -95,6 +95,10 @@ void SimulationController::setSpeed(int multiplier) {
     speed_multiplier_ = std::max(1, multiplier);
 }
 
+void SimulationController::setTargetTick(uint64_t target) {
+    target_tick_ = target;
+}
+
 void SimulationController::simulationThread() {
     LOG_I(TEST_MAC, "Simulation thread started\n");
     
@@ -107,7 +111,7 @@ void SimulationController::simulationThread() {
                 ticks_completed_++;
                 
                 // В пошаговом режиме возвращаемся в паузу после одного тика
-                if (step_mode_) {
+                if (step_mode_ || target_tick_ == ticks_completed_) {
                     step_mode_ = false;
                     paused_ = true;
                 }

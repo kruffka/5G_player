@@ -133,7 +133,12 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[5] = 0;
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.size = 6;
   pdcchCCSetup->commonControlResourceSet->duration = 2;
-  pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.present = NR_ControlResourceSet__cce_REG_MappingType_PR_nonInterleaved;
+  pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.present = NR_ControlResourceSet__cce_REG_MappingType_PR_interleaved;
+  pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved = calloc_or_fail(1, sizeof(*pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved));
+  pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved->interleaverSize = NR_ControlResourceSet__cce_REG_MappingType__interleaved__interleaverSize_n2;
+  pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved->shiftIndex = calloc_or_fail(1, sizeof(*pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved->shiftIndex));
+  *pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved->shiftIndex = *scc->physCellId;
+  pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved->reg_BundleSize = NR_ControlResourceSet__cce_REG_MappingType__interleaved__reg_BundleSize_n6;
   // pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.nonInterleaved
   INIT_SETUP_RELEASE(PDSCH_ConfigCommon, scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon);
   NR_SetupRelease_PDSCH_ConfigCommon_t *pdsch_ConfigCommon = scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon;

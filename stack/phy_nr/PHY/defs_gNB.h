@@ -553,7 +553,7 @@ typedef struct PHY_VARS_gNB_s {
   int L1_tx_thread_core;
   struct processingData_L1tx *msgDataTx;
   void *scopeData;
-  void (*updateWaterfall)(c16_t* txdataF, int samples_per_slot_wCP, int beam, int antenna, int offset);
+  void (*updateWaterfall)(c16_t* txdataF, int samples_per_slot_wCP, int prod, int beam, int antenna, int offset);
   void *mac_p;
 } PHY_VARS_gNB;
 

@@ -11,7 +11,7 @@ class NRWaterfallVisualizer {
 private:
     // Данные
     c16_t ***rxdataF;
-    c16_t ***txdataF; // 80 - для 3 нумерологии  
+    c16_t ****trxdataF; // 80 - для 3 нумерологии  
     
     // Параметры системы
     int nb_antennas_rx;
@@ -20,6 +20,7 @@ private:
     int symbols_per_tti;
     int samples_per_frame;
     int slots_per_frame;
+    int cur_prod;
 
     // Состояние визуализации
     int current_antenna_rx;
@@ -69,13 +70,14 @@ public:
     }
     NRWaterfallVisualizer():
         rxdataF(nullptr),
-        txdataF(nullptr),
+        trxdataF(nullptr),
         nb_antennas_rx(1),
         nb_antennas_tx(1),
         ofdm_symbol_size(2048),
         symbols_per_tti(14),
         samples_per_frame(0),
         slots_per_frame(0),
+        cur_prod(0),
         current_antenna_rx(0),
         current_antenna_tx(0),
         current_beam(0),
@@ -112,21 +114,25 @@ public:
     }   
 
     void AllocateTxData() { 
-        // Структура: txdataF[beam][antenna][sample]
+        // Структура: trxdataF[beam][antenna][sample]
         
         // 1 луч, nb_antennas_tx антенн, samples_per_frame сэмплов
         int num_beams = 1;
-        
+        int num_producers = 2; // 1 gNB + 1 UE
         // Выделяем память для лучей
-        txdataF = new c16_t**[num_beams]();
-        
-        for (int beam = 0; beam < num_beams; beam++) {
-            // Выделяем память для антенн
-            txdataF[beam] = new c16_t*[nb_antennas_tx]();
+        trxdataF = new c16_t***[num_producers]();
+
+        for (int prod = 0; prod < num_producers; prod++) {
+            trxdataF[prod] = new c16_t**[num_beams]();
             
-            for (int ant = 0; ant < nb_antennas_tx; ant++) {
-                // Выделяем память для сэмплов
-                txdataF[beam][ant] = new c16_t[samples_per_frame]();
+            for (int beam = 0; beam < num_beams; beam++) {
+                // Выделяем память для антенн
+                trxdataF[prod][beam] = new c16_t*[nb_antennas_tx]();
+                
+                for (int ant = 0; ant < nb_antennas_tx; ant++) {
+                    // Выделяем память для сэмплов
+                    trxdataF[prod][beam][ant] = new c16_t[samples_per_frame]();
+                }
             }
         }
         
@@ -147,17 +153,17 @@ public:
         // }
         
         // // Освобождаем память TX данных
-        // if (txdataF) {
+        // if (trxdataF) {
         //     for (int ant = 0; ant < nb_antennas_tx; ++ant) {
-        //         if (txdataF[0][ant]) {
-        //             delete[] txdataF[0][ant];
+        //         if (trxdataF[0][ant]) {
+        //             delete[] trxdataF[0][ant];
         //         }
         //     }
-        //     if (txdataF[0]) {
-        //         delete[] txdataF[0];
+        //     if (trxdataF[0]) {
+        //         delete[] trxdataF[0];
         //     }
-        //     delete[] txdataF;
-        //     txdataF = nullptr;
+        //     delete[] trxdataF;
+        //     trxdataF = nullptr;
         // }
         
         // Сбрасываем параметры
@@ -170,7 +176,7 @@ public:
 
     // Установка указателей на данные
     void SetRxData(c16_t*** data, int antennas_rx, int sym_size, int syms_per_tti);
-    void SetTxData(c16_t* data, int samples, int beam, int ant, int offset);
+    void SetTRxData(c16_t* data, int samples, int prod, int beam, int ant, int offset);
 
     // Основной метод отрисовки
     void DrawWaterfall();

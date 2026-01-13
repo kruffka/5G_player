@@ -266,12 +266,21 @@ void renderCompactControls() {
     // Выбор скорости
     const char* speed_items[] = { "1x", "0.5x", "0.25x" };
     static int current_speed = 0;
-    
+
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.1f);
     if (ImGui::Combo("Speed", &current_speed, speed_items, IM_ARRAYSIZE(speed_items))) {
         simulator.setSpeed(current_speed + 1);
     }
-        
+
+    ImGui::SameLine();
     
+    static uint64_t target_tick = 0;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.2f);
+    if (ImGui::InputScalar("Target Tick", ImGuiDataType_U64, &target_tick)) {
+        simulator.setTargetTick(target_tick);
+    }
+
+
     ImGui::End();
 }
 

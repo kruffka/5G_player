@@ -54,7 +54,8 @@ int main(int argc, char *argv[]) {
         
         std::cout << "Ticks: " << simulator.getTicksCompleted() 
                   << ", Paused: " << (simulator.isPaused() ? "Yes" : "No")
-                  << ", Speed: " << simulator.getSpeed() << "x\n";
+                  << ", Speed: " << simulator.getSpeed() << "x"
+                  << ", Stop at tick: " << simulator.getTargetTick() << "\n";
     }
     
     simulator.stop();

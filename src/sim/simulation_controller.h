@@ -28,12 +28,14 @@ public:
     void togglePause();
     void step();
     void setSpeed(int multiplier);
+    void setTargetTick(uint64_t target);
     
     // Состояние симуляции
     bool isRunning() const { return running_; }
     bool isPaused() const { return paused_; }
     uint64_t getTicksCompleted() const { return ticks_completed_; }
     int getSpeed() const { return speed_multiplier_; }
+    int getTargetTick() const { return target_tick_; }
 
 private:
     SimulationController() = default;
@@ -49,7 +51,8 @@ private:
     std::atomic_bool step_mode_{false};
     std::atomic_int speed_multiplier_{0};
     std::atomic_uint64_t ticks_completed_{0};
-    
+    std::atomic_uint64_t target_tick_{0};
+
     std::thread simulation_thread_;
     mutable std::mutex mutex_;
 };

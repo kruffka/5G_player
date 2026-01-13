@@ -59,6 +59,11 @@ void init_nr_ue_vars(PHY_VARS_NR_UE *ue)
   ue->if_inst     = nr_ue_if_module_init(ue->Mod_id);
   ue->dci_thres   = 0;
   ue->target_Nid_cell = -1;
+#if ENABLE_GUI 
+  ue->updateWaterfall = nr_waterfall_update;
+#else
+  ue->updateWaterfall = NULL;
+#endif
 
   ue->ntn_config_message = calloc(1, sizeof(*ue->ntn_config_message));
   ue->ntn_config_message->update = false;
@@ -453,7 +458,7 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
     for (int aa = 0; aa < cfg->carrier_config.num_tx_ant.value; aa++) {
       if (gNB->updateWaterfall) {
         gNB->updateWaterfall(&gNB->common_vars.txdataF[i][aa][offset], 
-          gNB->frame_parms.samples_per_slot_wCP, i, aa, offset);
+          gNB->frame_parms.samples_per_slot_wCP, 0, i, aa, offset);
       }
     }
   }

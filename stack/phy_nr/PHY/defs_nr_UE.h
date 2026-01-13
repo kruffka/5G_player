@@ -552,6 +552,9 @@ typedef struct PHY_VARS_NR_UE_s {
   int dlsch_threads;
   openair0_config_t openair0_cfg[MAX_CARDS];
   struct nr_rxtx_thread_data_s *curMsg;
+
+  void (*updateWaterfall)(c16_t* txdataF, int samples_per_slot_wCP, int prod, int beam, int antenna, int offset);
+
 } PHY_VARS_NR_UE;
 
 typedef struct {

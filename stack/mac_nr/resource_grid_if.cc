@@ -51,12 +51,12 @@ void nr_waterfall_setup(int sym_size, int antennas_tx, int symbols_per_tti, int 
     }
 }
 
-void nr_waterfall_update(c16_t* txdataF, int samples_per_slot_wCP, int beam, int antenna, int offset) {
+void nr_waterfall_update(c16_t* txdataF, int samples_per_slot_wCP, int prod, int beam, int antenna, int offset) {
     NRWaterfallVisualizer* waterfall = &NRWaterfallVisualizer ::getInstance();
     if (!waterfall || !txdataF) {
         return;
     }
-    waterfall->SetTxData(txdataF, samples_per_slot_wCP, beam, antenna, offset);
+    waterfall->SetTRxData(txdataF, samples_per_slot_wCP, prod, beam, antenna, offset);
 }
 
 #ifdef __cplusplus

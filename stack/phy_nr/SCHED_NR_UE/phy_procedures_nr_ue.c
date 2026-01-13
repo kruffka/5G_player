@@ -1029,7 +1029,6 @@ int pbch_pdcch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_
 
   LOG_D(PHY," ------ --> PDCCH ChannelComp/LLR Frame.slot %d.%d ------  \n", frame_rx%1024, nr_slot_rx);
   // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(// VCD_SIGNAL_DUMPER_FUNCTIONS_UE_SLOT_FEP_PDCCH, VCD_FUNCTION_IN);
-
   uint8_t nb_symb_pdcch = phy_pdcch_config->nb_search_space > 0 ? phy_pdcch_config->pdcch_config[0].coreset.duration : 0;
   int first_symb_pdcch = phy_pdcch_config->nb_search_space > 0 ? phy_pdcch_config->pdcch_config[0].coreset.StartSymbolIndex : 0;
   int last_symb_pdcch = first_symb_pdcch + nb_symb_pdcch;
@@ -1063,6 +1062,17 @@ int pbch_pdcch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_
   // TracyCZoneEnd(ctx);
   if (ue->phy_sim_rxdataF)
     memcpy(ue->phy_sim_rxdataF, rxdataF[0], sizeof(int32_t) * nb_symb_pdcch * ue->frame_parms.ofdm_symbol_size);
+
+
+#if ENABLE_GUI   
+  int offset = nr_slot_rx * ue->frame_parms.samples_per_slot_wCP;
+  for (int aa = 0; aa < ue->frame_parms.nb_antennas_rx; aa++) {
+    if (ue->updateWaterfall) {
+      ue->updateWaterfall(&rxdataF[aa][0], 
+        ue->frame_parms.samples_per_slot_wCP, 1, 0, aa, offset);
+    }
+  }
+#endif // ENABLE_GUI
   return sampleShift;
 }
 
