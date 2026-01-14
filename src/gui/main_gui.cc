@@ -10,6 +10,7 @@
 #include "NRResourceGrid.h"
 #include "sim/simulation_controller.h"
 #include "waterfall.h"
+#include "iq_const.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -329,6 +330,14 @@ void main_gui_loop(char *config_file_path) {
                 ImGui::EndTabItem();
             }
             
+            if (ImGui::BeginTabItem("Constellation")) {
+                NRConstellationDisplay* constellation = &NRConstellationDisplay::getInstance();
+                if (constellation) {
+                    constellation->Draw();
+                }
+                ImGui::EndTabItem();
+            }
+
             if (ImGui::BeginTabItem("Statistics")) {
                 ImGui::EndTabItem();
             }
