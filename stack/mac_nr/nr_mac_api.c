@@ -541,10 +541,15 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
   return scc;
 }
 
-static void RCconfig_nr_macrlc(nr_mac_gnb_t *gNB)
+static void RCconfig_nr_macrlc(nr_mac_gnb_t *gNB, gnb_mac_config_t *mac_cfg)
 {
   gNB->pre_processor_dl = nr_init_dlsch_preprocessor(0);
   gNB->pre_processor_ul = nr_init_ulsch_preprocessor(0);
+  gNB->radio_config.minRXTXTIME = mac_cfg->minRXTXTIME;
+  LOG_I(GNB_APP, "minTXRXTIME %d\n", mac_cfg->minRXTXTIME);
+ 
+  if (mac_cfg->disable_harq)
+    LOG_W(GNB_APP, "\"disable_harq\" is a REL17 feature and is incompatible with REL15 and REL16 UEs!\n");
 
 }
 int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
@@ -572,7 +577,7 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   else
     ul_bler_options->harq_round_max = 4;// todo config
 
-  RCconfig_nr_macrlc(mac);
+  RCconfig_nr_macrlc(mac, mac_cfg);
 
   mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
   mac->common_channels[0].mib = get_new_MIB_NR(mac->common_channels[0].ServingCellConfigCommon);
