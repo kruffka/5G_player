@@ -102,11 +102,11 @@ csi_payload_t nr_ue_aperiodic_csi_reporting(NR_UE_MAC_INST_t *mac, dci_field_t c
 
 nr_dci_format_t nr_ue_process_dci_indication_pdu(nr_mac_ue_t *mac, frame_t frame, int slot, fapi_nr_dci_indication_pdu_t *dci);
 
-int8_t nr_ue_process_csirs_measurements(NR_UE_MAC_INST_t *mac,
+int8_t nr_ue_process_csirs_measurements(nr_mac_ue_t *mac,
                                         frame_t frame,
                                         int slot,
                                         fapi_nr_csirs_measurements_t *csirs_measurements);
-void nr_ue_aperiodic_srs_scheduling(NR_UE_MAC_INST_t *mac, long resource_trigger, int frame, int slot);
+void nr_ue_aperiodic_srs_scheduling(nr_mac_ue_t *mac, long resource_trigger, int frame, int slot);
 
 bool trigger_periodic_scheduling_request(nr_mac_ue_t *mac,
                                          PUCCH_sched_t *pucch,
@@ -115,7 +115,7 @@ bool trigger_periodic_scheduling_request(nr_mac_ue_t *mac,
 
 int nr_get_csi_measurements(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch);
 
-csi_payload_t nr_get_csi_payload(NR_UE_MAC_INST_t *mac,
+csi_payload_t nr_get_csi_payload(nr_mac_ue_t *mac,
                                  int csi_report_id,
                                  CSI_mapping_t mapping_type,
                                  NR_CSI_MeasConfig_t *csi_MeasConfig);
@@ -138,7 +138,7 @@ typedef struct {
 } type_bsr_t;
 
 int nr_write_ce_ulsch_pdu(uint8_t *mac_ce,
-                          NR_UE_MAC_INST_t *mac,
+                          nr_mac_ue_t *mac,
                           NR_SINGLE_ENTRY_PHR_MAC_CE *power_headroom,
                           const type_bsr_t *bsr,
                           uint8_t *mac_ce_end);

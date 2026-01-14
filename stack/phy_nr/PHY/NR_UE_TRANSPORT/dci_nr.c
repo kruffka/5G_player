@@ -521,12 +521,14 @@ void nr_rx_pdcch(PHY_VARS_NR_UE *ue,
                                   s,
                                   log2_maxh,
                                   n_rb); // log2_maxh+I0_shift
+    // memcpy(&rxdataF_comp[0][0], &rxdataF_ext[0][0], rx_size * sizeof(c16_t));
 
     UEscopeCopy(ue, pdcchRxdataF_comp, rxdataF_comp, sizeof(struct complex16), frame_parms->nb_antennas_rx, rx_size, 0);
-    // if (proc->nr_slot_rx == 10 && proc->frame_rx == 17) {
-    //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata.m", "rxdata", 1, ue->frame_parms.samples_per_frame, ue->common_vars.rxdata);
+    // if (proc->nr_slot_rx == 6 && proc->frame_rx == 19) {
+    //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata0.m", "rxdata", 1, ue->frame_parms.samples_per_frame, ue->common_vars.rxdata);
     //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF0.m", "rxdataF", 1, ue->frame_parms.samples_per_slot_wCP, rxdataF);
     //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_ext0.m", "rxdataF_ext", 1, rx_size, rxdataF_ext);
+    //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/pdcch_dl_ch_estimates_ext.m", "dl_chest", 1, rx_size, pdcch_dl_ch_estimates_ext);
     //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_comp0.m", "rxdataF_comp", 1, rx_size, rxdataF_comp);
     // }
     if (frame_parms->nb_antennas_rx > 1) {

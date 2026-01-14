@@ -89,23 +89,23 @@ static const int sequence_cyclic_shift_2_harq_ack_bits[4]
 /* Sequence cyclic shift */ = {   0,     3,     9,     6 };
 
 
-/*! \fn int8_t nr_ue_get_SR(NR_UE_MAC_INST_t *mac, frame_t frame, slot_t slot, NR_SchedulingRequestId_t sr_id);
+/*! \fn int8_t nr_ue_get_SR(nr_mac_ue_t*mac, frame_t frame, slot_t slot, NR_SchedulingRequestId_t sr_id);
    \brief This function schedules a positive or negative SR for schedulingRequestID sr_id
           depending on the presence of any active SR and the prohibit timer.
           If the max number of retransmissions is reached, it triggers a new RA  */
-static int8_t nr_ue_get_SR(NR_UE_MAC_INST_t *mac, frame_t frame, slot_t slot, NR_SchedulingRequestId_t sr_id);
+static int8_t nr_ue_get_SR(nr_mac_ue_t*mac, frame_t frame, slot_t slot, NR_SchedulingRequestId_t sr_id);
 
-static csi_payload_t get_ssb_rsrp_payload(NR_UE_MAC_INST_t *mac,
+static csi_payload_t get_ssb_rsrp_payload(nr_mac_ue_t*mac,
                                           struct NR_CSI_ReportConfig *csi_reportconfig,
                                           NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                           NR_CSI_MeasConfig_t *csi_MeasConfig);
 
-static csi_payload_t get_csirs_RI_PMI_CQI_payload(NR_UE_MAC_INST_t *mac,
+static csi_payload_t get_csirs_RI_PMI_CQI_payload(nr_mac_ue_t*mac,
                                                   struct NR_CSI_ReportConfig *csi_reportconfig,
                                                   NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                                   NR_CSI_MeasConfig_t *csi_MeasConfig,
                                                   CSI_mapping_t mapping_type);
-static csi_payload_t get_csirs_RSRP_payload(NR_UE_MAC_INST_t *mac,
+static csi_payload_t get_csirs_RSRP_payload(nr_mac_ue_t*mac,
                                             struct NR_CSI_ReportConfig *csi_reportconfig,
                                             NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                             const NR_CSI_MeasConfig_t *csi_MeasConfig);
@@ -442,7 +442,7 @@ int8_t nr_ue_process_dci_freq_dom_resource_assignment(nfapi_nr_ue_pusch_pdu_t *p
   return 0;
 }
 
-static int nr_ue_process_dci_ul_00(NR_UE_MAC_INST_t *mac,
+static int nr_ue_process_dci_ul_00(nr_mac_ue_t *mac,
                                    frame_t frame,
                                    int slot,
                                    dci_pdu_rel15_t *dci,
@@ -507,7 +507,7 @@ static int nr_ue_process_dci_ul_00(NR_UE_MAC_INST_t *mac,
   return ret;
 }
 
-static int nr_ue_process_dci_ul_01(NR_UE_MAC_INST_t *mac,
+static int nr_ue_process_dci_ul_01(nr_mac_ue_t*mac,
                                    frame_t frame,
                                    int slot,
                                    dci_pdu_rel15_t *dci,
@@ -985,7 +985,7 @@ static int nr_ue_process_dci_dl_10(nr_mac_ue_t *mac,
   return 0;
 }
 
-static int nr_ue_process_dci_dl_11(NR_UE_MAC_INST_t *mac,
+static int nr_ue_process_dci_dl_11(nr_mac_ue_t*mac,
                                    frame_t frame,
                                    int slot,
                                    dci_pdu_rel15_t *dci,
@@ -1409,7 +1409,7 @@ nr_dci_format_t nr_ue_process_dci_indication_pdu(nr_mac_ue_t *mac, frame_t frame
   return format;
 }
 
-int8_t nr_ue_process_csirs_measurements(NR_UE_MAC_INST_t *mac,
+int8_t nr_ue_process_csirs_measurements(nr_mac_ue_t*mac,
                                         frame_t frame,
                                         int slot,
                                         fapi_nr_csirs_measurements_t *csirs_measurements) {
@@ -2504,7 +2504,7 @@ bool trigger_periodic_scheduling_request(nr_mac_ue_t *mac, PUCCH_sched_t *pucch,
   return sr_count > 0;
 }
 
-static int8_t nr_ue_get_SR(NR_UE_MAC_INST_t *mac, frame_t frame, slot_t slot, NR_SchedulingRequestId_t sr_id)
+static int8_t nr_ue_get_SR(nr_mac_ue_t*mac, frame_t frame, slot_t slot, NR_SchedulingRequestId_t sr_id)
 {
   // no UL-SCH resources available for this tti && UE has a valid PUCCH resources for SR configuration for this tti
   NR_UE_SCHEDULING_INFO *si = &mac->scheduling_info;
@@ -2542,7 +2542,7 @@ static int8_t nr_ue_get_SR(NR_UE_MAC_INST_t *mac, frame_t frame, slot_t slot, NR
 
   LOG_W(NR_MAC,
         "[UE %d] SR not served! SR counter %d reached sr_MaxTransmissions %d\n",
-        mac->ue_id,
+        mac->id,
         sr_info->counter,
         sr_info->maxTransmissions);
 
@@ -2555,7 +2555,7 @@ static int8_t nr_ue_get_SR(NR_UE_MAC_INST_t *mac, frame_t frame, slot_t slot, NR
 }
 
 // section 5.2.5 of 38.214
-int compute_csi_priority(NR_UE_MAC_INST_t *mac, NR_CSI_ReportConfig_t *csirep)
+int compute_csi_priority(nr_mac_ue_t*mac, NR_CSI_ReportConfig_t *csirep)
 {
   int y = 4 - csirep->reportConfigType.present;
   int k = csirep->reportQuantity.present == NR_CSI_ReportConfig__reportQuantity_PR_cri_RSRP
@@ -2661,7 +2661,7 @@ static uint8_t get_sinr_diff_index(float best_sinr, float current_sinr)
     return diff;
 }
 
-static csi_payload_t get_ssb_sinr_payload(NR_UE_MAC_INST_t *mac,
+static csi_payload_t get_ssb_sinr_payload(nr_mac_ue_t*mac,
                                           struct NR_CSI_ReportConfig *csi_reportconfig,
                                           NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                           NR_CSI_MeasConfig_t *csi_MeasConfig)
@@ -2742,7 +2742,7 @@ static csi_payload_t get_ssb_sinr_payload(NR_UE_MAC_INST_t *mac,
   return csi;
 }
 
-csi_payload_t nr_get_csi_payload(NR_UE_MAC_INST_t *mac,
+csi_payload_t nr_get_csi_payload(nr_mac_ue_t*mac,
                                  int csi_report_id,
                                  CSI_mapping_t mapping_type,
                                  NR_CSI_MeasConfig_t *csi_MeasConfig)
@@ -2788,7 +2788,7 @@ csi_payload_t nr_get_csi_payload(NR_UE_MAC_INST_t *mac,
   return csi;
 }
 
-static csi_payload_t get_ssb_rsrp_payload(NR_UE_MAC_INST_t *mac,
+static csi_payload_t get_ssb_rsrp_payload(nr_mac_ue_t*mac,
                                           struct NR_CSI_ReportConfig *csi_reportconfig,
                                           NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                           NR_CSI_MeasConfig_t *csi_MeasConfig)
@@ -2868,7 +2868,7 @@ static csi_payload_t get_ssb_rsrp_payload(NR_UE_MAC_INST_t *mac,
   return csi;
 }
 
-static csi_payload_t get_csirs_RI_PMI_CQI_payload(NR_UE_MAC_INST_t *mac,
+static csi_payload_t get_csirs_RI_PMI_CQI_payload(nr_mac_ue_t*mac,
                                                   struct NR_CSI_ReportConfig *csi_reportconfig,
                                                   NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                                   NR_CSI_MeasConfig_t *csi_MeasConfig,
@@ -2899,9 +2899,9 @@ static csi_payload_t get_csirs_RI_PMI_CQI_payload(NR_UE_MAC_INST_t *mac,
           AssertFatal(csi_report, "Couldn't find CSI report with ID %ld\n", csi_reportconfig->reportConfigId);
           int cri_bitlen = csi_report->csi_meas_bitlen.cri_bitlen;
           int ri_bitlen = csi_report->csi_meas_bitlen.ri_bitlen;
-          int pmi_x1_bitlen = csi_report->csi_meas_bitlen.pmi_x1_bitlen[mac->csirs_measurements.rank_indicator];
-          int pmi_x2_bitlen = csi_report->csi_meas_bitlen.pmi_x2_bitlen[mac->csirs_measurements.rank_indicator];
-          int cqi_bitlen = csi_report->csi_meas_bitlen.cqi_bitlen[mac->csirs_measurements.rank_indicator];
+          int pmi_x1_bitlen = csi_report->csi_meas_bitlen.pmi_x1_bitlen[mac->csirs_measurements.ri];
+          int pmi_x2_bitlen = csi_report->csi_meas_bitlen.pmi_x2_bitlen[mac->csirs_measurements.ri];
+          int cqi_bitlen = csi_report->csi_meas_bitlen.cqi_bitlen[mac->csirs_measurements.ri];
 
           // if (get_softmodem_params()->emulate_l1) {
           //   static const uint8_t mcs_to_cqi[] = {0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9,
@@ -2920,7 +2920,7 @@ static csi_payload_t get_csirs_RI_PMI_CQI_payload(NR_UE_MAC_INST_t *mac,
             p1_bits = cri_bitlen + ri_bitlen + cqi_bitlen;
             p2_bits = pmi_x1_bitlen + pmi_x2_bitlen;
             temp_payload_1 = (0/*mac->csi_measurements.cri*/ << (cqi_bitlen + ri_bitlen)) |
-                             (mac->csirs_measurements.rank_indicator << cqi_bitlen) |
+                             (mac->csirs_measurements.ri << cqi_bitlen) |
                              (mac->csirs_measurements.cqi);
             temp_payload_2 = (mac->csirs_measurements.i1 << pmi_x2_bitlen) |
                              mac->csirs_measurements.i2;
@@ -2929,7 +2929,7 @@ static csi_payload_t get_csirs_RI_PMI_CQI_payload(NR_UE_MAC_INST_t *mac,
             p1_bits = nr_get_csi_bitlen(csi_report);
             padding_bitlen = p1_bits - (cri_bitlen + ri_bitlen + pmi_x1_bitlen + pmi_x2_bitlen + cqi_bitlen);
             temp_payload_1 = (0/*mac->csi_measurements.cri*/ << (cqi_bitlen + pmi_x2_bitlen + pmi_x1_bitlen + padding_bitlen + ri_bitlen)) |
-                             (mac->csirs_measurements.rank_indicator << (cqi_bitlen + pmi_x2_bitlen + pmi_x1_bitlen + padding_bitlen)) |
+                             (mac->csirs_measurements.ri << (cqi_bitlen + pmi_x2_bitlen + pmi_x1_bitlen + padding_bitlen)) |
                              (mac->csirs_measurements.i1 << (cqi_bitlen + pmi_x2_bitlen)) |
                              (mac->csirs_measurements.i2 << (cqi_bitlen)) |
                              (mac->csirs_measurements.cqi);
@@ -2956,7 +2956,7 @@ static csi_payload_t get_csirs_RI_PMI_CQI_payload(NR_UE_MAC_INST_t *mac,
   return csi;
 }
 
-static csi_payload_t get_csirs_RSRP_payload(NR_UE_MAC_INST_t *mac,
+static csi_payload_t get_csirs_RSRP_payload(nr_mac_ue_t*mac,
                                             struct NR_CSI_ReportConfig *csi_reportconfig,
                                             NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                             const NR_CSI_MeasConfig_t *csi_MeasConfig)
@@ -3128,7 +3128,7 @@ static uint8_t extract_10_si_rnti(dci_pdu_rel15_t *dci_pdu_rel15, const uint8_t 
   return dci_pdu_rel15->system_info_indicator;
 }
 
-static bool extract_10_c_rnti(NR_UE_MAC_INST_t *mac,
+static bool extract_10_c_rnti(nr_mac_ue_t*mac,
                               dci_pdu_rel15_t *dci_pdu_rel15,
                               const uint8_t *dci_pdu,
                               int pos,
@@ -3877,7 +3877,7 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
  * Return:        number of written bytes
  */
 int nr_write_ce_ulsch_pdu(uint8_t *mac_ce,
-                          NR_UE_MAC_INST_t *mac,
+                          nr_mac_ue_t*mac,
                           NR_SINGLE_ENTRY_PHR_MAC_CE *power_headroom,
                           const type_bsr_t *bsr,
                           uint8_t *mac_ce_end)

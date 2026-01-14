@@ -7,7 +7,13 @@
 #define MAX_NUM_ULSCH_SEGMENTS MAX_NUM_DLSCH_SEGMENTS
 #define MAX_DLSCH_PAYLOAD_BYTES (MAX_NUM_DLSCH_SEGMENTS*768)
 #define MAX_ULSCH_PAYLOAD_BYTES (MAX_NUM_ULSCH_SEGMENTS*768)
-
+typedef struct {
+  int rsrp_dBm;
+  uint8_t ri;
+  uint16_t i1;
+  uint8_t i2;
+  uint8_t cqi;
+} NR_CSIRS_meas_t;
 typedef struct nr_mac_ue_s {
     int id;
     uint64_t dl_frequency;
@@ -104,6 +110,7 @@ typedef struct nr_mac_ue_s {
     pthread_mutex_t ul_if;
     nr_ue_if_module_t *if_module;
     nr_csi_report_t csi_report_template[MAX_CSI_REPORTCONFIG];
+    NR_CSIRS_meas_t csirs_measurements;
 
     void *stack_p;
     void *phy_p;

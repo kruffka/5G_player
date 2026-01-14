@@ -1003,7 +1003,7 @@ int configure_srs_pdu(NR_UE_MAC_INST_t *mac,
 }
 
 // Aperiodic SRS scheduling
-void nr_ue_aperiodic_srs_scheduling(NR_UE_MAC_INST_t *mac, long resource_trigger, int frame, int slot)
+void nr_ue_aperiodic_srs_scheduling(nr_mac_ue_t *mac, long resource_trigger, int frame, int slot)
 {
   NR_UE_UL_BWP_t *current_UL_BWP = mac->current_UL_BWP;
   NR_SRS_Config_t *srs_config = current_UL_BWP->srs_Config;

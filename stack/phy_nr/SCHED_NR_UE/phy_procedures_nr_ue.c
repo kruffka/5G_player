@@ -917,6 +917,8 @@ int pbch_pdcch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_
 
   const uint32_t rxdataF_sz = ue->frame_parms.samples_per_slot_wCP;
   __attribute__ ((aligned(32))) c16_t rxdataF[ue->frame_parms.nb_antennas_rx][rxdataF_sz];
+  // memset(rxdataF, 0, ue->frame_parms.nb_antennas_rx * rxdataF_sz * sizeof(c16_t));
+
   // checking if current frame is compatible with SSB periodicity
 
   const int default_ssb_period = 2;
@@ -1088,7 +1090,8 @@ void pdsch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_phy_
   bool slot_fep_map[14] = {0};
   const uint32_t rxdataF_sz = ue->frame_parms.samples_per_slot_wCP;
   __attribute__ ((aligned(32))) c16_t rxdataF[ue->frame_parms.nb_antennas_rx][rxdataF_sz];
-
+  // memset(rxdataF, 0, ue->frame_parms.nb_antennas_rx * rxdataF_sz * sizeof(c16_t));
+  
   // do procedures for CSI-IM
   if (phy_data->csiim_vars.active == 1) {
     for(int symb_idx = 0; symb_idx < 4; symb_idx++) {
