@@ -848,7 +848,7 @@ static void _nr_rx_sdu(nr_mac_gnb_t *nr_mac,
 
     UE->mac_stats.ul.total_bytes += sdu_lenP;
     LOG_I(NR_MAC, "[gNB %d][PUSCH %d] %d.%d Received ULSCH sdu from PHY (rnti %04x) ul_cqi %d TA %d sduP %p, rssi %d\n",
-          nr_mac,
+          nr_mac->id,
           harq_pid,
           frameP,
           slotP,

@@ -2866,7 +2866,8 @@ uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
 
   // variable used to build the lcids with positive Bj
   if (!mac->lc_ordered_list.count) {
-    LOG_E(NR_MAC, "Failed to init lcids_bj_pos: mac->lc_ordered_list.count = 0\n");
+    LOG_D(NR_MAC, "Failed to init lcids_bj_pos: mac->lc_ordered_list.count = 0. NO RLC.. TODO?\n");
+    memset(mac_ce_info.cur_ptr, 0, mac_ce_info.pdu_end - mac_ce_info.cur_ptr);
     return 0;
   }
   nr_lcordered_info_t *lcids_bj_pos[mac->lc_ordered_list.count];
