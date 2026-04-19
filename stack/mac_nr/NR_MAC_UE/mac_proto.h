@@ -153,7 +153,7 @@ void set_precoding_information_parameters(nfapi_nr_ue_pusch_pdu_t *pusch_config_
 bool get_downlink_ack(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch);
 initial_pucch_resource_t get_initial_pucch_resource(const int idx);
 void multiplex_pucch_resource(nr_mac_ue_t *mac, PUCCH_sched_t *pucch, int num_res);
-int16_t get_pucch_tx_power_ue(NR_UE_MAC_INST_t *mac,
+int16_t get_pucch_tx_power_ue(nr_mac_ue_t *mac,
                               int scs,
                               NR_PUCCH_Config_t *pucch_Config,
                               int delta_pucch,
@@ -208,7 +208,7 @@ float nr_get_Pcmax(int p_Max,
 
 float nr_get_Pcmin(int bandwidth_index);
 void set_antenna_port_parameters(fapi_nr_dl_config_dlsch_pdu_rel15_t *dlsch_pdu, int n_cw, long *max_length, long *dmrs, int ant);
-int get_sum_delta_pucch(NR_UE_MAC_INST_t *mac, int slot, frame_t frame);
+int get_sum_delta_pucch(nr_mac_ue_t *mac, int slot, frame_t frame);
 void ul_ports_config(NR_UE_MAC_INST_t *mac,
                      int *n_front_load_symb,
                      nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
@@ -284,7 +284,7 @@ void remove_ul_config_last_item(fapi_nr_ul_config_request_pdu_t *pdu);
 fapi_nr_ul_config_request_pdu_t *fapiLockIterator(fapi_nr_ul_config_request_t *ul_config, frame_t frame_tx, int slot_tx);
 
 void release_ul_config(fapi_nr_ul_config_request_pdu_t *pdu, bool clearIt);
-int16_t compute_nr_SSB_PL(NR_UE_MAC_INST_t *mac, short ssb_rsrp_dBm);
+int16_t compute_nr_SSB_PL(nr_mac_ue_t *mac, short ssb_rsrp_dBm);
 
 // PUSCH scheduler:
 // - Calculate the slot in which ULSCH should be scheduled. This is current slot + K2,

@@ -335,7 +335,8 @@ int do_RRCSetup(uint8_t *const buffer,
   return ((enc_rval.encoded + 7) / 8);
 }
 //-----------------------------------------------------------------------------
-static void rrc_gNB_generate_RRCSetup(instance_t instance,
+static uint32_t rrc_gNB_generate_RRCSetup(const uint32_t max_size,
+                                      unsigned char buf[max_size],
                                       rnti_t rnti,
                                       const uint8_t *masterCellGroup,
                                       int masterCellGroup_len)
@@ -343,10 +344,9 @@ static void rrc_gNB_generate_RRCSetup(instance_t instance,
 {
   // LOG_UE_DL_EVENT(&ue_context_pP->ue_context, "Send RRC Setup\n");
 
-  unsigned char buf[1024];
   // NR_SRB_ToAddModList_t *SRBs = createSRBlist(ue_p, false);
 
-  int size = do_RRCSetup(buf, sizeof(buf), 0 /*xid*/, masterCellGroup, masterCellGroup_len, NULL);
+  int size = do_RRCSetup(buf, max_size, 0 /*xid*/, masterCellGroup, masterCellGroup_len, NULL);
   AssertFatal(size > 0, "do_RRCSetup failed\n");
   AssertFatal(size <= 1024, "memory corruption\n");
 
@@ -363,9 +363,11 @@ static void rrc_gNB_generate_RRCSetup(instance_t instance,
   //   .srb_id = srbid
   // };
   // rrc->mac_rrc.dl_rrc_message_transfer(ue_data.du_assoc_id, &dl_rrc);
+  return size;
 }
-static void rrc_handle_RRCSetupRequest(int ue_id, const NR_RRCSetupRequest_IEs_t *rrcSetupRequest)
+static void rrc_handle_RRCSetupRequest(const f1ap_initial_ul_rrc_message_t *msg, NR_UE_info_t *UE, const NR_RRCSetupRequest_IEs_t *rrcSetupRequest)
 {
+  int ue_id = UE->uid;
   if (NR_InitialUE_Identity_PR_randomValue == rrcSetupRequest->ue_Identity.present) {
     /* randomValue                         BIT STRING (SIZE (39)) */
     if (rrcSetupRequest->ue_Identity.choice.randomValue.size != 5) { // 39-bit random value
@@ -410,7 +412,7 @@ static void rrc_handle_RRCSetupRequest(int ue_id, const NR_RRCSetupRequest_IEs_t
     // rrc_gNB_generate_RRCReject(rrc, ue_context_p);
     return;
   }
-const f1ap_initial_ul_rrc_message_t *msg = NULL;
+  
   // If the DU to CU RRC Container IE is not included in the INITIAL UL RRC MESSAGE TRANSFER,
   // the gNB-CU should reject the UE under the assumption that the gNB-DU is not able to serve such UE
   if (msg->du2cu_rrc_container == NULL) {
@@ -421,12 +423,12 @@ const f1ap_initial_ul_rrc_message_t *msg = NULL;
   }
 
   // activate_srb(UE, 1);
-  rrc_gNB_generate_RRCSetup(0, ue_id, msg->du2cu_rrc_container, msg->du2cu_rrc_container_length);
+  UE->msg4_size = rrc_gNB_generate_RRCSetup(sizeof(UE->msg4_payload), UE->msg4_payload, ue_id, msg->du2cu_rrc_container, msg->du2cu_rrc_container_length);
 }
 
 // only rrcSetupRequest
 static void process_msg3(const nr_mac_gnb_t *nr_macP,
-                         const uint16_t ue_id,
+                         NR_UE_info_t *UE,
                          char *buffer_pP,
                          const tb_size_t tb_sizeP)
 {
@@ -443,7 +445,6 @@ static void process_msg3(const nr_mac_gnb_t *nr_macP,
     return;
   }
 
-
   if (ul_ccch_msg->message.present == NR_UL_CCCH_MessageType_PR_c1) {
     switch (ul_ccch_msg->message.choice.c1->present) {
       case NR_UL_CCCH_MessageType__c1_PR_NOTHING:
@@ -451,8 +452,22 @@ static void process_msg3(const nr_mac_gnb_t *nr_macP,
         break;
 
       case NR_UL_CCCH_MessageType__c1_PR_rrcSetupRequest:
-        LOG_D(NR_RRC, "Received RRCSetupRequest on UL-CCCH-Message (UE rnti %04x)\n", ue_id);
-        rrc_handle_RRCSetupRequest(ue_id, &ul_ccch_msg->message.choice.c1->choice.rrcSetupRequest->rrcSetupRequest);
+        LOG_I(NR_RRC, "Received RRCSetupRequest on UL-CCCH-Message (UE rnti %04x)\n", UE->rnti);
+        uint8_t du2cu[1024];
+        int encoded_len = 0;
+        if (UE->CellGroup)
+          encoded_len = encode_cellGroupConfig(UE->CellGroup, du2cu, sizeof(du2cu));
+        const f1ap_initial_ul_rrc_message_t ul_rrc_msg = {
+          // .plmn = mac->f1_config.setup_req->cell[0].info.plmn,
+          // .nr_cellid = mac->f1_config.setup_req->cell[0].info.nr_cellid,
+          .gNB_DU_ue_id = UE->uid,
+          .crnti = UE->rnti,
+          .rrc_container = (uint8_t *)buffer_pP,
+          .rrc_container_length = tb_sizeP,
+          .du2cu_rrc_container = encoded_len ? (uint8_t *) du2cu : NULL,
+          .du2cu_rrc_container_length = encoded_len
+        };
+        rrc_handle_RRCSetupRequest(&ul_rrc_msg, UE, &ul_ccch_msg->message.choice.c1->choice.rrcSetupRequest->rrcSetupRequest);
         break;
 
       case NR_UL_CCCH_MessageType__c1_PR_rrcResumeRequest:
@@ -471,12 +486,12 @@ static void process_msg3(const nr_mac_gnb_t *nr_macP,
       } break;
 
       case NR_UL_CCCH_MessageType__c1_PR_rrcSystemInfoRequest:
-        LOG_I(NR_RRC, "UE %04x receive rrcSystemInfoRequest message \n", ue_id);
+        LOG_I(NR_RRC, "UE %04x receive rrcSystemInfoRequest message \n", UE->rnti);
         /* TODO */
         break;
 
       default:
-        LOG_E(NR_RRC, "UE %04x Unknown message\n", ue_id);
+        LOG_E(NR_RRC, "UE %04x Unknown message\n", UE->rnti);
         break;
     }
   }
@@ -575,13 +590,13 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
           UE->is_redcap = true;
         }
 
-        // RLC TM SRB0
-        process_msg3(nr_macP, UE->rnti, (char *)(pduP + mac_subheader_len), mac_len);
-        // if (prepare_initial_ul_rrc_message(nr_macP, UE)) {
-        //   nr_mac_rlc_data_ind(nr_macP, UE->rnti, true, 0, (char *)(pduP + mac_subheader_len), mac_len);
-        // } else {
-        //   LOG_E(NR_MAC, "prepare_initial_ul_rrc_message() returned false, cannot forward CCCH message\n");
-        // }
+        if (prepare_initial_ul_rrc_message(nr_macP, UE)) {
+          // RLC TM SRB0
+          process_msg3(nr_macP, UE, (char *)(pduP + mac_subheader_len), mac_len);
+          // nr_mac_rlc_data_ind(nr_macP, UE->rnti, true, 0, (char *)(pduP + mac_subheader_len), mac_len);
+        } else {
+          LOG_E(NR_MAC, "prepare_initial_ul_rrc_message() returned false, cannot forward CCCH message\n");
+        }
         break;
 
       case UL_SCH_LCID_SRB1:

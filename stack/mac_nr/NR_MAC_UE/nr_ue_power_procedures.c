@@ -243,7 +243,7 @@ float nr_get_Pcmin(int bandwidth_index) {
 // slot. The correct way to do this would be to calculate the K_PUCCH (delta_PUCCH summation window end) for each PUCCH occasion and
 // compare PUCCH transmission symbol with the reception symbol of the DCI containing delta_PUCCH to determine if the delta_PUCCH
 // should be added at each occasion.
-int get_sum_delta_pucch(NR_UE_MAC_INST_t *mac, int slot, frame_t frame)
+int get_sum_delta_pucch(nr_mac_ue_t *mac, int slot, frame_t frame)
 {
   int delta_tpc_sum = 0;
   const int num_dl_harq = get_nrofHARQ_ProcessesForPDSCH(&mac->sc_info);
@@ -258,7 +258,7 @@ int get_sum_delta_pucch(NR_UE_MAC_INST_t *mac, int slot, frame_t frame)
 }
 
 // PUCCH Power control according to 38.213 section 7.2.1
-int16_t get_pucch_tx_power_ue(NR_UE_MAC_INST_t *mac,
+int16_t get_pucch_tx_power_ue(nr_mac_ue_t *mac,
                               int scs,
                               NR_PUCCH_Config_t *pucch_Config,
                               int sum_delta_pucch,
@@ -428,7 +428,7 @@ static int get_deltatf(uint16_t nb_of_prbs,
 // - PRACH transmission from a UE is not in response to a detection of a PDCCH order by the UE
 // Measurement units:
 // - referenceSignalPower:   dBm/RE (average EPRE of the resources elements that carry secondary synchronization signals in dBm)
-int16_t compute_nr_SSB_PL(NR_UE_MAC_INST_t *mac, short ssb_rsrp_dBm)
+int16_t compute_nr_SSB_PL(nr_mac_ue_t *mac, short ssb_rsrp_dBm)
 {
   fapi_nr_config_request_t *cfg = &mac->phy_config.config_req;
   int referenceSignalPower = cfg->ssb_config.ss_pbch_power;

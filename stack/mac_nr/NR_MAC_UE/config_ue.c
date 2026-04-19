@@ -1375,26 +1375,26 @@ static void setup_pucchconfig(NR_PUCCH_Config_t *source, NR_PUCCH_Config_t *targ
                         pucch_ResourceId);
   }
   // PUCCH-FormatConfig
-  // if (source->format1)
-  //   HANDLE_SETUPRELEASE_IE(target->format1,
-  //                          source->format1,
-  //                          NR_PUCCH_FormatConfig_t,
-  //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
-  // if (source->format2)
-  //   HANDLE_SETUPRELEASE_IE(target->format2,
-  //                          source->format2,
-  //                          NR_PUCCH_FormatConfig_t,
-  //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
-  // if (source->format3)
-  //   HANDLE_SETUPRELEASE_IE(target->format3,
-  //                          source->format3,
-  //                          NR_PUCCH_FormatConfig_t,
-  //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
-  // if (source->format4)
-  //   HANDLE_SETUPRELEASE_IE(target->format4,
-  //                          source->format4,
-  //                          NR_PUCCH_FormatConfig_t,
-  //                          asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
+  if (source->format1)
+    HANDLE_SETUPRELEASE_IE(target->format1,
+                           source->format1,
+                           NR_PUCCH_FormatConfig_t,
+                           asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
+  if (source->format2)
+    HANDLE_SETUPRELEASE_IE(target->format2,
+                           source->format2,
+                           NR_PUCCH_FormatConfig_t,
+                           asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
+  if (source->format3)
+    HANDLE_SETUPRELEASE_IE(target->format3,
+                           source->format3,
+                           NR_PUCCH_FormatConfig_t,
+                           asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
+  if (source->format4)
+    HANDLE_SETUPRELEASE_IE(target->format4,
+                           source->format4,
+                           NR_PUCCH_FormatConfig_t,
+                           asn_DEF_NR_SetupRelease_PUCCH_FormatConfig);
   // SchedulingRequestResourceConfig
   if (source->schedulingRequestResourceToAddModList) {
     if (!target->schedulingRequestResourceToAddModList)

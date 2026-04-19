@@ -719,6 +719,8 @@ typedef struct {
   long pdsch_HARQ_ACK_Codebook;
   bool is_redcap;
   NR_RA_t *ra;
+  uint8_t msg4_payload[1024];
+  uint32_t msg4_size;
 } NR_UE_info_t;
 
 typedef unsigned int uid_t;
