@@ -1,21 +1,19 @@
 {
     "UEs": [
     {
-        "ue_id": 1,
+        "ue_id": 0,
         "cell_id": 123,
         "mac_config": {
             "dl_CarrierFreq": 3319680000,
             "N_RB_DL": 106,
             "numerology": 1
         },
-        "phy_config": {
-            
-        }
+        "phy_config": {}
     }
     ],
     "gNBs": [
     {
-        "gNB_id": 1,
+        "gNB_id": 0,
         "cell_id": 123,
         "mac_config": {
             "id": 12345,

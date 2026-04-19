@@ -192,7 +192,7 @@ static void dl_tick(nr_model_t *model) {
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_ue_t *UE = model->UEs[j];
             if (model->channel[i][j].is_active) {
-                LOG_D(MODEL, "from gnb#%d to ue#%d with data\n", i, j);
+                LOG_I(MODEL, "from gnb#%d to ue#%d with data\n", i, j);
                 ue_rx_tick((void *)UE, data[i], frame, slot);
             }
         }
@@ -209,7 +209,7 @@ static void ul_tick(nr_model_t *model) {
         return;
     }
     nr_model_config_t *cfg = model->cfg;
-    void *data[cfg->num_gNBs];
+    void *data[cfg->num_UEs];
 
     int numb_slots_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
     int slot = model->tick % numb_slots_frame;

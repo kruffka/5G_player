@@ -1065,7 +1065,6 @@ int pbch_pdcch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_
   if (ue->phy_sim_rxdataF)
     memcpy(ue->phy_sim_rxdataF, rxdataF[0], sizeof(int32_t) * nb_symb_pdcch * ue->frame_parms.ofdm_symbol_size);
 
-
 #if ENABLE_GUI   
   int offset = nr_slot_rx * ue->frame_parms.samples_per_slot_wCP;
   for (int aa = 0; aa < ue->frame_parms.nb_antennas_rx; aa++) {

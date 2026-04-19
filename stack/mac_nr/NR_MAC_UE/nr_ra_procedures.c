@@ -930,7 +930,7 @@ bool init_RA(nr_mac_ue_t *mac)
   // if the contention-free Random Access Resources for 4-step RA type have been explicitly provided
   // in rach-ConfigDedicated for the BWP selected for Random Access procedure
   if ((rach_Dedicated && rach_Dedicated->cfra) || pdcch_order) {
-    LOG_I(MAC, "Initialization of 4-Step CFRA procedure\n");
+    LOG_I(MAC, "[UE %d] Initialization of 4-Step CFRA procedure\n", mac->id);
     ra->ra_type = RA_4_STEP;
     ra->cfra = true;
   } else {
@@ -964,7 +964,7 @@ bool init_RA(nr_mac_ue_t *mac)
         ra->ra_type = RA_2_STEP;
         ra->cfra = false;
       } else {
-        LOG_I(MAC, "Initialization of 4-Step CBRA procedure\n");
+        LOG_I(MAC, "[UE %d] Initialization of 4-Step CBRA procedure\n", mac->id);
         ra->ra_type = RA_4_STEP;
         ra->cfra = false;
       }

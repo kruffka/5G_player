@@ -1848,6 +1848,7 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
       } else {
         memcpy(buffer, msg4_payload, sizeof(msg4_payload));
         mac_sdu_length = sizeof(msg4_payload);
+        
       }
       if (mac_sdu_length < 256) {
         ((NR_MAC_SUBHEADER_SHORT *)&buf[mac_pdu_length])->R = 0;
