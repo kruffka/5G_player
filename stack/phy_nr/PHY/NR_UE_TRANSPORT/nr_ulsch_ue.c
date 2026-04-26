@@ -483,7 +483,7 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
   unsigned int G[1];
   uint8_t pusch_id = 0;
   ULSCH_ids[pusch_id] = 0;
-  LOG_I(PHY, "nr_ue_ulsch_procedures_slot hard_id %d %d.%d prepare for coding\n", harq_pid, frame, slot);
+  LOG_D(PHY, "nr_ue_ulsch_procedures_slot hard_id %d %d.%d prepare for coding\n", harq_pid, frame, slot);
 
   NR_UE_ULSCH_t *ulsch_ue = &phy_data->ulsch;
   NR_UL_UE_HARQ_t *harq_process_ul_ue = &UE->ul_harq_processes[harq_pid];
@@ -569,7 +569,7 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
 
   ulsch_ue->Nid_cell = frame_parms->Nid_cell;
 
-  LOG_I(PHY,
+  LOG_D(PHY,
         "ulsch TX 0x%x: start_rb %d nb_rb %d mod_order %d Nl %d Tpmi %d bwp_start %d start_sc %d start_symbol %d num_symbols %d "
         "cdmgrpsnodata %d "
         "num_dmrs %d dmrs_re_per_rb %d\n",

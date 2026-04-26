@@ -212,7 +212,7 @@ void nr_gnb_measurements(PHY_VARS_gNB *gNB,
     rx_gain = ru->ifdevice.openair0_cfg->rx_gain[0];
     rx_gain_offset = ru->ifdevice.openair0_cfg->rx_gain_offset[0];
   } else {
-    LOG_W(NR_PHY, "no device for rx gain, take arbitrary gain = 1)\n");
+    LOG_D(NR_PHY, "no device for rx gain, take arbitrary gain = 1)\n");
     rx_gain = 1;
     rx_gain_offset = 0;
   }

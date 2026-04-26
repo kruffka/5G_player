@@ -1586,7 +1586,7 @@ int nr_ue_pusch_scheduler(const nr_mac_ue_t *mac,
     *frame_tx = (current_frame + (current_slot + k2) / slots_per_frame) % MAX_FRAME_NUMBER;
   }
 
-  LOG_I(NR_MAC, "UE [%04d.%02d] UL transmission in [%04d.%02d] (k2 %ld delta %d)\n", current_frame, current_slot, *frame_tx, *slot_tx, k2, delta);
+  LOG_D(NR_MAC, "UE [%04d.%02d] UL transmission in [%04d.%02d] (k2 %ld delta %d)\n", current_frame, current_slot, *frame_tx, *slot_tx, k2, delta);
   return 0;
 }
 
@@ -2867,6 +2867,8 @@ uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
   // variable used to build the lcids with positive Bj
   if (!mac->lc_ordered_list.count) {
     LOG_D(NR_MAC, "Failed to init lcids_bj_pos: mac->lc_ordered_list.count = 0. NO RLC.. TODO?\n");
+    *(NR_MAC_SUBHEADER_FIXED *)mac_ce_info.cur_ptr = (NR_MAC_SUBHEADER_FIXED){.R = 0, .LCID = UL_SCH_LCID_PADDING};
+    mac_ce_info.cur_ptr++;
     memset(mac_ce_info.cur_ptr, 0, mac_ce_info.pdu_end - mac_ce_info.cur_ptr);
     return 0;
   }

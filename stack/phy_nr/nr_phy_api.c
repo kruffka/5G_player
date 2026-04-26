@@ -928,9 +928,9 @@ static void rx_func(PHY_VARS_gNB *gNB, int frame_rx, int slot_rx)
       }
     }
     
-  // if (frame_rx == 18 && slot_rx == 17) {
-  //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_gNB.m", "rxdataF", cfg->carrier_config.num_rx_ant.value, RU_RX_SLOT_DEPTH * gNB->frame_parms.symbols_per_slot *  gNB->frame_parms.ofdm_symbol_size, gNB->common_vars.rxdataF[0]);
-  //   printf("rxdataF gNB\n");
+  // if (frame_rx == 18 && slot_rx == 18) {
+    // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_gNB.m", "rxdataF", cfg->carrier_config.num_rx_ant.value, RU_RX_SLOT_DEPTH * gNB->frame_parms.symbols_per_slot *  gNB->frame_parms.ofdm_symbol_size, gNB->common_vars.rxdataF[0]);
+    // printf("rxdataF gNB\n");
   // }
     phy_procedures_gNB_uespec_RX(gNB, frame_rx, slot_rx, &UL_INFO);
 
