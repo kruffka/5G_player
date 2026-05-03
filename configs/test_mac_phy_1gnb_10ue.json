@@ -1,0 +1,207 @@
+{
+    "UEs": [
+    {
+        "ue_id": 0,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    },
+    {
+        "ue_id": 1,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    },
+    {
+        "ue_id": 2,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    },
+    {
+        "ue_id": 3,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    },
+    {
+        "ue_id": 4,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    },
+    {
+        "ue_id": 5,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    },
+    {
+        "ue_id": 6,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    },
+    {
+        "ue_id": 7,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    },
+    {
+        "ue_id": 8,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    },
+    {
+        "ue_id": 9,
+        "cell_id": 123,
+        "mac_config": {
+            "dl_CarrierFreq": 3319680000,
+            "N_RB_DL": 106,
+            "numerology": 1
+        },
+        "phy_config": {}
+    }
+    ],
+    "gNBs": [
+    {
+        "gNB_id": 0,
+        "cell_id": 123,
+        "mac_config": {
+            "id": 12345,
+            "numerology": 1,
+            "minRXTXTIME": 6,
+            "ssb_bitmap": 1,
+            "scc": {
+                "physCellId": 123,
+                "n_TimingAdvanceOffset": 0,
+                "ssbSubcarrierSpacing": 1,
+                "absoluteFrequencySSB": 621312,
+                "dl_frequencyBand": 78,
+                "dl_absoluteFrequencyPointA": 620040,
+                "dl_offsetToCarrier": 0,
+                "dl_subcarrierSpacing": 1,
+                "dl_carrierBandwidth": 106,
+                "initialDLBWPlocationAndBandwidth": 12952,
+                "initialDLBWPsubcarrierSpacing": 1,
+                "initialDLBWPcontrolResourceSetZero": 15,
+                "initialDLBWPsearchSpaceZero": 0,
+                "ul_frequencyBand": 78,
+                "ul_absoluteFrequencyPointA": 620040,
+                "ul_offsetToCarrier": 0,
+                "ul_subcarrierSpacing": 1,
+                "ul_carrierBandwidth": 106,
+                "pMax": 20,
+                "initialULBWPlocationAndBandwidth": 12952,
+                "initialULBWPsubcarrierSpacing": 1,
+                "prach_ConfigurationIndex": 98,
+                "prach_msg1_FDM": 0,
+                "prach_msg1_FrequencyStart": 0,
+                "zeroCorrelationZoneConfig": 13,
+                "preambleReceivedTargetPower": -100,
+                "preambleTransMax": 6,
+                "powerRampingStep": 1,
+                "ra_ResponseWindow": 5,
+                "ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR": 4,
+                "ssb_perRACH_OccasionAndCB_PreamblesPerSSB": 14,
+                "ra_ContentionResolutionTimer": 7,
+                "rsrp_ThresholdSSB": 19,
+                "prach_RootSequenceIndex_PR": 2,
+                "prach_RootSequenceIndex": 1,
+                "msg1_SubcarrierSpacing": 1,
+                "restrictedSetConfig": 0,
+                "msg3_DeltaPreamble": 1,
+                "p0_NominalWithGrant": -90,
+                "pucchGroupHopping": 0,
+                "hoppingId": 40,
+                "p0_nominal": -90,
+                "ssb_periodicityServingCell": 2,
+                "dmrs_TypeA_Position": 0,
+                "subcarrierSpacing": 1,
+                "referenceSubcarrierSpacing": 1,
+                "dl_UL_TransmissionPeriodicity": 6,
+                "nrofDownlinkSlots": 7,
+                "nrofDownlinkSymbols": 6,
+                "nrofUplinkSlots": 2,
+                "nrofUplinkSymbols": 4,
+                "ssPBCH_BlockPower": -25
+            },
+            "sib1_tda": 1,
+            "pdsch_AntennaPorts": {
+            "N1": 1,
+            "N2": 1,
+            "XP": 1
+            },
+            "pusch_AntennaPorts": 1,
+            "do_CSIRS": 1,
+            "do_SRS": 1,
+            "force_256qam_off": false,
+            "force_UL256qam_off": false,
+            "use_deltaMCS": true,
+            "maxMIMO_layers": 4,
+            "disable_harq": false,
+            "timer_config": {
+                "sr_ProhibitTimer": 64,
+                "sr_TransMax": 64,
+                "sr_ProhibitTimer_v1700": 192,
+                "t300": 1000,
+                "t301": 1000,
+                "t310": 1000,
+                "n310": 1,
+                "t311": 30000,
+                "n311": 1,
+                "t319": 1000
+            },
+            "num_dlharq": 8,
+            "num_ulharq": 8,
+            "nb_bfw": [2, 2],
+            "bw_list": [10, 20, 40],
+            "num_agg_level_candidates": [0, 6, 6, 2, 2],
+            "redcap": {
+            "cellBarredRedCap1Rx_r17": 0,
+            "cellBarredRedCap2Rx_r17": 0,
+            "intraFreqReselectionRedCap_r17": 1
+            },
+            "do_SINR": true
+        }
+    }
+    ]
+}
