@@ -89,6 +89,8 @@ void nr_schedule_dl_tti_req(PHY_VARS_gNB *gNB, nfapi_nr_dl_tti_request_t *DL_req
   processingData_L1tx_t *msgTx = gNB->msgDataTx;
   msgTx->slot = slot;
   msgTx->frame = frame;
+  msgTx->frame_rx = frame;
+  msgTx->slot_rx = slot;
 
   uint8_t number_dl_pdu = DL_req->dl_tti_request_body.nPDUs;
 

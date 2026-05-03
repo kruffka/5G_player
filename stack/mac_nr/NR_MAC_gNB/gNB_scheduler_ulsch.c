@@ -1134,7 +1134,7 @@ static void _nr_rx_sdu(nr_mac_gnb_t *nr_mac,
 #endif
 
     if (sduP != NULL) {
-      LOG_D(NR_MAC, "Received PDU at MAC gNB \n");
+      LOG_I(NR_MAC, "Received PDU at MAC gNB %d\n", sdu_lenP);
       UE->UE_sched_ctrl.pusch_consecutive_dtx_cnt = 0;
       UE_scheduling_control->sched_ul_bytes -= sdu_lenP;
       if (UE_scheduling_control->sched_ul_bytes < 0)
@@ -2719,7 +2719,6 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
       cur_harq->sched_pusch.tpmi = sched_pusch->tpmi;
       sched_ctrl->sched_ul_bytes += sched_pusch->tb_size;
       UE->mac_stats.ul.total_rbs += sched_pusch->rbSize;
-
     } else {
       LOG_D(NR_MAC,
             "%d.%2d UL retransmission RNTI %04x sched %d.%2d HARQ PID %d round %d NDI %d\n",
