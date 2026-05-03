@@ -109,7 +109,7 @@ void nr_ue_send_synch_request(NR_UE_MAC_INST_t *mac, module_id_t module_id, int 
   mac->if_module->synch_request(&mac->synch_request);
 }
 
-void nr_ue_reset_sync_state(NR_UE_MAC_INST_t *mac)
+void nr_ue_reset_sync_state(nr_mac_ue_t *mac)
 {
   // reset synchornization status
   mac->state = UE_NOT_SYNC;

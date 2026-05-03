@@ -1391,7 +1391,8 @@ static int8_t nr_ue_process_dci(nr_mac_ue_t *mac,
 nr_dci_format_t nr_ue_process_dci_indication_pdu(nr_mac_ue_t *mac, frame_t frame, int slot, fapi_nr_dci_indication_pdu_t *dci)
 {
   LOG_D(NR_MAC,
-        "Received dci indication (rnti %x, dci format %d, n_CCE %d, payloadSize %d, payload %llx)\n",
+        "[UE %d] Received dci indication (rnti %x, dci format %d, n_CCE %d, payloadSize %d, payload %llx)\n",
+        mac->id,
         dci->rnti,
         dci->dci_format,
         dci->n_CCE,

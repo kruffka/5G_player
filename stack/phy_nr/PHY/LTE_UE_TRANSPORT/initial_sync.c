@@ -479,11 +479,11 @@ int initial_sync(PHY_VARS_UE *ue, runmode_t mode) {
   }
 
   if (ret==0) {  // PBCH found so indicate sync to higher layers and configure frame parameters
-    LOG_I(PHY, "[UE%d] In synch, rx_offset %d samples\n",ue->Mod_id, ue->rx_offset);
+    LOG_I(PHY, "[UE %d] In synch, rx_offset %d samples\n",ue->Mod_id, ue->rx_offset);
 
     if (ue->UE_scan_carrier == 0) {
 #if UE_AUTOTEST_TRACE
-      LOG_I(PHY,"[UE  %d] AUTOTEST Cell Sync : frame = %d, rx_offset %d, freq_offset %d \n",
+      LOG_I(PHY,"[UE %d] AUTOTEST Cell Sync : frame = %d, rx_offset %d, freq_offset %d \n",
             ue->Mod_id,
             ue->proc.proc_rxtx[0].frame_rx,
             ue->rx_offset,

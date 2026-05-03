@@ -191,6 +191,7 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
                 LOG_E(CONFIG, "Error calloc UE%d PHY config\n", i);
                 return -1;
             }
+            config->UEs[i].phy->id = config->UEs[i].ue_id;
         }
     }
 }

@@ -1264,8 +1264,7 @@ static void nr_ue_prach_procedures(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *
       ue->tx_power_dBm[nr_slot_tx] = prach_pdu->prach_tx_power;
 
       LOG_I(PHY,
-            "In %s: [UE %d][RAPROC][%d.%d]: Generating PRACH Msg1 (preamble %d, P0_PRACH %d)\n",
-            __FUNCTION__,
+            "[UE %d][RAPROC][%d.%d]: Generating PRACH Msg1 (preamble %d, P0_PRACH %d)\n",
             mod_id,
             frame_tx,
             nr_slot_tx,
@@ -1289,9 +1288,8 @@ static void nr_ue_prach_procedures(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *
 
       // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(// VCD_SIGNAL_DUMPER_FUNCTIONS_UE_GENERATE_PRACH, VCD_FUNCTION_OUT);
 
-      LOG_D(PHY,
-            "In %s: [UE %d][RAPROC][%d.%d]: Generated PRACH Msg1 (TX power PRACH %d dBm, digital power %d dBW (amp %d)\n",
-            __FUNCTION__,
+      LOG_I(PHY,
+            "[UE %d][RAPROC][%d.%d]: Generated PRACH Msg1 (TX power PRACH %d dBm, digital power %d dBW (amp %d)\n",
             mod_id,
             frame_tx,
             nr_slot_tx,
@@ -1306,6 +1304,7 @@ static void nr_ue_prach_procedures(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *
     }
 
     // set as inactive in the last slot
+    // странное условие со слотами, TODO хардкод убрать?
     prach_var->active = false;//!(nr_slot_tx == (prach_pdu->prach_slot + prach_var->num_prach_slots - 1));
   }
 

@@ -340,13 +340,13 @@ static bool check_periodicity(int val, int ideal_period, const frame_structure_t
   return (ideal_period < val + 1) && valid_periodicity_for_tdd_period;
 }
 
-static int set_ideal_period(bool is_csi)
+static int set_ideal_period(nr_mac_gnb_t *nrmac, bool is_csi)
 {
-  // const frame_structure_t *fs = &RC.nrmac[0]->frame_structure;
-  // const int nb_slots_per_period = fs->numb_slots_period;
-  // const int n_ul_slots_per_period = get_ul_slots_per_period(fs); // full UL + mixed with UL symbols
-  // // 2 reports per UE (RSRP and RI-PMI-CQI)
-  // return is_csi ? MAX_MOBILES_PER_GNB * 2 * nb_slots_per_period / n_ul_slots_per_period : nb_slots_per_period * MAX_MOBILES_PER_GNB;
+  const frame_structure_t *fs = &nrmac->frame_structure;
+  const int nb_slots_per_period = fs->numb_slots_period;
+  const int n_ul_slots_per_period = get_ul_slots_per_period(fs); // full UL + mixed with UL symbols
+  // 2 reports per UE (RSRP and RI-PMI-CQI)
+  return is_csi ? MAX_MOBILES_PER_GNB * 2 * nb_slots_per_period / n_ul_slots_per_period : nb_slots_per_period * MAX_MOBILES_PER_GNB;
 }
 
 static void set_csirs_periodicity(NR_NZP_CSI_RS_Resource_t *nzpcsi0,
@@ -471,7 +471,7 @@ static void config_csirs(nr_mac_gnb_t *mac, const NR_ServingCellConfigCommon_t *
     *nzpcsi0->powerControlOffsetSS = NR_NZP_CSI_RS_Resource__powerControlOffsetSS_db0;
     nzpcsi0->scramblingID = *servingcellconfigcommon->physCellId;
 
-    const int ideal_period = set_ideal_period(true); // same periodicity as CSI measurement report
+    const int ideal_period = set_ideal_period(mac, true); // same periodicity as CSI measurement report
     const frame_structure_t *fs = &mac->frame_structure;
     set_csirs_periodicity(nzpcsi0, id, ideal_period, fs);
 
@@ -658,7 +658,7 @@ static struct NR_SRS_Resource__resourceType__periodic *configure_periodic_srs(co
   int offset = get_ul_slot_offset(fs, uid, false); // only full UL slots for SRS
   // checked for validity in verify_radio_configuration
   AssertFatal(offset < 2560, "Cannot allocate SRS configuration for uid %d, not enough resources\n", uid);
-  const int ideal_period = set_ideal_period(false);
+  const int ideal_period = 0; abort(); //set_ideal_period(false);
 
   struct NR_SRS_Resource__resourceType__periodic *periodic_srs = calloc(1,sizeof(*periodic_srs));
   if (check_periodicity(4, ideal_period, fs)) {
@@ -1753,7 +1753,7 @@ static void set_csi_meas_periodicity(nr_mac_gnb_t *mac, const NR_ServingCellConf
                                      int curr_bwp,
                                      bool is_rsrp)
 {
-  const int ideal_period = set_ideal_period(true);
+  const int ideal_period = set_ideal_period(mac, true);
   const int num_pucch2 = get_nb_pucch2_per_slot(scc, curr_bwp);
   const int idx = (uid * 2 / num_pucch2) + is_rsrp;
   frame_structure_t *fs  = &mac->frame_structure;
@@ -3374,7 +3374,7 @@ static NR_SpCellConfig_t *get_initial_SpCellConfig(nr_mac_gnb_t *mac, int uid,
   fill_harq_IEs(SpCellConfig->spCellConfigDedicated, configuration->num_dlharq, configuration->num_ulharq);
 
   // if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
-  //   xer_fprint(stdout, &asn_DEF_NR_SpCellConfig, SpCellConfig);
+    // xer_fprint(stdout, &asn_DEF_NR_SpCellConfig, SpCellConfig);
   // }
   return SpCellConfig;
 }

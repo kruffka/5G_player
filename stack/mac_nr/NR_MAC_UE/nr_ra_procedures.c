@@ -964,7 +964,7 @@ bool init_RA(nr_mac_ue_t *mac)
         ra->ra_type = RA_2_STEP;
         ra->cfra = false;
       } else {
-        LOG_I(MAC, "[UE %d] Initialization of 4-Step CBRA procedure\n", mac->id);
+        LOG_W(MAC, "[UE %d] Initialization of 4-Step CBRA procedure\n", mac->id);
         ra->ra_type = RA_4_STEP;
         ra->cfra = false;
       }
@@ -1200,9 +1200,9 @@ void nr_ra_contention_resolution_failed(nr_mac_ue_t *mac)
   }
 }
 
-void nr_rar_not_successful(NR_UE_MAC_INST_t *mac)
+void nr_rar_not_successful(nr_mac_ue_t *mac)
 {
-  LOG_W(MAC, "[UE %d] RAR reception failed\n", mac->ue_id);
+  LOG_W(MAC, "[UE %d] RAR reception failed\n", mac->id);
   RA_config_t *ra = &mac->ra;
   NR_PRACH_RESOURCES_t *prach_resources = &ra->prach_resources;
   prach_resources->preamble_tx_counter++;
@@ -1225,7 +1225,7 @@ void nr_rar_not_successful(NR_UE_MAC_INST_t *mac)
   }
 }
 
-void trigger_MAC_UE_RA(NR_UE_MAC_INST_t *mac, dci_pdu_rel15_t *pdcch_order)
+void trigger_MAC_UE_RA(nr_mac_ue_t *mac, dci_pdu_rel15_t *pdcch_order)
 {
   LOG_W(NR_MAC, "Triggering new RA procedure for UE with RNTI %x\n", mac->crnti);
   mac->state = UE_PERFORMING_RA;
@@ -1241,7 +1241,7 @@ void trigger_MAC_UE_RA(NR_UE_MAC_INST_t *mac, dci_pdu_rel15_t *pdcch_order)
 }
 
 
-void reset_ra(NR_UE_MAC_INST_t *nr_mac, bool free_prach)
+void reset_ra(nr_mac_ue_t *nr_mac, bool free_prach)
 {
   RA_config_t *ra = &nr_mac->ra;
   // if (ra->rach_ConfigDedicated)

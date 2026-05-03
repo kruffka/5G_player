@@ -54,8 +54,8 @@ NR_UE_DL_BWP_t *get_dl_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup);
 NR_UE_UL_BWP_t *get_ul_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup);
 
 void send_srb0_rrc(int ue_id, const uint8_t *sdu, sdu_size_t sdu_len, void *data);
-void update_mac_ul_timers(NR_UE_MAC_INST_t *mac);
-void update_mac_dl_timers(NR_UE_MAC_INST_t *mac);
+void update_mac_ul_timers(nr_mac_ue_t *mac);
+void update_mac_dl_timers(nr_mac_ue_t *mac);
 NR_LC_SCHEDULING_INFO *get_scheduling_info_from_lcid(NR_UE_MAC_INST_t *mac, NR_LogicalChannelIdentity_t lcid);
 
 /**\brief apply default configuration values in nr_mac instance
@@ -87,7 +87,7 @@ NR_UE_MAC_INST_t * nr_l2_init_ue(int nb_inst);
 NR_UE_MAC_INST_t *get_mac_inst(module_id_t module_id);
 
 void reset_mac_inst(nr_mac_ue_t *nr_mac);
-void reset_ra(NR_UE_MAC_INST_t *nr_mac, bool free_prach);
+void reset_ra(nr_mac_ue_t *nr_mac, bool free_prach);
 void release_mac_configuration(NR_UE_MAC_INST_t *mac,
                                NR_UE_MAC_reset_cause_t cause);
 
@@ -235,10 +235,10 @@ bool is_lcid_suspended(nr_mac_ue_t *mac, int lcid);
 void nr_ra_contention_resolution_failed(nr_mac_ue_t *mac);
 void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot);
 void nr_ra_backoff_setting(RA_config_t *ra);
-void nr_get_RA_window(NR_UE_MAC_INST_t *mac);
+void nr_get_RA_window(nr_mac_ue_t *mac);
 void configure_initial_pucch(PUCCH_sched_t *pucch, int res_ind);
 void release_PUCCH_SRS(nr_mac_ue_t *mac);
-void nr_ue_reset_sync_state(NR_UE_MAC_INST_t *mac);
+void nr_ue_reset_sync_state(nr_mac_ue_t *mac);
 void nr_ue_send_synch_request(NR_UE_MAC_INST_t *mac, module_id_t module_id, int cc_id, const fapi_nr_synch_request_t *sync_req);
 bool is_ss_monitor_occasion(const int frame, const int slot, const int slots_per_frame, const NR_SearchSpace_t *ss);
 
@@ -260,10 +260,10 @@ uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
                              bool *BSRsent);
 void nr_ue_schedule_msg3(nr_mac_ue_t *mac, int frame_tx, int slot_tx);
 void schedule_RA_after_SR_failure(NR_UE_MAC_INST_t *mac);
-void nr_rar_not_successful(NR_UE_MAC_INST_t *mac);
+void nr_rar_not_successful(nr_mac_ue_t *mac);
 void ra_resource_selection(nr_mac_ue_t *mac);
 void nr_Msg3_transmitted(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP);
-void trigger_MAC_UE_RA(NR_UE_MAC_INST_t *mac, dci_pdu_rel15_t *pdcch_order);
+void trigger_MAC_UE_RA(nr_mac_ue_t *mac, dci_pdu_rel15_t *pdcch_order);
 void nr_get_Msg3_MsgA_PUSCH_payload(nr_mac_ue_t *mac, uint8_t *buf, int TBS_max);
 void handle_time_alignment_timer_expired(nr_mac_ue_t *mac);
 void handle_ulsync_loss(NR_UE_MAC_INST_t *mac);

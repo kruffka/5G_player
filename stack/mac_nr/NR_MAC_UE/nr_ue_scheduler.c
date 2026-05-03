@@ -195,7 +195,7 @@ void handle_ulsync_loss(NR_UE_MAC_INST_t *mac)
   LOG_W(NR_MAC, "Wait for PDCCH ORDER, RACH needs to performed to obtain ULSYNC.\n");
 }
 
-void update_mac_dl_timers(NR_UE_MAC_INST_t *mac)
+void update_mac_dl_timers(nr_mac_ue_t *mac)
 {
   bool ra_window_expired = nr_timer_tick(&mac->ra.response_window_timer);
   if (ra_window_expired) // consider the Random Access Response reception not successful
@@ -205,13 +205,14 @@ void update_mac_dl_timers(NR_UE_MAC_INST_t *mac)
     handle_time_alignment_timer_expired(mac);
 }
 
-void update_mac_ul_timers(NR_UE_MAC_INST_t *mac)
+void update_mac_ul_timers(nr_mac_ue_t *mac)
 {
-  // if (mac->data_inactivity_timer) {
-    // bool inactivity_timer_expired = nr_timer_tick(mac->data_inactivity_timer);
-    // if (inactivity_timer_expired)
-      // nr_mac_rrc_inactivity_timer_ind(mac->ue_id);
-  // }
+  if (mac->data_inactivity_timer) {
+    bool inactivity_timer_expired = nr_timer_tick(mac->data_inactivity_timer);
+    if (inactivity_timer_expired)
+      abort();
+      // nr_mac_rrc_inactivity_timer_ind(mac->id);
+  }
   bool contention_resolution_expired = nr_timer_tick(&mac->ra.contention_resolution_timer);
   if (contention_resolution_expired)
     nr_ra_contention_resolution_failed(mac);
@@ -1586,7 +1587,7 @@ int nr_ue_pusch_scheduler(const nr_mac_ue_t *mac,
     *frame_tx = (current_frame + (current_slot + k2) / slots_per_frame) % MAX_FRAME_NUMBER;
   }
 
-  LOG_I(NR_MAC, "UE [%04d.%02d] UL transmission in [%04d.%02d] (k2 %ld delta %d)\n", current_frame, current_slot, *frame_tx, *slot_tx, k2, delta);
+  LOG_I(NR_MAC, "[UE %d] [%04d.%02d] UL transmission in [%04d.%02d] (k2 %ld delta %d)\n", mac->id, current_frame, current_slot, *frame_tx, *slot_tx, k2, delta);
   return 0;
 }
 

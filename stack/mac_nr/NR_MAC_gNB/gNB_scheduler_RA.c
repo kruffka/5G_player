@@ -741,7 +741,7 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
     ra->ra_state = nrRA_Msg2;
   }
 
-  LOG_I(NR_MAC, "%d.%d UE RA-RNTI %04x TC-RNTI %04x: initiating RA procedure\n", frame, slot, ra->RA_rnti, UE->rnti);
+  LOG_I(NR_MAC, "[gNB %d] %d.%d UE RA-RNTI %04x TC-RNTI %04x, preamble %d: initiating RA procedure\n", nr_mac->id, frame, slot, ra->RA_rnti, UE->rnti, preamble_index);
 
   // Configure RA BWP
   configure_UE_BWP(nr_mac, scc, UE, true, NR_SearchSpace__searchSpaceType_PR_common, -1, -1);

@@ -55,7 +55,6 @@ void init_nr_ue_vars(PHY_VARS_NR_UE *ue)
 {
   int nb_connected_gNB = 1;
 
-  ue->Mod_id      = ue->Mod_id;
   ue->if_inst     = nr_ue_if_module_init(ue->Mod_id);
   ue->dci_thres   = 0;
   ue->target_Nid_cell = -1;
@@ -86,6 +85,7 @@ PHY_VARS_NR_UE *new_nr_ue_phy_entity(phy_config_t *phy_cfg) {
     LOG_E(PHY, "Error calloc phy ue\n");
     return NULL;
   }
+  UE->Mod_id = phy_cfg->id;
 
   set_options(UE, phy_cfg);
   nr_init_frame_parms_ue_sa(&UE->frame_parms,
@@ -621,8 +621,8 @@ static int UE_dl_preprocessing(PHY_VARS_NR_UE *UE,
   NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
 
   // Таймеры
-  // if (UE->if_inst)
-  //   UE->if_inst->slot_indication(UE->Mod_id, false);
+  if (UE->if_inst)
+    UE->if_inst->slot_indication(UE->mac_p, false);
 
   bool dl_slot = false;
   if (proc->rx_slot_type == NR_DOWNLINK_SLOT || proc->rx_slot_type == NR_MIXED_SLOT) {
@@ -811,8 +811,8 @@ void processSlotTX(void *arg)
   nr_phy_data_tx_t phy_data = {0};
   bool sl_tx_action = false;
 
-  // if (UE->if_inst)
-  //   UE->if_inst->slot_indication(UE->Mod_id, true);
+  if (UE->if_inst)
+    UE->if_inst->slot_indication(UE->mac_p, true);
 
   LOG_D(PHY, "SlotTx %d.%d => slot type %d\n", proc->frame_tx, proc->nr_slot_tx, proc->tx_slot_type);
 

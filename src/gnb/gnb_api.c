@@ -21,7 +21,9 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
         LOG_E(gNB_APP, "Error calloc NR gNB vars\n");
         goto exit;
     }
-    
+    gnb->gNB_id = gnb_cfg->gNB_id;
+    gnb->cell_id = gnb_cfg->cell_id;
+
     // rlc
     if (gnb_cfg->rlc) {
         LOG_D(gNB_APP, "RLC enabled\n");

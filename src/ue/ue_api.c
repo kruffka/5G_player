@@ -20,6 +20,8 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         LOG_E(UE_APP, "Error calloc NR UE vars\n");
         goto exit;
     }
+    ue->ue_id = ue_cfg->ue_id;
+    ue->cell_id = ue_cfg->cell_id;
 
     // rlc
     if (ue_cfg->rlc) {

@@ -1229,7 +1229,7 @@ static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *
             // resume RAR response window timer if MSG2 decoding failed
             nr_timer_suspension(&mac->ra.response_window_timer);
           } else {
-            LOG_I(PHY, "RAR-Msg2 decoded\n");
+            LOG_I(PHY, "[UE %d] RAR-Msg2 decoded\n", mac->id);
           }
           ret_mask |= (handle_rar(mac, dl_info, i)) << FAPI_NR_RX_PDU_TYPE_RAR;
           break;
@@ -1265,18 +1265,22 @@ int nr_ue_dl_indication(void *ue, nr_downlink_indication_t *dl_info)
   return ret2;
 }
 
-void nr_ue_slot_indication(uint8_t mod_id, bool is_tx)
+void nr_ue_slot_indication(void *argP, bool is_tx)
 {
-  nr_mac_ue_t  *mac = get_mac_inst(mod_id);
-  abort();
-  // int ret = pthread_mutex_lock(&mac->if_mutex);
-  // AssertFatal(!ret, "mutex failed %d\n", ret);
-  if (is_tx)
+  nr_mac_ue_t *mac = (nr_mac_ue_t *)argP;
+  if (is_tx) {
+    int ret = pthread_mutex_lock(&mac->ul_if);
+    AssertFatal(!ret, "mutex failed %d\n", ret);
     update_mac_ul_timers(mac);
-  else
+    ret = pthread_mutex_unlock(&mac->ul_if);
+    AssertFatal(!ret, "mutex failed %d\n", ret);
+  } else {
+    int ret = pthread_mutex_lock(&mac->dl_if);
+    AssertFatal(!ret, "mutex failed %d\n", ret);
     update_mac_dl_timers(mac);
-  // ret = pthread_mutex_unlock(&mac->if_mutex);
-  // AssertFatal(!ret, "mutex failed %d\n", ret);
+    ret = pthread_mutex_unlock(&mac->dl_if);
+    AssertFatal(!ret, "mutex failed %d\n", ret);
+  }
 }
 
 nr_ue_if_module_t *nr_ue_if_module_init(uint32_t module_id)
