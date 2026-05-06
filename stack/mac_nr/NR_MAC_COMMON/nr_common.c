@@ -292,7 +292,8 @@ const nr_bandentry_t nr_bandtable[] = {{1, 1920000, 1980000, 2110000, 2170000, 2
                                        {260, 37000020, 40000000, 37000020, 40000000, 1, 2229166, 60},
                                        {260, 37000080, 40000000, 37000080, 40000000, 2, 2229167, 120},
                                        {261, 27500040, 28350000, 27500040, 28350000, 1, 2070833, 60},
-                                       {261, 27500040, 28350000, 27500040, 28350000, 2, 2070833, 120}};
+                                       {261, 27500040, 28350000, 27500040, 28350000, 2, 2070833, 120},
+                                       {510, 27500000, 30000000, 17700000, 20200000, 2, 1580000, 60}};
 
 // synchronization raster per band tables (Rel.17)
 // (38.101-1 Table 5.4.3.3-1 and 38.101-2 Table 5.4.3.3-1)
@@ -370,6 +371,7 @@ const sync_raster_t sync_raster[] = {
   {260, 4, 22996, 2, 23164},
   {261, 3, 22446, 1, 22492},
   {261, 4, 22446, 2, 22490},
+  {510, 3, 17166, 1, 22000},
 };
 // clang-format on
 
@@ -1456,6 +1458,10 @@ frequency_range_t get_freq_range_from_arfcn(uint32_t arfcn)
   if (arfcn >= 2016667 && arfcn <= 2795832)
     return FR2;
 
+  if (arfcn == 1908340) {
+    LOG_I(MAC, "Threating arfcn %d like FR2\n", arfcn);
+    return FR2;
+  }
   AssertFatal(false, "Undefined Frequency Range for ARFCN %d\n", arfcn);
 }
 

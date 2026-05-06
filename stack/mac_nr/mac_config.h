@@ -62,7 +62,7 @@ typedef struct {
     long ssbSubcarrierSpacing;
 
     uint32_t absoluteFrequencySSB;
-    uint8_t dl_frequencyBand;
+    uint16_t dl_frequencyBand;
     uint32_t dl_absoluteFrequencyPointA;
     uint16_t dl_offsetToCarrier;
     uint8_t dl_subcarrierSpacing;
@@ -71,7 +71,7 @@ typedef struct {
     uint8_t initialDLBWPsubcarrierSpacing;
     uint8_t initialDLBWPcontrolResourceSetZero;
     uint8_t initialDLBWPsearchSpaceZero;
-    uint8_t ul_frequencyBand;
+    uint16_t ul_frequencyBand;
     uint32_t ul_absoluteFrequencyPointA;
     uint16_t ul_offsetToCarrier;
     uint8_t ul_subcarrierSpacing;

@@ -182,12 +182,15 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
 
   rachCCSetup->rach_ConfigGeneric.preambleReceivedTargetPower = config->preambleReceivedTargetPower;
   rachCCSetup->rach_ConfigGeneric.zeroCorrelationZoneConfig = config->zeroCorrelationZoneConfig;
-  rachCCSetup->prach_RootSequenceIndex.present = NR_RACH_ConfigCommon__prach_RootSequenceIndex_PR_l839;
-  rachCCSetup->prach_RootSequenceIndex.choice.l839 = 1;
+  rachCCSetup->prach_RootSequenceIndex.present = NR_RACH_ConfigCommon__prach_RootSequenceIndex_PR_l139;
+  rachCCSetup->prach_RootSequenceIndex.choice.l139 = 1;
   rachCCSetup->rach_ConfigGeneric.ra_ResponseWindow = config->ra_ResponseWindow;
 
   rachCCSetup->rsrp_ThresholdSSB = calloc_or_fail(1, sizeof(*rachCCSetup->rsrp_ThresholdSSB));
+  *rachCCSetup->rsrp_ThresholdSSB = config->rsrp_ThresholdSSB;
   rachCCSetup->msg1_SubcarrierSpacing = calloc_or_fail(1, sizeof(*rachCCSetup->msg1_SubcarrierSpacing));
+  *rachCCSetup->msg1_SubcarrierSpacing = config->msg1_SubcarrierSpacing;
+
   rachCCSetup->msg3_transformPrecoder = calloc_or_fail(1, sizeof(*rachCCSetup->msg3_transformPrecoder));
   *rachCCSetup->msg3_transformPrecoder = NR_PUSCH_Config__transformPrecoder_disabled;
 
