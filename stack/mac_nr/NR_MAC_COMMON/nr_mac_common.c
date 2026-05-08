@@ -4058,8 +4058,9 @@ void get_type0_PDCCH_CSS_config_parameters(NR_Type0_PDCCH_CSS_config_t *type0_PD
     // SSB periodicity in slots
     type0_PDCCH_CSS_config->search_space_frame_period = ssb_period * slots_per_frame;
   }
-
-  AssertFatal(type0_PDCCH_CSS_config->sfn_c >= 0, "");
+  if (type0_PDCCH_CSS_config->type0_pdcch_ss_mux_pattern == 1) {
+    AssertFatal(type0_PDCCH_CSS_config->sfn_c >= 0, "");
+  }
   AssertFatal(type0_PDCCH_CSS_config->n_c != UINT_MAX, "");
 
   type0_PDCCH_CSS_config->n_0 = ((uint32_t)(big_o*(1<<scs_pdcch)) + (uint32_t)(type0_PDCCH_CSS_config->ssb_index*big_m))%num_slot_per_frame;

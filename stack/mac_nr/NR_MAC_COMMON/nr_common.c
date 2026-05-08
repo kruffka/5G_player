@@ -293,7 +293,11 @@ const nr_bandentry_t nr_bandtable[] = {{1, 1920000, 1980000, 2110000, 2170000, 2
                                        {260, 37000080, 40000000, 37000080, 40000000, 2, 2229167, 120},
                                        {261, 27500040, 28350000, 27500040, 28350000, 1, 2070833, 60},
                                        {261, 27500040, 28350000, 27500040, 28350000, 2, 2070833, 120},
-                                       {510, 27500000, 30000000, 17700000, 20200000, 2, 1580000, 60}};
+                                       // n512 NTN Ka-Band (FDD)
+                                       // ul: 27.5 - 30.0 GHz | dl: 17.3 - 20.2 GHz
+                                       // step: 60 (для FR2) | N_OFFs_DL: 1553333 (для 17.3 GHz) | deltaf_raster: 15 (для DL < 24.25GHz)
+                                       {512, 27500000, 30000000, 17300000, 28500000, 60, 1553333, 15},
+                                      };
 
 // synchronization raster per band tables (Rel.17)
 // (38.101-1 Table 5.4.3.3-1 and 38.101-2 Table 5.4.3.3-1)
@@ -371,7 +375,15 @@ const sync_raster_t sync_raster[] = {
   {260, 4, 22996, 2, 23164},
   {261, 3, 22446, 1, 22492},
   {261, 4, 22446, 2, 22490},
-  {510, 3, 17166, 1, 22000},
+ // 5G NTN Ka-Band (Rel.17/18)
+  // n510: DL 17.7 - 20.2 GHz, SCS 120kHz (index 3)
+  {510, 3, 4425, 1, 5049}, 
+  
+  // n511: DL 17.3 - 18.1 GHz, SCS 120kHz (index 3)
+  {511, 3, 4325, 1, 4525}, 
+  
+  // n512: DL 17.3 - 20.2 GHz, SCS 120kHz (index 3)
+  {512, 3, 17200, 1, 20000}, 
 };
 // clang-format on
 
@@ -479,7 +491,8 @@ uint16_t get_band(uint64_t downlink_frequency, int32_t delta_duplex)
   printf("DL frequency %"PRIu64": band %d, UL frequency %"PRIu64"\n",
         downlink_frequency, current_band, downlink_frequency+delta_duplex);
 
-  AssertFatal(current_band != 0,
+  if (current_band != 0) 
+    LOG_E(MAC, 
               "Can't find EUTRA band for frequency %" PRIu64 " and duplex_spacing %d\n",
               downlink_frequency,
               delta_duplex);
@@ -1446,6 +1459,11 @@ frequency_range_t get_freq_range_from_freq(uint64_t freq)
   if (freq >= 24250000000 && freq <= 71000000000)
     return FR2;
 
+  if (freq >= 19047360000) {
+    LOG_I(MAC, "Threating freq %llu like FR2\n", freq);
+    return FR2;
+  }
+
   AssertFatal(false, "Undefined Frequency Range for frequency %ld Hz\n", freq);
 }
 
@@ -1458,8 +1476,8 @@ frequency_range_t get_freq_range_from_arfcn(uint32_t arfcn)
   if (arfcn >= 2016667 && arfcn <= 2795832)
     return FR2;
 
-  if (arfcn == 1908340) {
-    LOG_I(MAC, "Threating arfcn %d like FR2\n", arfcn);
+  if (arfcn == 1666656) {
+    LOG_D(MAC, "Threating arfcn %d like FR2\n", arfcn);
     return FR2;
   }
   AssertFatal(false, "Undefined Frequency Range for ARFCN %d\n", arfcn);

@@ -26,7 +26,8 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
   mac->get_sib1 = true;
 
   // Предположим что ssb посередине полосы.. assume ssb in middle
-  mac->ssb_start_subcarrier = (mac->N_RB_DL / 2 - 10) * 12; // 10 - половина блока SSB, 12 - число поднесущих в rb
+  mac->ssb_start_subcarrier = 312;
+  LOG_W(MAC, "Hardcoded ssb start subcarrier %d\n", mac->ssb_start_subcarrier);
 
   int ret = pthread_mutex_init(&mac->dl_if, NULL);
   AssertFatal(ret == 0, "Mutex init failed\n");

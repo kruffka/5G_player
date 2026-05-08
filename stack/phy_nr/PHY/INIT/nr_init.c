@@ -371,6 +371,7 @@ void nr_phy_config_request(PHY_VARS_gNB *gNB, NR_PHY_Config_t *phy_config)
 
   int32_t dlul_offset = fp->ul_CarrierFreq - fp->dl_CarrierFreq;
   fp->nr_band = get_band(fp->dl_CarrierFreq, dlul_offset);
+  // if (fp->nr_band == 0) {}
 
   LOG_I(PHY, "DL frequency %lu Hz, UL frequency %lu Hz: band %d, uldl offset %d Hz\n", fp->dl_CarrierFreq, fp->ul_CarrierFreq, fp->nr_band, dlul_offset);
 
