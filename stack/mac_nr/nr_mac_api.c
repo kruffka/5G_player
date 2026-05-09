@@ -26,7 +26,7 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
   mac->get_sib1 = true;
 
   // Предположим что ssb посередине полосы.. assume ssb in middle
-  mac->ssb_start_subcarrier = 312;
+  mac->ssb_start_subcarrier = 168;
   LOG_W(MAC, "Hardcoded ssb start subcarrier %d\n", mac->ssb_start_subcarrier);
 
   int ret = pthread_mutex_init(&mac->dl_if, NULL);
@@ -1509,7 +1509,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
                         pdsch_pdu->rbStart, pdsch_pdu->rbSize,
                         pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
                         pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
-#if 1
+#if 0
         printf("gnb tx tick, len %d\n", sched_info->TX_req.pdu_list[0].TLVs[0].length);
         for (int i = 0; i < sched_info->TX_req.pdu_list[0].TLVs[0].length; i++) {
           printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[0].TLVs[0].value.direct)[i]);

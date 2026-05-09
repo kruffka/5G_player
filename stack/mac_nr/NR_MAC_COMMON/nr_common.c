@@ -1476,7 +1476,7 @@ frequency_range_t get_freq_range_from_arfcn(uint32_t arfcn)
   if (arfcn >= 2016667 && arfcn <= 2795832)
     return FR2;
 
-  if (arfcn == 1666656) {
+  if (arfcn >= 1000000) {
     LOG_D(MAC, "Threating arfcn %d like FR2\n", arfcn);
     return FR2;
   }

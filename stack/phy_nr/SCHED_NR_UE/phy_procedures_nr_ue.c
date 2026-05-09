@@ -849,7 +849,7 @@ static void nr_ue_dlsch_procedures(PHY_VARS_NR_UE *ue,
 
   nr_fill_dl_indication(&dl_indication, NULL, &rx_ind, proc, ue, NULL);
   nr_fill_rx_indication(&rx_ind, ind_type, ue, &dlsch[0], NULL, number_pdus, proc, NULL, p_b[0]);
-#if 1
+#if 0
   int len = dlsch[0].dlsch_config.TBS / 8;
   printf("ue rx tick, len %d\n", len);
   uint8_t *payload = p_b[0];
