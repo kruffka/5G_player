@@ -384,6 +384,8 @@ const sync_raster_t sync_raster[] = {
   
   // n512: DL 17.3 - 20.2 GHz, SCS 120kHz (index 3)
   {512, 3, 17200, 1, 20000}, 
+  {1, 3, 5279, 3, 5419},
+
 };
 // clang-format on
 
