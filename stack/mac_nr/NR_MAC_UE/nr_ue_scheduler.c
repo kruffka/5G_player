@@ -2257,7 +2257,6 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
         LOG_E(NR_MAC, "Error in PRACH allocation\n");
         return is_prach_in_slot;
       }
-
       int format = prach_occasion_info->format;
       fapi_nr_prach_config_t *prach_config = &mac->phy_config.config_req.prach_config;
       pdu->prach_config_pdu = (fapi_nr_ul_config_prach_pdu){
