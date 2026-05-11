@@ -222,29 +222,32 @@ void NRResourceGrid::ResetZoom() {
 void NRResourceGrid::SmoothZoom(float zoom_delta, float mouse_rel_view_x, float mouse_rel_view_y) {
     float old_zoom = target_zoom_level;
     
-    // Плавное изменение зума с небольшим шагом
     float zoom_factor = std::pow(1.1f, zoom_delta);
     target_zoom_level *= zoom_factor;
     target_zoom_level = std::clamp(target_zoom_level, min_zoom, max_zoom);
     
     if (target_zoom_level != old_zoom) {
-        ImVec2 scroll_pos = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
+        ImVec2 current_scroll = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
         
-        // Позиция мыши в координатах контента (с учетом скролла и zoom)
-        float mouse_content_x = (scroll_pos.x + mouse_rel_view_x) / old_zoom;
-        float mouse_content_y = (scroll_pos.y + mouse_rel_view_y) / old_zoom;
+        // Позиция мыши в координатах контента (старый zoom)
+        float mouse_content_x = (current_scroll.x + mouse_rel_view_x) / old_zoom;
+        float mouse_content_y = (current_scroll.y + mouse_rel_view_y) / old_zoom;
         
-        // Новая позиция скролла чтобы курсор остался над той же точкой контента
+        // Новый скролл
         float new_scroll_x = mouse_content_x * target_zoom_level - mouse_rel_view_x;
         float new_scroll_y = mouse_content_y * target_zoom_level - mouse_rel_view_y;
         
-        // Ограничиваем скролл
-        ImVec2 canvas_size = ImGui::GetContentRegionAvail();
-        float grid_width = num_symbols_frame_ * (20.0f + 2.0f) + 100.0f;
-        float grid_height = num_rbs_ * (20.0f + 2.0f) + 50.0f;
+        // Размеры с НОВЫМ zoom
+        float cell_size = 20.0f * target_zoom_level;
+        float spacing   = 2.0f * target_zoom_level;
+        float single_grid_height = 40.0f + num_rbs_ * (cell_size + spacing);
+        float grid_gap = 30.0f * target_zoom_level;
+        float grid_width  = num_symbols_frame_ * (cell_size + spacing) + 100.0f;
+        float grid_height = 2.0f * single_grid_height + grid_gap;
         
-        float max_scroll_x = std::max(0.0f, grid_width * target_zoom_level - canvas_size.x);
-        float max_scroll_y = std::max(0.0f, grid_height * target_zoom_level - canvas_size.y);
+        ImVec2 canvas_size = ImGui::GetContentRegionAvail();
+        float max_scroll_x = std::max(0.0f, grid_width - canvas_size.x);
+        float max_scroll_y = std::max(0.0f, grid_height - canvas_size.y);
         
         new_scroll_x = std::clamp(new_scroll_x, 0.0f, max_scroll_x);
         new_scroll_y = std::clamp(new_scroll_y, 0.0f, max_scroll_y);
@@ -296,92 +299,173 @@ void NRResourceGrid::HandleScrollEvents(float grid_width, float grid_height) {
     
     if (wheel == 0) return;
     
-    ImVec2 scroll_pos = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
+    ImVec2 current_scroll = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
     ImVec2 canvas_size = ImGui::GetContentRegionAvail();
     
-    // Вычисляем максимальные значения скролла
-    float max_scroll_x = std::max(0.0f, grid_width * zoom_level - canvas_size.x);
-    float max_scroll_y = std::max(0.0f, grid_height * zoom_level - canvas_size.y);
+    // grid_width и grid_height УЖЕ включают zoom_level (это размер Dummy)
+    float max_scroll_x = std::max(0.0f, grid_width - canvas_size.x);
+    float max_scroll_y = std::max(0.0f, grid_height - canvas_size.y);
     
-    // Плавный зум с привязкой к курсору
     if (ImGui::IsWindowHovered() && io.KeyCtrl) {
+        // Ctrl + колесо = Zoom
         ImVec2 mouse_pos = ImGui::GetMousePos();
         ImVec2 canvas_pos = ImGui::GetCursorScreenPos();
         
-        // Позиция мыши относительно видимой области (без учета скролла)
         float mouse_rel_view_x = mouse_pos.x - canvas_pos.x;
         float mouse_rel_view_y = mouse_pos.y - canvas_pos.y;
         
         SmoothZoom(wheel, mouse_rel_view_x, mouse_rel_view_y);
     }
     else if (io.KeyShift) {
-        // ГОРИЗОНТАЛЬНЫЙ СКРОЛЛ
-        float new_scroll_x = scroll_pos.x - wheel * horizontal_scroll_speed;
+        // Shift + колесо = горизонтальный скролл
+        float new_scroll_x = current_scroll.x - wheel * horizontal_scroll_speed;
         new_scroll_x = std::clamp(new_scroll_x, 0.0f, max_scroll_x);
         ImGui::SetScrollX(new_scroll_x);
     }
     else {
-        // ВЕРТИКАЛЬНЫЙ СКРОЛЛ (по умолчанию)
-        float new_scroll_y = scroll_pos.y - wheel * vertical_scroll_speed;
+        // Обычное колесо = вертикальный скролл
+        float new_scroll_y = current_scroll.y - wheel * vertical_scroll_speed;
         new_scroll_y = std::clamp(new_scroll_y, 0.0f, max_scroll_y);
         ImGui::SetScrollY(new_scroll_y);
     }
 }
+
 void NRResourceGrid::DrawScrollableGrid() {
     const float base_cell_size = 20.0f;
     const float base_spacing = 2.0f;
     
-    // Применяем zoom (используем текущий zoom_level для отрисовки)
     float cell_size = base_cell_size * zoom_level;
     float spacing = base_spacing * zoom_level;
     
-    // Вычисляем общий размер сетки
-    float grid_width = num_symbols_frame_ * (cell_size + spacing) + 100.0f;
-    float grid_height = num_rbs_ * (cell_size + spacing) + 50.0f;
+    float single_grid_height = 40.0f + num_rbs_ * (cell_size + spacing);
+    float grid_gap = 30.0f * zoom_level;
     
-    // Получаем доступный размер окна
+    float grid_width = num_symbols_frame_ * (cell_size + spacing) + 100.0f;
+    float grid_height = 2.0f * single_grid_height + grid_gap;
+    
     ImVec2 available_size = ImGui::GetContentRegionAvail();
-    available_size.y -= 100.0f; // Место для статистики
+    available_size.y -= 100.0f;
     
     ImGui::BeginChild("##GridScroll", available_size, false, 
                  ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysVerticalScrollbar);
 
-    // Обработка событий скролла
     HandleScrollEvents(grid_width, grid_height);
     
-    // Получаем позицию для отрисовки внутри scroll region
     ImVec2 canvas_pos = ImGui::GetCursorScreenPos();
-    ImVec2 canvas_size = ImGui::GetContentRegionAvail();
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
     
-    // Получаем текущую позицию прокрутки
     scroll_pos = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
             
-    // Устанавливаем размер содержимого для корректной работы скроллбаров
     ImGui::SetCursorPos(ImVec2(0, 0));
     ImGui::Dummy(ImVec2(grid_width, grid_height));
     
-    // Рисуем сетку с учетом zoom и скролла
-    DrawOptimizedGrid(draw_list, canvas_pos, cell_size, spacing);
+    DrawOptimizedGrid(draw_list, canvas_pos, cell_size, spacing, single_grid_height, grid_gap);
+    DrawAxisLabels(draw_list, canvas_pos, cell_size, spacing, single_grid_height, grid_gap);
     
-    // Рисуем оси и подписи с учетом zoom и скролла
-    DrawAxisLabels(draw_list, canvas_pos, cell_size, spacing);
+    ImGui::EndChild();
+}
+void NRResourceGrid::DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos, 
+                                       float cell_size, float spacing,
+                                       float single_grid_height, float grid_gap) {
     
-    ImGui::EndChild(); // Закрываем scroll region
+    ImVec2 window_pos = ImGui::GetWindowPos();
+    ImVec2 window_size = ImGui::GetWindowSize();
+    ImVec2 clip_min = window_pos;
+    ImVec2 clip_max = ImVec2(window_pos.x + window_size.x, window_pos.y + window_size.y);
+    
+    draw_list->PushClipRect(clip_min, clip_max, true);
+    
+    // scroll_pos — это текущий скролл (пиксели контента)
+    // canvas_pos — позиция левого верхнего угла видимой области
+    // Ячейка видна, если: rect_min >= 0 && rect_max <= window_size (в координатах окна)
+    
+    float visible_top    = scroll_pos.y;                      // верх видимой области в координатах контента
+    float visible_bottom = scroll_pos.y + window_size.y;      // низ видимой области
+    
+    int start_col = std::max(0, (int)((scroll_pos.x - 80) / (cell_size + spacing)) - 2);
+    int end_col = std::min(num_symbols_frame_, 
+                          (int)((scroll_pos.x + window_size.x - 80) / (cell_size + spacing)) + 2);
+    
+    // =====================================================================
+    // DL-сетка
+    // =====================================================================
+    {
+        float dl_grid_top = 40;  // относительно canvas_pos
+        
+        int dl_start_row = std::max(0, (int)((visible_top - dl_grid_top) / (cell_size + spacing)) - 2);
+        int dl_end_row   = std::min(num_rbs_, (int)((visible_bottom - dl_grid_top) / (cell_size + spacing)) + 2);
+        
+        draw_list->AddText(ImVec2(canvas_pos.x + 80, canvas_pos.y + 5), 
+                          IM_COL32(100, 150, 255, 255), "DOWNLINK (DL)");
+        
+        for (int i = dl_start_row; i < dl_end_row && i < num_rbs_; ++i) {
+            for (int j = start_col; j < end_col; ++j) {
+                ImVec2 rect_min = ImVec2(
+                    canvas_pos.x + 80 + j * (cell_size + spacing),
+                    canvas_pos.y + dl_grid_top + i * (cell_size + spacing)
+                );
+                ImVec2 rect_max = ImVec2(rect_min.x + cell_size, rect_min.y + cell_size);
+                
+                ImU32 color = GetCellColor(grid_dl_, i, j);
+                draw_list->AddRectFilled(rect_min, rect_max, color);
+                
+                if (zoom_level > 0.5f) {
+                    draw_list->AddRect(rect_min, rect_max, IM_COL32(255, 255, 255, 100), 0, 0, 1.0f);
+                }
+                
+                HandleCellHover(draw_list, rect_min, rect_max, i, j, grid_dl_);
+            }
+        }
+    }
+    
+    // =====================================================================
+    // UL-сетка
+    // =====================================================================
+    {
+        float ul_offset = single_grid_height + grid_gap;
+        float ul_grid_top = 40 + ul_offset;  // относительно canvas_pos
+        
+        int ul_start_row = std::max(0, (int)((visible_top - ul_grid_top) / (cell_size + spacing)) - 2);
+        int ul_end_row   = std::min(num_rbs_, (int)((visible_bottom - ul_grid_top) / (cell_size + spacing)) + 2);
+        
+        draw_list->AddText(ImVec2(canvas_pos.x + 80, canvas_pos.y + 5 + ul_offset), 
+                          IM_COL32(255, 150, 100, 255), "UPLINK (UL)");
+        
+        for (int i = ul_start_row; i < ul_end_row && i < num_rbs_; ++i) {
+            for (int j = start_col; j < end_col; ++j) {
+                ImVec2 rect_min = ImVec2(
+                    canvas_pos.x + 80 + j * (cell_size + spacing),
+                    canvas_pos.y + ul_grid_top + i * (cell_size + spacing)
+                );
+                ImVec2 rect_max = ImVec2(rect_min.x + cell_size, rect_min.y + cell_size);
+                
+                ImU32 color = GetCellColor(grid_ul_, i, j);
+                draw_list->AddRectFilled(rect_min, rect_max, color);
+                
+                if (zoom_level > 0.5f) {
+                    draw_list->AddRect(rect_min, rect_max, IM_COL32(255, 255, 255, 100), 0, 0, 1.0f);
+                }
+                
+                HandleCellHover(draw_list, rect_min, rect_max, i, j, grid_ul_);
+            }
+        }
+    }
+    
+    draw_list->PopClipRect();
 }
 
-void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, float cell_size, float spacing) {
+void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, float cell_size, float spacing, float single_grid_height, float grid_gap) {
+    // =====================================================================
+    // DL-сетка
+    // =====================================================================
     // Подпись для RB (вертикальная ось)
-    for (int i = 0; i < num_rbs_; i += 10) {
+    for (int i = 0; i < num_rbs_; i += 12) {
         ImVec2 text_pos = ImVec2(
             canvas_pos.x + 5,
             canvas_pos.y + 40 + i * (cell_size + spacing) + (cell_size / 2 - 7)
         );
         draw_list->AddText(text_pos, IM_COL32(200, 200, 200, 255), std::to_string(i).c_str());
-    }
-    ImVec2 subcarrier_label_pos = ImVec2(canvas_pos.x + 5, canvas_pos.y + 15);
-    draw_list->AddText(subcarrier_label_pos, IM_COL32(255, 255, 255, 255), "Resource Blocks");
-            
+    }            
     // Номера слотов 5G
     for (int j = 0; j < num_symbols_frame_; j += nof_symbols_per_slot) {
         int slot_number = j / nof_symbols_per_slot;
@@ -405,98 +489,50 @@ void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, fl
         }
     }
     
+    ImVec2 subcarrier_label_pos = ImVec2(canvas_pos.x + 5, canvas_pos.y + 15);
+    draw_list->AddText(subcarrier_label_pos, IM_COL32(255, 255, 255, 255), "Resource Blocks");
+
     ImVec2 symbols_label_pos = ImVec2(canvas_pos.x + 180, canvas_pos.y);
     draw_list->AddText(symbols_label_pos, IM_COL32(255, 255, 255, 255), "OFDM Symbols/Slots");
-    
-    ImVec2 slots_label_pos = ImVec2(
-        canvas_pos.x + 80 + (num_symbols_frame_ * (cell_size + spacing)) / 2 - 25, 
-        canvas_pos.y - 15
-    );
-    draw_list->AddText(slots_label_pos, IM_COL32(0, 255, 255, 255), "5G Slots");
-}
 
-void NRResourceGrid::DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos, 
-                                       float cell_size, float spacing) {
-    
-    ImVec2 window_pos = ImGui::GetWindowPos();
-    ImVec2 window_size = ImGui::GetWindowSize();
-    ImVec2 clip_min = window_pos;
-    ImVec2 clip_max = ImVec2(window_pos.x + window_size.x, window_pos.y + window_size.y);
-    
-    draw_list->PushClipRect(clip_min, clip_max, true);
-    
-    // Высота одной сетки в пикселях (включая заголовок)
-    float grid_height = 40 + num_rbs_ * (cell_size + spacing);
-    
-    // Позиция UL-сетки — сразу под DL-сеткой с отступом
-    float ul_offset_y = grid_height + 30;  // 30 пикселей отступа между сетками
-    
     // =====================================================================
-    // Рисуем DL-сетку
+    // UL-сетка
     // =====================================================================
-    ImVec2 dl_canvas_pos = canvas_pos;
-    
-    // Заголовок DL
-    draw_list->AddText(ImVec2(canvas_pos.x + 80, canvas_pos.y + 10), 
-                       IM_COL32(100, 150, 255, 255), "DOWNLINK (DL)");
-    
-    int start_col = std::max(0, (int)((scroll_pos.x - 80) / (cell_size + spacing)) - 2);
-    int end_col = std::min(num_symbols_frame_, (int)((scroll_pos.x + window_size.x - 80) / (cell_size + spacing)) + 2);
-    
-    // Видимый диапазон строк — общий для обеих сеток (одинаковый скролл по Y)
-    int start_row = std::max(0, (int)(scroll_pos.y / (cell_size + spacing)) - 2);
-    int end_row = std::min(num_rbs_, (int)((scroll_pos.y + window_size.y) / (cell_size + spacing)) + 2);
-    
-    // Рисуем DL
-    for (int i = start_row; i < end_row; ++i) {
-        for (int j = start_col; j < end_col; ++j) {
-            ImVec2 rect_min = ImVec2(
-                dl_canvas_pos.x + 80 + j * (cell_size + spacing),
-                dl_canvas_pos.y + 40 + i * (cell_size + spacing)
+
+    canvas_pos.y += single_grid_height + grid_gap;
+
+    // Подпись для RB (вертикальная ось)
+    for (int i = 0; i < num_rbs_; i += 12) {
+        ImVec2 text_pos = ImVec2(
+            canvas_pos.x + 5,
+            canvas_pos.y + 40 + i * (cell_size + spacing) + (cell_size / 2 - 7)
+        );
+        draw_list->AddText(text_pos, IM_COL32(200, 200, 200, 255), std::to_string(i).c_str());
+    }
+    subcarrier_label_pos = ImVec2(canvas_pos.x + 5, canvas_pos.y + 15);
+            
+    // Номера слотов 5G
+    for (int j = 0; j < num_symbols_frame_; j += nof_symbols_per_slot) {
+        int slot_number = j / nof_symbols_per_slot;
+        ImVec2 slot_text_pos = ImVec2(
+            canvas_pos.x + 80 + j * (cell_size + spacing) + (7 * (cell_size + spacing)) - 8,
+            canvas_pos.y + 20
+        );
+        draw_list->AddText(slot_text_pos, IM_COL32(255, 255, 0, 255), std::to_string(slot_number).c_str());
+        
+        // Вертикальные линии разделения слотов
+        if (j > 0) {
+            ImVec2 line_start = ImVec2(
+                canvas_pos.x + 80 + j * (cell_size + spacing) - spacing,
+                canvas_pos.y + 40
             );
-            ImVec2 rect_max = ImVec2(rect_min.x + cell_size, rect_min.y + cell_size);
-            
-            ImU32 color = GetCellColor(grid_dl_, i, j);
-            draw_list->AddRectFilled(rect_min, rect_max, color);
-            
-            if (zoom_level > 0.5f) {
-                draw_list->AddRect(rect_min, rect_max, IM_COL32(255, 255, 255, 100), 0, 0, 1.0f);
-            }
-            
-            HandleCellHover(draw_list, rect_min, rect_max, i, j, grid_dl_);
+            ImVec2 line_end = ImVec2(
+                line_start.x,
+                canvas_pos.y + 40 + num_rbs_ * (cell_size + spacing)
+            );
+            draw_list->AddLine(line_start, line_end, IM_COL32(255, 255, 0, 150), 2.0f * zoom_level);
         }
     }
-    
-    // =====================================================================
-    // Рисуем UL-сетку
-    // =====================================================================
-    ImVec2 ul_canvas_pos = ImVec2(canvas_pos.x, canvas_pos.y + ul_offset_y);
-    
-    // Заголовок UL
-    draw_list->AddText(ImVec2(ul_canvas_pos.x + 80, ul_canvas_pos.y + 10), 
-                       IM_COL32(255, 150, 100, 255), "UPLINK (UL)");
-    
-    // Рисуем UL
-    for (int i = start_row; i < end_row; ++i) {
-        for (int j = start_col; j < end_col; ++j) {
-            ImVec2 rect_min = ImVec2(
-                ul_canvas_pos.x + 80 + j * (cell_size + spacing),
-                ul_canvas_pos.y + 40 + i * (cell_size + spacing)
-            );
-            ImVec2 rect_max = ImVec2(rect_min.x + cell_size, rect_min.y + cell_size);
-            
-            ImU32 color = GetCellColor(grid_ul_, i, j);
-            draw_list->AddRectFilled(rect_min, rect_max, color);
-            
-            if (zoom_level > 0.5f) {
-                draw_list->AddRect(rect_min, rect_max, IM_COL32(255, 255, 255, 100), 0, 0, 1.0f);
-            }
-            
-            HandleCellHover(draw_list, rect_min, rect_max, i, j, grid_ul_);
-        }
-    }
-    
-    draw_list->PopClipRect();
 }
 
 void NRResourceGrid::HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImVec2 rect_max, int i, int j, std::vector<std::vector<ResourceBlock>>& grid) {
@@ -560,10 +596,6 @@ void NRResourceGrid::DrawStatistics() {
     int allocated_ul = GetAllocatedBlocksCount(grid_ul_);
     float utilization_ul = total_blocks > 0 ? 100.0f * allocated_ul / total_blocks : 0.0f;
     
-    ImGui::Text("Size: %d RBs × %d symbols (%d total blocks)", 
-               num_rbs_, num_symbols_frame_, total_blocks);
-    ImGui::Separator();
-    
     // DL
     ImGui::TextColored(ImVec4(0.4f, 0.6f, 1.0f, 1.0f), "Downlink (DL):");
     ImGui::Text("  Allocated: %d/%d blocks (%.1f %%)", 
@@ -579,15 +611,6 @@ void NRResourceGrid::DrawStatistics() {
                       utilization_ul > 80.0f ? "High load" : "");
     
     ImGui::Separator();
-    
-    // Общая
-    int total_allocated = allocated_dl + allocated_ul;
-    float total_utilization = total_blocks > 0 ? 100.0f * total_allocated / (2 * total_blocks) : 0.0f;
-    ImGui::Text("Total allocated (DL+UL): %d/%d blocks (%.1f %%)", 
-               total_allocated, 2 * total_blocks, total_utilization);
-    
-    ImGui::Separator();
-    ImGui::Text("Zoom: %.1fx | Scroll: [%.0f, %.0f]", zoom_level, scroll_pos.x, scroll_pos.y);
 }
 
 ImU32 NRResourceGrid::GetCellColor(std::vector<std::vector<ResourceBlock>>& grid, int i, int j) const {

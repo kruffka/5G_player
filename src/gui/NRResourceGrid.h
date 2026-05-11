@@ -92,8 +92,12 @@ private:
     void DrawLegend();
     void HandleScrollEvents(float grid_width, float grid_height);
     void DrawScrollableGrid();
-    void DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, float cell_size, float spacing);
-    void DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos, float cell_size, float spacing);
+    void DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, 
+                        float cell_size, float spacing,
+                        float single_grid_height, float grid_gap);
+    void DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos, 
+                           float cell_size, float spacing,
+                           float single_grid_height, float grid_gap);
     void HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImVec2 rect_max, int i, int j, std::vector<std::vector<ResourceBlock>>& grid);
     void DrawStatistics();
     ImU32 GetCellColor(std::vector<std::vector<ResourceBlock>>& grid, int i, int j) const;

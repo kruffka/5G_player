@@ -93,6 +93,11 @@ static inline const char *rnti_types(nr_rnti_type_t rr)
 #define VRB_MAP_PDCCH_TAG (1<<15)
 #define VRB_MAP_PDSCH_TAG (1<<16)
 
+#define VRB_MAP_PRACH_TAG (1 << 14)
+#define VRB_MAP_PUSCH_TAG (2 << 14)
+#define VRB_MAP_PUCCH_TAG (3 << 14)
+
+
 // Since the IQ samples are represented by SQ15 R+I (see https://en.wikipedia.org/wiki/Q_(number_format)) we need to compensate when
 // calcualting signal energy. Instead of shifting each sample right by 15, we can normalize the result in dB scale once its
 // calcualted. Signal energy is calculated using RMS^2, where each sample is squared before taking the average of the sum, therefore
