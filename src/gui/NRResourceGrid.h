@@ -5,6 +5,7 @@
 #include <cmath>
 #include <algorithm>
 #include "imgui.h"
+#include "nr_common.h"
 
 #define SI_RNTI_ID (0xffff)
 #define SSB_ID (0x10000)
@@ -53,7 +54,8 @@ public:
     
     void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots);
     void ClearSlot(int slot);
-    void AllocateSSB(int slot, int start_rb, int start_sym);
+    void UpdateSlot(int slot, uint32_t vrb_map[MAX_NUM_BEAM_PERIODS][MAX_BWP_SIZE]);
+    void AllocateSSB(int start_rb, int abs_sym_start);
     void AllocatePDCCH(int ue_id, int slot, int start_rb, int start_sym, int end_sym);
     void AllocatePDSCH(int ue_id, int slot, int start_rb, int end_rb, int start_sym, int end_sym);
     void Update();

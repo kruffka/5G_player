@@ -96,10 +96,10 @@ static void fill_ssb_vrb_map(NR_COMMON_channels_t *cc,
               NR_SubcarrierSpacing_kHz240,
               "240kHZ subcarrier won't work with current VRB map because a single SSB might be across 2 slots\n");
 
-  uint16_t *vrb_map = cc[CC_id].vrb_map[beam];
+  uint32_t *vrb_map = cc[CC_id].vrb_map[beam];
   const int extra_prb = ssb_subcarrier_offset > 0;
   for (int rb = 0; rb < 20 + extra_prb; rb++)
-    vrb_map[rbStart + rb] = SL_to_bitmap(symStart % NR_NUMBER_OF_SYMBOLS_PER_SLOT, 4);
+    vrb_map[rbStart + rb] = SL_to_bitmap(symStart % NR_NUMBER_OF_SYMBOLS_PER_SLOT, 4) | VRB_MAP_SSB_TAG;
 }
 
 static int encode_mib(NR_BCCH_BCH_Message_t *mib, frame_t frame, uint8_t *buffer, int buf_size)
@@ -265,7 +265,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
 
 static uint32_t get_tbs_bch(NR_sched_pdsch_t *pdsch,
                             uint32_t num_total_bytes,
-                            uint16_t *vrb_map)
+                            uint32_t *vrb_map)
 {
   NR_tda_info_t *tda_info = &pdsch->tda_info;
 
@@ -343,7 +343,7 @@ static uint32_t schedule_control_sib1(nr_mac_gnb_t *gNB_mac,
 {
   AssertFatal(gNB_mac->sched_ctrlCommon, "sched_ctrlCommon is NULL\n");
   NR_COMMON_channels_t *cc = &gNB_mac->common_channels[CC_id];
-  uint16_t *vrb_map = cc->vrb_map[beam];
+  uint32_t *vrb_map = cc->vrb_map[beam];
   NR_sched_pdsch_t *pdsch = &gNB_mac->sched_ctrlCommon->sched_pdsch;
   pdsch->bwp_info = get_pdsch_bwp_start_size(gNB_mac, NULL);
   pdsch->time_domain_allocation = time_domain_allocation;
@@ -387,7 +387,7 @@ static uint32_t schedule_control_sib1(nr_mac_gnb_t *gNB_mac,
                      gNB_mac->sched_ctrlCommon->aggregation_level,
                      beam);
   for (int rb = 0; rb < pdsch->rbSize; rb++) {
-    vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info->startSymbolIndex, tda_info->nrOfSymbols);
+    vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info->startSymbolIndex, tda_info->nrOfSymbols) | VRB_MAP_PDSCH_TAG;
   }
   return TBS;
 }
@@ -702,7 +702,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   sched_pdsch_otherSI.pm_index = 0;
   sched_pdsch_otherSI.mcs = 0; // starting from mcs 0
 
-  uint16_t *vrb_map = cc->vrb_map[beam.idx];
+  uint32_t *vrb_map = cc->vrb_map[beam.idx];
   uint8_t *sib_bcch_pdu = cc->other_sib_bcch_pdu[payload_idx];
   int num_total_bytes = cc->other_sib_bcch_length[payload_idx];
   sched_pdsch_otherSI.tb_size = get_tbs_bch(&sched_pdsch_otherSI, num_total_bytes, vrb_map);
@@ -710,7 +710,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   sched_pdsch_otherSI.Qm = nr_get_Qm_dl(sched_pdsch_otherSI.mcs, 0);
 
   for (int rb = 0; rb < sched_pdsch_otherSI.rbSize; rb++) {
-    vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols);
+    vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG;
   }
 
   int pdu_index = gNB_mac->pdu_index[0]++;

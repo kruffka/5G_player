@@ -7,42 +7,15 @@
 extern "C" {
 #endif
 
-void nr_grid_update(NR_Sched_Rsp_t *sched_info, int frame, int slot) {
+void nr_grid_update(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info, int frame, int slot) {
     
     NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
     if (!resource_grid || !sched_info) {
         return;
     }
-    
-    resource_grid->ClearSlot(slot);
+    NR_COMMON_channels_t *cc = &gNB->common_channels[0];
 
-    nfapi_nr_dl_tti_request_body_t *dl_tti_req = &sched_info->DL_req.dl_tti_request_body;
-    for (int pdu = 0; pdu < dl_tti_req->nPDUs; pdu++) {
-        
-        switch (dl_tti_req->dl_tti_pdu_list[pdu].PDUType) {
-            case NFAPI_NR_DL_TTI_PDCCH_PDU_TYPE: {
-                nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &dl_tti_req->dl_tti_pdu_list[pdu].pdcch_pdu.pdcch_pdu_rel15;
-                for (int d = 0; d < pdcch_pdu->numDlDci; d++) {
-                    // TODO.. rb start from agg lvl and cce idx
-                    resource_grid->AllocatePDCCH(pdcch_pdu->dci_pdu[d].RNTI, slot, pdcch_pdu->BWPStart, pdcch_pdu->StartSymbolIndex, pdcch_pdu->StartSymbolIndex + pdcch_pdu->DurationSymbols - 1);
-                }
-                break;
-            }
-            case NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE: {
-                nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &dl_tti_req->dl_tti_pdu_list[pdu].pdsch_pdu.pdsch_pdu_rel15;
-                resource_grid->AllocatePDSCH(pdsch_pdu->rnti, slot, pdsch_pdu->BWPStart + pdsch_pdu->rbStart, pdsch_pdu->BWPStart + pdsch_pdu->rbStart + pdsch_pdu->rbSize, pdsch_pdu->StartSymbolIndex, pdsch_pdu->StartSymbolIndex + pdsch_pdu->NrOfSymbols - 1);
-                break;
-            }
-            case NFAPI_NR_DL_TTI_SSB_PDU_TYPE: {
-                nfapi_nr_dl_tti_ssb_pdu_rel15_t *ssb_pdu = &dl_tti_req->dl_tti_pdu_list[pdu].ssb_pdu.ssb_pdu_rel15;
-                resource_grid->AllocateSSB(slot, 0, 4);
-
-                break;
-            }
-            default:
-                break;
-        }
-    }
+    resource_grid->UpdateSlot(slot, cc->vrb_map);
 }
 
 void nr_waterfall_setup(int sym_size, int antennas_tx, int symbols_per_tti, int samples_per_frame_woCP, int slots_per_frame) {

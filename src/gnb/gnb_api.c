@@ -152,7 +152,7 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     nr_schedule_RA(gNB, frame, slot, &sched_info->UL_dci_req, &sched_info->DL_req, &sched_info->TX_req);
 #if ENABLE_GUI
     if (gNB->updateGrid) {
-        gNB->updateGrid(sched_info, frame, slot);
+        gNB->updateGrid(gNB, sched_info, frame, slot);
     }
 #endif
     NR_SCHED_UNLOCK(&gNB->sched_lock);

@@ -24,22 +24,71 @@ void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_s
 }
 
 void NRResourceGrid::ClearSlot(int slot) {
-    ClearAllocation(0, num_rbs_, slot*14, slot*14 + 14);
+    ClearAllocation(0, num_rbs_, slot*nof_symbols_per_slot, slot*nof_symbols_per_slot + nof_symbols_per_slot);
 }
 
-void NRResourceGrid::AllocateSSB(int slot, int start_rb, int start_sym) {
+void NRResourceGrid::UpdateSlot(int slot, uint32_t vrb_map[MAX_NUM_BEAM_PERIODS][MAX_BWP_SIZE]) {
+    ClearSlot(slot);
+    int beam = 0;
 
     int symbols_before = slot * nof_symbols_per_slot;
-    start_sym += symbols_before;
+    
+    for (int rb = 0; rb < MAX_BWP_SIZE; ++rb) {
+        uint32_t entry = vrb_map[beam][rb];
+        if (entry == 0) continue;
 
-    // PSS 127 subcarriers (~10 RB)
-    SetAllocation(start_rb + 5, start_rb + 15, start_sym, start_sym, SSB_ID, PSS_COLOR);
-    SetAllocation(start_rb, start_rb + 20, start_sym + 1, start_sym + 1, SSB_ID, PBCH_COLOR);
-    SetAllocation(start_rb, start_rb + 3, start_sym + 2, start_sym + 2, SSB_ID, PBCH_COLOR);
-    SetAllocation(start_rb + 5, start_rb + 15, start_sym + 2, start_sym + 2, SSB_ID, SSS_COLOR);
-    SetAllocation(start_rb + 17, start_rb + 20, start_sym + 2, start_sym + 2, SSB_ID, PBCH_COLOR);
-    SetAllocation(start_rb, start_rb + 20, start_sym +   3, start_sym + 3, SSB_ID, PBCH_COLOR);
+        uint16_t symbol_mask = entry & 0x3FFF;
+        uint16_t rnti = 0xffff;
 
+        if (symbol_mask == 0) continue;
+
+        // Находим параметры текущего блока
+        int start_sym = __builtin_ctz(symbol_mask);
+        int duration  = __builtin_popcount(symbol_mask);
+        int abs_sym_start = start_sym + symbols_before;
+        int abs_sym_end   = abs_sym_start + duration - 1;
+
+        // Поиск конца сплошного блока (склеиваем RB одного типа)
+        int rb_end = rb;
+        while (rb_end + 1 < MAX_BWP_SIZE && vrb_map[beam][rb_end + 1] == entry) {
+            rb_end++;
+        }
+        if (entry & VRB_MAP_SSB_TAG) {
+            // Для SSB вызываем вашу детальную отрисовку (PSS/SSS/PBCH)
+            // Так как мы знаем, что SSB — это спецструктура
+            AllocateSSB(rb, abs_sym_start); 
+            rb += 19; // Прыгаем на ширину SSB
+        }
+        if (entry & VRB_MAP_PDCCH_TAG) {
+            SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, SIB1_DCI_COLOR);
+            rb = rb_end;
+        }
+        if (entry & VRB_MAP_PDSCH_TAG) {
+            SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, SIB1_DCI_COLOR);
+            rb = rb_end;
+        }
+    }
+}
+
+void NRResourceGrid::AllocateSSB(int start_rb, int abs_sym) {
+
+    // --- Отрисовка всех 4-х символов SSB ---
+
+    // Символ 0: PSS (занимает центральные 127 поднесущих ~ 10 RB)
+    SetAllocation(start_rb + 5, start_rb + 15, abs_sym, abs_sym, SSB_ID, PSS_COLOR);
+
+    // Символ 1: PBCH (занимает все 20 RB)
+    SetAllocation(start_rb, start_rb + 20, abs_sym + 1, abs_sym + 1, SSB_ID, PBCH_COLOR);
+
+    // Символ 2: SSS (центр) + PBCH (по бокам)
+    SetAllocation(start_rb, start_rb + 3, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR);
+    SetAllocation(start_rb + 5, start_rb + 15, abs_sym + 2, abs_sym + 2, SSB_ID, SSS_COLOR);
+    SetAllocation(start_rb + 17, start_rb + 20, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR);
+
+    // Символ 3: PBCH (занимает все 20 RB)
+    SetAllocation(start_rb, start_rb + 20, abs_sym + 3, abs_sym + 3, SSB_ID, PBCH_COLOR);
+
+    // Прыгаем через 20 RB, так как мы их только что полностью обработали
 }
 
 

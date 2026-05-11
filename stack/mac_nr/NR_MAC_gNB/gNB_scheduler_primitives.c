@@ -518,7 +518,7 @@ int find_pdcch_candidate(const nr_mac_gnb_t *mac,
                          const NR_ControlResourceSet_t *coreset,
                          uint32_t Y)
 {
-  const uint16_t *vrb_map = mac->common_channels[cc_id].vrb_map[beam_idx];
+  const uint32_t *vrb_map = mac->common_channels[cc_id].vrb_map[beam_idx];
   const int N_ci = 0;
 
   const int N_rb = pdcch->n_rb;  // nb of rbs of coreset per symbol
@@ -588,7 +588,7 @@ void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
                         int aggregation,
                         int beam)
 {
-  uint16_t *vrb_map = mac->common_channels[CC_id].vrb_map[beam];
+  uint32_t *vrb_map = mac->common_channels[CC_id].vrb_map[beam];
 
   int N_rb = pdcch->n_rb; // nb of rbs of coreset per symbol
   int L = pdcch->RegBundleSize;
@@ -603,7 +603,7 @@ void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
     for (int k=6*j/L; k<(6*j/L+6/L); k++) { // loop over REG bundles
       int f = cce_to_reg_interleaving(R, k, n_shift, C, L, N_regs);
       for(int rb=0; rb<B_rb; rb++) // loop over the RBs of the bundle
-        vrb_map[pdcch->BWPStart + f*B_rb + rb] |= SL_to_bitmap(pdcch->StartSymbolIndex, N_symb);
+        vrb_map[pdcch->BWPStart + f*B_rb + rb] |= SL_to_bitmap(pdcch->StartSymbolIndex, N_symb) | VRB_MAP_PDCCH_TAG;
     }
   }
 }

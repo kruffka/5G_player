@@ -1477,7 +1477,7 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   if (!tda_info.valid_tda)
     return;
 
-  uint16_t *vrb_map = cc[CC_id].vrb_map[beam.idx];
+  uint32_t *vrb_map = cc[CC_id].vrb_map[beam.idx];
   for (int i = 0; (i < rbSize) && (rbStart <= (bwp_info.bwpSize - rbSize)); i++) {
     if (vrb_map[bwp_info.bwpStart + rbStart + i] & SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols)) {
       rbStart += i;
@@ -1639,7 +1639,7 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   // Mark the corresponding symbols RBs as used
   fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, aggregation_level, beam.idx);
   for (int rb = 0; rb < rbSize; rb++) {
-    vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols);
+    vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG;
   }
 
   ra->ra_state = nrRA_WAIT_Msg3;
@@ -1775,7 +1775,7 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
     AssertFatal(tb_size >= pdu_length, "Cannot allocate %s\n", ra_type_str);
 
     int i = 0;
-    uint16_t *vrb_map = cc[CC_id].vrb_map[beam.idx];
+    uint32_t *vrb_map = cc[CC_id].vrb_map[beam.idx];
     while ((i < rbSize) && (rbStart + rbSize <= bwp_info.bwpSize)) {
       if (vrb_map[bwp_info.bwpStart + rbStart + i]&SL_to_bitmap(msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols)) {
         rbStart += i+1;
@@ -1931,7 +1931,7 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
                        aggregation_level,
                        beam.idx);
     for (int rb = 0; rb < rbSize; rb++) {
-      vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols);
+      vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols) | VRB_MAP_PDSCH_TAG;
     }
 
     ra->ra_state = nrRA_WAIT_Msg4_MsgB_ACK;
