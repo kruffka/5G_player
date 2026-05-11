@@ -25,7 +25,10 @@ struct ResourceBlock {
 
 class NRResourceGrid {
 private:
-    std::vector<std::vector<ResourceBlock>> grid;
+
+    std::vector<std::vector<ResourceBlock>> grid_dl_;
+    std::vector<std::vector<ResourceBlock>> grid_ul_;
+
     int num_rbs_;
     int num_symbols_;
     int num_symbols_frame_;
@@ -61,12 +64,15 @@ public:
     void Update();
     void DrawGrid();
     
-    void SetAllocation(int start_rb, int end_rb, int start_sym, int end_sym, int user_id, uint32_t color);
-    void ClearAllocation(int start_rb, int end_rb, int start_sym, int end_sym);
+    void SetAllocation(int start_rb, int end_rb, 
+                       int start_sym, int end_sym, 
+                       int user_id, uint32_t color, 
+                       std::vector<std::vector<ResourceBlock>>& grid);
+    void ClearAllocation(int start_rb, int end_rb, int start_sym, int end_sym, std::vector<std::vector<ResourceBlock>>& grid);
     void ResetAllocations();
     
-    float GetUtilization() const;
-    int GetAllocatedBlocksCount() const;
+    float GetUtilization(std::vector<std::vector<ResourceBlock>>& grid) const;
+    int GetAllocatedBlocksCount(std::vector<std::vector<ResourceBlock>>& grid) const;
     
     void SetZoom(float zoom);
     float GetZoom() const;
@@ -88,9 +94,9 @@ private:
     void DrawScrollableGrid();
     void DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, float cell_size, float spacing);
     void DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos, float cell_size, float spacing);
-    void HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImVec2 rect_max, int i, int j);
+    void HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImVec2 rect_max, int i, int j, std::vector<std::vector<ResourceBlock>>& grid);
     void DrawStatistics();
-    ImU32 GetCellColor(int i, int j) const;
+    ImU32 GetCellColor(std::vector<std::vector<ResourceBlock>>& grid, int i, int j) const;
     
     float horizontal_scroll_speed = 100.0f;
     float vertical_scroll_speed = 100.0f;
