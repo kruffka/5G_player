@@ -11,6 +11,7 @@
 #include "sim/simulation_controller.h"
 #include "waterfall.h"
 #include "iq_const.h"
+#include "statistics.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -339,6 +340,7 @@ void main_gui_loop(char *config_file_path) {
             }
 
             if (ImGui::BeginTabItem("Statistics")) {
+                RenderNTN_MAC_Tab();
                 ImGui::EndTabItem();
             }
                         
