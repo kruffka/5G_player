@@ -144,7 +144,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
       ssb_frame_periodicity = 1 << (ssb_period -1);
 
     if (!(frameP % ssb_frame_periodicity) && ((slotP < (slots_per_frame >> 1)) || (ssb_period == 0))) {
-      ++gNB->counters.nof_ssb_scheduled;
+      gNB->counters.nof_ssb_scheduled++;
       // schedule SSB only for given frames according to SSB periodicity
       // and in first half frame unless periodicity of 5ms
       int rel_slot;
@@ -594,8 +594,8 @@ void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
                                true,
                                beam_index);
 
-    ++gNB_mac->counters.nof_pdcch_sib1_scheduled;
-    ++gNB_mac->counters.nof_pdsch_sib1_scheduled;
+    gNB_mac->counters.nof_pdcch_sib1_scheduled++;
+    gNB_mac->counters.nof_pdsch_sib1_scheduled++;
 
       const int ntx_req = TX_req->Number_of_PDUs;
       nfapi_nr_pdu_t *tx_req = &TX_req->pdu_list[ntx_req];
@@ -731,8 +731,8 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
                            false,
                            beam_index);
 
-  ++gNB_mac->counters.nof_pdcch_sib_oth_scheduled;
-  ++gNB_mac->counters.nof_pdsch_sib_oth_scheduled;
+  gNB_mac->counters.nof_pdcch_sib_oth_scheduled++;
+  gNB_mac->counters.nof_pdsch_sib_oth_scheduled++;
 
   const int ntx_req = TX_req->Number_of_PDUs;
   nfapi_nr_pdu_t *tx_req = &TX_req->pdu_list[ntx_req];

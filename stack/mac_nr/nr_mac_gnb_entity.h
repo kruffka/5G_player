@@ -90,12 +90,16 @@ typedef struct nr_mac_gnb_s {
         uint64_t nof_pdsch_oth_scheduled;
 
         uint64_t nof_prach_scheduled;
-        uint64_t nof_pusch_scheduled;
-        
         uint64_t nof_prach_received;
+
         uint64_t nof_pucch_received;
+
+        uint64_t nof_pusch_scheduled;
         uint64_t nof_pusch_ack_received;
         uint64_t nof_pusch_nack_received;
+
+        uint64_t nof_harq_failed;
+        uint64_t nof_harq_success;
 
         uint64_t nof_ues_connected;
     } counters;

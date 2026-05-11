@@ -776,7 +776,6 @@ typedef struct {
   // bitmap of CSI-RS already scheduled in current slot
   int sched_csirs;
   uid_allocator_t uid_allocator;
-  int nof_connected_ues;
 } NR_UEs_t;
 
 typedef struct {

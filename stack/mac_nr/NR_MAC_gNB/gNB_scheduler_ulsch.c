@@ -871,7 +871,7 @@ static void handle_msg3_failed_rx(nr_mac_gnb_t *mac, NR_RA_t *ra, rnti_t rnti, i
   ra->ra_state = nrRA_Msg3_retransmission;
 }
 
-static void nr_rx_ra_sdu(const nr_mac_gnb_t *mac,
+static void nr_rx_ra_sdu(nr_mac_gnb_t *mac,
                          const frame_t frame,
                          const sub_frame_t slot,
                          rnti_t rnti,
@@ -895,6 +895,8 @@ static void nr_rx_ra_sdu(const nr_mac_gnb_t *mac,
 
   const int target_snrx10 = 0;//mac->pusch_target_snrx10;
   if (!sdu) { // NACK
+    mac->counters.nof_pusch_nack_received++;
+
     if (ra->ra_state != nrRA_WAIT_Msg3)
       return;
 
@@ -908,6 +910,7 @@ static void nr_rx_ra_sdu(const nr_mac_gnb_t *mac,
     return;
   }
 
+  mac->counters.nof_pusch_ack_received++;
 
   bool no_sig = true;
   for (uint32_t k = 0; k < sdu_len; k++) {
@@ -1063,7 +1066,6 @@ static void _nr_rx_sdu(nr_mac_gnb_t *nr_mac,
     //   T(T_GNB_MAC_UL_PDU_WITH_DATA, T_INT(nr_mac), T_INT(CC_idP),
     //     T_INT(rntiP), T_INT(frameP), T_INT(slotP), T_INT(harq_pid),
     //     T_BUFFER(sduP, sdu_lenP));
-    ++nr_mac->counters.nof_pusch_ack_received;
     UE->mac_stats.ul.total_bytes += sdu_lenP;
     LOG_D(NR_MAC, "[gNB %d][PUSCH %d] %d.%d Received ULSCH sdu from PHY (rnti %04x) ul_cqi %d TA %d sduP %p, rssi %d\n",
           nr_mac->id,
@@ -1134,6 +1136,7 @@ static void _nr_rx_sdu(nr_mac_gnb_t *nr_mac,
 #endif
 
     if (sduP != NULL) {
+      nr_mac->counters.nof_pusch_ack_received++;
       LOG_D(NR_MAC, "Received PDU at MAC gNB %d\n", sdu_lenP);      
       UE->UE_sched_ctrl.pusch_consecutive_dtx_cnt = 0;
       UE_scheduling_control->sched_ul_bytes -= sdu_lenP;
@@ -1142,6 +1145,7 @@ static void _nr_rx_sdu(nr_mac_gnb_t *nr_mac,
 
       nr_process_mac_pdu(nr_mac, UE, 0, frameP, slotP, sduP, sdu_lenP, harq_pid);
     } else {
+      nr_mac->counters.nof_pusch_nack_received++;
       if (ul_cqi == 0xff || ul_cqi <= 128) {
         UE->UE_sched_ctrl.pusch_consecutive_dtx_cnt++;
         UE->mac_stats.ulsch_DTX++;
@@ -2735,7 +2739,7 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
     UE->mac_stats.ul.current_rbs = sched_pusch->rbSize;
     sched_ctrl->last_ul_frame = sched_pusch->frame;
     sched_ctrl->last_ul_slot = sched_pusch->slot;
-    ++nr_mac->counters.nof_pusch_scheduled;
+    nr_mac->counters.nof_pusch_scheduled++;
 
     LOG_D(NR_MAC,
           "ULSCH/PUSCH: %4d.%2d RNTI %04x UL sched %4d.%2d DCI L %d start %2d RBS %3d startSymbol %2d nb_symbol %2d dmrs_pos %x MCS Table %2d MCS %2d nrOfLayers %2d num_dmrs_cdm_grps_no_data %2d TBS %4d HARQ PID %2d round %d RV %d NDI %d est %6d sched %6d est BSR %6d TPC %d\n",

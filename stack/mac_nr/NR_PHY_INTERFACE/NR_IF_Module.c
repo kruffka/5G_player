@@ -51,6 +51,7 @@ static void handle_nr_rach(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info) {
     for (int i = 0; i < UL_info->rach_ind.number_of_pdus; i++) {
 
       nfapi_nr_prach_indication_pdu_t *rach = UL_info->rach_ind.pdu_list + i;
+      gNB->counters.nof_prach_received++;
       if (rach->num_preamble > 1) {
         LOG_E(MAC_gNB, "Not more than 1 preamble per RACH PDU supported, ignoring the rest\n");
       }
@@ -77,6 +78,7 @@ static void handle_nr_uci(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info)
     return;
   }
 
+  gNB->counters.nof_pucch_received++;
   const module_id_t mod_id = UL_info->module_id;
   const frame_t frame = UL_info->uci_ind.sfn;
   const slot_t slot = UL_info->uci_ind.slot;

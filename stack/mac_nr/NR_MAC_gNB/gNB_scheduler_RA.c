@@ -546,6 +546,7 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, frame_t frameP, slot_t slotP)
                  N_t_slot * N_dur,
                  cc);
       }
+      mac->counters.nof_prach_scheduled++;
     }
   }
 }
@@ -1287,8 +1288,8 @@ static void prepare_dl_pdus(nr_mac_gnb_t *nr_mac,
                             int tb_scaling,
                             int pduindex)
 {
-  ++nr_mac->counters.nof_pdcch_oth_scheduled;
-  ++nr_mac->counters.nof_pdsch_oth_scheduled;
+  nr_mac->counters.nof_pdcch_oth_scheduled++;
+  nr_mac->counters.nof_pdsch_oth_scheduled++;
   // look up the PDCCH PDU for this CC, BWP, and CORESET. If it does not exist, create it. This is especially
   // important if we have multiple RAs, and the DLSCH has to reuse them, so we need to mark them
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
@@ -1969,7 +1970,7 @@ bool nr_check_Msg4_MsgB_Ack(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, NR
             ra_type_str,
             UE->CellGroup ? "UE Connected" : "UE Rejected");
       if (UE->CellGroup) {
-        nr_mac->UE_info.nof_connected_ues++;
+        nr_mac->counters.nof_ues_connected++;
         // we configure the UE using common search space with DCIX0 while waiting for a reconfiguration
         configure_UE_BWP(nr_mac, scc, UE, false, NR_SearchSpace__searchSpaceType_PR_common, -1, -1);
         transition_ra_connected_nr_ue(nr_mac, UE);
