@@ -13,15 +13,15 @@ enum {
 };
 
 // Типы функций обратного вызова
-typedef void (*rx_func)(void *user_data, void *data, size_t size);
-typedef size_t (*tx_func)(void *user_data, const void *data, size_t size);
+typedef void (*dl_func)(void *gnb, const void *ue, int samples);
+typedef void (*ul_func)(void *gnb, const void *ue, int samples);
 
 // Структура канала
 typedef struct channel_s {
     int mode;
     void *user_data;          // Пользовательские данные
-    rx_func rx_callback;      // Функция приема
-    tx_func tx_callback;      // Функция передачи
+    dl_func channel_apply_dl; // Канал: path loss, doppler, delay
+    ul_func channel_apply_ul; // Канал: path loss, doppler, delay
     pthread_mutex_t mutex;    // Мьютекс для thread-safe
     volatile int is_active;   // Флаг активности
 } channel_t;

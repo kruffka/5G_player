@@ -19,8 +19,8 @@ int channel_init(channel_t *channel, int mode, void *user_data) {
     
     channel->mode = mode;
     channel->user_data = user_data;
-    channel->rx_callback = NULL;
-    channel->tx_callback = NULL;
+    channel->channel_apply_dl = NULL;
+    channel->channel_apply_ul = NULL;
     channel->is_active = 0;
     
     return 0;
@@ -29,13 +29,13 @@ int channel_init(channel_t *channel, int mode, void *user_data) {
 /**
  * Установка функции приема
  */
-int channel_set_rx_callback(channel_t *channel, rx_func callback) {
+int channel_set_channel_apply_dl(channel_t *channel, dl_func callback) {
     if (channel == NULL) {
         return -1;
     }
     
     pthread_mutex_lock(&channel->mutex);
-    channel->rx_callback = callback;
+    channel->channel_apply_dl = callback;
     pthread_mutex_unlock(&channel->mutex);
     
     return 0;
@@ -44,13 +44,13 @@ int channel_set_rx_callback(channel_t *channel, rx_func callback) {
 /**
  * Установка функции передачи
  */
-int channel_set_tx_callback(channel_t *channel, tx_func callback) {
+int channel_set_channel_apply_ul(channel_t *channel, ul_func callback) {
     if (channel == NULL) {
         return -1;
     }
     
     pthread_mutex_lock(&channel->mutex);
-    channel->tx_callback = callback;
+    channel->channel_apply_ul = callback;
     pthread_mutex_unlock(&channel->mutex);
     
     return 0;
@@ -97,8 +97,9 @@ size_t channel_send(channel_t *channel, const void *data, size_t size) {
     pthread_mutex_lock(&channel->mutex);
     
     size_t result = 0;
-    if (channel->is_active && channel->tx_callback != NULL) {
-        result = channel->tx_callback(channel->user_data, data, size);
+    if (channel->is_active && channel->channel_apply_ul != NULL) {
+        // result = channel->channel_apply_ul(channel->user_data, data, size);
+        abort();
     }
     
     pthread_mutex_unlock(&channel->mutex);
@@ -116,8 +117,8 @@ int channel_receive(channel_t *channel, void *data, size_t size) {
     pthread_mutex_lock(&channel->mutex);
     
     int result = -1;
-    if (channel->is_active && channel->rx_callback != NULL) {
-        channel->rx_callback(channel->user_data, data, size);
+    if (channel->is_active && channel->channel_apply_dl != NULL) {
+        channel->channel_apply_dl(channel->user_data, data, size);
         result = 0;
     }
     
@@ -179,7 +180,7 @@ typedef struct {
     size_t data_size;
 } local_mode_data_t;
 
-void local_rx_callback(void *user_data, void *data, size_t size) {
+void local_channel_apply_dl(void *user_data, void *data, size_t size) {
     local_mode_data_t *local_data = (local_mode_data_t *)user_data;
     printf("Local RX: Received %zu bytes\n", size);
     
@@ -189,7 +190,7 @@ void local_rx_callback(void *user_data, void *data, size_t size) {
     }
 }
 
-size_t local_tx_callback(void *user_data, const void *data, size_t size) {
+size_t local_channel_apply_ul(void *user_data, const void *data, size_t size) {
     local_mode_data_t *local_data = (local_mode_data_t *)user_data;
     printf("Local TX: Sending %zu bytes\n", size);
     
@@ -204,13 +205,13 @@ typedef struct {
     int port;
 } tcp_mode_data_t;
 
-void tcp_rx_callback(void *user_data, void *data, size_t size) {
+void tcp_channel_apply_dl(void *user_data, void *data, size_t size) {
     tcp_mode_data_t *tcp_data = (tcp_mode_data_t *)user_data;
     printf("TCP RX: Received %zu bytes from %s:%d\n", 
            size, tcp_data->host, tcp_data->port);
 }
 
-size_t tcp_tx_callback(void *user_data, const void *data, size_t size) {
+size_t tcp_channel_apply_ul(void *user_data, const void *data, size_t size) {
     tcp_mode_data_t *tcp_data = (tcp_mode_data_t *)user_data;
     printf("TCP TX: Sending %zu bytes to %s:%d\n", 
            size, tcp_data->host, tcp_data->port);
@@ -226,18 +227,24 @@ typedef struct {
     double sample_rate;
 } usrp_mode_data_t;
 
-void usrp_rx_callback(void *user_data, void *data, size_t size) {
+void usrp_channel_apply_dl(void *user_data, void *data, size_t size) {
     usrp_mode_data_t *usrp_data = (usrp_mode_data_t *)user_data;
     printf("USRP RX: Received %zu samples at %.1f MHz\n", 
            size / sizeof(float), usrp_data->frequency / 1e6);
 }
 
-size_t usrp_tx_callback(void *user_data, const void *data, size_t size) {
+size_t usrp_channel_apply_ul(void *user_data, const void *data, size_t size) {
     usrp_mode_data_t *usrp_data = (usrp_mode_data_t *)user_data;
     printf("USRP TX: Sending %zu samples at %.1f MHz\n", 
            size / sizeof(float), usrp_data->frequency / 1e6);
     
     return size;
+}
+
+void ntn_channel(void *data, size_t size) {
+    // apply_path_loss(tmp, samples, dl_path_loss_db);
+    // apply_doppler(tmp, samples, dl_doppler_hz);
+    // apply_delay(tmp, samples, dl_delay_samples);
 }
 
 // Пример использования
@@ -258,8 +265,8 @@ int main() {
         return 1;
     }
     
-    channel_set_rx_callback(&channel, local_rx_callback);
-    channel_set_tx_callback(&channel, local_tx_callback);
+    channel_set_channel_apply_dl(&channel, local_channel_apply_dl);
+    channel_set_channel_apply_ul(&channel, local_channel_apply_ul);
     channel_start(&channel);
     
     // Тестирование отправки

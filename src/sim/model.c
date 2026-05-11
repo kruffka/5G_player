@@ -81,8 +81,12 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         for (int j = 0; j < cfg->num_UEs; j++) {
             if (model->gNBs[i]->cell_id == model->UEs[j]->cell_id) {
                 model->channel[i][j].is_active = true;
+                // model->channel[i][j].channel_apply_dl = ntn_channel;
+                // model->channel[i][j].channel_apply_ul = ntn_channel;
             } else {
                 model->channel[i][j].is_active = false;
+                model->channel[i][j].channel_apply_dl = NULL;
+                model->channel[i][j].channel_apply_ul = NULL;
             }
             printf("%d ", model->channel[i][j].is_active);
         }
@@ -268,8 +272,6 @@ static void ul_tick(nr_model_t *model) {
         ue_tx_tick((void *)UE, data[u], frame, slot);
     }
 
-    // Channel TODO
-
     // Send to gNBs
     for (int g = 0; g < cfg->num_gNBs; g++) {
         nr_gnb_t *gNB = model->gNBs[g];
@@ -280,14 +282,19 @@ static void ul_tick(nr_model_t *model) {
             abort();
         }
 
-        for (int u = 0; u < cfg->num_UEs; u++) {
-            if (model->channel[g][u].is_active) {
-                LOG_D(MODEL, "Adding to gnb#%d from ue#%d\n", g, u);
-                add_iq_signals_fast(gNB_data, data[u], samples_per_slot);
-            }
+    // CHANNEL
+    for (int u = 0; u < cfg->num_UEs; u++) {
+        if (!model->channel[g][u].is_active) continue;
+        if (model->channel[g][u].channel_apply_ul) {
+            model->channel[g][u].channel_apply_ul(gNB_data, data[u], samples_per_slot);
+        } else {
+            add_iq_signals_fast(gNB_data, data[u], samples_per_slot);
         }
-        
+    }
+
+        // gNB RX        
         gnb_rx_tick(gNB, gNB_data, frame, slot);
+
         memory_pool_free(&model->pool, gNB_data);
     }
 

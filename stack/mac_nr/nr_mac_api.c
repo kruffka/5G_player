@@ -1489,28 +1489,36 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       "| Counter Name                   | Value           |\n"
       "+--------------------------------+-----------------+\n"
       "| SSB Scheduled                  | %15llu |\n"
-      "| SIB1 Scheduled                 | %15llu |\n"
-      "| Other SIBs Scheduled           | %15llu |\n"
       "| PDCCH SIB1 Scheduled           | %15llu |\n"
+      "| PDSCH SIB1 Scheduled           | %15llu |\n"
       "| PDCCH Other SIBs Scheduled     | %15llu |\n"
+      "| PDSCH Other SIBs Scheduled     | %15llu |\n"
       "| PDCCH Others Scheduled         | %15llu |\n"
       "| PDSCH Others Scheduled         | %15llu |\n"
+      "| PRACH Scheduled                | %15llu |\n"
       "| PUSCH Scheduled                | %15llu |\n"
+      "| PRACH Received                 | %15llu |\n"
       "| PUCCH Received                 | %15llu |\n"
-      "| PUSCH Received                 | %15llu |\n"
+      "| PUSCH ACK Received             | %15llu |\n"
+      "| PUSCH NACK Received            | %15llu |\n"
+      "| UEs Connected                  | %15llu |\n"
       "+--------------------------------+-----------------+\n",
       (unsigned long long)gNB->counters.nof_ssb_scheduled,
-      (unsigned long long)gNB->counters.nof_sib1_scheduled,
-      (unsigned long long)gNB->counters.nof_sib_oth_scheduled,
       (unsigned long long)gNB->counters.nof_pdcch_sib1_scheduled,
+      (unsigned long long)gNB->counters.nof_pdsch_sib1_scheduled,
       (unsigned long long)gNB->counters.nof_pdcch_sib_oth_scheduled,
+      (unsigned long long)gNB->counters.nof_pdsch_sib_oth_scheduled,
       (unsigned long long)gNB->counters.nof_pdcch_oth_scheduled,
       (unsigned long long)gNB->counters.nof_pdsch_oth_scheduled,
+      (unsigned long long)gNB->counters.nof_prach_scheduled,
       (unsigned long long)gNB->counters.nof_pusch_scheduled,
+      (unsigned long long)gNB->counters.nof_prach_received,
       (unsigned long long)gNB->counters.nof_pucch_received,
-      (unsigned long long)gNB->counters.nof_pusch_ack_received
+      (unsigned long long)gNB->counters.nof_pusch_ack_received,
+      (unsigned long long)gNB->counters.nof_pusch_nack_received,
+      (unsigned long long)gNB->counters.nof_ues_connected
   );
-
+// PRACH success
   //       UE->mac_stats.ul.total_bytes
 
 }

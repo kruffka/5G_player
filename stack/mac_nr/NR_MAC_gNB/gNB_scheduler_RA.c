@@ -1287,6 +1287,8 @@ static void prepare_dl_pdus(nr_mac_gnb_t *nr_mac,
                             int tb_scaling,
                             int pduindex)
 {
+  ++nr_mac->counters.nof_pdcch_oth_scheduled;
+  ++nr_mac->counters.nof_pdsch_oth_scheduled;
   // look up the PDCCH PDU for this CC, BWP, and CORESET. If it does not exist, create it. This is especially
   // important if we have multiple RAs, and the DLSCH has to reuse them, so we need to mark them
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
