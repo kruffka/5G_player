@@ -80,12 +80,13 @@ typedef struct nr_mac_gnb_s {
 
     void (*updateGrid)(struct nr_mac_gnb_s *gNB, NR_Sched_Rsp_t *sched_info, int frame, int slot);
 
+
     struct {
         // =========================== COMMON ===========================
         uint64_t nof_ues_connected;
-        uint64_t timestamp_last_update_ms;   // Время последнего обновления
-        uint64_t timestamp_last_reset_ms;    // Время последнего сброса
-        uint64_t measurement_window_ms;      // Текущее окно измерения (ms)
+        uint64_t timestamp_last_update_ms; // Время последнего обновления
+        uint64_t timestamp_last_reset_ms; // Время последнего сброса
+        uint64_t measurement_window_ms; // Текущее окно измерения (ms)
 
         // =========================== PHY ===========================
         // Системные блоки и каналы
@@ -101,127 +102,134 @@ typedef struct nr_mac_gnb_s {
         uint64_t nof_prach_received;
         
         uint64_t nof_pucch_received;
-        
+        uint64_t nof_harq_failed;
+        uint64_t nof_harq_success;
         uint64_t nof_pusch_scheduled;
         uint64_t nof_pusch_ack_received;
         uint64_t nof_pusch_nack_received;
-        
-        // Качественные метрики PHY (с накоплением для статистики)
-        float    last_sinr_db;              // Текущий SINR (дБ)
-        float    sinr_sum_db;               // Сумма SINR для среднего
-        float    sinr_min_db;               // Минимальный SINR
-        float    sinr_max_db;               // Максимальный SINR
-        uint64_t sinr_sample_count;         // Количество измерений SINR
-        
-        float    last_doppler_hz;           // Текущий Doppler Shift (Гц)
-        float    doppler_max_abs_hz;        // Максимальный |Doppler|
-        
-        uint64_t nof_dci_false_alarm;       // Ошибки управления (PDCCH False Alarm)
-        
-        uint16_t last_cqi;                  // Последний сообщенный CQI индекс
-        uint16_t cqi_min;                   // Минимальный CQI
-        uint16_t cqi_max;                   // Максимальный CQI
-        uint64_t cqi_sample_count;          // Количество отчётов CQI
-        
-        // BLER (до HARQ-коррекции)
-        uint64_t nof_bler_total_blocks;     // Всего блоков для BLER
-        uint64_t nof_bler_error_blocks;     // Блоков с ошибкой
-        
-        // =========================== MAC/HARQ ===========================
-        uint64_t nof_harq_failed;
-        uint64_t nof_harq_success;
-        uint64_t nof_harq_total;             // Всего HARQ попыток
-        
-        uint64_t nof_pdsch_initial_trans;    // Первичные передачи (для расчета BLER)
-        uint64_t nof_nack_to_ack_errors;     // Ошибки декодирования HARQ (NACK->ACK)
-        
-        // HARQ RTT (Round Trip Time)
-        uint64_t total_harq_rtt_ms;          // Сумма RTT в миллисекундах
-        uint64_t harq_rtt_max_ms;            // Максимальный RTT
-        uint64_t harq_rtt_count;             // Количество измерений RTT
-        
-        uint64_t harq_re_tx_count_total;     // Общее число повторных передач HARQ
-        uint64_t harq_re_tx_max_per_process; // Максимум повторных передач на процесс
-        
-        // HARQ Process State (текущее состояние)
-        uint8_t  harq_active_processes;      // Количество активных HARQ процессов
-        
-        // =========================== NTN Timing Advance ===========================
-        uint32_t current_ta_value;           // Текущий TA (в TA units)
-        float    ta_drift_rate;              // Скорость дрейфа (мкс/с)
-        float    ta_drift_rate_sum;          // Сумма для среднего
-        uint64_t ta_drift_rate_count;
-        
-        uint32_t ta_command_rate_hz;         // Частота команд TA (Гц)
-        float    ta_error_sum_us;            // Сумма ошибок слежения
-        uint64_t ta_error_count;
-        
-        // =========================== Планировщик и адаптация ===========================
-        uint32_t current_k_offset;           // Текущий k_offset (индикатор адаптации)
-        uint32_t k_offset_min;
-        uint32_t k_offset_max;
-        uint64_t k_offset_count;
-        
-        // SR (Scheduling Request) to Grant Delay - ГЛАВНЫЙ KPI
-        uint64_t total_sr_to_grant_delay_ms; // Сумма задержек SR->Grant (в мс)
-        uint64_t nof_sr_received;            // Кол-во SR для деления
-        uint64_t sr_to_grant_delay_max_ms;   // Максимальная задержка
-        
-        // Scheduling Opportunity Gap ("голодание" планировщика)
-        uint32_t sched_opportunity_gap_ms;   // Последнее значение
-        uint64_t total_sched_opportunity_gap_ms;
-        uint64_t sched_opportunity_gap_count;
-        uint64_t sched_opportunity_gap_max_ms;
+        // Метрики PDCCH (общие)
+        uint64_t nof_dci_false_alarm; // Ошибки управления (PDCCH False Alarm)
 
-        uint64_t nof_pre_scheduled_grants;
-        uint64_t nof_pre_scheduled_wasted;
-        
-        // Возраст буферов
-        uint32_t current_dl_buffer_age_ms;   // Возраст данных в буфере DL
-        uint32_t current_ul_buffer_age_ms;   // Возраст данных в буфере UL
-        uint64_t total_dl_buffer_age_ms;
-        uint64_t total_ul_buffer_age_ms;
-        uint64_t buffer_age_max_ms;
-        uint64_t buffer_age_count;
-        
-        // MCS и ресурсы
-        uint8_t  last_mcs_index;             // Последний MCS
-        uint8_t  mcs_min;
-        uint8_t  mcs_max;
-        uint64_t mcs_sample_count;
-        
-        uint64_t total_rb_allocated;         // Сумма выделенных RB
-        uint64_t rb_allocation_count;
-        
-        // =========================== Эффективность использования ресурсов ===========================
-        uint64_t total_prbs_available;       // Всего доступных PRB за период
-        uint64_t total_prbs_used_data;       // Использовано под данные
-        uint64_t total_prbs_used_empty;      // Выделены, но не использованы
-        
-        float    spectral_efficiency_dl;     // бит/с/Гц (текущая)
+        // =========================== Эффективность (Агрегированная) ===========================
+        uint64_t total_prbs_available; // Всего доступных PRB за период
+        uint64_t total_prbs_used_data; // Использовано под данные
+        uint64_t total_prbs_used_empty; // Выделены, но не использованы
+        float spectral_efficiency_dl; // бит/с/Гц (текущая)
         uint64_t spectral_efficiency_dl_bits_sum; // Сумма битрейтов DL
         uint64_t spectral_efficiency_ul_bits_sum;
-        float    spectral_efficiency_loss_guard;  // Потери из-за защитных интервалов
-        
+        float spectral_efficiency_loss_guard; // Потери из-за защитных интервалов
+
         // Jain Fairness Index (накапливаем для окна 2-3×RTT)
-        uint64_t fairness_throughput_sum;    // Сумма пропускных способностей UE
+        uint64_t fairness_throughput_sum; // Сумма пропускных способностей UE
         uint64_t fairness_throughput_sq_sum; // Сумма квадратов
-        uint32_t fairness_ue_count;          // Количество UE в окне
-        
+        uint32_t fairness_ue_count; // Количество UE в окне
+
         // =========================== Много-UE метрики (спутниковый луч) ===========================
-        float    diff_delay_ms;              // Differential Delay внутри луча (разница RTT)
-        uint32_t min_rtt_ms;                 // Минимальный RTT среди UE в луче
-        uint32_t max_rtt_ms;                 // Максимальный RTT среди UE
-        uint64_t rtt_measurement_count;
-        
-        // =========================== RLC ===========================
-        uint64_t nof_rlc_discard_timer;      // Сбросы по таймауту (Discard Timer)
-        uint64_t nof_rlc_reassembly_fail;    // Ошибки сборки PDU
-        uint64_t nof_rlc_window_stalls;      // Кол-во блокировок окна RLC
-        uint64_t rlc_window_stall_time_ms;   // Суммарное время блокировки (мс)
-        uint64_t rlc_total_time_ms;          // Общее время наблюдения
+        float diff_delay_ms; // Differential Delay внутри луча (разница RTT)
+        uint32_t min_rtt_ms; // Минимальный RTT среди UE в луче
+        uint32_t max_rtt_ms; // Максимальный RTT среди UE
+        uint64_t rtt_measurement_count; //
+
+        // ========================================================================
+        // ИНДИВИДУАЛЬНЫЕ МЕТРИКИ ПО КАЖДОМУ UE
+        // ========================================================================
+        struct {
+            uint32_t ue_id;
+            bool is_active;
+
+            // =========================== PHY (UE) ===========================
+
+
+            // Качественные метрики PHY (с накоплением для статистики)
+            float last_sinr_db; // Текущий SINR (дБ)
+            float sinr_sum_db; // Сумма SINR для среднего
+            float sinr_min_db; // Минимальный SINR
+            float sinr_max_db; // Максимальный SINR
+            uint64_t sinr_sample_count; // Количество измерений SINR
+            float last_doppler_hz; // Текущий Doppler Shift (Гц)
+            float doppler_max_abs_hz; // Максимальный |Doppler|
+            
+            uint16_t last_cqi; // Последний сообщенный CQI индекс
+            uint16_t cqi_min; // Минимальный CQI
+            uint16_t cqi_max; // Максимальный CQI
+            uint64_t cqi_sample_count; // Количество отчётов CQI
+
+            // BLER (до HARQ-коррекции)
+            uint64_t nof_bler_total_blocks; // Всего блоков для BLER
+            uint64_t nof_bler_error_blocks; // Блоков с ошибкой
+
+            // =========================== MAC/HARQ (UE) ===========================
+
+            uint64_t nof_harq_total; // Всего HARQ попыток
+            uint64_t nof_pdsch_initial_trans; // Первичные передачи (для расчета BLER)
+            uint64_t nof_nack_to_ack_errors; // Ошибки декодирования HARQ (NACK->ACK)
+
+            // HARQ RTT (Round Trip Time)
+            uint64_t total_harq_rtt_ms; // Сумма RTT в миллисекундах
+            uint64_t harq_rtt_max_ms; // Максимальный RTT
+            uint64_t harq_rtt_count; // Количество измерений RTT
+            uint64_t harq_re_tx_count_total; // Общее число повторных передач HARQ
+            uint64_t harq_re_tx_max_per_process; // Максимум повторных передач на процесс
+            
+            // HARQ Process State (текущее состояние)
+            uint8_t harq_active_processes; // Количество активных HARQ процессов
+
+            // =========================== NTN Timing Advance (UE) ===========================
+            uint32_t current_ta_value; // Текущий TA (в TA units)
+            float ta_drift_rate; // Скорость дрейфа (мкс/с)
+            float ta_drift_rate_sum; // Сумма для среднего
+            uint64_t ta_drift_rate_count;
+            uint32_t ta_command_rate_hz; // Частота команд TA (Гц)
+            float ta_error_sum_us; // Сумма ошибок слежения
+            uint64_t ta_error_count;
+
+            // =========================== Планировщик и адаптация (UE) ===========================
+            uint32_t current_k_offset; // Текущий k_offset (индикатор адаптации)
+            uint32_t k_offset_min;
+            uint32_t k_offset_max;
+            uint64_t k_offset_count;
+
+            // SR (Scheduling Request) to Grant Delay - ГЛАВНЫЙ KPI
+            uint64_t total_sr_to_grant_delay_ms; // Сумма задержек SR->Grant (в мс)
+            uint64_t nof_sr_received; // Кол-во SR для деления
+            uint64_t sr_to_grant_delay_max_ms; // Максимальная задержка
+
+            // Scheduling Opportunity Gap ("голодание" планировщика)
+            uint32_t sched_opportunity_gap_ms; // Последнее значение
+            uint64_t total_sched_opportunity_gap_ms;
+            uint64_t sched_opportunity_gap_count;
+            uint64_t sched_opportunity_gap_max_ms;
+            
+            // Новизна: Pre-scheduling
+            uint64_t nof_pre_scheduled_grants;
+            uint64_t nof_pre_scheduled_wasted;
+
+            // Возраст буферов
+            uint32_t current_dl_buffer_age_ms; // Возраст данных в буфере DL
+            uint32_t current_ul_buffer_age_ms; // Возраст данных в буфере UL
+            uint64_t total_dl_buffer_age_ms;
+            uint64_t total_ul_buffer_age_ms;
+            uint64_t buffer_age_max_ms;
+            uint64_t buffer_age_count;
+
+            // MCS и ресурсы
+            uint8_t last_mcs_index; // Последний MCS
+            uint8_t mcs_min;
+            uint8_t mcs_max;
+            uint64_t mcs_sample_count;
+            uint64_t total_rb_allocated; // Сумма выделенных RB
+            uint64_t rb_allocation_count; //
+
+            // =========================== RLC (UE) ===========================
+            uint64_t nof_rlc_discard_timer; // Сбросы по таймауту (Discard Timer)
+            uint64_t nof_rlc_reassembly_fail; // Ошибки сборки PDU
+            uint64_t nof_rlc_window_stalls; // Кол-во блокировок окна RLC
+            uint64_t rlc_window_stall_time_ms; // Суммарное время блокировки (мс)
+            uint64_t rlc_total_time_ms; // Общее время наблюдения
+        } ue_stats[MAX_MOBILES_PER_GNB];
 
     } counters;
+
 
     NR_IF_Module_t *fapi;
     
