@@ -66,7 +66,7 @@ int get_dl_tda(const nr_mac_gnb_t *nrmac, int slot)
       return 2;
     }
   }
-  return 0; // if FDD or not mixed slot in TDD, for now use default TDA
+  return nrmac->default_dl_tda_idx; // if FDD or not mixed slot in TDD, for now use default TDA
 }
 
 // Compute and write all MAC CEs and subheaders, and return number of written

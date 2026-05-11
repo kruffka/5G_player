@@ -596,6 +596,9 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->pucch_failure_thres = 100;
   mac->pusch_target_snrx10 = 300;
   mac->pucch_target_snrx10 = 250;
+  
+  mac->default_dl_tda_idx = 1; 
+  LOG_W(MAC, "Set default TDA idx for PDSCH = %d\n", mac->default_dl_tda_idx);
 
   mac->fapi = calloc(1, sizeof(NR_IF_Module_t));
   mac->fapi->CC_mask=0;

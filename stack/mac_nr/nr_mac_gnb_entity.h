@@ -105,7 +105,10 @@ typedef struct nr_mac_gnb_s {
     /// UL preprocessor for differentiated scheduling
     nr_pp_impl_ul pre_processor_ul;
 
-    gnb_mac_config_t radio_config;} nr_mac_gnb_t;
+    gnb_mac_config_t radio_config;
+
+    int default_dl_tda_idx;
+} nr_mac_gnb_t;
 
 
 
