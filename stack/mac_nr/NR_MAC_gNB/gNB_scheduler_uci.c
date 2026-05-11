@@ -1042,7 +1042,7 @@ static bool test_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint16_t *
 static void set_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint16_t *vrb_map_UL, const int bwp_start)
 {
   for (int l=0; l<pucch->nr_of_symb; l++) {
-    uint16_t symb = SL_to_bitmap(pucch->start_symb+l, 1);
+    uint16_t symb = SL_to_bitmap(pucch->start_symb+l, 1) | VRB_MAP_PUCCH_TAG;
     int prb;
     if (l==1 && pucch->second_hop_prb != 0)
       prb = pucch->second_hop_prb;

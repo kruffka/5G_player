@@ -16,6 +16,10 @@
 #define SIB1_DCI_COLOR (0xff71f210)
 #define SIB1_COLOR (0xffed9564)
 
+#define PRACH_COLOR (0xffed9564)
+#define PUCCH_COLOR (0xffed9564)
+#define PUSCH_COLOR (0xffed9564)
+
 struct ResourceBlock {
     int id;
     bool allocated;
@@ -57,7 +61,7 @@ public:
     
     void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots);
     void ClearSlot(int slot);
-    void UpdateSlot(int slot, uint32_t vrb_map[MAX_NUM_BEAM_PERIODS][MAX_BWP_SIZE]);
+    void UpdateSlot(int slot, uint32_t vrb_map[MAX_NUM_BEAM_PERIODS][MAX_BWP_SIZE], int vbr_map_ul_size, uint16_t *vrb_map_ul);
     void AllocateSSB(int start_rb, int abs_sym_start);
     void AllocatePDCCH(int ue_id, int slot, int start_rb, int start_sym, int end_sym);
     void AllocatePDSCH(int ue_id, int slot, int start_rb, int end_rb, int start_sym, int end_sym);

@@ -35,7 +35,7 @@ void NRResourceGrid::ClearSlot(int slot) {
     ClearAllocation(0, num_rbs_, slot*nof_symbols_per_slot, slot*nof_symbols_per_slot + nof_symbols_per_slot, grid_ul_);
 }
 
-void NRResourceGrid::UpdateSlot(int slot, uint32_t vrb_map[MAX_NUM_BEAM_PERIODS][MAX_BWP_SIZE]) {
+void NRResourceGrid::UpdateSlot(int slot, uint32_t vrb_map[MAX_NUM_BEAM_PERIODS][MAX_BWP_SIZE], int vbr_map_ul_size, uint16_t *vrb_map_ul) {
     ClearSlot(slot);
     int beam = 0;
 
@@ -75,6 +75,44 @@ void NRResourceGrid::UpdateSlot(int slot, uint32_t vrb_map[MAX_NUM_BEAM_PERIODS]
             SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, SIB1_DCI_COLOR, grid_dl_);
             rb = rb_end;
         }
+    }
+
+    for (int rb = 0; rb < vbr_map_ul_size; ++rb) {
+        uint32_t entry = vrb_map_ul[rb];
+        if (entry == 0) continue;
+
+        uint16_t symbol_mask = entry & 0x3FFF;
+        uint16_t rnti = 0xffff;
+        uint8_t type = (entry >> 14) & 0x3;
+
+        if (symbol_mask == 0) continue;
+
+        // Находим параметры текущего блока
+        int start_sym = __builtin_ctz(symbol_mask);
+        int duration  = __builtin_popcount(symbol_mask);
+        int abs_sym_start = start_sym + symbols_before;
+        int abs_sym_end   = abs_sym_start + duration - 1;
+
+        // Поиск конца сплошного блока (склеиваем RB одного типа)
+        int rb_end = rb;
+        while (rb_end + 1 < MAX_BWP_SIZE && vrb_map_ul[rb_end + 1] == entry) {
+            rb_end++;
+        }
+        switch (type) {
+            case VRB_MAP_PRACH_TAG: {
+                SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, PRACH_COLOR, grid_ul_);
+                break;
+            }
+            case VRB_MAP_PUSCH_TAG: {
+                SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, PUSCH_COLOR, grid_ul_);
+                break;
+            }
+            case VRB_MAP_PUCCH_TAG: {
+                SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, PUCCH_COLOR, grid_ul_);
+                break;
+            }
+        }
+        rb = rb_end;
     }
 }
 

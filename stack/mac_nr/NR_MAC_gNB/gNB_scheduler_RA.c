@@ -327,7 +327,7 @@ static void fill_vrb(const frame_t frame,
     AssertFatal(
         !(vrb_map_UL[rb_start + i] & SL_to_bitmap(start_symb, num_symb)),
         "PRACH resources are already occupied!\n");
-    vrb_map_UL[rb_start + i] |= SL_to_bitmap(start_symb, num_symb);
+    vrb_map_UL[rb_start + i] |= SL_to_bitmap(start_symb, num_symb) | VRB_MAP_PRACH_TAG;
   }
 }
 
@@ -961,7 +961,7 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
                        beam_dci.idx);
 
     for (int rb = 0; rb < ra->msg3_nb_rb; rb++) {
-      vrb_map_UL[rbStart + sched_pusch.bwp_info.bwpStart + rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols);
+      vrb_map_UL[rbStart + sched_pusch.bwp_info.bwpStart + rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG;
     }
 
     // Restart RA contention resolution timer in Msg3 retransmission slot (current slot + K2)
@@ -1114,7 +1114,7 @@ static void nr_add_msg3(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slo
     return;
   }
 
-  const uint16_t mask = SL_to_bitmap(ra->msg3_startsymb, ra->msg3_nbSymb);
+  const uint16_t mask = SL_to_bitmap(ra->msg3_startsymb, ra->msg3_nbSymb)| VRB_MAP_PUSCH_TAG;
   int slots_frame = mac->frame_structure.numb_slots_frame;
   int buffer_index = ul_buffer_index(ra->Msg3_frame, ra->Msg3_slot, slots_frame, mac->vrb_map_UL_size);
   uint16_t *vrb_map_UL = &mac->common_channels[CC_id].vrb_map_UL[ra->Msg3_beam.idx][buffer_index * MAX_BWP_SIZE];
