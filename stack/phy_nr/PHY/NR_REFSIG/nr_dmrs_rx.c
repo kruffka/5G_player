@@ -159,8 +159,8 @@ int nr_pdcch_dmrs_rx(const PHY_VARS_NR_UE *ue,
     for (int i=0; i<((nb_rb_coreset*6)>>1); i++) {
       output[i] = get_modulated(nr_gold_pdcch, i, true);
 #ifdef DEBUG_PDCCH
-      if (i<8)
-        printf("i %d idx %d pdcch mod_dmrs %d %d\n", i, idx, output[i].r, output[i].i);
+      if (Ns == 59 || Ns == 72) 
+        printf("i %d idx %d pdcch mod_dmrs %d %d\n", i, Ns, output[i].r, output[i].i);
 #endif
     }
   }

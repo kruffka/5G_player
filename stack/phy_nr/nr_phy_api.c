@@ -464,8 +464,8 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
   }
 #endif // ENABLE_GUI
 
-// if (slot == 0)
-  // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdataF_gNB.m", "txdataF", cfg->carrier_config.num_tx_ant.value, gNB->frame_parms.samples_per_frame_wCP, gNB->common_vars.txdataF[0]);
+// if (slot == 72) {
+//   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdataF_gNB.m", "txdataF", cfg->carrier_config.num_tx_ant.value, gNB->frame_parms.samples_per_frame_wCP, gNB->common_vars.txdataF[0]);
   // if (NFAPI_MODE == NFAPI_MONOLITHIC) {
   //   /* this thread is done with the sched_info, decrease the reference counter.
   //    * This only applies for monolithic; in the PNF, the memory is allocated in

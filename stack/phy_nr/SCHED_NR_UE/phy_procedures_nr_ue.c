@@ -1045,6 +1045,10 @@ int pbch_pdcch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_
   for (int l = first_symb_pdcch; l < last_symb_pdcch; l++) {
     nr_slot_fep(ue, fp, proc->nr_slot_rx, l, rxdataF, link_type_dl, 0, ue->common_vars.rxdata);
   }
+  // if (proc->nr_slot_rx == 72) {
+  //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_dci0.m", "rxdataF", 1, ue->frame_parms.ofdm_symbol_size, rxdataF);
+  //   printf("logged matlab dci rxdataF\n");
+  // }
 
     // Hold the channel estimates in frequency domain.
   int32_t pdcch_est_size = ((((fp->symbols_per_slot*(fp->ofdm_symbol_size+LTE_CE_FILTER_LENGTH))+15)/16)*16);

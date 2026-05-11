@@ -627,6 +627,7 @@ void nr_dci_decoding_procedure(PHY_VARS_NR_UE *ue,
             L,
             dci_length,
             rel15->dci_format_options[k]);
+            // #define DEBUG_CHANNEL_DECODING 1
 #if DEBUG_CHANNEL_DECODING                          
 #define BIT(x) (x < 0 ? 1 : 0)
     if (L == 4 && CCEind == 0) {
@@ -653,6 +654,9 @@ void nr_dci_decoding_procedure(PHY_VARS_NR_UE *ue,
     printf("To Decoder Payload (length:%u dwords):\n", encoded_length);
 
     int flag = 0;
+    if (proc->nr_slot_rx == 72) {
+      flag = 1;
+    }
       for (int t = 0; t < encoded_length; t++) {
         unsigned int encoded = 0;
         for (int b = 0; b < 32; b++) {
@@ -660,9 +664,9 @@ void nr_dci_decoding_procedure(PHY_VARS_NR_UE *ue,
           encoded |= BIT(tmp_e[idx]) << b;
         }
         printf("[%d]->0x%08x\t ", t, encoded);
-        if (encoded == 0xa2244fc9) {
-          flag = 1;
-        }
+        // if (encoded == 0xa2244fc9) {
+        //   flag = 1;
+        // }
       }
       printf("\n");
       if (flag) {

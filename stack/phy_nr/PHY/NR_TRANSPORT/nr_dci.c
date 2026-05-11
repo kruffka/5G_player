@@ -37,7 +37,6 @@
 #include "PHY/MODULATION/nr_modulation.h"
 #include "nr_common.h"
 #include "SCHED_NR/sched_nr.h"
-
 //#define DEBUG_PDCCH_DMRS
 //#define DEBUG_DCI
 //#define DEBUG_CHANNEL_CODING
@@ -125,8 +124,8 @@ static void nr_generate_dci(PHY_VARS_gNB *gNB,
           printf("symb %d i %d %p gold seq 0x%08x mod_dmrs %d %d\n",
                  symb,
                  i,
-                 &gold_pdcch_dmrs[symb][i >> 5],
-                 gold_pdcch_dmrs[symb][i >> 5],
+                 gold[0],
+                 gold[0],
                  mod_dmrs[symb][i].r,
                  mod_dmrs[symb][i].i);
       }
