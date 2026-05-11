@@ -242,7 +242,7 @@ inline float c16_db(c16_t c) {
         
         if (show_tx_data && trxdataF) {
             width = ofdm_symbol_size;         // Частота: поднесущие
-            height = symbols_per_tti * 20;  // Время: символы OFDM
+            height = symbols_per_tti * slots_per_frame;  // Время: символы OFDM
         }
         
         if (width == 0 || height == 0) {

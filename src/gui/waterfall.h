@@ -73,7 +73,7 @@ public:
         trxdataF(nullptr),
         nb_antennas_rx(1),
         nb_antennas_tx(1),
-        ofdm_symbol_size(2048),
+        ofdm_symbol_size(1024),
         symbols_per_tti(14),
         samples_per_frame(0),
         slots_per_frame(0),
@@ -97,7 +97,7 @@ public:
     }
 
     // Инициализация параметрами (вызывается из основного кода)
-    void setup(int sym_size = 2048, int antennas_tx = 1, int symbols_per_tti = 14, int sps_per_frame = 2048*14*80, int slots_frame = 20) {
+    void setup(int sym_size = 1024, int antennas_tx = 1, int symbols_per_tti = 14, int sps_per_frame = 1024*14*80, int slots_frame = 80) {
         ofdm_symbol_size = sym_size;
         nb_antennas_tx = antennas_tx;
         symbols_per_tti = symbols_per_tti;
