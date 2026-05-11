@@ -78,7 +78,6 @@ static void handle_nr_uci(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info)
     return;
   }
 
-  gNB->counters.nof_pucch_received++;
   const module_id_t mod_id = UL_info->module_id;
   const frame_t frame = UL_info->uci_ind.sfn;
   const slot_t slot = UL_info->uci_ind.slot;
@@ -96,12 +95,16 @@ static void handle_nr_uci(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info)
         LOG_D(NR_MAC, "The received uci has sfn slot %d %d, num_ucis %d and pdu_size %d\n",
                 UL_info->uci_ind.sfn, UL_info->uci_ind.slot, num_ucis, uci_list[i].pdu_size);
         handle_nr_uci_pucch_0_1(gNB, frame, slot, uci_pdu);
+        gNB->counters.nof_pucch_received++;
+
         break;
       }
 
         case NFAPI_NR_UCI_FORMAT_2_3_4_PDU_TYPE: {
           const nfapi_nr_uci_pucch_pdu_format_2_3_4_t *uci_pdu = &uci_list[i].pucch_pdu_format_2_3_4;
           handle_nr_uci_pucch_2_3_4(gNB, frame, slot, uci_pdu);
+
+          gNB->counters.nof_pucch_received++;
           break;
         }
       LOG_D(MAC, "UCI handled \n");

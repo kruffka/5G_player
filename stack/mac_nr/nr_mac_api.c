@@ -1484,7 +1484,7 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
 
 void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     LOG_I(NR_MAC, "[gNB counters][frame %d slot %d]\n"
-      "\n+--------------------------------+-----------------+\n"
+      "+--------------------------------+-----------------+\n"
       "| Counter Name                   | Value           |\n"
       "+--------------------------------+-----------------+\n"
       "| SSB Scheduled                  | %15llu |\n"
