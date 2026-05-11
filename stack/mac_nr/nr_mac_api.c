@@ -1480,6 +1480,41 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
   }
 }
 #endif
+
+
+void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
+    LOG_I(MAC, "[gNB counters][frame %d slot %d] Number of connected UEs %d\n", gNB->tx_frame, gNB->tx_slot, gNB->UE_info.nof_connected_ues);
+    LOG_I(NR_MAC, 
+      "\n+--------------------------------+-----------------+\n"
+      "| Counter Name                   | Value           |\n"
+      "+--------------------------------+-----------------+\n"
+      "| SSB Scheduled                  | %15llu |\n"
+      "| SIB1 Scheduled                 | %15llu |\n"
+      "| Other SIBs Scheduled           | %15llu |\n"
+      "| PDCCH SIB1 Scheduled           | %15llu |\n"
+      "| PDCCH Other SIBs Scheduled     | %15llu |\n"
+      "| PDCCH Others Scheduled         | %15llu |\n"
+      "| PDSCH Others Scheduled         | %15llu |\n"
+      "| PUSCH Scheduled                | %15llu |\n"
+      "| PUCCH Received                 | %15llu |\n"
+      "| PUSCH Received                 | %15llu |\n"
+      "+--------------------------------+-----------------+\n",
+      (unsigned long long)gNB->counters.nof_ssb_scheduled,
+      (unsigned long long)gNB->counters.nof_sib1_scheduled,
+      (unsigned long long)gNB->counters.nof_sib_oth_scheduled,
+      (unsigned long long)gNB->counters.nof_pdcch_sib1_scheduled,
+      (unsigned long long)gNB->counters.nof_pdcch_sib_oth_scheduled,
+      (unsigned long long)gNB->counters.nof_pdcch_oth_scheduled,
+      (unsigned long long)gNB->counters.nof_pdsch_oth_scheduled,
+      (unsigned long long)gNB->counters.nof_pusch_scheduled,
+      (unsigned long long)gNB->counters.nof_pucch_received,
+      (unsigned long long)gNB->counters.nof_pusch_ack_received
+  );
+
+  //       UE->mac_stats.ul.total_bytes
+
+}
+
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
 
   // LOG_I(MAC_gNB, "mac tx tick\n");
@@ -1521,6 +1556,10 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
 #endif
       }
     }
+  }
+
+  if ((gNB->tx_frame % 10) == 0 && gNB->tx_slot == 0) {
+    print_gnb_counters_table(gNB);
   }
 
   // sched resp via fapi to l1 phy

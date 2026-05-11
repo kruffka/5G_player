@@ -80,6 +80,22 @@ typedef struct nr_mac_gnb_s {
 
     void (*updateGrid)(struct nr_mac_gnb_s *gNB, NR_Sched_Rsp_t *sched_info, int frame, int slot);
 
+    struct {
+        uint64_t nof_ssb_scheduled;
+        uint64_t nof_sib1_scheduled;
+        uint64_t nof_sib_oth_scheduled;
+        uint64_t nof_pdcch_sib1_scheduled;
+        uint64_t nof_pdcch_sib_oth_scheduled;
+        uint64_t nof_pdcch_oth_scheduled;
+        uint64_t nof_pdsch_oth_scheduled;
+
+        uint64_t nof_pusch_scheduled;
+        
+        uint64_t nof_pucch_received;
+        uint64_t nof_pusch_ack_received;
+        uint64_t nof_pusch_nack_received;
+    } counters;
+
     NR_IF_Module_t *fapi;
     
     // MAC function execution peformance profiler

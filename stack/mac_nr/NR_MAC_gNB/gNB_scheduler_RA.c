@@ -1967,6 +1967,7 @@ bool nr_check_Msg4_MsgB_Ack(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, NR
             ra_type_str,
             UE->CellGroup ? "UE Connected" : "UE Rejected");
       if (UE->CellGroup) {
+        nr_mac->UE_info.nof_connected_ues++;
         // we configure the UE using common search space with DCIX0 while waiting for a reconfiguration
         configure_UE_BWP(nr_mac, scc, UE, false, NR_SearchSpace__searchSpaceType_PR_common, -1, -1);
         transition_ra_connected_nr_ue(nr_mac, UE);
