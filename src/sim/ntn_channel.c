@@ -47,7 +47,7 @@ int ntn_link_init(ntn_link_t *l, const ntn_params_t *p) {
     l->p = *p;
     l->active = true;
     
-    l->enable_delay = false;
+    l->enable_delay = true;
     l->enable_doppler = false;
     l->enable_path_loss = false;
     
@@ -64,7 +64,6 @@ int ntn_link_init(ntn_link_t *l, const ntn_params_t *p) {
     l->ring_pos = 0;
     l->phase_acc = 0.0;
     recompute_geometry(l);
-    
     printf("=== NTN Link Init ===\n");
     printf("Carrier freq:     %.2f MHz\n", p->carrier_freq_hz / 1e6);
     printf("Sample rate:      %.2f MHz\n", p->sample_rate_hz / 1e6);

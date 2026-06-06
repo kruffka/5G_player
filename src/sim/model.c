@@ -99,13 +99,18 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_channel_t *ch = &model->channel[i][j];
             if (model->gNBs[i]->cell_id == model->UEs[j]->cell_id) {
-                ntn_params_t prm = {
-                    .carrier_freq_hz = fp->dl_CarrierFreq,
-                    .sample_rate_hz  = fp->samples_per_subframe * 1000.0,
-                    .distance_m      = 600e3,
-                    .velocity_ms     = 0.0,
-                    .tx_power_scale  = 1.0,
-                };
+#define C_LIGHT 299792458.0
+                double sample_rate = fp->samples_per_subframe * 1000.0;
+                int target_delay_samples = fp->get_samples_slot_timestamp(16, fp, 0);  // ровно 1 слот
+                double distance_for_one_slot = (target_delay_samples * C_LIGHT) / sample_rate;
+            
+            ntn_params_t prm = {
+                .carrier_freq_hz = fp->dl_CarrierFreq,
+                .sample_rate_hz  = sample_rate,
+                .distance_m      = distance_for_one_slot,
+                .velocity_ms     = 0.0,
+                .tx_power_scale  = 1.0,
+            };
                 ch->is_active = true;
                 ntn_link_init(&ch->ul, &prm);
                 ntn_link_init(&ch->dl, &prm);

@@ -568,7 +568,7 @@ static void UE_synch(void *arg) {
           cfg0->tx_freq[0]);
 
     UE->is_synchronized = 1;
-    // UE->absolute_slot = hw_slot_offset * 2;
+    UE->absolute_slot -= hw_slot_offset / 2;
   } else {
     int gain_change = 0;
     if (UE->agc)
@@ -736,7 +736,7 @@ void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
   UE->curMsg->proc.frame_tx    = ((UE->absolute_slot + duration_rx_to_tx) / nb_slot_frame) % MAX_FRAME_NUMBER;
   UE->absolute_slot++;
 
-  memcpy(&UE->common_vars.rxdata[0][UE->frame_parms.get_samples_slot_timestamp(slot, &UE->frame_parms, 0)], data_in, UE->frame_parms.get_samples_per_slot(slot, &UE->frame_parms) * sizeof(int32_t));
+  memcpy(&UE->common_vars.rxdata[0][UE->frame_parms.get_samples_slot_timestamp(UE->curMsg->proc.nr_slot_rx, &UE->frame_parms, 0)], data_in, UE->frame_parms.get_samples_per_slot(UE->curMsg->proc.nr_slot_rx, &UE->frame_parms) * sizeof(int32_t));
 
   // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata_ue.m", "rxdata", 1, fp->samples_per_frame, UE->common_vars.rxdata);
 
