@@ -62,14 +62,14 @@ void dynamic_barrier_update(dynamic_barrier_t* barrier, int max_joins, callback_
 {
   int ret = pthread_mutex_lock(&barrier->barrier_lock);
   AssertFatal(ret == 0, "Mutex error %d", ret);
-  if (barrier->completed_jobs == max_joins) {
+  // if (barrier->completed_jobs == max_joins) {
     barrier->completed_jobs = 0;
     callback(arg);
-  } else {
-    barrier->max_joins = max_joins;
-    barrier->callback = callback;
-    barrier->callback_arg = arg;
-  }
+  // } else {
+  //   barrier->max_joins = max_joins;
+  //   barrier->callback = callback;
+  //   barrier->callback_arg = arg;
+  // }
   ret = pthread_mutex_unlock(&barrier->barrier_lock);
   AssertFatal(ret == 0, "Mutex error %d", ret);
 }

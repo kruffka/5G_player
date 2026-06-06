@@ -725,15 +725,26 @@ static inline void apply_ntn_config(PHY_VARS_NR_UE *UE,
 }
 
 void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
+
+  int duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX;
+  NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
+  const int nb_slot_frame = fp->slots_per_frame;
+  // update thread index for received subframe
+  UE->curMsg->proc.nr_slot_rx  = UE->absolute_slot % nb_slot_frame;
+  UE->curMsg->proc.nr_slot_tx  = (UE->absolute_slot + duration_rx_to_tx) % nb_slot_frame;
+  UE->curMsg->proc.frame_rx    = (UE->absolute_slot / nb_slot_frame) % MAX_FRAME_NUMBER;
+  UE->curMsg->proc.frame_tx    = ((UE->absolute_slot + duration_rx_to_tx) / nb_slot_frame) % MAX_FRAME_NUMBER;
+  UE->absolute_slot++;
+
   memcpy(&UE->common_vars.rxdata[0][UE->frame_parms.get_samples_slot_timestamp(slot, &UE->frame_parms, 0)], data_in, UE->frame_parms.get_samples_per_slot(slot, &UE->frame_parms) * sizeof(int32_t));
 
   // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdata_ue.m", "rxdata", 1, fp->samples_per_frame, UE->common_vars.rxdata);
 
   if (!UE->is_synchronized) {
     // будем ждать 1 кадр сэмплов, чтоб разом в них найти синхру
-    if (slot != (UE->frame_parms.slots_per_frame - 1)) {
-      return;
-    }
+      if (slot != (UE->frame_parms.slots_per_frame - 1)) {
+        return;
+      }
       syncData_t syncMsg = {0};
       NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
       if (UE->UE_scan_carrier) {
@@ -749,7 +760,6 @@ void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
       syncMsg.UE = UE;
       memset(&syncMsg.proc, 0, sizeof(syncMsg.proc));
     UE_synch(&syncMsg);
-
     return;
   }
 
@@ -759,15 +769,6 @@ void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
   /* check if MAC has sent sync request */
   // if (handle_sync_req_from_mac(UE) == 0)
   //   continue;
-  int duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX;
-  NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
-  const int nb_slot_frame = fp->slots_per_frame;
-  UE->absolute_slot++;
-  // update thread index for received subframe
-  UE->curMsg->proc.nr_slot_rx  = UE->absolute_slot % nb_slot_frame;
-  UE->curMsg->proc.nr_slot_tx  = (UE->absolute_slot + duration_rx_to_tx) % nb_slot_frame;
-  UE->curMsg->proc.frame_rx    = (UE->absolute_slot / nb_slot_frame) % MAX_FRAME_NUMBER;
-  UE->curMsg->proc.frame_tx    = ((UE->absolute_slot + duration_rx_to_tx) / nb_slot_frame) % MAX_FRAME_NUMBER;
 
   if (UE->received_config_request) {
     UE->curMsg->proc.rx_slot_type = nr_ue_slot_select(&UE->nrUE_config, UE->curMsg->proc.nr_slot_rx);
