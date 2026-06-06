@@ -100,8 +100,9 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
             nr_channel_t *ch = &model->channel[i][j];
             if (model->gNBs[i]->cell_id == model->UEs[j]->cell_id) {
 #define C_LIGHT 299792458.0
+                int slots_delay = 0;
                 double sample_rate = fp->samples_per_subframe * 1000.0;
-                int target_delay_samples = fp->get_samples_slot_timestamp(16, fp, 0);  // ровно 1 слот
+                int target_delay_samples = fp->get_samples_slot_timestamp(slots_delay, fp, 0);  // ровно 1 слот
                 double distance_for_one_slot = (target_delay_samples * C_LIGHT) / sample_rate;
             
             ntn_params_t prm = {
