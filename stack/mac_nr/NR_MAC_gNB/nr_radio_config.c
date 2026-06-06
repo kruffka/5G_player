@@ -2423,7 +2423,6 @@ void update_SIB1_NR_SI(NR_BCCH_DL_SCH_Message_t *sib1_bcch, int num_sibs, int si
       NR_SIB_TypeInfo_t *mapping = calloc(1, sizeof(*mapping));
       mapping->type = sib_num - 2;
       
-      // valueTag mandatory для всех SIB кроме 6,7,8
       if (sib_num != 6 && sib_num != 7 && sib_num != 8) {
         mapping->valueTag = calloc(1, sizeof(*mapping->valueTag));
         *mapping->valueTag = 0;
@@ -2431,7 +2430,6 @@ void update_SIB1_NR_SI(NR_BCCH_DL_SCH_Message_t *sib1_bcch, int num_sibs, int si
       
       asn1cSeqAdd(&schedulingInfo->sib_MappingInfo.list, mapping);
     } else {
-      // SIB15-SIB19 и выше
       reg_sib = true;
       
       if (schedulingInfo2_r17 == NULL) {
@@ -2451,25 +2449,19 @@ void update_SIB1_NR_SI(NR_BCCH_DL_SCH_Message_t *sib1_bcch, int num_sibs, int si
     }
   }
   
-  // Убрана проверка AssertFatal(reg_sib, ...) - теперь разрешены только SIB15+
-  // Добавляем schedulingInfo только если есть SIB2-14
-  if (schedulingInfo->sib_MappingInfo.list.count > 0) {
-    asn1cSeqAdd(&info->schedulingInfoList.list, schedulingInfo);
-  } else {
-    // Нет SIB2-14, освобождаем schedulingInfo
-    free(schedulingInfo);
-    schedulingInfo = NULL;
+  // Если нет SIB2-14, добавляем пустой SIB2
+  if (!reg_sib || schedulingInfo->sib_MappingInfo.list.count == 0) {
+    NR_SIB_TypeInfo_t *mapping = calloc(1, sizeof(*mapping));
+    mapping->type = 0;  // NR_SIB_TypeInfo__type_sibType2 = 0
+    mapping->valueTag = calloc(1, sizeof(*mapping->valueTag));
+    *mapping->valueTag = 0;
+    
+    asn1cSeqAdd(&schedulingInfo->sib_MappingInfo.list, mapping);
   }
   
-  // Устанавливаем si_SchedulingInfo только если есть что добавить
-  if (info->schedulingInfoList.list.count > 0) {
-    sib1->si_SchedulingInfo = info;
-  } else {
-    free(info);
-    info = NULL;
-  }
+  asn1cSeqAdd(&info->schedulingInfoList.list, schedulingInfo);
+  sib1->si_SchedulingInfo = info;
   
-  // Добавляем schedulingInfo2_r17 для SIB15+
   if (schedulingInfo2_r17) {
     NR_SI_SchedulingInfo_v1700_t *si_schedulingInfo_v17 = calloc_or_fail(1, sizeof(*si_schedulingInfo_v17));
     asn1cSeqAdd(&si_schedulingInfo_v17->schedulingInfoList2_r17.list, schedulingInfo2_r17);

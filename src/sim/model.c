@@ -132,55 +132,55 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                        fp->samples_per_frame_wCP, fp->slots_per_frame);
 #endif
 
-    // Прогрев канала
-    if (max_delay_samples > 0) {
-        int samples_per_slot = model->gNBs[0]->stack.phy->frame_parms.get_samples_per_slot(
-                                0, &model->gNBs[0]->stack.phy->frame_parms);
-        int warmup_slots = (int)ceil(max_delay_samples / samples_per_slot) + 10;
+    // // Прогрев канала
+    // if (max_delay_samples > 0) {
+    //     int samples_per_slot = model->gNBs[0]->stack.phy->frame_parms.get_samples_per_slot(
+    //                             0, &model->gNBs[0]->stack.phy->frame_parms);
+    //     int warmup_slots = (int)ceil(max_delay_samples / samples_per_slot) + 10;
         
-        LOG_I(MODEL, "Warming up channel: %d slots (max delay %.1f samples, %.2f ms)\n", 
-              warmup_slots, max_delay_samples, 
-              max_delay_samples / (model->gNBs[0]->stack.phy->frame_parms.samples_per_subframe * 1000.0) * 1000.0);
+    //     LOG_I(MODEL, "Warming up channel: %d slots (max delay %.1f samples, %.2f ms)\n", 
+    //           warmup_slots, max_delay_samples, 
+    //           max_delay_samples / (model->gNBs[0]->stack.phy->frame_parms.samples_per_subframe * 1000.0) * 1000.0);
         
-        int slots_per_frame = model->gNBs[0]->stack.phy->frame_parms.slots_per_frame;
-        for (int i = 0; i < warmup_slots; i++) {
-            model->tick = i;
+    //     int slots_per_frame = model->gNBs[0]->stack.phy->frame_parms.slots_per_frame;
+    //     for (int i = 0; i < warmup_slots; i++) {
+    //         model->tick = i;
             
-            int slot = model->tick % slots_per_frame;
-            int frame = (model->tick / slots_per_frame) % 1024;
+    //         int slot = model->tick % slots_per_frame;
+    //         int frame = (model->tick / slots_per_frame) % 1024;
             
-            // Генерируем данные gNB и пропускаем через канал
-            for (int g = 0; g < cfg->num_gNBs; g++) {
-                nr_gnb_t *gNB = model->gNBs[g];
-                int samps = gNB->stack.phy->frame_parms.get_samples_per_slot(
-                              slot, &gNB->stack.phy->frame_parms);
+    //         // Генерируем данные gNB и пропускаем через канал
+    //         for (int g = 0; g < cfg->num_gNBs; g++) {
+    //             nr_gnb_t *gNB = model->gNBs[g];
+    //             int samps = gNB->stack.phy->frame_parms.get_samples_per_slot(
+    //                           slot, &gNB->stack.phy->frame_parms);
                 
-                void *gnb_data = memory_pool_alloc(&model->pool);
-                if (!gnb_data) { LOG_E(MODEL, "pool alloc\n"); abort(); }
-                memset(gnb_data, 0, samps * sizeof(int32_t));
-                gnb_tx_tick(gNB, gnb_data, frame, slot);
+    //             void *gnb_data = memory_pool_alloc(&model->pool);
+    //             if (!gnb_data) { LOG_E(MODEL, "pool alloc\n"); abort(); }
+    //             memset(gnb_data, 0, samps * sizeof(int32_t));
+    //             gnb_tx_tick(gNB, gnb_data, frame, slot);
                 
-                // Пропускаем через канал для всех активных UE
-                for (int u = 0; u < cfg->num_UEs; u++) {
-                    nr_channel_t *ch = &model->channel[g][u];
-                    if (!ch->is_active) continue;
+    //             // Пропускаем через канал для всех активных UE
+    //             for (int u = 0; u < cfg->num_UEs; u++) {
+    //                 nr_channel_t *ch = &model->channel[g][u];
+    //                 if (!ch->is_active) continue;
                     
-                    void *ue_data = memory_pool_alloc(&model->pool);
-                    if (!ue_data) { LOG_E(MODEL, "pool alloc\n"); abort(); }
-                    memset(ue_data, 0, samps * sizeof(int32_t));
+    //                 void *ue_data = memory_pool_alloc(&model->pool);
+    //                 if (!ue_data) { LOG_E(MODEL, "pool alloc\n"); abort(); }
+    //                 memset(ue_data, 0, samps * sizeof(int32_t));
                     
-                    ntn_link_apply(&ch->dl, ue_data, gnb_data, samps);
+    //                 ntn_link_apply(&ch->dl, ue_data, gnb_data, samps);
                     
-                    memory_pool_free(&model->pool, ue_data);
-                }
+    //                 memory_pool_free(&model->pool, ue_data);
+    //             }
                 
-                memory_pool_free(&model->pool, gnb_data);
-            }
-        }
+    //             memory_pool_free(&model->pool, gnb_data);
+    //         }
+    //     }
         
-        model->tick = 0;
-        LOG_I(MODEL, "Channel warmup complete\n");
-    }
+    //     model->tick = 0;
+    //     LOG_I(MODEL, "Channel warmup complete\n");
+    // }
 
     return model;
 }
