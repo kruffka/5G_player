@@ -383,6 +383,8 @@ typedef struct PHY_VARS_NR_UE_s {
   int sync_ref;
   /// Data structure for UE process scheduling
   UE_nr_proc_t proc;
+
+  int nframes_sync;
   /// Flag to indicate the UE shouldn't do timing correction at all
   int no_timing_correction;
   /// \brief Total gain of the TX chain (16-bit baseband I/Q to antenna)

@@ -4,14 +4,14 @@
 #include "config.h"
 #include "ue/ue_api.h"
 #include "gnb/gnb_api.h"
-#include "channel.h"
+#include "ntn_channel.h"
 #include "mempool/mempool.h"
 
 typedef struct model_app_s {
     nr_ue_t **UEs;
     nr_gnb_t **gNBs;
     nr_model_config_t *cfg;
-    channel_t **channel; // channel matrix
+    nr_channel_t **channel; // channel matrix
     memory_pool_t pool;
     int tick;
     int slots_per_frame;
