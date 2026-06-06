@@ -211,24 +211,54 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   pucchCCSetup->hoppingId = calloc_or_fail(1, sizeof(*pucchCCSetup->hoppingId));
 
   scc->ext2 = calloc_or_fail(1, sizeof(*scc->ext2));
-  scc->ext2->ntn_Config_r17 = calloc_or_fail(1, sizeof(*scc->ext2->ntn_Config_r17));
-  scc->ext2->ntn_Config_r17->ntn_UlSyncValidityDuration_r17 = calloc_or_fail(1, sizeof(long));
-  scc->ext2->ntn_Config_r17->cellSpecificKoffset_r17 = calloc_or_fail(1, sizeof(*scc->ext2->ntn_Config_r17->cellSpecificKoffset_r17));
-
-  scc->ext2->ntn_Config_r17->ephemerisInfo_r17 = calloc_or_fail(1, sizeof(*scc->ext2->ntn_Config_r17->ephemerisInfo_r17));
-  scc->ext2->ntn_Config_r17->ta_Info_r17 = calloc_or_fail(1, sizeof(*scc->ext2->ntn_Config_r17->ta_Info_r17));
-  scc->ext2->ntn_Config_r17->ta_Info_r17->ta_Common_r17 = -1;
-  scc->ext2->ntn_Config_r17->ta_Info_r17->ta_CommonDrift_r17 = calloc_or_fail(1, sizeof(*scc->ext2->ntn_Config_r17->ta_Info_r17->ta_CommonDrift_r17));
-
-  scc->ext2->ntn_Config_r17->ephemerisInfo_r17->present = NR_EphemerisInfo_r17_PR_positionVelocity_r17;
-  scc->ext2->ntn_Config_r17->ephemerisInfo_r17->choice.positionVelocity_r17 =
-      calloc_or_fail(1, sizeof(*scc->ext2->ntn_Config_r17->ephemerisInfo_r17->choice.positionVelocity_r17));
-  scc->ext2->ntn_Config_r17->ephemerisInfo_r17->choice.positionVelocity_r17->positionX_r17 = LONG_MAX;
-  scc->ext2->ntn_Config_r17->ephemerisInfo_r17->choice.positionVelocity_r17->positionY_r17 = LONG_MAX;
-  scc->ext2->ntn_Config_r17->ephemerisInfo_r17->choice.positionVelocity_r17->positionZ_r17 = LONG_MAX;
-  scc->ext2->ntn_Config_r17->ephemerisInfo_r17->choice.positionVelocity_r17->velocityVX_r17 = LONG_MAX;
-  scc->ext2->ntn_Config_r17->ephemerisInfo_r17->choice.positionVelocity_r17->velocityVY_r17 = LONG_MAX;
-  scc->ext2->ntn_Config_r17->ephemerisInfo_r17->choice.positionVelocity_r17->velocityVZ_r17 = LONG_MAX;
+    scc->ext2->ntn_Config_r17 = calloc_or_fail(1, sizeof(*scc->ext2->ntn_Config_r17));
+    
+    NR_NTN_Config_r17_t *ntn = scc->ext2->ntn_Config_r17;
+    
+    // ntn_UlSyncValidityDuration_r17
+    ntn->ntn_UlSyncValidityDuration_r17 = calloc_or_fail(1, sizeof(long));
+    *ntn->ntn_UlSyncValidityDuration_r17 = 10;
+    
+    // cellSpecificKoffset_r17
+    ntn->cellSpecificKoffset_r17 = calloc_or_fail(1, sizeof(*ntn->cellSpecificKoffset_r17));
+    *ntn->cellSpecificKoffset_r17 = 0;
+    
+    // kmac_r17
+    ntn->kmac_r17 = calloc_or_fail(1, sizeof(*ntn->kmac_r17));
+    *ntn->kmac_r17 = 1;
+    
+    // Эфемериды
+    ntn->ephemerisInfo_r17 = calloc_or_fail(1, sizeof(*ntn->ephemerisInfo_r17));
+    ntn->ephemerisInfo_r17->present = NR_EphemerisInfo_r17_PR_positionVelocity_r17;
+    ntn->ephemerisInfo_r17->choice.positionVelocity_r17 =
+        calloc_or_fail(1, sizeof(*ntn->ephemerisInfo_r17->choice.positionVelocity_r17));
+    
+    NR_PositionVelocity_r17_t *posVel = ntn->ephemerisInfo_r17->choice.positionVelocity_r17;
+    posVel->positionX_r17 = 6971000;
+    posVel->positionY_r17 = 0;
+    posVel->positionZ_r17 = 0;
+    posVel->velocityVX_r17 = 0;
+    posVel->velocityVY_r17 = 7500;
+    posVel->velocityVZ_r17 = 0;
+    
+    // TA информация
+    ntn->ta_Info_r17 = calloc_or_fail(1, sizeof(*ntn->ta_Info_r17));
+    ntn->ta_Info_r17->ta_Common_r17 = -1;
+    ntn->ta_Info_r17->ta_CommonDrift_r17 = 
+        calloc_or_fail(1, sizeof(*ntn->ta_Info_r17->ta_CommonDrift_r17));
+    *ntn->ta_Info_r17->ta_CommonDrift_r17 = 0;
+    ntn->ta_Info_r17->ta_CommonDriftVariant_r17 = 
+        calloc_or_fail(1, sizeof(*ntn->ta_Info_r17->ta_CommonDriftVariant_r17));
+    *ntn->ta_Info_r17->ta_CommonDriftVariant_r17 = 0;
+    
+    // Поляризация
+    ntn->ntn_PolarizationDL_r17 = calloc_or_fail(1, sizeof(*ntn->ntn_PolarizationDL_r17));
+    *ntn->ntn_PolarizationDL_r17 = NR_NTN_Config_r17__ntn_PolarizationDL_r17_rhcp;
+    
+    ntn->ntn_PolarizationUL_r17 = calloc_or_fail(1, sizeof(*ntn->ntn_PolarizationUL_r17));
+    *ntn->ntn_PolarizationUL_r17 = NR_NTN_Config_r17__ntn_PolarizationUL_r17_rhcp;
+    
+    LOG_I(NR_MAC, "SCC ext2->ntn_Config_r17 filled successfully\n");
 }
 
 static void fix_tdd_pattern(NR_ServingCellConfigCommon_t *scc)
@@ -545,6 +575,93 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
   return scc;
 }
 
+void nr_mac_fill_du_sibs_with_sib19(nr_mac_gnb_t *nrmac)
+{
+    NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
+    seq_arr_t *du_SIBs = cc->du_SIBs;
+    
+    // Инициализируем du_SIBs если ещё не создан
+    if (du_SIBs == NULL) {
+        du_SIBs = calloc(1, sizeof(*du_SIBs));
+        AssertFatal(du_SIBs != NULL, "Cannot allocate du_SIBs\n");
+        seq_arr_init(du_SIBs, sizeof(nr_SIBs_t));
+        cc->du_SIBs = du_SIBs;
+    }
+    
+    // Проверяем, нет ли уже SIB19
+    for (int i = 0; i < du_SIBs->size; i++) {
+        nr_SIBs_t *sib = (nr_SIBs_t *)seq_arr_at(du_SIBs, i);
+        if (sib->SIB_type == 19) {
+            LOG_W(NR_MAC, "SIB19 already exists in du_SIBs at index %d\n", i);
+            return;
+        }
+    }
+    
+    // Создаём SIB19
+    NR_SIB19_r17_t *sib19 = calloc(1, sizeof(NR_SIB19_r17_t));
+    AssertFatal(sib19 != NULL, "Cannot allocate SIB19\n");
+    
+    // NTN конфигурация
+    sib19->ntn_Config_r17 = calloc(1, sizeof(*sib19->ntn_Config_r17));
+    AssertFatal(sib19->ntn_Config_r17 != NULL, "Cannot allocate ntn_Config\n");
+    
+    NR_NTN_Config_r17_t *ntn = sib19->ntn_Config_r17;
+    
+    // Эфемериды
+    ntn->ephemerisInfo_r17 = calloc(1, sizeof(*ntn->ephemerisInfo_r17));
+    AssertFatal(ntn->ephemerisInfo_r17 != NULL, "Cannot allocate ephemerisInfo\n");
+    
+    ntn->ephemerisInfo_r17->present = NR_EphemerisInfo_r17_PR_positionVelocity_r17;
+    ntn->ephemerisInfo_r17->choice.positionVelocity_r17 = calloc(1, sizeof(NR_PositionVelocity_r17_t));
+    AssertFatal(ntn->ephemerisInfo_r17->choice.positionVelocity_r17 != NULL, 
+                "Cannot allocate positionVelocity\n");
+
+    NR_PositionVelocity_r17_t *posVel = ntn->ephemerisInfo_r17->choice.positionVelocity_r17;
+    posVel->positionX_r17 = 7000000;
+    posVel->positionY_r17 = 0;
+    posVel->positionZ_r17 = 0;
+    posVel->velocityVX_r17 = 0;
+    posVel->velocityVY_r17 = 7500;
+    posVel->velocityVZ_r17 = 0;
+    
+    // TA информация
+    ntn->ta_Info_r17 = calloc(1, sizeof(*ntn->ta_Info_r17));
+    AssertFatal(ntn->ta_Info_r17 != NULL, "Cannot allocate ta_Info\n");
+    ntn->ta_Info_r17->ta_Common_r17 = 0;
+    ntn->ta_Info_r17->ta_CommonDrift_r17 = 0;
+    ntn->ta_Info_r17->ta_CommonDriftVariant_r17 = 0;
+    
+    // Поляризация
+    ntn->ntn_PolarizationDL_r17 = calloc(1, sizeof(*ntn->ntn_PolarizationDL_r17));
+    *ntn->ntn_PolarizationDL_r17 = NR_NTN_Config_r17__ntn_PolarizationDL_r17_rhcp;
+    
+    ntn->ntn_PolarizationUL_r17 = calloc(1, sizeof(*ntn->ntn_PolarizationUL_r17));
+    *ntn->ntn_PolarizationUL_r17 = NR_NTN_Config_r17__ntn_PolarizationUL_r17_rhcp;
+    
+    if (ntn->kmac_r17 == NULL) {
+        ntn->kmac_r17 = calloc(1, sizeof(*ntn->kmac_r17));
+        AssertFatal(ntn->kmac_r17 != NULL, "Cannot allocate kmac_r17\n");
+    }
+    *ntn->kmac_r17 = 1;
+    
+    // cellSpecificKoffset_r17 - это указатель
+    if (ntn->cellSpecificKoffset_r17 == NULL) {
+        ntn->cellSpecificKoffset_r17 = calloc(1, sizeof(*ntn->cellSpecificKoffset_r17));
+        AssertFatal(ntn->cellSpecificKoffset_r17 != NULL, "Cannot allocate cellSpecificKoffset_r17\n");
+    }
+    *ntn->cellSpecificKoffset_r17 = 0;
+    // T-Service
+    sib19->t_Service_r17 = 0;
+    
+    // Добавляем в массив du_SIBs
+    nr_SIBs_t sib_entry = {0};
+    sib_entry.SIB_type = 19;
+    
+    seq_arr_push_back(du_SIBs, &sib_entry, sizeof(nr_SIBs_t));
+    
+    LOG_I(NR_MAC, "SIB19 added to du_SIBs. Total DU SIBs: %d\n", du_SIBs->size);
+}
+
 static void RCconfig_nr_macrlc(nr_mac_gnb_t *gNB, gnb_mac_config_t *mac_cfg)
 {
   gNB->pre_processor_dl = nr_init_dlsch_preprocessor(0);
@@ -622,7 +739,8 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
 
   nr_mac_config_scc(mac, mac_cfg);
   nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
-
+  nr_mac_fill_du_sibs_with_sib19(mac);
+  nr_mac_configure_other_sib(mac, 0, NULL);
   mac->stack_p = NULL;
 #if ENABLE_GUI 
   mac->updateGrid = nr_grid_update;
@@ -708,6 +826,7 @@ typedef struct nr_rrc_ue_s {
 
   void *stack_p;
   NR_UE_RRC_SI_INFO SInfo;
+  bool is_NTN_UE;
 } nr_rrc_ue_t;
 
 static void update_mib_conf(NR_MIB_t *target, NR_MIB_t *source)
@@ -799,10 +918,52 @@ static void nr_rrc_configure_default_SI(NR_UE_RRC_SI_INFO *SI_info,
     }
   }
 }
+
+
+static bool verify_NTN_access(const NR_UE_RRC_SI_INFO *SI_info, const NR_SIB1_v1700_IEs_t *sib1_v1700)
+{
+  // SIB1 indicates if NTN access is present in the cell
+  bool ntn_access = false;
+  if (sib1_v1700 && sib1_v1700->cellBarredNTN_r17
+      && *sib1_v1700->cellBarredNTN_r17 == NR_SIB1_v1700_IEs__cellBarredNTN_r17_notBarred)
+    ntn_access = true;
+
+  uint32_t sib19_mask = 1 << (NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType19 + 13);
+  int sib19_present = false;
+  for (int i = 0; i < MAX_SI_GROUPS; i++) {
+    sib19_present = SI_info->default_otherSI_map[i] & sib19_mask;
+    if (sib19_present)
+      break;
+  }
+  AssertFatal(!ntn_access || sib19_present, "NTN cell, but SIB19 not configured.\n");
+  return ntn_access && sib19_present;
+}
+
+static void get_sib19_schedinfo(NR_UE_RRC_SI_INFO *SI_info, NR_SI_SchedulingInfo_v1700_t *si_SchedInfo_v1700)
+{
+  // Find the SIB19 periodicity configured in the scheduling info
+  if (si_SchedInfo_v1700) {
+    int count_v17 = si_SchedInfo_v1700->schedulingInfoList2_r17.list.count;
+    for (int i = 0; i < count_v17; i++) {
+      struct NR_SchedulingInfo2_r17 *schedulingInfo2 = si_SchedInfo_v1700->schedulingInfoList2_r17.list.array[i];
+      for (int j = 0; j < schedulingInfo2->sib_MappingInfo_r17.list.count; j++) {
+        struct NR_SIB_TypeInfo_v1700 *sib_TypeInfo_v1700 = schedulingInfo2->sib_MappingInfo_r17.list.array[j];
+        if (sib_TypeInfo_v1700->sibType_r17.present == NR_SIB_TypeInfo_v1700__sibType_r17_PR_type1_r17) {
+          if (sib_TypeInfo_v1700->sibType_r17.choice.type1_r17 == NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType19) {
+            SI_info->sib19_periodicity = 8 << schedulingInfo2->si_Periodicity_r17;
+            SI_info->sib19_windowposition = schedulingInfo2->si_WindowPosition_r17;
+            return;
+          }
+        }
+      }
+    }
+  }
+}
+
 static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR_SIB1_t *sib1)
 {
   if (print_asn1)
-    xer_fprint(stdout, &asn_DEF_NR_SIB1, (const void *) sib1);
+    xer_fprint(stdout, &asn_DEF_NR_SIB1, (const void *)sib1);
   LOG_I(NR_RRC, "SIB1 decoded\n");
   // nr_timer_start(&SI_info->sib1_timer);
   SI_info->sib1_validity = true;
@@ -824,9 +985,10 @@ static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR
   SI_info->si_windowlength = (sib1->si_SchedulingInfo) ? sib1->si_SchedulingInfo->si_WindowLength : 0;
   // configure default SI
   nr_rrc_configure_default_SI(SI_info, sib1->si_SchedulingInfo, si_SchedInfo_v1700);
-  // rrc->is_NTN_UE = verify_NTN_access(SI_info, sib1_v1700);
-  // if (rrc->is_NTN_UE)
-  //   get_sib19_schedinfo(SI_info, si_SchedInfo_v1700);
+  rrc->is_NTN_UE = verify_NTN_access(SI_info, sib1_v1700);
+  if (rrc->is_NTN_UE)
+    get_sib19_schedinfo(SI_info, si_SchedInfo_v1700);
+
 
   // configure timers and constant
   // nr_rrc_set_sib1_timers_and_constants(&rrc->timers_and_constants, sib1);
@@ -835,6 +997,221 @@ static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR
   nr_rrc_mac_config_req_sib1(rrc->stack_p, sib1, true /* can start ra? */);
 
 
+}
+
+static int get_ulsyncvalidityduration_timer_value(NR_NTN_Config_r17_t *ntncfg)
+{
+  int retval = 0;
+  AssertFatal(ntncfg, "NTN-Config IE not present\n");
+
+  if (ntncfg->ntn_UlSyncValidityDuration_r17) {
+    const int values[] = {5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 120, 180, 240, 900};
+    retval = values[*ntncfg->ntn_UlSyncValidityDuration_r17];
+  }
+
+  return retval;
+}
+
+static void get_epochtime_from_sib19scheduling(NR_UE_RRC_SI_INFO *SI_info, int *frame, int *subframe)
+{
+  // TS 38.331 section 5.2.2.3.2
+  // SI-window starts at the slot #a, where a = x mod N
+  // x = (si-WindowPosition -1) × w, where w is the si-WindowLength;
+  // N is the number of slots in a radio frame
+  int wl_slots = 5 << SI_info->si_windowlength;
+  int x = (SI_info->sib19_windowposition - 1) * wl_slots;
+  int slots_per_subframe = 1 << SI_info->scs;
+  int N = slots_per_subframe * 10;
+  int slot_end_sib19_window = (x % N) + wl_slots;
+
+  *frame += (slot_end_sib19_window / N);
+  int slot = slot_end_sib19_window % N;
+  *subframe = ceil(slot / slots_per_subframe);
+
+  LOG_I(NR_RRC,
+        "Get EPOCHTIME: x:%d, N:%d, slot_endw:%d, frame:%d, subframe:%d , slot:%d\n",
+        x,
+        N,
+        slot_end_sib19_window,
+        *frame,
+        *subframe,
+        slot);
+}
+
+static int eval_epoch_time(NR_UE_RRC_SI_INFO *SI_info, NR_NTN_Config_r17_t *ntncfg, int frame, bool is_targetcell)
+{
+  int epoch_frame = 0, epoch_subframe = 0;
+  int diff_frames = 0;
+  AssertFatal(frame >= 0, "Frame Incorrect, results in incorrect EPOCH time evaluation\n");
+  if (ntncfg->epochTime_r17) {
+    epoch_frame = ntncfg->epochTime_r17->sfn_r17;
+    epoch_subframe = ntncfg->epochTime_r17->subFrameNR_r17;
+  } else {
+    // EPOCH time is optional in case of SIB19. This case happens only in case of SIB19 NTN config
+    // If no EPOCH time is sent, epochtime points to SIB19 window end slot in the current scheduling window
+    epoch_frame = frame;
+    epoch_subframe = 0;
+    get_epochtime_from_sib19scheduling(SI_info, &epoch_frame, &epoch_subframe);
+    // Adding epochTime IE in SIB19, later MAC will use it.
+    ntncfg->epochTime_r17 = CALLOC(1, sizeof(NR_EpochTime_r17_t));
+    ntncfg->epochTime_r17->sfn_r17 = epoch_frame;
+    ntncfg->epochTime_r17->subFrameNR_r17 = epoch_subframe;
+  }
+  if (is_targetcell) {
+    // For Target cell,the SFN nearest to the frame needs to be considered
+    // i.e. Epochframe can be in the past or future
+    int diff1 = (frame - epoch_frame + 1024) % 1024;
+    int diff2 = (epoch_frame - frame + 1024) % 1024;
+    diff_frames = (diff1 < diff2) ? -diff1 : diff2;
+  } else {
+    // For serving cell, the field sfn indicates the current SFN or the next upcoming SFN
+    // after the frame where the message indicating the epochTime is received
+    // i.e. Epochframe can be present or future SFN
+    diff_frames = (epoch_frame - frame + 1024) % 1024;    // According to 38.331 Epochtime is defined for serving cell like this
+  }
+  LOG_I(NR_RRC, "Epoch frame %d ahead by %d frames\n", epoch_frame, diff_frames);
+  return diff_frames;
+}
+
+static int get_ntn_timervalues(NR_UE_RRC_SI_INFO *SI_info, NR_NTN_Config_r17_t *ntncfg, int diff_frames, int *val430_ms)
+{
+  int val430 = get_ulsyncvalidityduration_timer_value(ntncfg);
+  int sib19_periodicity_ms = SI_info->sib19_periodicity * 10;
+  *val430_ms = val430 * 1000 + diff_frames * 10; // in ms
+  if (*val430_ms <= sib19_periodicity_ms)
+    LOG_E(NR_RRC, "Too small T430 value. Might result in frequent ULSYNC failure\n");
+
+  // by default SIB19 reception is started from the middle of the ulsyncvalidity duration.(i.e val430 in ms / 2)
+  int sib19_timer_ms = val430 * 500 + diff_frames * 10;
+
+  // if this is less than the SIB19 periodicity, use that instead.
+  // set the timer to expire 1 frame (10 ms) before periodicity, to not miss the SIB19
+  if (sib19_timer_ms <= sib19_periodicity_ms)
+    sib19_timer_ms = sib19_periodicity_ms - 10;
+
+  LOG_I(NR_RRC, "val430:%d s, T430:%d ms, sib19_timer:%d ms\n", val430, *val430_ms, sib19_timer_ms);
+  return sib19_timer_ms;
+}
+
+static void nr_rrc_process_ntnconfig(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR_NTN_Config_r17_t *ntncfg, int frame, bool is_targetcell)
+{
+  SI_info->SInfo_r17.sib19_validity = true;
+  // Check if Epochtime is sent or not
+  int diff_frames = eval_epoch_time(SI_info, ntncfg, frame, is_targetcell);
+
+  if (ntncfg->ntn_UlSyncValidityDuration_r17) { // ulsyncvalidity duration configured
+    int val430_ms = 0, sib19_timer_ms = 0;
+    sib19_timer_ms = get_ntn_timervalues(SI_info, ntncfg, diff_frames, &val430_ms);
+    // T430 should be started only in connected mode.
+    // Inorder to avoid starting T430 when entering connected mode, T430 is started as soon as
+    // SIB19 is received, and if UE enters connected mode T430 will be in running.
+    // T430 expiry in RRC idle or inactive states does nothing.
+    // nr_timer_setup(&rrc->timers_and_constants.T430, val430_ms, 10);
+    // nr_timer_start(&rrc->timers_and_constants.T430);
+    // SIB19 should be received before T430 expires
+    // SIB19 validity timer should expire before T430 expiry such that new SIB19 is read
+    if (sib19_timer_ms > 0) {
+      nr_timer_setup(&SI_info->SInfo_r17.sib19_timer, sib19_timer_ms, 10);
+      nr_timer_start(&SI_info->SInfo_r17.sib19_timer);
+    } else
+      // This makes sure that SIB19 is read again in the next window
+      SI_info->SInfo_r17.sib19_validity = false;
+  } else
+    nr_timer_start(&SI_info->SInfo_r17.sib19_timer);
+}
+
+static void nr_decode_SI(NR_UE_RRC_SI_INFO *SI_info, NR_SystemInformation_t *si, nr_rrc_ue_t *rrc, int hfn, int frame)
+{
+  // Dump contents
+  if (si->criticalExtensions.present == NR_SystemInformation__criticalExtensions_PR_systemInformation
+      || si->criticalExtensions.present == NR_SystemInformation__criticalExtensions_PR_criticalExtensionsFuture_r16) {
+    LOG_D(NR_RRC,
+          "[UE] si->criticalExtensions.choice.NR_SystemInformation_t->sib_TypeAndInfo.list.count %d\n",
+          si->criticalExtensions.choice.systemInformation->sib_TypeAndInfo.list.count);
+  } else {
+    LOG_D(NR_RRC, "[UE] Unknown criticalExtension version (not Rel16)\n");
+    return;
+  }
+
+  NR_SIB19_r17_t *sib19 = NULL;
+  for (int i = 0; i < si->criticalExtensions.choice.systemInformation->sib_TypeAndInfo.list.count; i++) {
+    SystemInformation_IEs__sib_TypeAndInfo__Member *typeandinfo;
+    typeandinfo = si->criticalExtensions.choice.systemInformation->sib_TypeAndInfo.list.array[i];
+    LOG_I(NR_RRC, "Found SIB%d\n", typeandinfo->present + 1);
+    switch(typeandinfo->present) {
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib2:
+        SI_info->sib2_validity = true;
+        nr_timer_start(&SI_info->sib2_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib3:
+        SI_info->sib3_validity = true;
+        nr_timer_start(&SI_info->sib3_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib4:
+        SI_info->sib4_validity = true;
+        nr_timer_start(&SI_info->sib4_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib5:
+        SI_info->sib5_validity = true;
+        nr_timer_start(&SI_info->sib5_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib6:
+        SI_info->sib6_validity = true;
+        nr_timer_start(&SI_info->sib6_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib7:
+        SI_info->sib7_validity = true;
+        nr_timer_start(&SI_info->sib7_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib8:
+        SI_info->sib8_validity = true;
+        nr_timer_start(&SI_info->sib8_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib9:
+        SI_info->sib9_validity = true;
+        nr_timer_start(&SI_info->sib9_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib10_v1610:
+        SI_info->sib10_validity = true;
+        nr_timer_start(&SI_info->sib10_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib11_v1610:
+        SI_info->sib11_validity = true;
+        nr_timer_start(&SI_info->sib11_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib12_v1610:
+        SI_info->sib12_validity = true;
+        nr_timer_start(&SI_info->sib12_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib13_v1610:
+        SI_info->sib13_validity = true;
+        nr_timer_start(&SI_info->sib13_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib14_v1610:
+        SI_info->sib14_validity = true;
+        nr_timer_start(&SI_info->sib14_timer);
+        break;
+      case NR_SystemInformation_IEs__sib_TypeAndInfo__Member_PR_sib19_v1700:
+        sib19 = typeandinfo->choice.sib19_v1700;
+        if (print_asn1)
+          xer_fprint(stdout, &asn_DEF_NR_SIB19_r17, (const void *)sib19);
+        nr_rrc_process_ntnconfig(rrc, SI_info, sib19->ntn_Config_r17, frame, false);
+        break;
+      default:
+        break;
+    }
+  }
+
+  if (sib19) {
+    // nr_mac_rrc_message_t rrc_msg = {0};
+    // rrc_msg.payload_type = NR_MAC_RRC_CONFIG_OTHER_SIB;
+    // nr_mac_rrc_config_other_sib_t *sib19_msg = &rrc_msg.payload.config_other_sib;
+    // asn_copy(&asn_DEF_NR_SIB19_r17, (void **)&sib19_msg->sib19, sib19);
+    // sib19_msg->hfn = hfn;
+    // sib19_msg->frame = frame;
+    // sib19_msg->can_start_ra = rrc->is_NTN_UE;
+    // nr_rrc_send_msg_to_mac(rrc, &rrc_msg);
+  }
 }
 
 static void nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(nr_rrc_ue_t *rrc,
@@ -873,9 +1250,9 @@ static void nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(nr_rrc_ue_t *rrc,
         bcch_message->message.choice.c1->choice.systemInformationBlockType1 = NULL;
         break;
       case NR_BCCH_DL_SCH_MessageType__c1_PR_systemInformation:
-        LOG_E(NR_RRC, "[UE %ld] Decoding SI TODO\n", rrc->ue_id);
-        // NR_SystemInformation_t *si = bcch_message->message.choice.c1->choice.systemInformation;
-        // nr_decode_SI(SI_info, si, rrc);
+        LOG_I(NR_RRC, "[UE %ld] Decoding SI\n", rrc->ue_id);
+        NR_SystemInformation_t *si = bcch_message->message.choice.c1->choice.systemInformation;
+        nr_decode_SI(SI_info, si, rrc, 0, 0);
         break;
       case NR_BCCH_DL_SCH_MessageType__c1_PR_NOTHING:
       default:

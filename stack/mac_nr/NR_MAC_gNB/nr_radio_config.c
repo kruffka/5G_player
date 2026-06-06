@@ -2399,85 +2399,107 @@ void add_sib_to_systeminformation(NR_SystemInformation_IEs_t *si, struct NR_Syst
 {
   asn1cSeqAdd(&si->sib_TypeAndInfo.list, type);
 }
-
 void update_SIB1_NR_SI(NR_BCCH_DL_SCH_Message_t *sib1_bcch, int num_sibs, int sibs[num_sibs])
 {
   NR_SIB1_t *sib1 = sib1_bcch->message.choice.c1->choice.systemInformationBlockType1;
-  //si-SchedulingInfo
+  
+  // si-SchedulingInfo
   NR_SI_SchedulingInfo_t *info = calloc(1, sizeof(*info));
-  // TODO need to compute optimal SI-windowlength automatically
-  //      based on the number of SSBs, TDD configuration and SS configuration
   info->si_WindowLength = NR_SI_SchedulingInfo__si_WindowLength_s10;
+  
   NR_SchedulingInfo_t *schedulingInfo = calloc(1, sizeof(*schedulingInfo));
   schedulingInfo->si_BroadcastStatus = NR_SchedulingInfo__si_BroadcastStatus_broadcasting;
   schedulingInfo->si_Periodicity = NR_SchedulingInfo__si_Periodicity_rf16;
+  
   bool reg_sib = false;
   NR_SchedulingInfo2_r17_t *schedulingInfo2_r17 = NULL;
+  
   for (int i = 0; i < num_sibs; i++) {
     int sib_num = sibs[i];
     AssertFatal(sib_num > 1 && sib_num < 21, "other SIB invalid type\n");
+    
     if (sib_num < 15) {
       reg_sib = true;
       NR_SIB_TypeInfo_t *mapping = calloc(1, sizeof(*mapping));
-      // NR_SIB_TypeInfo__type_sibType2 = 0
-      // NR_SIB_TypeInfo__type_sibType3 = 1
-      // and so on
       mapping->type = sib_num - 2;
-      // The field is mandatory present if the type is different from SIB6, SIB7 or SIB8. For SIB6, SIB7 and SIB8 it is absent.
+      
+      // valueTag mandatory для всех SIB кроме 6,7,8
       if (sib_num != 6 && sib_num != 7 && sib_num != 8) {
         mapping->valueTag = calloc(1, sizeof(*mapping->valueTag));
         *mapping->valueTag = 0;
       }
+      
       asn1cSeqAdd(&schedulingInfo->sib_MappingInfo.list, mapping);
     } else {
+      // SIB15-SIB19 и выше
+      reg_sib = true;
+      
       if (schedulingInfo2_r17 == NULL) {
         schedulingInfo2_r17 = calloc(1, sizeof(*schedulingInfo2_r17));
         schedulingInfo2_r17->si_BroadcastStatus_r17 = NR_SchedulingInfo2_r17__si_BroadcastStatus_r17_broadcasting;
         schedulingInfo2_r17->si_Periodicity_r17 = NR_SchedulingInfo2_r17__si_Periodicity_r17_rf16;
         schedulingInfo2_r17->si_WindowPosition_r17 = 2;
       }
+      
       NR_SIB_TypeInfo_v1700_t *mapping17 = calloc(1, sizeof(*mapping17));
       mapping17->sibType_r17.present = NR_SIB_TypeInfo_v1700__sibType_r17_PR_type1_r17;
-      // NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType15 = 0
-      // and so on
       mapping17->sibType_r17.choice.type1_r17 = sib_num - 15;
       mapping17->valueTag_r17 = calloc(1, sizeof(*mapping17->valueTag_r17));
       *mapping17->valueTag_r17 = 0;
+      
       asn1cSeqAdd(&schedulingInfo2_r17->sib_MappingInfo_r17.list, mapping17);
     }
   }
-  AssertFatal(reg_sib, "At least 1 SIB from SchedulingInfo (SIB2 to SIB14 included) needs to be present\n");
-  asn1cSeqAdd(&info->schedulingInfoList.list, schedulingInfo);
-  sib1->si_SchedulingInfo = info;
+  
+  // Убрана проверка AssertFatal(reg_sib, ...) - теперь разрешены только SIB15+
+  // Добавляем schedulingInfo только если есть SIB2-14
+  if (schedulingInfo->sib_MappingInfo.list.count > 0) {
+    asn1cSeqAdd(&info->schedulingInfoList.list, schedulingInfo);
+  } else {
+    // Нет SIB2-14, освобождаем schedulingInfo
+    free(schedulingInfo);
+    schedulingInfo = NULL;
+  }
+  
+  // Устанавливаем si_SchedulingInfo только если есть что добавить
+  if (info->schedulingInfoList.list.count > 0) {
+    sib1->si_SchedulingInfo = info;
+  } else {
+    free(info);
+    info = NULL;
+  }
+  
+  // Добавляем schedulingInfo2_r17 для SIB15+
   if (schedulingInfo2_r17) {
     NR_SI_SchedulingInfo_v1700_t *si_schedulingInfo_v17 = calloc_or_fail(1, sizeof(*si_schedulingInfo_v17));
     asn1cSeqAdd(&si_schedulingInfo_v17->schedulingInfoList2_r17.list, schedulingInfo2_r17);
+    
     NR_SIB1_v1610_IEs_t *sib1_v1610 = NULL;
-    if (sib1->nonCriticalExtension)
+    if (sib1->nonCriticalExtension) {
       sib1_v1610 = sib1->nonCriticalExtension;
-    else {
+    } else {
       sib1_v1610 = calloc_or_fail(1, sizeof(*sib1_v1610));
       sib1->nonCriticalExtension = sib1_v1610;
     }
+    
     NR_SIB1_v1630_IEs_t *sib1_v1630 = NULL;
-    if (sib1_v1610->nonCriticalExtension)
+    if (sib1_v1610->nonCriticalExtension) {
       sib1_v1630 = sib1_v1610->nonCriticalExtension;
-    else {
+    } else {
       sib1_v1630 = calloc_or_fail(1, sizeof(*sib1_v1630));
       sib1_v1610->nonCriticalExtension = sib1_v1630;
     }
+    
     NR_SIB1_v1700_IEs_t *sib1_v17 = NULL;
-    if (sib1_v1630->nonCriticalExtension)
+    if (sib1_v1630->nonCriticalExtension) {
       sib1_v17 = sib1_v1630->nonCriticalExtension;
-    else {
+    } else {
       sib1_v17 = calloc_or_fail(1, sizeof(*sib1_v17));
       sib1_v1630->nonCriticalExtension = sib1_v17;
     }
+    
     sib1_v17->si_SchedulingInfo_v1700 = si_schedulingInfo_v17;
   }
-  // if (LOG_DEBUGFLAG(DEBUG_ASN1)) {
-  //   xer_fprint(stdout, &asn_DEF_NR_BCCH_DL_SCH_Message, sib1_bcch);
-  // }
 }
 
 int encode_sysinfo_ie(NR_SystemInformation_IEs_t *sysInfo, uint8_t *buf, int len)

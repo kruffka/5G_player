@@ -62,7 +62,7 @@ void nr_mac_send_f1_setup_req(void);
 
 void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config);
 void nr_mac_configure_sib1(nr_mac_gnb_t *nrmac, const plmn_id_t *plmn, uint64_t cellID, int tac);
-// bool nr_mac_configure_other_sib(nr_mac_gnb_t *nrmac, int num_cu_sib, const f1ap_sib_msg_t cu_sib[num_cu_sib]);
+bool nr_mac_configure_other_sib(nr_mac_gnb_t *nrmac, int num_cu_sib, const f1ap_sib_msg_t cu_sib[num_cu_sib]);
 bool nr_mac_add_test_ue(nr_mac_gnb_t *nrmac, uint32_t rnti, NR_CellGroupConfig_t *CellGroup);
 void nr_mac_prepare_ra_ue(nr_mac_gnb_t *nrmac, NR_UE_info_t *UE);
 bool add_new_UE_RA(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE);
