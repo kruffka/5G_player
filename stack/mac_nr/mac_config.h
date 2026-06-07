@@ -137,7 +137,7 @@ typedef struct mac_config_s {
     int num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS];
     nr_redcap_config_t *redcap;
     bool do_SINR;
-
+    int cellSpecificKoffset_r17;
     uint64_t ssb_bitmap;
 
 } gnb_mac_config_t;

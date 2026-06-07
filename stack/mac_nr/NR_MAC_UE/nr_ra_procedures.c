@@ -522,9 +522,9 @@ static void configure_prach_occasions(nr_mac_ue_t *mac, int scs)
                                         .start_symbol = start_symbol,
                                         .fdm = f,
                                         .format = temp_format};
-             if (ra_occasions_period[num_ra_occasions_period].slot == 57) {
-              ra_occasions_period[num_ra_occasions_period].slot = 58;
-            }
+            //  if (ra_occasions_period[num_ra_occasions_period].slot == 57) {
+            //   ra_occasions_period[num_ra_occasions_period].slot = 58;
+            // }
             LOG_D(NR_MAC,
                   "RA occasion %d: slot %d start symbol %d fd occasion %d\n",
                   num_ra_occasions_period,
@@ -538,7 +538,7 @@ static void configure_prach_occasions(nr_mac_ue_t *mac, int scs)
       sf++;
     }
   }
-  LOG_I(MAC, "RA occassion set slot %d\n", 58);
+  // LOG_I(MAC, "RA occassion set slot %d\n", 58);
 
   int config_period = prach_info.x; // configuration period
   ra->association_periods = 1;

@@ -110,7 +110,8 @@
             "cellBarredRedCap2Rx_r17": 0,
             "intraFreqReselectionRedCap_r17": 1
             },
-            "do_SINR": true
+            "do_SINR": true,
+            "cellSpecificKoffset_r17": 0
         }
     }
     ]

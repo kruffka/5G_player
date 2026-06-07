@@ -72,8 +72,9 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 /**
  * Allocate memory and initialize ServingCellConfigCommon struct members
  */
-void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellConfigCommon_t *config)
+void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, gnb_mac_config_t *mac_cfg)
 {
+  NRconfig_servingCellConfigCommon_t *config = &mac_cfg->scc;
   // NR_ServingCellConfigCommon
   ALLOC_AND_SET(scc, config, physCellId);
   ALLOC_AND_SET(scc, config, n_TimingAdvanceOffset);
@@ -223,7 +224,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
     
     // cellSpecificKoffset_r17
     ntn->cellSpecificKoffset_r17 = calloc_or_fail(1, sizeof(*ntn->cellSpecificKoffset_r17));
-    *ntn->cellSpecificKoffset_r17 = 1;
+    *ntn->cellSpecificKoffset_r17 = mac_cfg->cellSpecificKoffset_r17;
     
     // kmac_r17
     ntn->kmac_r17 = calloc_or_fail(1, sizeof(*ntn->kmac_r17));
@@ -521,7 +522,7 @@ void fix_scc(NR_ServingCellConfigCommon_t *scc, uint64_t ssbmap)
 static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
 {
   NR_ServingCellConfigCommon_t *scc = calloc_or_fail(1, sizeof(*scc));
-  alloc_and_set_scc(scc, &mac_cfg->scc);
+  alloc_and_set_scc(scc, mac_cfg);
 
   struct NR_FrequencyInfoDL *frequencyInfoDL = scc->downlinkConfigCommon->frequencyInfoDL;
   LOG_I(RRC,
@@ -646,12 +647,10 @@ void nr_mac_fill_du_sibs_with_sib19(nr_mac_gnb_t *nrmac)
     }
     *ntn->kmac_r17 = 1;
     
-    // cellSpecificKoffset_r17 - это указатель
     if (ntn->cellSpecificKoffset_r17 == NULL) {
         ntn->cellSpecificKoffset_r17 = calloc(1, sizeof(*ntn->cellSpecificKoffset_r17));
         AssertFatal(ntn->cellSpecificKoffset_r17 != NULL, "Cannot allocate cellSpecificKoffset_r17\n");
     }
-    *ntn->cellSpecificKoffset_r17 = 0;
     // T-Service
     sib19->t_Service_r17 = 0;
     

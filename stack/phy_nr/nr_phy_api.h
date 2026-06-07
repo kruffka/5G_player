@@ -6,7 +6,7 @@
 #include "stack/phy_nr/PHY/defs_gNB.h"
 #include "stack/phy_nr/PHY/defs_nr_UE.h"
 
-#define SPEED_OF_LIGHT 299792458
+#define SPEED_OF_LIGHT 299792458.0
 
 int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg);
 void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot);

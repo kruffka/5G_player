@@ -99,11 +99,10 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_channel_t *ch = &model->channel[i][j];
             if (model->gNBs[i]->cell_id == model->UEs[j]->cell_id) {
-#define C_LIGHT 299792458.0
-                int slots_delay = 1;
+                int slots_delay = model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17 << fp->numerology_index;
                 double sample_rate = fp->samples_per_subframe * 1000.0;
                 int target_delay_samples = fp->get_samples_slot_timestamp(slots_delay, fp, 0);  // ровно 1 слот
-                double distance_for_one_slot = (target_delay_samples * C_LIGHT) / sample_rate;
+                double distance_for_one_slot = (target_delay_samples * SPEED_OF_LIGHT) / sample_rate;
             
                 ntn_params_t prm_dl = {
                     .carrier_freq_hz = fp->dl_CarrierFreq,
@@ -119,6 +118,13 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                     .velocity_ms     = 0.0,
                     .tx_power_scale  = 1.0,
                 };
+                printf("=== NTN Channel Config ===\n");
+                printf("cellSpecificKoffset_r17 = %d\n", model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17);
+                printf("numerology_index (mu) = %d\n", fp->numerology_index);
+                printf("slots_delay = %d << %d = %d slots\n", 
+                    model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17, 
+                    fp->numerology_index, 
+                    slots_delay);
                 ch->is_active = true;
                 ntn_link_init(&ch->ul, &prm_dl);
                 ntn_link_init(&ch->dl, &prm_ul);
