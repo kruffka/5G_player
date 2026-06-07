@@ -187,6 +187,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
   rachCCSetup->prach_RootSequenceIndex.present = NR_RACH_ConfigCommon__prach_RootSequenceIndex_PR_l139;
   rachCCSetup->prach_RootSequenceIndex.choice.l139 = 1;
   rachCCSetup->rach_ConfigGeneric.ra_ResponseWindow = config->ra_ResponseWindow;
+  rach_ConfigCommon->choice.setup->rach_ConfigGeneric.prach_ConfigurationIndex = config->prach_ConfigurationIndex;
 
   rachCCSetup->rsrp_ThresholdSSB = calloc_or_fail(1, sizeof(*rachCCSetup->rsrp_ThresholdSSB));
   *rachCCSetup->rsrp_ThresholdSSB = config->rsrp_ThresholdSSB;
@@ -222,7 +223,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, NRconfig_servingCellCo
     
     // cellSpecificKoffset_r17
     ntn->cellSpecificKoffset_r17 = calloc_or_fail(1, sizeof(*ntn->cellSpecificKoffset_r17));
-    *ntn->cellSpecificKoffset_r17 = 0;
+    *ntn->cellSpecificKoffset_r17 = 1;
     
     // kmac_r17
     ntn->kmac_r17 = calloc_or_fail(1, sizeof(*ntn->kmac_r17));
@@ -1292,7 +1293,7 @@ static void nr_decode_SI(NR_UE_RRC_SI_INFO *SI_info, NR_SystemInformation_t *si,
         sib19 = typeandinfo->choice.sib19_v1700;
         if (print_asn1)
           xer_fprint(stdout, &asn_DEF_NR_SIB19_r17, (const void *)sib19);
-        nr_rrc_process_ntnconfig(rrc, SI_info, sib19->ntn_Config_r17, frame, false);
+        nr_rrc_process_ntnconfig(rrc, SI_info, sib19->ntn_Config_r17, frame, true);
         break;
       default:
         break;

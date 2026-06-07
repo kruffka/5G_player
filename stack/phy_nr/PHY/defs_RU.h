@@ -195,7 +195,7 @@ typedef struct {
   int *beam;
 } RU_PRACH_list_t;
 
-#define NUMBER_OF_NR_RU_PRACH_MAX 8
+#define NUMBER_OF_NR_RU_PRACH_MAX 32
 #define NUMBER_OF_NR_RU_PRACH_OCCASIONS_MAX 12
 #define RU_RX_SLOT_DEPTH 4
 typedef struct RU_proc_t_s {

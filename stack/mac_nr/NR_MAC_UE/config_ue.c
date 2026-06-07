@@ -31,7 +31,6 @@
  */
 
 #define _GNU_SOURCE
-#define SPEED_OF_LIGHT 299792458
 
 #include "mac_defs.h"
 #include "mac_proto.h"
@@ -2116,7 +2115,9 @@ void nr_rrc_mac_config_req_sib19(nr_mac_ue_t *mac, NR_SIB19_r17_t *sib19, bool c
   if (sib19) {
     // update ntn_Config_r17 with received values
     UPDATE_IE(mac->sc_info.ntn_Config_r17, sib19->ntn_Config_r17, NR_NTN_Config_r17_t);
-    configure_ntn_ta(&mac->phy_config.config_req.ntn_config, mac->sc_info.ntn_Config_r17, hfn, frame, true);
+    configure_ntn_ta(&mac->phy_config.config_req.ntn_config, mac->sc_info.ntn_Config_r17, hfn, frame, false);
+    mac->if_module->phy_config_request(mac->phy_p, &mac->phy_config);
+    mac->phy_config.config_req.ntn_config.params_changed = false;
   }
   if (mac->state == UE_RECEIVING_SIB && can_start_ra)
     mac->state = UE_PERFORMING_RA;

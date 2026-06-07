@@ -436,6 +436,9 @@ typedef struct PHY_VARS_NR_UE_s {
   uint32_t              IMSImod1024;
   uint32_t              PF;
   uint32_t              PO;
+  double dl_Doppler_shift; /// calculated DL Doppler shift
+  double ul_Doppler_shift; /// calculated UL Doppler shift
+  int timing_advance_ntn; /// corresponds to N_common_TA_adj + N_UE_TA_adj
 
   // Scrambling IDs used in PUSCH DMRS
   c16_t X_u[64][839];
@@ -556,7 +559,7 @@ typedef struct PHY_VARS_NR_UE_s {
   struct nr_rxtx_thread_data_s *curMsg;
 
   void (*updateWaterfall)(c16_t* txdataF, int samples_per_slot_wCP, int prod, int beam, int antenna, int offset);
-
+  position_t ue_pos;
 } PHY_VARS_NR_UE;
 
 typedef struct {

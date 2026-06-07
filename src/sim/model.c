@@ -100,21 +100,28 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
             nr_channel_t *ch = &model->channel[i][j];
             if (model->gNBs[i]->cell_id == model->UEs[j]->cell_id) {
 #define C_LIGHT 299792458.0
-                int slots_delay = 0;
+                int slots_delay = 1;
                 double sample_rate = fp->samples_per_subframe * 1000.0;
                 int target_delay_samples = fp->get_samples_slot_timestamp(slots_delay, fp, 0);  // ровно 1 слот
                 double distance_for_one_slot = (target_delay_samples * C_LIGHT) / sample_rate;
             
-            ntn_params_t prm = {
-                .carrier_freq_hz = fp->dl_CarrierFreq,
-                .sample_rate_hz  = sample_rate,
-                .distance_m      = distance_for_one_slot,
-                .velocity_ms     = 0.0,
-                .tx_power_scale  = 1.0,
-            };
+                ntn_params_t prm_dl = {
+                    .carrier_freq_hz = fp->dl_CarrierFreq,
+                    .sample_rate_hz  = sample_rate,
+                    .distance_m      = distance_for_one_slot,
+                    .velocity_ms     = 0.0,
+                    .tx_power_scale  = 1.0,
+                };
+                ntn_params_t prm_ul = {
+                    .carrier_freq_hz = fp->ul_CarrierFreq,
+                    .sample_rate_hz  = sample_rate,
+                    .distance_m      = distance_for_one_slot,
+                    .velocity_ms     = 0.0,
+                    .tx_power_scale  = 1.0,
+                };
                 ch->is_active = true;
-                ntn_link_init(&ch->ul, &prm);
-                ntn_link_init(&ch->dl, &prm);
+                ntn_link_init(&ch->ul, &prm_dl);
+                ntn_link_init(&ch->dl, &prm_ul);
                 
                 if (ch->dl.delay_samples > max_delay_samples) {
                     max_delay_samples = ch->dl.delay_samples;
