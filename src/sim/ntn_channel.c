@@ -91,14 +91,20 @@ void ntn_link_free(ntn_link_t *l) {
     }
 }
 
+// В ntn_channel.c обновлённая ntn_link_apply:
 void ntn_link_apply(ntn_link_t *l, int32_t *dst, const int32_t *in, uint32_t nsamp) {
     if (!l->active) return;
 
     const int16_t *in16  = (const int16_t *)in;
     int16_t       *dst16 = (int16_t *)dst;
 
-    const int    Di = (int)floor(l->delay_samples);
-    const double mu = l->delay_samples - Di;
+    // Учитываем TA компенсацию (передаём раньше)
+    int ta_offset = l->apply_ta ? (l->ta_samples) : 0;
+    
+    // Корректируем задержку с учётом TA
+    double effective_delay = l->delay_samples + ta_offset;
+    const int    Di = (int)floor(effective_delay);
+    const double mu = effective_delay - Di;
 
     double dphi = 0.0, cr = 1.0, sr = 0.0;
     double pr = 1.0, pi = 0.0;
@@ -120,7 +126,7 @@ void ntn_link_apply(ntn_link_t *l, int32_t *dst, const int32_t *in, uint32_t nsa
             l->ring[2*w]   = in16[2*n];
             l->ring[2*w+1] = in16[2*n+1];
             
-            // ПОТОМ ЧИТАЕМ задержанный отсчёт (используем w, так как ring_pos ещё не обновлён)
+            // ПОТОМ ЧИТАЕМ задержанный отсчёт (с учётом TA)
             long i0 = (long)w - Di;
             long i1 = i0 - 1;
             i0 = ((i0 % (long)l->ring_len) + l->ring_len) % l->ring_len;
@@ -166,24 +172,4 @@ void ntn_link_apply(ntn_link_t *l, int32_t *dst, const int32_t *in, uint32_t nsa
     double slot_dt = (double)nsamp / l->p.sample_rate_hz;
     l->cur_distance_m += l->p.velocity_ms * slot_dt;
     recompute_geometry(l);
-
-#if 0
-        // Вывод статистики слота
-    static uint64_t slot_counter = 0;
-    if (slot_counter < 10 || slot_counter % 100 == 0) {
-        printf("=== Slot %lu (nsamp=%u) ===\n", slot_counter, nsamp);
-        printf("Distance:   %.2f km\n", l->cur_distance_m / 1000.0);
-        printf("Delay:      %.1f samples (%.3f ms)\n", 
-               l->delay_samples, l->delay_samples / l->p.sample_rate_hz * 1000.0);
-        printf("Doppler:    %.1f Hz\n", l->doppler_hz);
-        printf("Amp scale:  %.6f (%.2f dB)\n", 
-               l->amp_scale, 20*log10(fmax(l->amp_scale, 1e-10)));
-        printf("Phase acc:  %.4f rad\n", l->phase_acc);
-        printf("Flags:      delay=%d doppler=%d path_loss=%d\n", 
-               l->enable_delay, l->enable_doppler, l->enable_path_loss);
-        printf("Ring pos:   %zu/%zu\n", l->ring_pos, l->ring_len);
-        printf("========================\n\n");
-    }
-    slot_counter++;
-#endif
 }

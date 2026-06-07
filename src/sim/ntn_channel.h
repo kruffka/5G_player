@@ -38,6 +38,8 @@ typedef struct {
     // Фаза для непрерывного доплера
     double phase_acc;
     uint32_t renorm_cnt;
+    int ta_samples;
+    bool apply_ta;
 } ntn_link_t;
 
 typedef struct {

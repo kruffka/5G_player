@@ -340,7 +340,6 @@ int new_nr_gnb_phy_entity(PHY_VARS_gNB *gNB, phy_config_t *phy_cfg) {
   
   // Initialize gNB structure in RAN context
   init_gNB(gNB, phy_cfg->id);
-
   NR_DL_FRAME_PARMS *fp = &gNB->frame_parms;
   nr_init_frame_parms(&gNB->gNB_config, fp);
   nr_dump_frame_parms(fp);
@@ -835,7 +834,7 @@ void apply_ntn_config(PHY_VARS_NR_UE *UE,
   LOG_I(PHY,
         "k_offset: %dms, N_Common_Ta: %fms, drift: %fµs/s, variant: %fµs/s², "
         "timing_advance_ntn: %d samples, DL Doppler shift: %fkHz, UL Doppler shift: %fkHz\n",
-        koffset << mu,
+        koffset,
         ntn_config_params->N_common_ta_adj,
         ntn_config_params->N_common_ta_drift,
         ntn_config_params->N_common_ta_drift_variant,
@@ -989,21 +988,25 @@ void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
   // curMsgTx->proc.timestamp_tx = writeTimestamp;
   curMsgTx->UE = UE;
   // curMsgTx->absolute_deadline_us = absolute_deadline_us;
+  // Calculate new TA based on SIB19 information for each subframe in NTN mode, if "autonomous_ta" is not enabled
+  if (UE->ntn_koffset && !UE->ntn_targetcell
+      && (UE->absolute_slot + duration_rx_to_tx) % fp->slots_per_subframe == 0) {
+    const int abs_subframe_tx = (UE->absolute_slot + duration_rx_to_tx) / fp->slots_per_subframe;
+    apply_ntn_timing_advance_and_doppler(UE, fp, abs_subframe_tx);
+  }
 
-  int ntn_koffset = 0;
   int timing_advance = UE->timing_advance;
-  
-  bool ntn_targetcell = false;
+  int hfn_rx = (UE->absolute_slot / fp->slots_per_frame) / MAX_FRAME_NUMBER;
   // apply new NTN timing information
   apply_ntn_config(UE,
                    fp,
-                   0, // curMsgTx->proc.hfn_rx
+                   hfn_rx,
                    curMsgTx->proc.frame_rx,
                    curMsgTx->proc.nr_slot_rx,
                    &duration_rx_to_tx,
                    &timing_advance,
-                   &ntn_koffset,
-                   &ntn_targetcell);
+                   &UE->ntn_koffset,
+                   &UE->ntn_targetcell);
 
   int slot_tx = curMsgTx->proc.nr_slot_tx;
   int slot_and_frame = slot_tx + curMsgTx->proc.frame_tx * fp->slots_per_frame;
@@ -1018,7 +1021,18 @@ void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
                           newTx);
   UE->stream_status = STREAM_STATUS_SYNCED;
   UE->tx_wait_for_dlsch[slot_tx] = 0;
-  memcpy(data_out, &UE->common_vars.txData[0][fp->get_samples_slot_timestamp(slot, fp, 0)], fp->get_samples_per_slot(slot, fp) * sizeof(int32_t));
+
+  // uint64_t samples_offset = get_samples_slot_duration(fp, slot_tx, duration_rx_to_tx) - UE->N_TA_offset - timing_advance;
+  // printf(">>>> slot %d slot_tx %d dur %d, off %llu\n", slot, slot_tx, duration_rx_to_tx, samples_offset);
+  uint32_t slot_timestamp = (fp->get_samples_slot_timestamp(slot, fp, 0)) % fp->samples_per_frame; //  - 15408 + 122880
+  uint32_t slot_samples = fp->get_samples_per_slot(slot, fp);
+  UE->timing_advance_ntn = -15408; //  -15408 - 15344*2 + 
+  memcpy(data_out, &UE->common_vars.txData[0][slot_timestamp], slot_samples * sizeof(int32_t));
+  
+#if 0
+  // тест синхры в аплинке
+  // *((uint32_t*)data_out) = INT_MAX;
+#endif
   LOG_D(PHY, "[UE %d] Copy txdata to data_out\n", UE->Mod_id);
   // if (frame == 17 && slot == 19) {
   //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/txdata_ue.m", "txdata", 1, fp->samples_per_frame, ((c16_t**)UE->common_vars.txData));
@@ -1103,7 +1117,6 @@ void phy_gnb_rx_tick(PHY_VARS_gNB *gNB, void *data_in, int frame, int slot) {
       ru->feprx(ru,slot);
       LOG_D(NR_PHY, "Setting %d.%d (%d) to busy\n", frame, slot, slot % RU_RX_SLOT_DEPTH);
       //LOG_M("rxdata.m","rxs",ru->common.rxdata[0],1228800,1,1);
-      LOG_D(PHY,"RU proc: frame_rx = %d, tti_rx = %d\n", frame, slot);
         // gNBscopeCopy(RC.gNB[0],
         //              gNBRxdataF,
         //              ru->common.rxdataF[0],
@@ -1115,6 +1128,8 @@ void phy_gnb_rx_tick(PHY_VARS_gNB *gNB, void *data_in, int frame, int slot) {
       // Do PRACH RU processing
       int prach_id = find_nr_prach_ru(ru, frame, slot, SEARCH_EXIST);
       if (prach_id >= 0) {
+          LOG_D(PHY,"RU proc: frame_rx = %d, tti_rx = %d, prach_id %d\n", frame, slot, prach_id);
+
           // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME( VCD_SIGNAL_DUMPER_FUNCTIONS_PHY_RU_PRACH_RX, 1 );
 
           // T(T_GNB_PHY_PRACH_INPUT_SIGNAL,

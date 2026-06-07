@@ -331,6 +331,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->num_ulharq = cJSON_GetObjectItem(mac_config, "num_ulharq")->valueint;
     mac->do_SINR = cJSON_GetObjectItem(mac_config, "do_SINR")->valueint;
     mac->cellSpecificKoffset_r17 = cJSON_GetObjectItem(mac_config, "cellSpecificKoffset_r17")->valueint;
+    mac->static_delay_slots = cJSON_GetObjectItem(mac_config, "static_delay_slots")->valueint;
     mac->ssb_bitmap = cJSON_GetObjectItem(mac_config, "ssb_bitmap")->valueint;
 
     // Парсинг вложенных структур

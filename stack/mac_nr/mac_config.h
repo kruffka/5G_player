@@ -138,6 +138,7 @@ typedef struct mac_config_s {
     nr_redcap_config_t *redcap;
     bool do_SINR;
     int cellSpecificKoffset_r17;
+    int static_delay_slots;
     uint64_t ssb_bitmap;
 
 } gnb_mac_config_t;

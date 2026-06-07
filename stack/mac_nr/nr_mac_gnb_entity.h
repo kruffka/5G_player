@@ -257,6 +257,7 @@ typedef struct nr_mac_gnb_s {
     nr_pp_impl_ul pre_processor_ul;
 
     gnb_mac_config_t radio_config;
+    int cellSpecificKoffset_slots;
 
     int default_dl_tda_idx;
 } nr_mac_gnb_t;

@@ -296,7 +296,7 @@ void gnb_rx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
     // }
 
     // phy
-    if (gNB->stack.phy) {
+    if (gNB->stack.phy) {        
         PHY_VARS_gNB *phy = gNB->stack.phy;
         phy_gnb_rx_tick(phy, data, frame, slot);
     }
