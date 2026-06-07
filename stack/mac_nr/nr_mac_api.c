@@ -9,6 +9,7 @@
 #include "resource_grid_if.h"
 #include "SCHED_NR/fapi_nr_l1.h"    
 #include "NR_DL-CCCH-Message.h"
+#include "stack/mac_nr/nr_rrc_ue_defs.h"
 
 bool print_asn1 = false;
 
@@ -40,8 +41,8 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
   ue_init_config_request(mac, get_slots_per_frame_from_scs(mac->numerology));
   // nr_ue_mac_default_configs(mac);
   mac->if_module = nr_ue_if_module_init(mac->id);
-
-
+  mac->rrc_ue = calloc(1, sizeof(nr_rrc_ue_t));
+  ((nr_rrc_ue_t *)mac->rrc_ue)->stack_p = mac;
   return mac;
 }
 
@@ -765,69 +766,6 @@ static void handle_ssb_meas(NR_SSB_meas_t *ssb_measurements, uint8_t ssb_index, 
 
 
 
-typedef struct UE_RRC_SI_INFO_NR_r17_s {
-  bool sib15_validity;
-  NR_timer_t sib15_timer;
-  bool sib16_validity;
-  NR_timer_t sib16_timer;
-  bool sib17_validity;
-  NR_timer_t sib17_timer;
-  bool sib18_validity;
-  NR_timer_t sib18_timer;
-  bool sib19_validity;
-  NR_timer_t sib19_timer;
-  bool sib20_validity;
-  NR_timer_t sib20_timer;
-  bool sib21_validity;
-  NR_timer_t sib21_timer;
-} NR_UE_RRC_SI_INFO_r17;
-typedef struct UE_RRC_SI_INFO_NR_s {
-  bool sib_pending;
-  uint32_t default_otherSI_map[MAX_SI_GROUPS];
-  bool sib1_validity;
-  NR_timer_t sib1_timer;
-  bool sib2_validity;
-  NR_timer_t sib2_timer;
-  bool sib3_validity;
-  NR_timer_t sib3_timer;
-  bool sib4_validity;
-  NR_timer_t sib4_timer;
-  bool sib5_validity;
-  NR_timer_t sib5_timer;
-  bool sib6_validity;
-  NR_timer_t sib6_timer;
-  bool sib7_validity;
-  NR_timer_t sib7_timer;
-  bool sib8_validity;
-  NR_timer_t sib8_timer;
-  bool sib9_validity;
-  NR_timer_t sib9_timer;
-  bool sib10_validity;
-  NR_timer_t sib10_timer;
-  bool sib11_validity;
-  NR_timer_t sib11_timer;
-  bool sib12_validity;
-  NR_timer_t sib12_timer;
-  bool sib13_validity;
-  NR_timer_t sib13_timer;
-  bool sib14_validity;
-  NR_timer_t sib14_timer;
-  NR_UE_RRC_SI_INFO_r17 SInfo_r17;
-  // Extracted from SIB1
-  int scs;
-  int sib19_periodicity;
-  int sib19_windowposition;
-  int si_windowlength;
-} NR_UE_RRC_SI_INFO;
-typedef struct nr_rrc_ue_s {
-
-  int ue_id;
-  int phyCellID;
-
-  void *stack_p;
-  NR_UE_RRC_SI_INFO SInfo;
-  bool is_NTN_UE;
-} nr_rrc_ue_t;
 
 static void update_mib_conf(NR_MIB_t *target, NR_MIB_t *source)
 {
@@ -846,6 +784,151 @@ static void update_mib_conf(NR_MIB_t *target, NR_MIB_t *source)
 }
 
 
+bool check_si_validity(NR_UE_RRC_SI_INFO *SI_info, int si_type)
+{
+  switch (si_type) {
+    case NR_SIB_TypeInfo__type_sibType2:
+      if (!SI_info->sib2_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType3:
+      if (!SI_info->sib3_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType4:
+      if (!SI_info->sib4_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType5:
+      if (!SI_info->sib5_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType6:
+      if (!SI_info->sib6_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType7:
+      if (!SI_info->sib7_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType8:
+      if (!SI_info->sib8_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType9:
+      if (!SI_info->sib9_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType10_v1610:
+      if (!SI_info->sib10_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType11_v1610:
+      if (!SI_info->sib11_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType12_v1610:
+      if (!SI_info->sib12_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType13_v1610:
+      if (!SI_info->sib13_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo__type_sibType14_v1610:
+      if (!SI_info->sib14_validity)
+        return false;
+      break;
+    default :
+      AssertFatal(false, "Invalid SIB type %d\n", si_type);
+  }
+  return true;
+}
+
+bool check_si_validity_r17(NR_UE_RRC_SI_INFO_r17 *SI_info, int si_type)
+{
+  switch (si_type) {
+    case NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType15:
+      if (!SI_info->sib15_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType16:
+      if (!SI_info->sib16_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType17:
+      if (!SI_info->sib17_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType18:
+      if (!SI_info->sib18_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType19:
+      if (!SI_info->sib19_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType20:
+      if (!SI_info->sib20_validity)
+        return false;
+      break;
+    case NR_SIB_TypeInfo_v1700__sibType_r17__type1_r17_sibType21:
+      if (!SI_info->sib21_validity)
+        return false;
+      break;
+    default :
+      AssertFatal(false, "Invalid SIB r17 type %d\n", si_type);
+  }
+  return true;
+}
+
+static int check_si_status(NR_UE_RRC_SI_INFO *SI_info)
+{
+  // schedule reception of SIB1 if RRC doesn't have it
+  if (!SI_info->sib1_validity)
+    return 1;
+  else {
+    for (int j = 0; j < MAX_SI_GROUPS; j++) {
+      if (!SI_info->default_otherSI_map[j])
+        continue;
+      // Check if RRC has configured default SI
+      // TODO can be used for on demand SI when (if) implemented
+      for (int i = 2; i < 22; i++) {
+        if (!((SI_info->default_otherSI_map[j] >> (i - 2)) & 0x01))
+          continue;
+        // if RRC has no valid version of one of the default configured SI
+        // Then schedule reception of otherSI
+        if (i < 15) {
+          if (!check_si_validity(SI_info, i - 2))
+            return 2 + j;
+        } else {
+          if (!check_si_validity_r17(&SI_info->SInfo_r17, i - 15))
+            return 2 + j;
+        }
+      }
+    }
+  }
+  return 0;
+}
+
+bool is_cset0_present(frequency_range_t const fr, uint8_t const kssb)
+{
+  // TS 38.213 4.1 defines if CORESET 0 is present or not based on Kssb
+  return (fr == FR1) ? (kssb < 24) : (kssb < 12);
+}
+
+void nr_rrc_mac_sched_sib(nr_mac_ue_t *mac, int sched_sib)
+{
+  if (sched_sib == 1) {
+    bool const is_c0 = is_cset0_present(mac->frequency_range, mac->ssb_subcarrier_offset);
+    mac->get_sib1 = is_c0;
+    AssertFatal(is_c0, "RRC scheduling SIB1 reception but MIB indicates no SIB1 present in current cell\n");
+  } else if (sched_sib > 1)
+    mac->get_otherSI[sched_sib - 2] = true;
+
+  if (mac->state == UE_NOT_SYNC && mac->get_sib1)
+    mac->state = UE_RECEIVING_SIB;
+}
 /*brief decode BCCH-BCH (MIB) message*/
 static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(nr_rrc_ue_t *rrc,
                                                  const uint32_t phycellid,
@@ -870,12 +953,27 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(nr_rrc_ue_t *rrc,
     
   bool barred = bcch_message->message.choice.mib->cellBarred == NR_MIB__cellBarred_barred;
   int sched_sib = false;
+  NR_UE_RRC_SI_INFO *SI_info = &rrc->SInfo;
+  int get_sib = 0;
+  if (
+    !SI_info->sib_pending
+      && bcch_message->message.present == NR_BCCH_BCH_MessageType_PR_mib
+      && !barred
+      && rrc->nrRrcState != RRC_STATE_DETACH_NR) {
+    // to schedule MAC to get SI if required
+    get_sib = check_si_status(SI_info);
+  }
 
   if (bcch_message->message.present == NR_BCCH_BCH_MessageType_PR_mib) {
       nr_rrc_mac_config_req_mib(rrc->stack_p,
                                 bcch_message->message.choice.mib,
                                 sched_sib,
                                 barred);
+
+    if (get_sib) {
+      SI_info->sib_pending = true;
+      nr_rrc_mac_sched_sib(rrc->stack_p, get_sib);
+    }
   } else {
     LOG_E(NR_RRC, "RRC-received BCCH message is not a MIB\n");
     ASN_STRUCT_FREE(asn_DEF_NR_BCCH_BCH_Message, bcch_message);
@@ -994,8 +1092,7 @@ static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR
   // nr_rrc_set_sib1_timers_and_constants(&rrc->timers_and_constants, sib1);
   // RRC storage of SIB1 timers and constants (eg needed in re-establishment)
   // UPDATE_IE(rrc->timers_and_constants.sib1_TimersAndConstants, sib1->ue_TimersAndConstants, NR_UE_TimersAndConstants_t);
-  nr_rrc_mac_config_req_sib1(rrc->stack_p, sib1, true /* can start ra? */);
-
+  nr_rrc_mac_config_req_sib1(rrc->stack_p, sib1, !rrc->is_NTN_UE /* can start ra? */);
 
 }
 
@@ -1211,6 +1308,8 @@ static void nr_decode_SI(NR_UE_RRC_SI_INFO *SI_info, NR_SystemInformation_t *si,
     // sib19_msg->frame = frame;
     // sib19_msg->can_start_ra = rrc->is_NTN_UE;
     // nr_rrc_send_msg_to_mac(rrc, &rrc_msg);
+    nr_rrc_mac_config_req_sib19(rrc->stack_p, sib19, rrc->is_NTN_UE, hfn, frame);
+
   }
 }
 
@@ -1396,17 +1495,17 @@ int8_t nr_mac_rrc_data_ind_ue(const void *stack_p,
                               const sdu_size_t pdu_len)
 {
 
-  nr_rrc_ue_t rrc_ue = {.stack_p = stack_p};
+  nr_rrc_ue_t *rrc_ue = stack_p;
   switch (channel) {
     case NR_BCCH_BCH:
-        nr_rrc_ue_decode_NR_BCCH_BCH_Message(&rrc_ue, ((nr_mac_ue_t*)rrc_ue.stack_p)->physCellId, pduP, pdu_len);
+        nr_rrc_ue_decode_NR_BCCH_BCH_Message(rrc_ue, ((nr_mac_ue_t*)rrc_ue->stack_p)->physCellId, pduP, pdu_len);
       break;
     case NR_BCCH_DL_SCH:
-        nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(&rrc_ue, pduP, pdu_len);
+        nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(rrc_ue, pduP, pdu_len);
       break;
 
     case NR_CCCH_DL:
-      nr_rrc_ue_decode_ccch(&rrc_ue, pduP, pdu_len);
+      nr_rrc_ue_decode_ccch(rrc_ue, pduP, pdu_len);
       break;
     default:
       LOG_W(NR_RRC, "Unknown channel %d\n", channel);
@@ -1431,7 +1530,7 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
     mac->frequency_range = FR1;
 
   //  fixed 3 bytes MIB PDU
-  nr_mac_rrc_data_ind_ue(mac, NR_BCCH_BCH, (uint8_t *)pduP, 3);
+  nr_mac_rrc_data_ind_ue(mac->rrc_ue, NR_BCCH_BCH, (uint8_t *)pduP, 3);
   return 0;
 }
 
@@ -1443,7 +1542,7 @@ int handle_ccch_dl(nr_mac_ue_t *mac,
 {
 
   //  fixed 3 bytes MIB PDU
-  nr_mac_rrc_data_ind_ue(mac, NR_CCCH_DL, (uint8_t *)pduP, pdu_len);
+  nr_mac_rrc_data_ind_ue(mac->rrc_ue, NR_CCCH_DL, (uint8_t *)pduP, pdu_len);
   return 0;
 }
 
@@ -1465,7 +1564,7 @@ void nr_ue_decode_BCCH_DL_SCH(nr_mac_ue_t *mac,
                               uint32_t pdu_len)
 {
     LOG_D(NR_MAC, "Decoding NR-BCCH-DL-SCH-Message (SIB1 or SI)\n");
-    nr_mac_rrc_data_ind_ue(mac, NR_BCCH_DL_SCH, pduP, pdu_len);
+    nr_mac_rrc_data_ind_ue(mac->rrc_ue, NR_BCCH_DL_SCH, pduP, pdu_len);
     if (mac->get_sib1)
       mac->get_sib1 = false;
     for (int i = 0; i < MAX_SI_GROUPS; i++) {
@@ -1916,6 +2015,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, sched_info);
   gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, sched_info);
 
+  int pdu = 0;
   if (sched_info->TX_req.Number_of_PDUs > 0 && sched_info->TX_req.pdu_list[0].num_TLV > 0) {
     for (int i = 0; i < sched_info->DL_req.dl_tti_request_body.nPDUs; i++) {
       if (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType == NFAPI_NR_DL_TTI_PDCCH_PDU_TYPE) {
@@ -1929,7 +2029,6 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
                         *(unsigned long long *)pdcch_pdu->dci_pdu->Payload);
       } else if (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType == NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE) {
         nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdsch_pdu.pdsch_pdu_rel15;
-
         LOG_I(MAC_UE, "[%d.%d] Send PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
                         sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
                         pdsch_pdu->rnti,
@@ -1937,12 +2036,14 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
                         pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
                         pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
 #if 0
-        printf("gnb tx tick, len %d\n", sched_info->TX_req.pdu_list[0].TLVs[0].length);
-        for (int i = 0; i < sched_info->TX_req.pdu_list[0].TLVs[0].length; i++) {
-          printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[0].TLVs[0].value.direct)[i]);
+        printf("gnb tx tick, len %d\n", sched_info->TX_req.pdu_list[pdu].TLVs[0].length);
+        for (int i = 0; i < sched_info->TX_req.pdu_list[pdu].TLVs[0].length; i++) {
+          printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[pdu].TLVs[0].value.direct)[i]);
         }
         printf("\n");
 #endif
+        pdu++;
+
       }
     }
   }

@@ -1002,7 +1002,7 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
   else
     mac->frequency_range = FR1;
   //  fixed 3 bytes MIB PDU
-  nr_mac_rrc_data_ind_ue(mac, NR_BCCH_BCH, (uint8_t *)pduP, 3);
+  nr_mac_rrc_data_ind_ue(mac->rrc_ue, NR_BCCH_BCH, (uint8_t *)pduP, 3);
   return 0;
 }
 

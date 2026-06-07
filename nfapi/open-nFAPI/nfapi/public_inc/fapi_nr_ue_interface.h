@@ -59,6 +59,41 @@ typedef struct {
   rlm_t radiolink_monitoring;
 } fapi_nr_csirs_measurements_t;
 
+typedef struct position {
+  double X;
+  double Y;
+  double Z;
+} position_t;
+typedef struct {
+  int epoch_hfn;
+  int epoch_sfn;
+  int epoch_subframe;
+
+  // orbital angular velocity in rad/ms
+  double omega;
+  // satellite position vector at epoch time
+  position_t pos_sat_0;
+  // satellite position vector at 90° orbit
+  position_t pos_sat_90;
+  // satellite velocity vector at epoch time
+  position_t vel_sat_0;
+  // satellite velocity vector at 90° orbit
+  position_t vel_sat_90;
+
+  // N_common_ta_adj represents common round-trip-time between gNB and SAT received in SIB19 (ms)
+  double N_common_ta_adj;
+  // drift rate of common ta in µs/s
+  double N_common_ta_drift;
+  // change rate of common ta drift in µs/s²
+  double N_common_ta_drift_variant;
+
+  // cell scheduling offset expressed in terms of 15kHz SCS
+  long cell_specific_k_offset;
+
+  bool is_targetcell;
+  bool params_changed;
+} fapi_nr_ntn_config_t;
+
 typedef struct {
   /// frequency_domain_resource;
   uint8_t frequency_domain_resource[6];
@@ -712,6 +747,7 @@ typedef struct {
   fapi_nr_ssb_table_t ssb_table;
   fapi_nr_tdd_table_t tdd_table;
   fapi_nr_prach_config_t prach_config;
+  fapi_nr_ntn_config_t ntn_config;
 
 } fapi_nr_config_request_t;
 

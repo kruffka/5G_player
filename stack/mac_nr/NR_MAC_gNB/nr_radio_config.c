@@ -2405,11 +2405,11 @@ void update_SIB1_NR_SI(NR_BCCH_DL_SCH_Message_t *sib1_bcch, int num_sibs, int si
   
   // si-SchedulingInfo
   NR_SI_SchedulingInfo_t *info = calloc(1, sizeof(*info));
-  info->si_WindowLength = NR_SI_SchedulingInfo__si_WindowLength_s10;
+  info->si_WindowLength = NR_SI_SchedulingInfo__si_WindowLength_s40;
   
   NR_SchedulingInfo_t *schedulingInfo = calloc(1, sizeof(*schedulingInfo));
   schedulingInfo->si_BroadcastStatus = NR_SchedulingInfo__si_BroadcastStatus_broadcasting;
-  schedulingInfo->si_Periodicity = NR_SchedulingInfo__si_Periodicity_rf16;
+  schedulingInfo->si_Periodicity = NR_SchedulingInfo__si_Periodicity_rf8;
   
   bool reg_sib = false;
   NR_SchedulingInfo2_r17_t *schedulingInfo2_r17 = NULL;

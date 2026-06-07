@@ -651,6 +651,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   AssertFatal(is_dl_slot(slot, &gNB_mac->frame_structure),
               "Trying to schedule otherSIB in slot %d which is not DL. Wrong Configuration\n",
               slot);
+
   NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[0].ServingCellConfigCommon;
   int n_slots_frame = gNB_mac->frame_structure.numb_slots_frame;
   NR_beam_alloc_t beam = beam_allocation_procedure(&gNB_mac->beam_info, frame, slot, beam_index, n_slots_frame);
@@ -658,6 +659,9 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   LOG_D(NR_MAC, "(%d.%d) otherSIB payload %d transmission for ssb number %d\n", frame, slot, payload_idx, beam_index);
 
   NR_COMMON_channels_t *cc = &gNB_mac->common_channels[0];
+  if (cc->other_sib_bcch_length[payload_idx] == 0) {
+    return;
+  }
   NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &gNB_mac->type0_PDCCH_CSS_config[cc->ssb_index[beam_index]];
   AssertFatal(gNB_mac->sched_ctrlCommon, "sched_ctrlCommon is NULL\n");
   NR_PDSCH_ConfigCommon_t *pdsch_ConfigCommon = scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon->choice.setup;

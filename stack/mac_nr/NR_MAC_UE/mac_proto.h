@@ -39,6 +39,7 @@
 #include "oai_asn1.h"
 #include "stack/mac_nr/nr_mac_ue_entity.h"
 #include "NR_SIB1.h"
+#include "NR_SIB19-r17.h"
 
 // #include "RRC/NR_UE/rrc_defs.h"
 // #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
@@ -65,6 +66,8 @@ void nr_ue_mac_default_configs(NR_UE_MAC_INST_t *mac);
 void nr_ue_decode_mib(nr_mac_ue_t *mac, int cc_id);
 
 void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_start_ra);
+void nr_rrc_mac_config_req_sib19(nr_mac_ue_t *mac, NR_SIB19_r17_t *sib19, bool can_start_ra, int hfn, int frame);
+
 void nr_rrc_mac_config_req_cg(nr_mac_ue_t *mac,
                               int cc_idP,
                               NR_CellGroupConfig_t *cell_group_config,

@@ -4,7 +4,12 @@
 #include "stack/mac_nr/mac_config.h"
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
 #include "stack/mac_nr/nr_mac_ue_entity.h"
-
+typedef enum Rrc_State_NR_e {
+  RRC_STATE_IDLE_NR = 0,
+  RRC_STATE_INACTIVE_NR,
+  RRC_STATE_CONNECTED_NR,
+  RRC_STATE_DETACH_NR,
+} Rrc_State_NR_t;
 
 enum {
   NR_MODEL_MAC_PRACH_PDU = 0,
@@ -44,5 +49,5 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp);
 void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req);
 void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_model_req);
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info);
-
+bool is_cset0_present(frequency_range_t const fr, uint8_t const kssb);
 #endif // _NR_MAC_API_H_

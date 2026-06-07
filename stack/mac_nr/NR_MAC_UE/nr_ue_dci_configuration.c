@@ -360,7 +360,7 @@ bool is_ss_monitor_occasion(const int frame, const int slot, const int slots_per
   return monitor;
 }
 
-bool search_space_monitoring_ocasion_other_si(NR_UE_MAC_INST_t *mac,
+bool search_space_monitoring_ocasion_other_si(nr_mac_ue_t *mac,
                                               const NR_SearchSpace_t *ss,
                                               const int abs_slot,
                                               const int frame,
@@ -384,7 +384,7 @@ bool search_space_monitoring_ocasion_other_si(NR_UE_MAC_INST_t *mac,
   return false;
 }
 
-static bool is_window_valid(NR_UE_MAC_INST_t *mac, int window_slots, int abs_slot, int slots_per_frame)
+static bool is_window_valid(nr_mac_ue_t *mac, int window_slots, int abs_slot, int slots_per_frame)
 {
   if (mac->si_SchedInfo.si_window_start == -1) {
     // out of window
@@ -399,7 +399,7 @@ static bool is_window_valid(NR_UE_MAC_INST_t *mac, int window_slots, int abs_slo
   return true;
 }
 
-static bool monitor_dci_for_other_SI(NR_UE_MAC_INST_t *mac,
+static bool monitor_dci_for_other_SI(nr_mac_ue_t *mac,
                                      const NR_SearchSpace_t *ss,
                                      const int si_idx,
                                      const int slots_per_frame,
@@ -410,7 +410,7 @@ static bool monitor_dci_for_other_SI(NR_UE_MAC_INST_t *mac,
   const int abs_slot = frame * slots_per_frame + slot;
   const si_schedinfo_config_t *config = mac->si_SchedInfo.si_SchedInfo_list.array[si_idx];
   const int window_slots = 5 << mac->si_SchedInfo.si_WindowLength;
-  const int x = (config->si_WindowPosition - 1) * window_slots;
+  const int x = (config->si_WindowPosition) * window_slots;
   const int T = 8 << config->si_Periodicity; // radio frame periodicity
 
   if (mac->si_SchedInfo.si_window_start == -1) {
