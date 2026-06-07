@@ -74,7 +74,6 @@ typedef struct nr_mac_ue_s {
     NR_timer_t time_alignment_timer;
 
     frame_structure_t frame_structure;
-    ntn_timing_advance_componets_t ntn_ta;
     NR_UE_DL_HARQ_STATUS_t dl_harq_info[NR_MAX_HARQ_PROCESSES];
     NR_UE_UL_HARQ_INFO_t ul_harq_info[NR_MAX_HARQ_PROCESSES];
 

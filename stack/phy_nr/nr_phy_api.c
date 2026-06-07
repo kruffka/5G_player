@@ -1026,7 +1026,7 @@ void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
   // printf(">>>> slot %d slot_tx %d dur %d, off %llu\n", slot, slot_tx, duration_rx_to_tx, samples_offset);
   uint32_t slot_timestamp = (fp->get_samples_slot_timestamp(slot, fp, 0)) % fp->samples_per_frame; //  - 15408 + 122880
   uint32_t slot_samples = fp->get_samples_per_slot(slot, fp);
-  UE->timing_advance_ntn = -15408; //  -15408 - 15344*2 + 
+  UE->timing_advance_ntn = -fp->get_samples_slot_timestamp(UE->static_delay_slots, fp, 0);
   memcpy(data_out, &UE->common_vars.txData[0][slot_timestamp], slot_samples * sizeof(int32_t));
   
 #if 0

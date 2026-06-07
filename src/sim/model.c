@@ -100,6 +100,8 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
             nr_channel_t *ch = &model->channel[i][j];
             if (model->gNBs[i]->cell_id == model->UEs[j]->cell_id) {
                 int slots_delay = model->gNBs[i]->stack.mac->mac_config->static_delay_slots;
+                model->UEs[j]->stack.phy->static_delay_slots = slots_delay; // временно
+
                 double sample_rate = fp->samples_per_subframe * 1000.0;
                 int target_delay_samples = fp->get_samples_slot_timestamp(slots_delay, fp, 0);  // ровно 1 слот
                 double distance_for_one_slot = (target_delay_samples * SPEED_OF_LIGHT) / sample_rate;

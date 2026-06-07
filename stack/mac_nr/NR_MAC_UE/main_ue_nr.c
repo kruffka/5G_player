@@ -67,7 +67,7 @@ void nr_ue_init_mac(nr_mac_ue_t *mac)
   mac->p_Max = INT_MIN;
   mac->p_Max_alt = INT_MIN;
   mac->msg3_C_RNTI = false;
-  mac->ntn_ta.ntn_params_changed = false;
+  mac->phy_config.config_req.ntn_config.params_changed = false;
   reset_mac_inst(mac);
 
   // need to inizialize because might not been setup (optional timer)
