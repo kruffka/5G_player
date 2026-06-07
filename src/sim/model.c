@@ -372,13 +372,9 @@ static void ul_tick(nr_model_t *model) {
             
             ch->ul.ta_samples = 0;
         }
-        
-        int koffset_slots = 0;//gNB->stack.mac->mac_config->cellSpecificKoffset_r17 << 3;
-        int slot_rx = (slot + koffset_slots) % numb_slots_frame;
-        int frame_rx = (frame + (slot + koffset_slots) / numb_slots_frame) % 1024;
-        
-        log_signal_power("UL gNB RX", gnb_data, samples_per_slot, frame_rx, slot_rx);
-        gnb_rx_tick(gNB, gnb_data, frame_rx, slot_rx);
+
+        log_signal_power("UL gNB RX", gnb_data, samples_per_slot, frame, slot);
+        gnb_rx_tick(gNB, gnb_data, frame, slot);
         memory_pool_free(&model->pool, gnb_data);
     }
     
