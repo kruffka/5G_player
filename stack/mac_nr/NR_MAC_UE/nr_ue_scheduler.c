@@ -70,10 +70,10 @@ static void nr_ue_fill_phr(NR_UE_MAC_INST_t *mac,
 static void nr_schedule_csirs_reception(NR_UE_MAC_INST_t *mac, int frame, int slot);
 static void nr_schedule_csi_for_im(NR_UE_MAC_INST_t *mac, int frame, int slot);
 
-static void clear_ul_config_request(NR_UE_MAC_INST_t *mac)
+static void clear_ul_config_request(nr_mac_ue_t *mac)
 {
   int slots = mac->frame_structure.numb_slots_frame;
-  for (int i = 0; i < slots ; i++) {
+  for (int i = 0; i < slots + mac->ntn_koffset_slots; i++) {
     fapi_nr_ul_config_request_t *ul_config = mac->ul_config_request + i;
     verifyMutex(pthread_mutex_lock(&ul_config->mutex_ul_config));
     ul_config->number_pdus = 0;
@@ -90,7 +90,7 @@ fapi_nr_ul_config_request_pdu_t *lockGet_ul_config(nr_mac_ue_t *mac, frame_t fra
   }
 
   AssertFatal(mac->ul_config_request != NULL, "mac->ul_config_request not initialized, logic bug\n");
-  fapi_nr_ul_config_request_t *ul_config = mac->ul_config_request + slot_tx;
+  fapi_nr_ul_config_request_t *ul_config = mac->ul_config_request + slot_tx + mac->ntn_koffset_slots;
 
   verifyMutex(pthread_mutex_lock(&ul_config->mutex_ul_config));
   if (ul_config->number_pdus != 0 && (ul_config->frame != frame_tx || ul_config->slot != slot_tx)) {
@@ -326,7 +326,7 @@ fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(nr_mac_ue_t *mac, frame_t f
     return NULL;
   }
   AssertFatal(mac->ul_config_request != NULL, "mac->ul_config_request not initialized, logic bug\n");
-  return fapiLockIterator(mac->ul_config_request + slot_tx, frame_tx, slot_tx);
+  return fapiLockIterator(mac->ul_config_request + slot_tx + mac->ntn_koffset_slots, frame_tx, slot_tx);
 }
 
 /*
@@ -1289,6 +1289,9 @@ static void nr_update_rlc_buffers_status(NR_UE_MAC_INST_t *mac, frame_t frameP, 
 
 void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
 {
+  if (!mac->ul_config_request) {
+    return;
+  }
   int cc_id = ul_info->cc_id;
   frame_t frame_tx = ul_info->frame;
   slot_t slot_tx = ul_info->slot;
@@ -1402,7 +1405,7 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
 
   if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL) {
     LOG_D(NR_MAC, "3# scheduled_response transmitted,%d, %d\n", frame_tx, slot_tx);
-    nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + slot_tx,
+    nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + slot_tx + mac->ntn_koffset_slots,
                                                   .mac = mac,
                                                   .module_id = mac->id,
                                                   .CC_id = cc_id,
@@ -2246,7 +2249,7 @@ static bool is_prach_frame(frame_t frame, prach_occasion_info_t *prach_occasion_
 // - Partial configuration is actually already stored in (fapi_nr_prach_config_t) &mac->phy_config.config_req->prach_config
 bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
 {
-
+  frameP = (frameP + mac->ntn_koffset_slots / mac->frame_structure.numb_slots_frame) % 1024;
   bool is_prach_in_slot = false;
   RA_config_t *ra = &mac->ra;
 
@@ -2269,6 +2272,7 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
           .phys_cell_id = mac->physCellId,
           .num_prach_ocas = 1,
           .prach_slot = prach_occasion_info->slot,
+          .prach_frame = frameP,
           .prach_start_symbol = prach_occasion_info->start_symbol,
           .num_ra = prach_occasion_info->fdm,
           .num_cs = get_NCS(ra->zeroCorrelationZoneConfig, format, ra->restricted_set_config),
@@ -2325,7 +2329,7 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
       pdu->prach_config_pdu.prach_tx_power = get_prach_tx_power(mac);
       release_ul_config(pdu, false);
       is_prach_in_slot = true;
-      nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + slotP,
+      nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + slotP + mac->ntn_koffset_slots,
                                                     .mac = mac,
                                                     .module_id = mac->id,
                                                     .CC_id = 0 /*TBR fix*/};

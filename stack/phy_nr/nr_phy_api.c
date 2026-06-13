@@ -75,6 +75,10 @@ void init_nr_ue_vars(PHY_VARS_NR_UE *ue)
 
   ue->ta_frame = -1;
   ue->ta_slot = -1;
+
+  // for(int i = 0; i < NUM_PROCESS_SLOT_TX_BARRIERS; i++) {
+  //   dynamic_barrier_init(&ue->process_slot_tx_barriers[i]);
+  // }
 }
 PHY_VARS_NR_UE *new_nr_ue_phy_entity(phy_config_t *phy_cfg) {
     
@@ -820,8 +824,11 @@ void apply_ntn_config(PHY_VARS_NR_UE *UE,
 
   const int mu = fp->numerology_index;
   const int koffset = ntn_config_params->cell_specific_k_offset;
-
-  *duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX + (koffset << mu);
+  if ((NR_UE_CAPABILITY_SLOT_RX_TO_TX + (koffset << mu)) < fp->slots_per_frame) {
+    *duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX + (koffset << mu);
+  } else {
+    *duration_rx_to_tx = fp->slots_per_frame / 2;
+  }
   if (koffset > *ntn_koffset)
     *timing_advance += get_samples_slot_duration(fp, slot_rx, (koffset - *ntn_koffset) << mu);
   else if (koffset < *ntn_koffset)
@@ -961,12 +968,12 @@ void processSlotTX(void *arg)
         UE->if_inst->ul_indication(UE->mac_p, &ul_indication);
         stop_meas(&UE->ue_ul_indication_stats);
       }
-      dynamic_barrier_join(rxtxD->next_barrier);
+      // dynamic_barrier_join(rxtxD->next_barrier);
 
       phy_procedures_nrUE_TX(UE, proc, &phy_data, txp);
     
   } else {
-    dynamic_barrier_join(rxtxD->next_barrier);
+    // dynamic_barrier_join(rxtxD->next_barrier);
   }
   // RU_write(rxtxD, sl_tx_action, txp);
   // TracyCZoneEnd(ctx);
@@ -1008,16 +1015,17 @@ void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
                    &UE->ntn_targetcell);
 
   int slot_tx = curMsgTx->proc.nr_slot_tx;
-  int slot_and_frame = slot_tx + curMsgTx->proc.frame_tx * fp->slots_per_frame;
-  int next_tx_slot_and_frame = UE->absolute_slot + UE->duration_rx_to_tx + 1;
-  int wait_for_prev_slot = UE->stream_status == STREAM_STATUS_SYNCED ? 1 : 0;
+  // int slot_and_frame = slot_tx + curMsgTx->proc.frame_tx * fp->slots_per_frame;
+  // int next_tx_slot_and_frame = UE->absolute_slot + UE->duration_rx_to_tx + 1;
+  // int wait_for_prev_slot = UE->stream_status == STREAM_STATUS_SYNCED ? 1 : 0;
 
-  dynamic_barrier_t *next_barrier = &UE->process_slot_tx_barriers[next_tx_slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS];
-  curMsgTx->next_barrier = next_barrier;
-  dynamic_barrier_update(&UE->process_slot_tx_barriers[slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS],
-                          UE->tx_wait_for_dlsch[slot_tx] + wait_for_prev_slot,
-                          start_process_slot_tx,
-                          newTx);
+  // dynamic_barrier_t *next_barrier = &UE->process_slot_tx_barriers[next_tx_slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS];
+  // curMsgTx->next_barrier = next_barrier;
+  // dynamic_barrier_update(&UE->process_slot_tx_barriers[slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS],
+  //                         UE->tx_wait_for_dlsch[slot_tx] + wait_for_prev_slot,
+  //                         start_process_slot_tx,
+  //                         newTx);
+  start_process_slot_tx(newTx);
   UE->stream_status = STREAM_STATUS_SYNCED;
   UE->tx_wait_for_dlsch[slot_tx] = 0;
 

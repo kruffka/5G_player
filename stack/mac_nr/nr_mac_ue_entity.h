@@ -103,7 +103,7 @@ typedef struct nr_mac_ue_s {
     A_SEQUENCE_OF(NR_TAG_t) TAG_list;
     int frame;
     int slot;
-
+    long ntn_koffset_slots;
     int ul_pdus_to_send;
     pthread_mutex_t dl_if;
     pthread_mutex_t ul_if;

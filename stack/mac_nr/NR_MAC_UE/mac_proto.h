@@ -279,6 +279,7 @@ int8_t nr_ue_process_dci_freq_dom_resource_assignment(nfapi_nr_ue_pusch_pdu_t *p
                                                       dci_field_t frequency_domain_assignment);
 
 void ue_init_config_request(nr_mac_ue_t *mac, int scs);
+void ue_init_ul_config_request_ntn(nr_mac_ue_t *mac, int slot_configs);
 
 fapi_nr_dl_config_request_t *get_dl_config_request(nr_mac_ue_t *mac, int slot);
 

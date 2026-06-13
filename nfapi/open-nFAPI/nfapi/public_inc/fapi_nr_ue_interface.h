@@ -225,6 +225,7 @@ typedef struct {
   /// Num RA
   uint8_t  num_ra;
   uint8_t  prach_slot;
+  uint16_t prach_frame;
   uint8_t  prach_start_symbol;
   /// 38.211 (NCS 38.211 6.3.3.1).
   uint16_t num_cs;

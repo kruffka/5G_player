@@ -986,8 +986,12 @@ void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 {
   LOG_I(NR_MAC, "Initializing dl and ul config_request. num_slots = %d\n", slots_per_frame);
   mac->dl_config_request = calloc(slots_per_frame, sizeof(*mac->dl_config_request));
-  mac->ul_config_request = calloc(slots_per_frame, sizeof(*mac->ul_config_request));
-  for (int i = 0; i < slots_per_frame; i++)
+}
+
+void ue_init_ul_config_request_ntn(nr_mac_ue_t *mac, int slot_configs)
+{
+  mac->ul_config_request = calloc(slot_configs, sizeof(*mac->ul_config_request));
+  for (int i = 0; i < slot_configs; i++)
     pthread_mutex_init(&(mac->ul_config_request[i].mutex_ul_config), NULL);
 }
 
@@ -1943,6 +1947,10 @@ void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_star
     configure_timeAlignmentTimer(&mac->time_alignment_timer, mac->timeAlignmentTimerCommon, mac->current_UL_BWP->scs);
   }
   if (mac->state == UE_RECEIVING_SIB && can_start_ra) {
+    if (!mac->ul_config_request) {
+      ue_init_ul_config_request_ntn(mac, mac->frame_structure.numb_slots_frame);
+    }
+
     mac->state = UE_PERFORMING_RA;
     init_RA(mac);
     // perform the Random Access Resource selection procedure (see clause 5.1.2 and .2a)
@@ -2118,9 +2126,14 @@ void nr_rrc_mac_config_req_sib19(nr_mac_ue_t *mac, NR_SIB19_r17_t *sib19, bool c
     configure_ntn_ta(&mac->phy_config.config_req.ntn_config, mac->sc_info.ntn_Config_r17, hfn, frame, false);
     mac->if_module->phy_config_request(mac->phy_p, &mac->phy_config);
     mac->phy_config.config_req.ntn_config.params_changed = false;
+    mac->ntn_koffset_slots = mac->phy_config.config_req.ntn_config.cell_specific_k_offset << mac->numerology;
   }
-  if (mac->state == UE_RECEIVING_SIB && can_start_ra)
+  if (mac->state == UE_RECEIVING_SIB && can_start_ra) {
     mac->state = UE_PERFORMING_RA;
+    if (!mac->ul_config_request) {
+      ue_init_ul_config_request_ntn(mac, mac->frame_structure.numb_slots_frame + mac->ntn_koffset_slots);
+    }
+  }
   // ret = pthread_mutex_unlock(&mac->if_mutex);
   // AssertFatal(!ret, "mutex failed %d\n", ret);
 }
