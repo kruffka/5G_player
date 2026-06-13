@@ -90,7 +90,9 @@ fapi_nr_ul_config_request_pdu_t *lockGet_ul_config(nr_mac_ue_t *mac, frame_t fra
   }
 
   AssertFatal(mac->ul_config_request != NULL, "mac->ul_config_request not initialized, logic bug\n");
-  fapi_nr_ul_config_request_t *ul_config = mac->ul_config_request + slot_tx + mac->ntn_koffset_slots;
+  int config_idx = (slot_tx + frame_tx * mac->frame_structure.numb_slots_frame) % (mac->frame_structure.numb_slots_frame + mac->ntn_koffset_slots);
+
+  fapi_nr_ul_config_request_t *ul_config = mac->ul_config_request + config_idx;
 
   verifyMutex(pthread_mutex_lock(&ul_config->mutex_ul_config));
   if (ul_config->number_pdus != 0 && (ul_config->frame != frame_tx || ul_config->slot != slot_tx)) {
@@ -326,7 +328,8 @@ fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(nr_mac_ue_t *mac, frame_t f
     return NULL;
   }
   AssertFatal(mac->ul_config_request != NULL, "mac->ul_config_request not initialized, logic bug\n");
-  return fapiLockIterator(mac->ul_config_request + slot_tx + mac->ntn_koffset_slots, frame_tx, slot_tx);
+  int config_idx = (slot_tx + frame_tx * mac->frame_structure.numb_slots_frame) % (mac->frame_structure.numb_slots_frame + mac->ntn_koffset_slots);
+  return fapiLockIterator(mac->ul_config_request + config_idx, frame_tx, slot_tx);
 }
 
 /*
@@ -1405,7 +1408,8 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
 
   if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL) {
     LOG_D(NR_MAC, "3# scheduled_response transmitted,%d, %d\n", frame_tx, slot_tx);
-    nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + slot_tx + mac->ntn_koffset_slots,
+    int config_idx = (slot_tx + frame_tx * mac->frame_structure.numb_slots_frame) % (mac->frame_structure.numb_slots_frame + mac->ntn_koffset_slots);
+    nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + config_idx,
                                                   .mac = mac,
                                                   .module_id = mac->id,
                                                   .CC_id = cc_id,
@@ -2329,7 +2333,8 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
       pdu->prach_config_pdu.prach_tx_power = get_prach_tx_power(mac);
       release_ul_config(pdu, false);
       is_prach_in_slot = true;
-      nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + slotP + mac->ntn_koffset_slots,
+      int config_idx = (slotP + frameP * mac->frame_structure.numb_slots_frame) % (mac->frame_structure.numb_slots_frame + mac->ntn_koffset_slots);
+      nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + config_idx,
                                                     .mac = mac,
                                                     .module_id = mac->id,
                                                     .CC_id = 0 /*TBR fix*/};

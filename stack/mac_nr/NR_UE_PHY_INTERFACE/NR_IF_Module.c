@@ -1133,8 +1133,9 @@ int nr_ue_ul_indication(void *mac_p, nr_uplink_indication_t *ul_info)
 
   LOG_D(NR_MAC, "Not calling scheduler mac->ra.ra_state = %d\n", mac->ra.ra_state);
 
-  if (is_ul_slot(ul_info->slot, &mac->frame_structure))
+  if (is_ul_slot(ul_info->slot, &mac->frame_structure)) {
     nr_ue_ul_scheduler(mac, ul_info);
+  }
   ret = pthread_mutex_unlock(&mac->ul_if);
   AssertFatal(!ret, "mutex failed %d\n", ret);
   return 0;
