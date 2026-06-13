@@ -803,19 +803,15 @@ static void setup_ra_response_window(nr_mac_ue_t *mac,
     AssertFatal(respwind_value != 0 && respwind_value <= slots_40ms, "Invalid MSGB response window value\n");
   } else {
     AssertFatal(ra->ra_type == RA_4_STEP, "Invalid RA type\n");
-    long *response_window = NULL;
-    if (configGeneric->ext1 && configGeneric->ext1->ra_ResponseWindow_v1610)
+    if (configGeneric->ext1 && configGeneric->ext1->ra_ResponseWindow_v1610) {
       respwind_value = nr_get_RA_window_4Step_v16(*configGeneric->ext1->ra_ResponseWindow_v1610);
-    if (configGeneric->ext2 && configGeneric->ext2->ra_ResponseWindow_v1700) {
-      AssertFatal(response_window == NULL, "ra_ResponseWindow_v1610 and ra_ResponseWindow_v1700 are mutually exclusive\n");
+    } else if (configGeneric->ext2 && configGeneric->ext2->ra_ResponseWindow_v1700) {
       respwind_value = nr_get_RA_window_4Step_v17(*configGeneric->ext2->ra_ResponseWindow_v1700);
-    }
-    if (!response_window)
+    } else {
       respwind_value = nr_get_RA_window_4Step(configGeneric->ra_ResponseWindow);
+    }
     // The network configures a value lower than or equal to 10ms
     AssertFatal(respwind_value != 0, "Invalid RAR response window value\n");
-    if (respwind_value > slots_per_frame)
-      LOG_E(NR_MAC, "RA-ResponseWindow need to be configured to a value lower than or equal to 10 ms\n");
   }
 
   const int ntn_ue_koffset = GET_NTN_UE_K_OFFSET(&mac->phy_config.config_req.ntn_config, mac->current_UL_BWP->scs);

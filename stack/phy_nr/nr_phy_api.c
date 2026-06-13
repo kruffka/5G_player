@@ -97,7 +97,7 @@ PHY_VARS_NR_UE *new_nr_ue_phy_entity(phy_config_t *phy_cfg) {
   init_nr_ue_vars(UE);
   UE->curMsg = calloc(1, sizeof(*UE->curMsg));
   UE->curMsg->UE = UE;
-
+  UE->duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX;
   // init_openair0(); // RF TODO
   // lock_memory_to_ram();
   // init_NR_UE_threads(UE);
@@ -845,7 +845,7 @@ void apply_ntn_config(PHY_VARS_NR_UE *UE,
 
 void phy_ue_rx_tick(PHY_VARS_NR_UE *UE, void *data_in, int frame, int slot) {
 
-  int duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX;
+  int duration_rx_to_tx = UE->duration_rx_to_tx;
   NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
   const int nb_slot_frame = fp->slots_per_frame;
   // update thread index for received subframe
@@ -972,10 +972,9 @@ void processSlotTX(void *arg)
   // TracyCZoneEnd(ctx);
 }
 void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
-  int duration_rx_to_tx = NR_UE_CAPABILITY_SLOT_RX_TO_TX;
   NR_DL_FRAME_PARMS *fp = &UE->frame_parms;
 
-  int clear_slot = (slot + 10) % fp->slots_per_frame;
+  int clear_slot = (slot + UE->duration_rx_to_tx + 1) % fp->slots_per_frame;
   memset(&UE->common_vars.txData[0][fp->get_samples_slot_timestamp(clear_slot, fp, 0)], 0, fp->get_samples_per_slot(clear_slot, fp) * sizeof(int32_t));
 
   // Start TX slot processing here. It runs in parallel with RX slot processing
@@ -990,8 +989,8 @@ void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
   // curMsgTx->absolute_deadline_us = absolute_deadline_us;
   // Calculate new TA based on SIB19 information for each subframe in NTN mode, if "autonomous_ta" is not enabled
   if (UE->ntn_koffset && !UE->ntn_targetcell
-      && (UE->absolute_slot + duration_rx_to_tx) % fp->slots_per_subframe == 0) {
-    const int abs_subframe_tx = (UE->absolute_slot + duration_rx_to_tx) / fp->slots_per_subframe;
+      && (UE->absolute_slot + UE->duration_rx_to_tx) % fp->slots_per_subframe == 0) {
+    const int abs_subframe_tx = (UE->absolute_slot + UE->duration_rx_to_tx) / fp->slots_per_subframe;
     apply_ntn_timing_advance_and_doppler(UE, fp, abs_subframe_tx);
   }
 
@@ -1003,14 +1002,14 @@ void phy_ue_tx_tick(PHY_VARS_NR_UE *UE, void *data_out, int frame, int slot) {
                    hfn_rx,
                    curMsgTx->proc.frame_rx,
                    curMsgTx->proc.nr_slot_rx,
-                   &duration_rx_to_tx,
+                   &UE->duration_rx_to_tx,
                    &timing_advance,
                    &UE->ntn_koffset,
                    &UE->ntn_targetcell);
 
   int slot_tx = curMsgTx->proc.nr_slot_tx;
   int slot_and_frame = slot_tx + curMsgTx->proc.frame_tx * fp->slots_per_frame;
-  int next_tx_slot_and_frame = UE->absolute_slot + duration_rx_to_tx + 1;
+  int next_tx_slot_and_frame = UE->absolute_slot + UE->duration_rx_to_tx + 1;
   int wait_for_prev_slot = UE->stream_status == STREAM_STATUS_SYNCED ? 1 : 0;
 
   dynamic_barrier_t *next_barrier = &UE->process_slot_tx_barriers[next_tx_slot_and_frame % NUM_PROCESS_SLOT_TX_BARRIERS];

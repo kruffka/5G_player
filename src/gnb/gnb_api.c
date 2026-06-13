@@ -260,7 +260,7 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
 
-void gnb_tx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
+void gnb_tx_tick(nr_gnb_t *gNB, void *data) {
 
     // rlc
     if (gNB->stack.rlc) {
@@ -270,21 +270,22 @@ void gnb_tx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
     // mac
     if (gNB->stack.mac) {
         nr_mac_gnb_t *mac = gNB->stack.mac;
-        mac->tx_frame = frame;
-        mac->tx_slot = slot;// (slot + gNB->stack.phy->RU_list[0]->sl_ahead) % gNB->stack.phy->frame_parms.slots_per_frame;
+        mac->tx_frame = gNB->frame_tx;
+        mac->tx_slot = gNB->slot_tx;
+        mac->rx_slot = gNB->slot_rx;
+        mac->rx_frame = gNB->frame_rx;
         mac_gnb_tx_tick(mac, (NR_Sched_Rsp_t *)data);
     }
 
     // phy
     if (gNB->stack.phy) {
         PHY_VARS_gNB *phy = gNB->stack.phy;
-        phy_gnb_tx_tick(phy, data, frame, slot);
+        phy_gnb_tx_tick(phy, data, gNB->frame_tx, gNB->slot_tx);
     }
 }
 
 
-void gnb_rx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
-
+void gnb_rx_tick(nr_gnb_t *gNB, void *data) {
     // rlc
 
     // mac
@@ -298,6 +299,11 @@ void gnb_rx_tick(nr_gnb_t *gNB, void *data, int frame, int slot) {
     // phy
     if (gNB->stack.phy) {        
         PHY_VARS_gNB *phy = gNB->stack.phy;
-        phy_gnb_rx_tick(phy, data, frame, slot);
+        phy_gnb_rx_tick(phy, data, gNB->frame_rx, gNB->slot_rx);
+    }
+    
+    gNB->slot_rx = (gNB->slot_rx + 1) % gNB->stack.mac->frame_structure.numb_slots_frame;
+    if (gNB->slot_rx == 0) {
+        gNB->frame_rx = (gNB->frame_rx + 1) % 1024;
     }
 }

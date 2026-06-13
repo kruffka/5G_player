@@ -15,6 +15,8 @@ typedef struct model_app_s {
     memory_pool_t pool;
     int tick;
     int slots_per_frame;
+    int frame;
+    int slot;
 } nr_model_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);

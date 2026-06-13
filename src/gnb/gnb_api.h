@@ -25,6 +25,10 @@ typedef struct nr_gNB_stack_s {
 typedef struct nr_gNB_s {
     uint32_t cell_id;
     uint32_t gNB_id;
+    int frame_tx;
+    int slot_tx;
+    int frame_rx;
+    int slot_rx;
     nr_gNB_stack_t stack;
 } nr_gnb_t;
 
@@ -38,7 +42,7 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info);
 
 // stack
-void gnb_tx_tick(nr_gnb_t *gNB, void *data, int frame, int slot);
-void gnb_rx_tick(nr_gnb_t *gNB, void *data, int frame, int slot);
+void gnb_tx_tick(nr_gnb_t *gNB, void *data);
+void gnb_rx_tick(nr_gnb_t *gNB, void *data);
 
 #endif // _GNB_API_H_

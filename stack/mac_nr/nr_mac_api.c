@@ -215,7 +215,6 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, gnb_mac_config_t *mac_
 
   scc->ext2 = calloc_or_fail(1, sizeof(*scc->ext2));
     scc->ext2->ntn_Config_r17 = calloc_or_fail(1, sizeof(*scc->ext2->ntn_Config_r17));
-    
     NR_NTN_Config_r17_t *ntn = scc->ext2->ntn_Config_r17;
     
     // ntn_UlSyncValidityDuration_r17
@@ -1738,7 +1737,6 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
     }
 
   }
-
 }
 
 
@@ -2066,11 +2064,4 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
           sched_info->DL_req.dl_tti_request_body.nPDUs);
   }
 
-  // slot ind rx
-  gNB->rx_slot = (gNB->rx_slot + 1) % gNB->frame_structure.numb_slots_frame;
-  if (gNB->rx_slot == 0) {
-      gNB->rx_frame = (gNB->rx_frame + 1) % 1024;
-  } else {
-      gNB->rx_frame = gNB->rx_frame;
-  }
 }

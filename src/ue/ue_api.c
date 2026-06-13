@@ -77,13 +77,13 @@ exit:
 
 
 
-void ue_rx_tick(void *arg, void *data_in, int frame, int slot) {
+void ue_rx_tick(void *arg, void *data_in) {
 
     nr_ue_t *UE = (nr_ue_t *)arg;
 
     // phy
     if (UE->stack.phy) {
-        phy_ue_rx_tick(UE->stack.phy, data_in, frame, slot);
+        phy_ue_rx_tick(UE->stack.phy, data_in, UE->frame_rx, UE->slot_rx);
     }
 
     // mac
@@ -93,9 +93,13 @@ void ue_rx_tick(void *arg, void *data_in, int frame, int slot) {
 
     // rlc
 
+    UE->slot_rx = (UE->slot_rx + 1) % UE->stack.phy->frame_parms.slots_per_frame;
+    if (UE->slot_rx == 0) {
+        UE->frame_rx = (UE->frame_rx + 1) % 1024;
+    }
 }
 
-void ue_tx_tick(void *arg, void *data_out, int frame, int slot) {
+void ue_tx_tick(void *arg, void *data_out) {
 
     nr_ue_t *UE = (nr_ue_t *)arg;
 
@@ -105,5 +109,5 @@ void ue_tx_tick(void *arg, void *data_out, int frame, int slot) {
     // mac_ue_tx_tick(UE->stack.mac, data_out);
 
     // phy
-    phy_ue_tx_tick(UE->stack.phy, data_out, frame, slot);
-}
+    phy_ue_tx_tick(UE->stack.phy, data_out, UE->frame_tx, UE->slot_tx);
+ }

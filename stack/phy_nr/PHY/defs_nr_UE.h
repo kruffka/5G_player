@@ -563,6 +563,7 @@ typedef struct PHY_VARS_NR_UE_s {
   position_t ue_pos;
   int ntn_koffset;
   bool ntn_targetcell;
+  int duration_rx_to_tx;
 } PHY_VARS_NR_UE;
 
 typedef struct {

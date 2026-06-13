@@ -579,6 +579,9 @@ static void config_common(nr_mac_gnb_t *nrmac,
   // compute and store prach duration in slots from rach_ConfigCommon
   NR_RACH_ConfigGeneric_t *rachConfig =
       &scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup->rach_ConfigGeneric;
+  rachConfig->ext2 = calloc(1, sizeof(*rachConfig->ext2));
+  rachConfig->ext2->ra_ResponseWindow_v1700 = calloc(1, sizeof(*rachConfig->ext2->ra_ResponseWindow_v1700));
+  *rachConfig->ext2->ra_ResponseWindow_v1700 = NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl640;
   NR_COMMON_channels_t *cc = nrmac->common_channels;
   const uint32_t pointA = scc->downlinkConfigCommon->frequencyInfoDL->absoluteFrequencyPointA;
   const int prach_fmt = (get_nr_prach_format_from_index(rachConfig->prach_ConfigurationIndex, pointA, cc->frame_type) & 0xff);

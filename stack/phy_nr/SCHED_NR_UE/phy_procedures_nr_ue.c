@@ -1276,8 +1276,10 @@ static void nr_ue_prach_procedures(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *
       ue->tx_power_dBm[nr_slot_tx] = prach_pdu->prach_tx_power;
 
       LOG_I(PHY,
-            "[UE %d][RAPROC][%d.%d]: Generating PRACH Msg1 (preamble %d, P0_PRACH %d)\n",
+            "[UE %d][RAPROC][RX %d.%d][TX %d.%d]: Generating PRACH Msg1 (preamble %d, P0_PRACH %d)\n",
             mod_id,
+            ue->curMsg->proc.frame_rx,
+            ue->curMsg->proc.nr_slot_rx,
             frame_tx,
             nr_slot_tx,
             prach_pdu->ra_PreambleIndex,

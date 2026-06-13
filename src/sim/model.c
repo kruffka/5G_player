@@ -92,6 +92,8 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         }
     }
 
+    model->slots_per_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
+
     // Инициализация NTN каналов
     double max_delay_samples = 0;
     for (int i = 0; i < cfg->num_gNBs; i++) {
@@ -255,13 +257,12 @@ void nr_model_deinit(nr_model_t *model) {
     free(model);
 }
 
-static void dl_tick(nr_model_t *model) {
+static void nr_model_dl_tick(nr_model_t *model) {
     if (!model->channel) return;
     
     nr_model_config_t *cfg = model->cfg;
-    int numb_slots_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
-    int slot = model->tick % numb_slots_frame;
-    int frame = (model->tick / numb_slots_frame) % 1024;
+    int slot = model->slot;
+    int frame = model->frame;
     
     // Получаем данные от всех gNB
     void *gnb_data[cfg->num_gNBs];
@@ -276,7 +277,7 @@ static void dl_tick(nr_model_t *model) {
         if (!gnb_data[g]) { LOG_E(MODEL, "pool alloc\n"); abort(); }
         memset(gnb_data[g], 0, samples_per_slot[g] * sizeof(int32_t));
         
-        gnb_tx_tick(gNB, gnb_data[g], frame, slot);
+        gnb_tx_tick(gNB, gnb_data[g]);
     }
     
     // Передаём данные через NTN канал каждому UE
@@ -305,18 +306,17 @@ static void dl_tick(nr_model_t *model) {
         for (int g = 0; g < cfg->num_gNBs; g++) {
             nr_channel_t *ch = &model->channel[g][u];
             if (!ch->is_active) continue;
-            
             // Логируем мощность до канала
-            log_signal_power("DL gNB TX", gnb_data[g], samples_per_slot[g], frame, slot);
+            log_signal_power("DL gNB TX", gnb_data[g], samples_per_slot[g], model->gNBs[g]->frame_tx, model->gNBs[g]->slot_tx);
             
             ntn_link_apply(&ch->dl, ue_data, gnb_data[g], samples_per_slot[g]);
         }
         
         // Логируем мощность после канала (суммарную)
-        log_signal_power("DL UE RX", ue_data, max_samples, frame, slot);
+        log_signal_power("DL UE RX", ue_data, max_samples, UE->frame_rx, UE->slot_rx);
         
         // Задержка уже учтена в канале, передаём с оригинальными frame/slot
-        ue_rx_tick((void *)UE, ue_data, frame, slot);
+        ue_rx_tick((void *)UE, ue_data);
         memory_pool_free(&model->pool, ue_data);
     }
     
@@ -325,13 +325,12 @@ static void dl_tick(nr_model_t *model) {
     }
 }
 
-static void ul_tick(nr_model_t *model) {
+static void nr_model_ul_tick(nr_model_t *model) {
     if (!model->channel) return;
     
     nr_model_config_t *cfg = model->cfg;
-    int numb_slots_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
-    int slot = model->tick % numb_slots_frame;
-    int frame = (model->tick / numb_slots_frame) % 1024;
+    int slot = model->slot;
+    int frame = model->frame;
     
     void *ue_data[cfg->num_UEs];
     
@@ -340,7 +339,7 @@ static void ul_tick(nr_model_t *model) {
         if (!ue_data[u]) { LOG_E(MODEL, "pool alloc\n"); abort(); }
         
         nr_ue_t *UE = model->UEs[u];
-        ue_tx_tick((void *)UE, ue_data[u], frame, slot);
+        ue_tx_tick((void *)UE, ue_data[u]);
     }
     
     for (int g = 0; g < cfg->num_gNBs; g++) {
@@ -369,14 +368,13 @@ static void ul_tick(nr_model_t *model) {
             PHY_VARS_NR_UE *phy_ue = (PHY_VARS_NR_UE *)model->UEs[u]->stack.phy;
             ch->ul.ta_samples = phy_ue->timing_advance + phy_ue->timing_advance_ntn;
             ch->ul.apply_ta = true;
-            log_signal_power("UL UE TX", ue_data[u], samples_per_slot, frame, slot);
+            log_signal_power("UL UE TX", ue_data[u], samples_per_slot, model->UEs[u]->frame_tx, model->UEs[u]->slot_tx);
             ntn_link_apply(&ch->ul, gnb_data, ue_data[u], samples_per_slot);
             
             ch->ul.ta_samples = 0;
         }
-
-        log_signal_power("UL gNB RX", gnb_data, samples_per_slot, frame, slot);
-        gnb_rx_tick(gNB, gnb_data, frame, slot);
+        log_signal_power("UL gNB RX", gnb_data, samples_per_slot, gNB->frame_rx, gNB->slot_rx);
+        gnb_rx_tick(gNB, gnb_data);
         memory_pool_free(&model->pool, gnb_data);
     }
     
@@ -390,9 +388,25 @@ void nr_model_tick(nr_model_t *model) {
         LOG_E(NR_MODEL, "empty model in tick\n");
         return;
     }
+    model->slot = model->tick % model->slots_per_frame;
+    model->frame = (model->tick / model->slots_per_frame) % 1024;
+    nr_model_dl_tick(model);
+    nr_model_ul_tick(model);
     
-    dl_tick(model);
-    ul_tick(model);
-    
+    for (int g = 0; g < model->cfg->num_gNBs; g++) {        
+        nr_gnb_t *gNB = model->gNBs[g];
+        gNB->slot_tx = (gNB->slot_tx + 1) % gNB->stack.mac->frame_structure.numb_slots_frame;
+        if (gNB->slot_tx == 0) {
+            gNB->frame_tx = (gNB->frame_tx + 1) % 1024;
+        }
+    }
+
+    for (int u = 0; u < model->cfg->num_UEs; u++) {        
+        nr_ue_t *UE = model->UEs[u];
+        UE->slot_tx = (UE->slot_tx + 1) % UE->stack.phy->frame_parms.slots_per_frame;
+        if (UE->slot_tx == 0) {
+            UE->frame_tx = (UE->frame_tx + 1) % 1024;
+        }
+    }
     ++model->tick;
 }

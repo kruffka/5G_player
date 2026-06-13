@@ -24,13 +24,17 @@ typedef struct nr_ue_s {
     uint32_t ue_id;
     uint32_t cell_id;
     nr_ue_stack_t stack;
+    int frame_rx;
+    int slot_rx;
+    int frame_tx;
+    int slot_tx;
 } nr_ue_t;
 
 void nr_ue_app_deinit(nr_ue_t *ue);
 
 nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg);
 
-void ue_rx_tick(void *arg, void *data_in, int frame, int slot);
-void ue_tx_tick(void *arg, void *data_out, int frame, int slot);
+void ue_rx_tick(void *arg, void *data_in);
+void ue_tx_tick(void *arg, void *data_out);
 
 #endif // _UE_API_H_
