@@ -176,7 +176,7 @@ target_link_libraries(NFAPI_USER_LIB PRIVATE nr_fapi_p7)
 include_directories(${NFAPI_USER_DIR})
 
 add_subdirectory(nfapi)
-
+set(FAPI_LIBS NFAPI_LIB NFAPI_VNF_LIB NFAPI_PNF_LIB NFAPI_USER_LIB)
 
 # IMGUI
 if (${ENABLE_GUI})
