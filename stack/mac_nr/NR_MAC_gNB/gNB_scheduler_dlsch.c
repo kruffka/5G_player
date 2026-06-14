@@ -579,7 +579,7 @@ static bool allocate_dl_retransmission(nr_mac_gnb_t *nr_mac,
   *n_rb_sched -= sched_ctrl->sched_pdsch.rbSize;
 
   for (int rb = rbStart; rb < sched_ctrl->sched_pdsch.rbSize; rb++)
-    rballoc_mask[rb] |= SL_to_bitmap(retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG;
+    rballoc_mask[rb] |= SL_to_bitmap(retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
 
   return true;
 }
@@ -856,7 +856,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
     n_rb_sched[beam.idx] -= sched_pdsch->rbSize;
 
     for (int rb = bwp_start; rb < sched_pdsch->rbSize; rb++)
-      rballoc_mask[rb + sched_pdsch->rbStart] |= slbitmap | VRB_MAP_PDSCH_TAG;
+      rballoc_mask[rb + sched_pdsch->rbStart] |= slbitmap | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
 
     remainUEs[beam.idx]--;
     iterator++;

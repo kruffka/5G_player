@@ -55,7 +55,7 @@ typedef struct nr_mac_gnb_s {
     int vrb_map_UL_size;
 
     /// UL PRBs blacklist
-    uint16_t ulprbbl[MAX_BWP_SIZE];
+    uint32_t ulprbbl[MAX_BWP_SIZE];
 
     uint64_t num_scheduled_prach_rx;
     /// Pusch target SNR

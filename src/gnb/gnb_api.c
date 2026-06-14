@@ -131,13 +131,13 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
             num_beams = gNB->beam_info.beams_per_period;
         // clear vrb_maps
         for (int i = 0; i < num_beams; i++)
-            memset(cc[CC_id].vrb_map[i], 0, sizeof(uint16_t) * MAX_BWP_SIZE);
+            memset(cc[CC_id].vrb_map[i], 0, sizeof(uint32_t) * MAX_BWP_SIZE);
         // clear last scheduled slot's content (only)!
         const int size = gNB->vrb_map_UL_size;
         const int prev_slot = frame * slots_frame + slot + size - 1;
         for (int i = 0; i < num_beams; i++) {
-            uint16_t *vrb_map_UL = cc[CC_id].vrb_map_UL[i];
-            memcpy(&vrb_map_UL[prev_slot % size * MAX_BWP_SIZE], &gNB->ulprbbl, sizeof(uint16_t) * MAX_BWP_SIZE);
+            uint32_t *vrb_map_UL = cc[CC_id].vrb_map_UL[i];
+            memcpy(&vrb_map_UL[prev_slot % size * MAX_BWP_SIZE], &gNB->ulprbbl, sizeof(uint32_t) * MAX_BWP_SIZE);
         }
         clear_nr_nfapi_information(gNB, CC_id, frame, slot, &sched_info->DL_req, &sched_info->TX_req, &sched_info->UL_dci_req);
     }
@@ -150,11 +150,7 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     schedule_nr_other_sib(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
 
     nr_schedule_RA(gNB, frame, slot, &sched_info->UL_dci_req, &sched_info->DL_req, &sched_info->TX_req);
-#if ENABLE_GUI
-    if (gNB->updateGrid) {
-        gNB->updateGrid(gNB, sched_info, frame, slot);
-    }
-#endif
+
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
 

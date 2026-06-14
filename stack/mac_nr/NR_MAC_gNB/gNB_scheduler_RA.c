@@ -322,7 +322,7 @@ static void fill_vrb(const frame_t frame,
                      NR_COMMON_channels_t *cc)
 {
   const int index = ul_buffer_index(frame, slot, slots_frame, vrb_size);
-  uint16_t *vrb_map_UL = &cc->vrb_map_UL[beam_idx][index * MAX_BWP_SIZE];
+  uint32_t *vrb_map_UL = &cc->vrb_map_UL[beam_idx][index * MAX_BWP_SIZE];
   for (int i = 0; i < nb_rb; ++i) {
     AssertFatal(
         !(vrb_map_UL[rb_start + i] & SL_to_bitmap(start_symb, num_symb)),
@@ -805,7 +805,7 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
       return;
     }
     int buffer_index = ul_buffer_index(sched_frame, sched_slot, slots_frame, nr_mac->vrb_map_UL_size);
-    uint16_t *vrb_map_UL = &nr_mac->common_channels[CC_id].vrb_map_UL[beam_ul.idx][buffer_index * MAX_BWP_SIZE];
+    uint32_t *vrb_map_UL = &nr_mac->common_channels[CC_id].vrb_map_UL[beam_ul.idx][buffer_index * MAX_BWP_SIZE];
 
     NR_pusch_dmrs_t dmrs_info = get_ul_dmrs_params(scc, ul_bwp, &tda_info, 1);
     int num_dmrs_symb = count_bits64_with_mask(dmrs_info.ul_dmrs_symb_pos, tda_info.startSymbolIndex, tda_info.nrOfSymbols);
@@ -961,7 +961,7 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
                        beam_dci.idx);
 
     for (int rb = 0; rb < ra->msg3_nb_rb; rb++) {
-      vrb_map_UL[rbStart + sched_pusch.bwp_info.bwpStart + rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG;
+      vrb_map_UL[rbStart + sched_pusch.bwp_info.bwpStart + rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
     }
 
     // Restart RA contention resolution timer in Msg3 retransmission slot (current slot + K2)
@@ -1059,7 +1059,7 @@ static bool nr_get_Msg3alloc(nr_mac_gnb_t *mac, int CC_id, int current_slot, fra
                                            ra->Msg3_slot,
                                            mac->frame_structure.numb_slots_frame,
                                            mac->vrb_map_UL_size);
-  uint16_t *vrb_map_UL = &mac->common_channels[CC_id].vrb_map_UL[ra->Msg3_beam.idx][buffer_index * MAX_BWP_SIZE];
+  uint32_t *vrb_map_UL = &mac->common_channels[CC_id].vrb_map_UL[ra->Msg3_beam.idx][buffer_index * MAX_BWP_SIZE];
 
   int bwpSize = sc_info->initial_ul_BWPSize;
   int bwpStart = sc_info->initial_ul_BWPStart;
@@ -1114,10 +1114,10 @@ static void nr_add_msg3(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slo
     return;
   }
 
-  const uint16_t mask = SL_to_bitmap(ra->msg3_startsymb, ra->msg3_nbSymb)| VRB_MAP_PUSCH_TAG;
+  const uint16_t mask = SL_to_bitmap(ra->msg3_startsymb, ra->msg3_nbSymb)| VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
   int slots_frame = mac->frame_structure.numb_slots_frame;
   int buffer_index = ul_buffer_index(ra->Msg3_frame, ra->Msg3_slot, slots_frame, mac->vrb_map_UL_size);
-  uint16_t *vrb_map_UL = &mac->common_channels[CC_id].vrb_map_UL[ra->Msg3_beam.idx][buffer_index * MAX_BWP_SIZE];
+  uint32_t *vrb_map_UL = &mac->common_channels[CC_id].vrb_map_UL[ra->Msg3_beam.idx][buffer_index * MAX_BWP_SIZE];
   for (int i = 0; i < ra->msg3_nb_rb; ++i) {
     AssertFatal(!(vrb_map_UL[i + ra->msg3_first_rb + ra->msg3_bwp_start] & mask),
                 "RB %d in %4d.%2d is already taken, cannot allocate Msg3!\n",

@@ -222,7 +222,7 @@ typedef struct {
   uint32_t vrb_map[MAX_NUM_BEAM_PERIODS][275];
   /// VRB map for common channels and PUSCH, dynamically allocated because
   /// length depends on number of slots and RBs
-  uint16_t *vrb_map_UL[MAX_NUM_BEAM_PERIODS];
+  uint32_t *vrb_map_UL[MAX_NUM_BEAM_PERIODS];
   ///Number of active SSBs
   int num_active_ssb;
   //Total available prach occasions per configuration period
@@ -847,7 +847,7 @@ typedef struct gNB_MAC_INST_s {
   // / current PDU index (BCH,DLSCH)
   uint16_t pdu_index[NFAPI_CC_MAX];
   /// UL PRBs blacklist
-  uint16_t ulprbbl[MAX_BWP_SIZE];
+  uint32_t ulprbbl[MAX_BWP_SIZE];
   /// NFAPI Config Request Structure
   nfapi_nr_config_request_scf_t     config[NFAPI_CC_MAX];
   /// a PDCCH PDU groups DCIs per BWP and CORESET. The following structure

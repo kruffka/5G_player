@@ -818,7 +818,7 @@ void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config)
   if(mac->beam_info.beam_allocation)
     num_beams = mac->beam_info.beams_per_period;
   for (int i = 0; i < num_beams; i++) {
-    mac->common_channels[0].vrb_map_UL[i] = calloc(size * MAX_BWP_SIZE, sizeof(uint16_t));
+    mac->common_channels[0].vrb_map_UL[i] = calloc(size * MAX_BWP_SIZE, sizeof(uint32_t));
     AssertFatal(mac->common_channels[0].vrb_map_UL[i],
                 "could not allocate memory for RC.mac[]->common_channels[0].vrb_map_UL[%d]\n", i);
   }

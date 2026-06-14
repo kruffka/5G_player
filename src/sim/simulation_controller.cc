@@ -24,7 +24,8 @@ bool SimulationController::initialize(const std::string& config_path) {
             nr_gNB_config_t *gnb_cfg = &model_->cfg->gNBs[i];
             const int num_slots_per_sf = 10;
             const int num_symbols_per_slot = 14;
-            resource_grid->InitializeGrid(gnb_cfg->mac->scc.dl_carrierBandwidth, num_symbols_per_slot, num_slots_per_sf * (1 << gnb_cfg->mac->numerology));
+            const int num_ntn_slots = gnb_cfg->mac->cellSpecificKoffset_r17 << gnb_cfg->mac->numerology;
+            resource_grid->InitializeGrid(gnb_cfg->mac->scc.dl_carrierBandwidth, num_symbols_per_slot, num_slots_per_sf * (1 << gnb_cfg->mac->numerology), num_ntn_slots);
 
         }
     }

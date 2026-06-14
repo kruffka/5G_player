@@ -2012,7 +2012,11 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   // clear_sched info
   gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, sched_info);
   gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, sched_info);
-
+#if ENABLE_GUI
+  if (gNB->updateGrid) {
+      gNB->updateGrid(gNB, sched_info, gNB->tx_frame, gNB->tx_slot);
+  }
+#endif
   int pdu = 0;
   if (sched_info->TX_req.Number_of_PDUs > 0 && sched_info->TX_req.pdu_list[0].num_TLV > 0) {
     for (int i = 0; i < sched_info->DL_req.dl_tti_request_body.nPDUs; i++) {

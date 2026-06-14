@@ -25,6 +25,10 @@ struct ResourceBlock {
     bool allocated;
     int user_id;
     uint32_t color;
+    
+    ResourceBlock() : id(0), allocated(false), user_id(-1), color(0) {}
+    ResourceBlock(int _id, bool _allocated, int _user_id, uint32_t _color = 0) 
+        : id(_id), allocated(_allocated), user_id(_user_id), color(_color) {}
 };
 
 class NRResourceGrid {
@@ -40,15 +44,45 @@ private:
     int nof_symbols_per_slot = 14;
     
     // Zoom и Scroll состояния
-    float zoom_level = 1.0f;
-    float target_zoom_level = 1.0f; // Для плавного перехода
+    float zoom_level = .1f;
+    float target_zoom_level = 0.1f; // Для плавного перехода
     ImVec2 scroll_pos = ImVec2(0.0f, 0.0f);
     float min_zoom = 0.1f;
     float max_zoom = 5.0f;
     float zoom_smoothing = 0.3f; // Коэффициент сглаживания (0-1)
+    
+    // NTN параметры
+    bool is_ntn_mode_ = false;
+    int ntn_koffset_ul_slots_ = 0;     // UL timing offset в слотах (3GPP TS 38.213)
+    int ntn_koffset_dl_slots_ = 0;     // DL timing offset (обычно 0)
+    int ntn_current_ta_ = 0;           // Текущий timing advance в символах
+    int num_slots_per_frame_ = 0;
+    int dl_frame_symbols_ = 280;       // DL всегда 1 кадр (14*20 по умолчанию)
+    int ul_frame_symbols_ = 280;       // UL может быть расширен для NTN
+    int current_frame_num_ = 0;
+    int current_slot_num_ = 0;
 
     NRResourceGrid() = default;
     ~NRResourceGrid() = default;
+    
+    // Приватные методы
+    void DrawZoomControls();
+    void DrawLegend();
+    void HandleScrollEvents(float grid_width, float grid_height);
+    void DrawScrollableGrid();
+    void DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, 
+                        float cell_size, float spacing,
+                        float single_grid_height, float grid_gap);
+    void DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos, 
+                           float cell_size, float spacing,
+                           float single_grid_height, float grid_gap);
+    void HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImVec2 rect_max, 
+                        int i, int j, std::vector<std::vector<ResourceBlock>>& grid);
+    void DrawStatistics();
+    ImU32 GetCellColor(std::vector<std::vector<ResourceBlock>>& grid, int i, int j) const;
+    void ApplyNTNTimingOffset(uint32_t *vrb_map, int num_rbs, int slot, int koffset_slots, 
+                              std::vector<std::vector<ResourceBlock>>& grid, bool is_uplink);
+
 public:
 
     static NRResourceGrid& getInstance() {
@@ -59,25 +93,32 @@ public:
     NRResourceGrid(const NRResourceGrid&) = delete;
     NRResourceGrid& operator=(const NRResourceGrid&) = delete;
     
-    void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots);
+    // Основные методы
+    void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul = 0);
     void ClearSlot(int slot);
-    void UpdateSlot(int slot, uint32_t vrb_map[MAX_NUM_BEAM_PERIODS][MAX_BWP_SIZE], int vbr_map_ul_size, uint16_t *vrb_map_ul);
+    void UpdateSlot(int slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul);
+    void UpdateGrid(int frame, int slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance);
     void AllocateSSB(int start_rb, int abs_sym_start);
     void AllocatePDCCH(int ue_id, int slot, int start_rb, int start_sym, int end_sym);
     void AllocatePDSCH(int ue_id, int slot, int start_rb, int end_rb, int start_sym, int end_sym);
     void Update();
     void DrawGrid();
-    
+    void ConfigureNTN(int koffset_ul_slots, int koffset_dl_slots = 0);
+
+    // Управление аллокациями
     void SetAllocation(int start_rb, int end_rb, 
                        int start_sym, int end_sym, 
                        int user_id, uint32_t color, 
                        std::vector<std::vector<ResourceBlock>>& grid);
-    void ClearAllocation(int start_rb, int end_rb, int start_sym, int end_sym, std::vector<std::vector<ResourceBlock>>& grid);
+    void ClearAllocation(int start_rb, int end_rb, int start_sym, int end_sym, 
+                        std::vector<std::vector<ResourceBlock>>& grid);
     void ResetAllocations();
     
+    // Статистика
     float GetUtilization(std::vector<std::vector<ResourceBlock>>& grid) const;
     int GetAllocatedBlocksCount(std::vector<std::vector<ResourceBlock>>& grid) const;
     
+    // Управление зумом
     void SetZoom(float zoom);
     float GetZoom() const;
     void ZoomIn();
@@ -90,22 +131,16 @@ public:
     int getNumSymbols() const { return num_symbols_; }
     float getFrequencyBand() const { return frequency_band; }
     ImVec2 getScrollPos() const { return scroll_pos; }
-
-private:
-    void DrawZoomControls();
-    void DrawLegend();
-    void HandleScrollEvents(float grid_width, float grid_height);
-    void DrawScrollableGrid();
-    void DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, 
-                        float cell_size, float spacing,
-                        float single_grid_height, float grid_gap);
-    void DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos, 
-                           float cell_size, float spacing,
-                           float single_grid_height, float grid_gap);
-    void HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImVec2 rect_max, int i, int j, std::vector<std::vector<ResourceBlock>>& grid);
-    void DrawStatistics();
-    ImU32 GetCellColor(std::vector<std::vector<ResourceBlock>>& grid, int i, int j) const;
     
+    // NTN геттеры
+    bool isNTNMode() const { return is_ntn_mode_; }
+    int getNTNKoffsetUL() const { return ntn_koffset_ul_slots_; }
+    int getNTNKoffsetDL() const { return ntn_koffset_dl_slots_; }
+    int getNTNCurrentTA() const { return ntn_current_ta_; }
+    int getDLFrameSymbols() const { return dl_frame_symbols_; }
+    int getULFrameSymbols() const { return ul_frame_symbols_; }
+    
+private:
     float horizontal_scroll_speed = 100.0f;
     float vertical_scroll_speed = 100.0f;
 };
