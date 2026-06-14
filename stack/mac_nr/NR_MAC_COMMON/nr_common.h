@@ -89,9 +89,9 @@ static inline const char *rnti_types(nr_rnti_type_t rr)
 #define NR_NUMBER_OF_SYMBOLS_PER_SLOT_EXTENDED_CP 12
 #define NR_MAX_NB_LAYERS 4 // 8
 
-#define VRB_MAP_SSB_TAG (1<<14)
-#define VRB_MAP_PDCCH_TAG (1<<15)
-#define VRB_MAP_PDSCH_TAG (1<<16)
+#define VRB_MAP_SSB_TAG   (1 << 14)
+#define VRB_MAP_PDCCH_TAG (2 << 14)
+#define VRB_MAP_PDSCH_TAG (3 << 14)
 
 #define VRB_MAP_PRACH_TAG (1 << 14)
 #define VRB_MAP_PUSCH_TAG (2 << 14)

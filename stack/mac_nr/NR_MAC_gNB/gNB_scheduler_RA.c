@@ -958,7 +958,7 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
                        &UE->UE_sched_ctrl.sched_pdcch,
                        CCEIndex,
                        aggregation_level,
-                       beam_dci.idx);
+                       beam_dci.idx, UE->rnti);
 
     for (int rb = 0; rb < ra->msg3_nb_rb; rb++) {
       vrb_map_UL[rbStart + sched_pusch.bwp_info.bwpStart + rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
@@ -1640,9 +1640,9 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   //   T_BUFFER(&tx_req->TLVs[0].value.direct[0], tx_req->TLVs[0].length));
 
   // Mark the corresponding symbols RBs as used
-  fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, aggregation_level, beam.idx);
+  fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, aggregation_level, beam.idx, UE->rnti);
   for (int rb = 0; rb < rbSize; rb++) {
-    vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG;
+    vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
   }
 
   ra->ra_state = nrRA_WAIT_Msg3;
@@ -1932,9 +1932,9 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
                        &sched_ctrl->sched_pdcch,
                        CCEIndex,
                        aggregation_level,
-                       beam.idx);
+                       beam.idx, UE->rnti);
     for (int rb = 0; rb < rbSize; rb++) {
-      vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols) | VRB_MAP_PDSCH_TAG;
+      vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
     }
 
     ra->ra_state = nrRA_WAIT_Msg4_MsgB_ACK;

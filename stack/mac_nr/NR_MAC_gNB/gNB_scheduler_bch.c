@@ -386,9 +386,10 @@ static uint32_t schedule_control_sib1(nr_mac_gnb_t *gNB_mac,
                      pdcch,
                      gNB_mac->sched_ctrlCommon->cce_index,
                      gNB_mac->sched_ctrlCommon->aggregation_level,
-                     beam);
+                     beam,
+                     0xffff);
   for (int rb = 0; rb < pdsch->rbSize; rb++) {
-    vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info->startSymbolIndex, tda_info->nrOfSymbols) | VRB_MAP_PDSCH_TAG;
+    vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info->startSymbolIndex, tda_info->nrOfSymbols) | VRB_MAP_PDSCH_TAG | (0xffff << 16);
   }
   return TBS;
 }
@@ -698,7 +699,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   AssertFatal(cce_index >= 0, "Could not find CCE for otherSIB DCI\n");
 
   // Mark the corresponding RBs as used
-  fill_pdcch_vrb_map(gNB_mac, 0, gNB_mac->sched_pdcch_otherSI, cce_index, aggregation_level, beam.idx);
+  fill_pdcch_vrb_map(gNB_mac, 0, gNB_mac->sched_pdcch_otherSI, cce_index, aggregation_level, beam.idx, 0xffff);
 
   NR_sched_pdsch_t sched_pdsch_otherSI = {0};
   sched_pdsch_otherSI.time_domain_allocation = time_domain_allocation;
@@ -717,7 +718,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   sched_pdsch_otherSI.Qm = nr_get_Qm_dl(sched_pdsch_otherSI.mcs, 0);
 
   for (int rb = 0; rb < sched_pdsch_otherSI.rbSize; rb++) {
-    vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG;
+    vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (0xffff << 16);
   }
 
   int pdu_index = gNB_mac->pdu_index[0]++;

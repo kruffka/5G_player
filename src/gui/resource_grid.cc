@@ -94,6 +94,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
         
         uint16_t symbol_mask = entry & 0x3FFF;
         uint16_t rnti = entry >> 16;
+        uint16_t type = entry & (0x3 << 14);
         if (symbol_mask == 0) continue;
         
         int start_sym = __builtin_ctz(symbol_mask);
@@ -111,15 +112,19 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
             rb_end++;
         }
         
-        if (entry & VRB_MAP_SSB_TAG) {
-            AllocateSSB(rb, abs_sym_start);
-            rb += 19;
-            continue;
-        }
-        
         uint32_t color = 0;
-        if (entry & VRB_MAP_PDCCH_TAG) color = SIB1_DCI_COLOR;
-        else if (entry & VRB_MAP_PDSCH_TAG) color = SIB1_DCI_COLOR;
+
+        switch (type) {
+            case VRB_MAP_SSB_TAG: 
+                AllocateSSB(rb, abs_sym_start);
+                rb += 19;
+                continue;
+            case VRB_MAP_PDCCH_TAG: color = SIB1_DCI_COLOR; break;
+            case VRB_MAP_PDSCH_TAG: color = SIB1_COLOR; break;
+        }
+        if (rnti != 27162 && rnti != 0xffff) {
+            printf("rnti = %d\n", rnti);
+        }
         
         if (color) {
             SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, color, grid_dl_);
