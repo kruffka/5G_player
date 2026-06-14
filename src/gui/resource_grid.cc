@@ -85,9 +85,10 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
     
     ntn_current_ta_ = current_timing_advance;
     ClearSlot(slot, ul_future_slot);
-    
     int dl_symbols_before = slot * nof_symbols_per_slot;
-    
+    int slot_symbol_start = slot * nof_symbols_per_slot;
+    int slot_symbol_end = slot_symbol_start + nof_symbols_per_slot;
+
     for (int rb = 0; rb < MAX_BWP_SIZE; ++rb) {
         uint32_t entry = vrb_map_dl[rb];
         if (entry == 0) continue;
@@ -96,6 +97,9 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
         uint16_t rnti = entry >> 16;
         uint16_t type = entry & (0x3 << 14);
         if (symbol_mask == 0) continue;
+        
+        // printf("RB=%d, entry=0x%X, type=0x%X, SSB=0x%X, PDCCH=0x%X, PDSCH=0x%X\n", 
+        //     rb, entry, type, VRB_MAP_SSB_TAG, VRB_MAP_PDCCH_TAG, VRB_MAP_PDSCH_TAG);
         
         int start_sym = __builtin_ctz(symbol_mask);
         int duration  = __builtin_popcount(symbol_mask);
@@ -112,20 +116,20 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
             rb_end++;
         }
         
-        uint32_t color = 0;
-
-        switch (type) {
-            case VRB_MAP_SSB_TAG: 
-                AllocateSSB(rb, abs_sym_start);
-                rb += 19;
-                continue;
-            case VRB_MAP_PDCCH_TAG: color = SIB1_DCI_COLOR; break;
-            case VRB_MAP_PDSCH_TAG: color = SIB1_COLOR; break;
-        }
-        if (rnti != 27162 && rnti != 0xffff) {
-            printf("rnti = %d\n", rnti);
+        if (type == VRB_MAP_SSB_TAG) {
+            AllocateSSB(rb, abs_sym_start);
+            rb += 19;
+            continue;
         }
         
+        uint32_t color = 0;
+
+        if (type == VRB_MAP_PDCCH_TAG) {
+            color = PDCCH_COLOR;
+        } else if (type == VRB_MAP_PDSCH_TAG) {
+            color = PDSCH_COLOR;
+        }
+
         if (color) {
             SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, color, grid_dl_);
         }
@@ -346,6 +350,7 @@ void NRResourceGrid::DrawZoomControls() {
         target_zoom_level = std::clamp(target_zoom_level, min_zoom, max_zoom);
     }
 }
+#define COLOR_TO_IMVEC4(color) ImVec4((color & 0xFF) / 255.0f, ((color >> 8) & 0xFF) / 255.0f, ((color >> 16) & 0xFF) / 255.0f, 1.0f)
 
 void NRResourceGrid::DrawLegend() {
     ImGui::Text("Legend:");
@@ -353,25 +358,36 @@ void NRResourceGrid::DrawLegend() {
     ImGui::ColorButton("##Free", ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
     ImGui::SameLine(); ImGui::Text("Free");
     ImGui::SameLine();
-    ImGui::ColorButton("##PSS", ImVec4(0.0f, 0.8f, 0.0f, 1.0f));
+    
+    ImGui::ColorButton("##PSS", COLOR_TO_IMVEC4(PSS_COLOR));
     ImGui::SameLine(); ImGui::Text("PSS");
     ImGui::SameLine();
-    ImGui::ColorButton("##SSS", ImVec4(0.8f, 0.8f, 0.0f, 1.0f));
+    
+    ImGui::ColorButton("##SSS", COLOR_TO_IMVEC4(SSS_COLOR));
     ImGui::SameLine(); ImGui::Text("SSS");
     ImGui::SameLine();
-    ImGui::ColorButton("##PBCH", ImVec4(0.0f, 0.6f, 1.0f, 1.0f));
+    
+    ImGui::ColorButton("##PBCH", COLOR_TO_IMVEC4(PBCH_COLOR));
     ImGui::SameLine(); ImGui::Text("PBCH");
     ImGui::SameLine();
-    ImGui::ColorButton("##PDSCH", ImVec4(0.0f, 0.4f, 0.8f, 1.0f));
-    ImGui::SameLine(); ImGui::Text("PDSCH/PDCCH");
+    
+    ImGui::ColorButton("##PDCCH", COLOR_TO_IMVEC4(PDCCH_COLOR));
+    ImGui::SameLine(); ImGui::Text("PDCCH");
     ImGui::SameLine();
-    ImGui::ColorButton("##PUSCH", ImVec4(0.8f, 0.4f, 0.0f, 1.0f));
+
+    ImGui::ColorButton("##PDSCH", COLOR_TO_IMVEC4(PDSCH_COLOR));
+    ImGui::SameLine(); ImGui::Text("PDSCH");
+    ImGui::SameLine();
+    
+    ImGui::ColorButton("##PUSCH", COLOR_TO_IMVEC4(PUSCH_COLOR));
     ImGui::SameLine(); ImGui::Text("PUSCH");
     ImGui::SameLine();
-    ImGui::ColorButton("##PUCCH", ImVec4(0.8f, 0.0f, 0.8f, 1.0f));
+    
+    ImGui::ColorButton("##PUCCH", COLOR_TO_IMVEC4(PUCCH_COLOR));
     ImGui::SameLine(); ImGui::Text("PUCCH");
     ImGui::SameLine();
-    ImGui::ColorButton("##PRACH", ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
+    
+    ImGui::ColorButton("##PRACH", COLOR_TO_IMVEC4(PRACH_COLOR));
     ImGui::SameLine(); ImGui::Text("PRACH");
 }
 
@@ -599,7 +615,8 @@ void NRResourceGrid::HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImV
                 if (rb.color == PSS_COLOR) type_name = "PSS (Primary Sync)";
                 else if (rb.color == SSS_COLOR) type_name = "SSS (Secondary Sync)";
                 else if (rb.color == PBCH_COLOR) type_name = "PBCH";
-                else if (rb.color == SIB1_DCI_COLOR) type_name = "PDSCH/PDCCH";
+                else if (rb.color == PDCCH_COLOR) type_name = "PDCCH";
+                else if (rb.color == PDSCH_COLOR) type_name = "PDSCH";
                 else if (rb.color == PUSCH_COLOR) type_name = "PUSCH";
                 else if (rb.color == PUCCH_COLOR) type_name = "PUCCH";
                 else if (rb.color == PRACH_COLOR) type_name = "PRACH";

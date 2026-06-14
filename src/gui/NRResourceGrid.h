@@ -13,8 +13,8 @@
 #define PSS_COLOR (0xffc24100)
 #define SSS_COLOR (0xff69ba2a)
 #define PBCH_COLOR (0xff21deff)
-#define SIB1_DCI_COLOR (0xff71f210)
-#define SIB1_COLOR (0xffed9564)
+#define PDCCH_COLOR (0xff71f210)
+#define PDSCH_COLOR (0xffed9564)
 
 #define PRACH_COLOR (0xff3232ed)  // Красный
 #define PUCCH_COLOR (0xffed32ed)  // Фиолетовый
