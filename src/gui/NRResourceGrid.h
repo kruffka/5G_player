@@ -16,9 +16,9 @@
 #define SIB1_DCI_COLOR (0xff71f210)
 #define SIB1_COLOR (0xffed9564)
 
-#define PRACH_COLOR (0xffed9564)
-#define PUCCH_COLOR (0xffed9564)
-#define PUSCH_COLOR (0xffed9564)
+#define PRACH_COLOR (0xff3232ed)  // Красный
+#define PUCCH_COLOR (0xffed32ed)  // Фиолетовый
+#define PUSCH_COLOR (0xffed9532)  // Синий
 
 struct ResourceBlock {
     int id;
@@ -61,6 +61,7 @@ private:
     int ul_frame_symbols_ = 280;       // UL может быть расширен для NTN
     int current_frame_num_ = 0;
     int current_slot_num_ = 0;
+    int ntn_total_ul_slots_ = 0;
 
     NRResourceGrid() = default;
     ~NRResourceGrid() = default;
@@ -95,9 +96,9 @@ public:
     
     // Основные методы
     void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul = 0);
-    void ClearSlot(int slot);
+    void ClearSlot(int dl_slot, int ul_slot);
     void UpdateSlot(int slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul);
-    void UpdateGrid(int frame, int slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance);
+    void UpdateGrid(int frame, int slot, int ul_future_slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance);
     void AllocateSSB(int start_rb, int abs_sym_start);
     void AllocatePDCCH(int ue_id, int slot, int start_rb, int start_sym, int end_sym);
     void AllocatePDSCH(int ue_id, int slot, int start_rb, int end_rb, int start_sym, int end_sym);

@@ -14,9 +14,9 @@ void nr_grid_update(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info, int frame, in
         return;
     }
     NR_COMMON_channels_t *cc = &gNB->common_channels[0];
-    const int cur_slot = frame * gNB->frame_structure.numb_slots_frame + slot;
-    const int index = (cur_slot % gNB->vrb_map_UL_size) * MAX_BWP_SIZE;
-    resource_grid->UpdateGrid(frame, slot, cc->vrb_map[0], &cc->vrb_map_UL[0][index], 0);
+    const int ul_future_slot = (frame * gNB->frame_structure.numb_slots_frame + slot) % gNB->vrb_map_UL_size;
+    const int index = ul_future_slot * MAX_BWP_SIZE;
+    resource_grid->UpdateGrid(frame, slot, ul_future_slot, cc->vrb_map[0], &cc->vrb_map_UL[0][index], 0);
 }
 
 void nr_waterfall_setup(int sym_size, int antennas_tx, int symbols_per_tti, int samples_per_frame_woCP, int slots_per_frame) {

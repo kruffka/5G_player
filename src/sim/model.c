@@ -307,13 +307,13 @@ static void nr_model_dl_tick(nr_model_t *model) {
             nr_channel_t *ch = &model->channel[g][u];
             if (!ch->is_active) continue;
             // Логируем мощность до канала
-            log_signal_power("DL gNB TX", gnb_data[g], samples_per_slot[g], model->gNBs[g]->frame_tx, model->gNBs[g]->slot_tx);
+            // log_signal_power("DL gNB TX", gnb_data[g], samples_per_slot[g], model->gNBs[g]->frame_tx, model->gNBs[g]->slot_tx);
             
             ntn_link_apply(&ch->dl, ue_data, gnb_data[g], samples_per_slot[g]);
         }
         
         // Логируем мощность после канала (суммарную)
-        log_signal_power("DL UE RX", ue_data, max_samples, UE->frame_rx, UE->slot_rx);
+        // log_signal_power("DL UE RX", ue_data, max_samples, UE->frame_rx, UE->slot_rx);
         
         // Задержка уже учтена в канале, передаём с оригинальными frame/slot
         ue_rx_tick((void *)UE, ue_data);
@@ -368,12 +368,12 @@ static void nr_model_ul_tick(nr_model_t *model) {
             PHY_VARS_NR_UE *phy_ue = (PHY_VARS_NR_UE *)model->UEs[u]->stack.phy;
             ch->ul.ta_samples = phy_ue->timing_advance + phy_ue->timing_advance_ntn;
             ch->ul.apply_ta = true;
-            log_signal_power("UL UE TX", ue_data[u], samples_per_slot, model->UEs[u]->frame_tx, model->UEs[u]->slot_tx);
+            // log_signal_power("UL UE TX", ue_data[u], samples_per_slot, model->UEs[u]->frame_tx, model->UEs[u]->slot_tx);
             ntn_link_apply(&ch->ul, gnb_data, ue_data[u], samples_per_slot);
             
             ch->ul.ta_samples = 0;
         }
-        log_signal_power("UL gNB RX", gnb_data, samples_per_slot, gNB->frame_rx, gNB->slot_rx);
+        // log_signal_power("UL gNB RX", gnb_data, samples_per_slot, gNB->frame_rx, gNB->slot_rx);
         gnb_rx_tick(gNB, gnb_data);
         memory_pool_free(&model->pool, gnb_data);
     }

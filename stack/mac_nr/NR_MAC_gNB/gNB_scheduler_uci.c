@@ -326,7 +326,6 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
         default:
           AssertFatal(0, "Invalid PUCCH format type\n");
         }
-        mask |= VRB_MAP_PUCCH_TAG | (UE->rnti << 16);
         // verify resources are free
         for (int i = start; i < start + len; ++i) {
           if((vrb_map_UL[i+bwp_start] & mask) != 0) {
@@ -339,7 +338,7 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
             memset(curr_pucch, 0, sizeof(*curr_pucch));
           }
           else
-            vrb_map_UL[i+bwp_start] |= mask;
+            vrb_map_UL[i+bwp_start] |= mask | VRB_MAP_PUCCH_TAG | (UE->rnti << 16);
         }
       }
     }
@@ -1043,13 +1042,13 @@ static bool test_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint32_t *
 static void set_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint32_t *vrb_map_UL, const int bwp_start, int16_t rnti)
 {
   for (int l=0; l<pucch->nr_of_symb; l++) {
-    uint16_t symb = SL_to_bitmap(pucch->start_symb+l, 1) | VRB_MAP_PUCCH_TAG | (rnti << 16);
+    uint16_t symb = SL_to_bitmap(pucch->start_symb+l, 1);
     int prb;
     if (l==1 && pucch->second_hop_prb != 0)
       prb = pucch->second_hop_prb;
     else
       prb = pucch->prb_start;
-    vrb_map_UL[bwp_start+prb] |= symb;
+    vrb_map_UL[bwp_start+prb] |= symb | VRB_MAP_PUCCH_TAG | (rnti << 16);
   }
 }
 

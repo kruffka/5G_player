@@ -20,7 +20,6 @@ void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_s
     int ul_extra_symbols = koffset_ntn_ul * symbols_per_slot;
     ul_frame_symbols_ = dl_frame_symbols_ + ul_extra_symbols;
     
-    // Инициализация DL сетки (только 1 кадр)
     grid_dl_.resize(num_rbs_, std::vector<ResourceBlock>(dl_frame_symbols_));
     for (int i = 0; i < num_rbs_; ++i) {
         for (int j = 0; j < dl_frame_symbols_; ++j) {
@@ -28,7 +27,6 @@ void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_s
         }
     }
     
-    // Инициализация UL сетки (может быть расширена)
     grid_ul_.resize(num_rbs_, std::vector<ResourceBlock>(ul_frame_symbols_));
     for (int i = 0; i < num_rbs_; ++i) {
         for (int j = 0; j < ul_frame_symbols_; ++j) {
@@ -36,20 +34,19 @@ void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_s
         }
     }
     
-    // Сохраняем koffset для NTN режима
     if (koffset_ntn_ul > 0) {
         is_ntn_mode_ = true;
         ntn_koffset_ul_slots_ = koffset_ntn_ul;
-        ntn_koffset_dl_slots_ = 0;  // DL всегда 0 для NTN
+        ntn_koffset_dl_slots_ = 0;
+        ntn_total_ul_slots_ = koffset_ntn_ul + num_slots_per_frame_;
     }
 }
 
 void NRResourceGrid::ConfigureNTN(int koffset_ul_slots, int koffset_dl_slots) {
     is_ntn_mode_ = true;
     ntn_koffset_ul_slots_ = koffset_ul_slots;
-    ntn_koffset_dl_slots_ = 0;  // DL всегда 0 согласно 3GPP TS 38.213
+    ntn_koffset_dl_slots_ = 0;
     
-    // Пересоздаем только UL сетку с новым расширением
     int total_ul_symbols = dl_frame_symbols_ + ntn_koffset_ul_slots_ * nof_symbols_per_slot;
     
     auto old_grid_ul = std::move(grid_ul_);
@@ -62,32 +59,32 @@ void NRResourceGrid::ConfigureNTN(int koffset_ul_slots, int koffset_dl_slots) {
     }
     
     ul_frame_symbols_ = total_ul_symbols;
-    // DL сетка остается без изменений!
 }
 
-void NRResourceGrid::ClearSlot(int slot) {
+void NRResourceGrid::ClearSlot(int dl_slot, int ul_slot) {
     int symbols_per_slot = nof_symbols_per_slot;
-    int start_sym = slot * symbols_per_slot;
+    int start_sym = dl_slot * symbols_per_slot;
     int end_sym = start_sym + symbols_per_slot;
     
-    // Очищаем DL слот (только в пределах DL кадра)
     int dl_max_symbols = grid_dl_[0].size();
     int dl_end_sym = std::min(end_sym, dl_max_symbols);
     ClearAllocation(0, num_rbs_, start_sym, dl_end_sym, grid_dl_);
+
+    start_sym = ul_slot * symbols_per_slot;
+    end_sym = start_sym + symbols_per_slot;
     
-    // Очищаем UL слот (может быть расширен)
     int ul_max_symbols = grid_ul_[0].size();
     int ul_end_sym = std::min(end_sym, ul_max_symbols);
     ClearAllocation(0, num_rbs_, start_sym, ul_end_sym, grid_ul_);
+    
 }
 
-// NTN версия с учетом koffset (только для UL)
-void NRResourceGrid::UpdateGrid(int frame, int slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance) {
+void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance) {
     current_frame_num_ = frame;
     current_slot_num_ = slot;
     
     ntn_current_ta_ = current_timing_advance;
-    ClearSlot(slot);
+    ClearSlot(slot, ul_future_slot);
     
     int dl_symbols_before = slot * nof_symbols_per_slot;
     
@@ -104,7 +101,6 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, uint32_t *vrb_map_dl, uint3
         int abs_sym_start = start_sym + dl_symbols_before;
         int abs_sym_end   = abs_sym_start + duration - 1;
         
-        // Проверка границ DL сетки
         if (abs_sym_start >= dl_frame_symbols_) continue;
         if (abs_sym_end >= dl_frame_symbols_) {
             abs_sym_end = dl_frame_symbols_ - 1;
@@ -130,12 +126,11 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, uint32_t *vrb_map_dl, uint3
         }
         rb = rb_end;
     }
+
+    int ul_symbols_before = ul_future_slot * nof_symbols_per_slot;
     
-    int physical_slot = slot + ntn_koffset_ul_slots_;
-    int ul_symbols_before = physical_slot * nof_symbols_per_slot;
-    
-    printf("UL Update: logical_slot=%d, physical_slot=%d, offset=%d, before=%d, max_symbols=%d\n",
-           slot, physical_slot, ntn_koffset_ul_slots_, ul_symbols_before, ul_frame_symbols_);
+    // printf("UL Update: logical_slot=%d, physical_slot=%d, offset=%d, before=%d, max_symbols=%d\n",
+    //        slot, ul_future_slot, ntn_koffset_ul_slots_, ul_symbols_before, ul_frame_symbols_);
     
     for (int rb = 0; rb < MAX_BWP_SIZE; ++rb) {
         uint32_t entry = vrb_map_ul[rb];
@@ -178,18 +173,13 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, uint32_t *vrb_map_dl, uint3
 }
 
 void NRResourceGrid::AllocateSSB(int start_rb, int abs_sym) {
-    // SSB занимает 20 RB
     if (start_rb + 20 > num_rbs_) return;
     
-    // Символ 0: PSS (центр, 127 поднесущих ~ 10 RB)
     SetAllocation(start_rb + 5, start_rb + 15, abs_sym, abs_sym, SSB_ID, PSS_COLOR, grid_dl_);
-    // Символ 1: PBCH (все 20 RB)
     SetAllocation(start_rb, start_rb + 20, abs_sym + 1, abs_sym + 1, SSB_ID, PBCH_COLOR, grid_dl_);
-    // Символ 2: SSS + PBCH
     SetAllocation(start_rb, start_rb + 3, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, grid_dl_);
     SetAllocation(start_rb + 5, start_rb + 15, abs_sym + 2, abs_sym + 2, SSB_ID, SSS_COLOR, grid_dl_);
     SetAllocation(start_rb + 17, start_rb + 20, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, grid_dl_);
-    // Символ 3: PBCH
     SetAllocation(start_rb, start_rb + 20, abs_sym + 3, abs_sym + 3, SSB_ID, PBCH_COLOR, grid_dl_);
 }
 
@@ -322,7 +312,6 @@ void NRResourceGrid::SmoothZoom(float zoom_delta, float mouse_rel_view_x, float 
         float single_grid_height = 40.0f + num_rbs_ * (cell_size + spacing);
         float grid_gap = 30.0f * target_zoom_level;
         
-        // Используем максимальную ширину из DL и UL для скролла
         int max_symbols = std::max(dl_frame_symbols_, ul_frame_symbols_);
         float grid_width = max_symbols * (cell_size + spacing) + 100.0f;
         float grid_height = 2.0f * single_grid_height + grid_gap;
@@ -419,7 +408,6 @@ void NRResourceGrid::DrawScrollableGrid() {
     float single_grid_height = 40.0f + num_rbs_ * (cell_size + spacing);
     float grid_gap = 30.0f * zoom_level;
     
-    // Используем максимальную ширину из DL и UL для скролла
     int max_symbols = std::max(dl_frame_symbols_, ul_frame_symbols_);
     float grid_width = max_symbols * (cell_size + spacing) + 100.0f;
     float grid_height = 2.0f * single_grid_height + grid_gap;
@@ -455,15 +443,11 @@ void NRResourceGrid::DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos,
     float visible_top = scroll_pos.y;
     float visible_bottom = scroll_pos.y + window_size.y;
     
-    // =====================================================================
-    // DL сетка (фиксированная длина - 1 кадр)
-    // =====================================================================
     {
         float dl_grid_top = 40;
         int dl_start_row = std::max(0, (int)((visible_top - dl_grid_top) / (cell_size + spacing)) - 2);
         int dl_end_row   = std::min(num_rbs_, (int)((visible_bottom - dl_grid_top) / (cell_size + spacing)) + 2);
         
-        // Определяем видимые колонки для DL
         int dl_start_col = std::max(0, (int)((scroll_pos.x - 80) / (cell_size + spacing)) - 2);
         int dl_end_col = std::min(dl_frame_symbols_, (int)((scroll_pos.x + window_size.x - 80) / (cell_size + spacing)) + 2);
         
@@ -490,16 +474,12 @@ void NRResourceGrid::DrawOptimizedGrid(ImDrawList* draw_list, ImVec2 canvas_pos,
         }
     }
     
-    // =====================================================================
-    // UL сетка (может быть расширена для NTN)
-    // =====================================================================
     {
         float ul_offset = single_grid_height + grid_gap;
         float ul_grid_top = 40 + ul_offset;
         int ul_start_row = std::max(0, (int)((visible_top - ul_grid_top) / (cell_size + spacing)) - 2);
         int ul_end_row   = std::min(num_rbs_, (int)((visible_bottom - ul_grid_top) / (cell_size + spacing)) + 2);
         
-        // UL может иметь больше символов
         int ul_start_col = std::max(0, (int)((scroll_pos.x - 80) / (cell_size + spacing)) - 2);
         int ul_end_col = std::min(ul_frame_symbols_, (int)((scroll_pos.x + window_size.x - 80) / (cell_size + spacing)) + 2);
         
@@ -534,16 +514,11 @@ void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, fl
                                     float single_grid_height, float grid_gap) {
     int max_symbols = std::max(dl_frame_symbols_, ul_frame_symbols_);
     
-    // =====================================================================
-    // DL оси
-    // =====================================================================
-    // Подписи RB
     for (int i = 0; i < num_rbs_; i += 12) {
         ImVec2 text_pos = ImVec2(canvas_pos.x + 5, canvas_pos.y + 40 + i * (cell_size + spacing) + (cell_size / 2 - 7));
         draw_list->AddText(text_pos, IM_COL32(200, 200, 200, 255), std::to_string(i).c_str());
     }
     
-    // Номера слотов для DL
     for (int j = 0; j < dl_frame_symbols_; j += nof_symbols_per_slot) {
         int slot_number = j / nof_symbols_per_slot;
         ImVec2 slot_text_pos = ImVec2(
@@ -562,18 +537,13 @@ void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, fl
     draw_list->AddText(ImVec2(canvas_pos.x + 5, canvas_pos.y + 15), IM_COL32(255, 255, 255, 255), "Resource Blocks");
     draw_list->AddText(ImVec2(canvas_pos.x + 180, canvas_pos.y), IM_COL32(255, 255, 255, 255), "OFDM Symbols/Slots");
     
-    // =====================================================================
-    // UL оси
-    // =====================================================================
     canvas_pos.y += single_grid_height + grid_gap;
     
-    // Подписи RB
     for (int i = 0; i < num_rbs_; i += 12) {
         ImVec2 text_pos = ImVec2(canvas_pos.x + 5, canvas_pos.y + 40 + i * (cell_size + spacing) + (cell_size / 2 - 7));
         draw_list->AddText(text_pos, IM_COL32(200, 200, 200, 255), std::to_string(i).c_str());
     }
     
-    // Номера слотов для UL (учитываем koffset)
     for (int j = 0; j < ul_frame_symbols_; j += nof_symbols_per_slot) {
         int slot_number = j / nof_symbols_per_slot;
         ImVec2 slot_text_pos = ImVec2(
@@ -581,15 +551,13 @@ void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, fl
             canvas_pos.y + 20
         );
         
-        // Для NTN режима выделяем слоты со смещением
         if (is_ntn_mode_ && slot_number >= num_slots_per_frame_) {
             draw_list->AddText(slot_text_pos, IM_COL32(255, 200, 100, 255), 
                             std::to_string(slot_number).c_str());
             
-            // Маленький текст с логическим слотом
             ImVec2 logical_text_pos = ImVec2(
                 slot_text_pos.x,
-                slot_text_pos.y + 12  // Ниже основного
+                slot_text_pos.y + 12
             );
             draw_list->AddText(logical_text_pos, IM_COL32(200, 200, 200, 200), std::to_string(slot_number % num_slots_per_frame_).c_str());
         } else {
@@ -646,12 +614,10 @@ void NRResourceGrid::DrawStatistics() {
     ImGui::Separator();
     ImGui::Text("Grid Statistics:");
     
-    // DL статистика
     int total_blocks_dl = num_rbs_ * dl_frame_symbols_;
     int allocated_dl = GetAllocatedBlocksCount(grid_dl_);
     float utilization_dl = total_blocks_dl > 0 ? 100.0f * allocated_dl / total_blocks_dl : 0.0f;
     
-    // UL статистика
     int total_blocks_ul = num_rbs_ * ul_frame_symbols_;
     int allocated_ul = GetAllocatedBlocksCount(grid_ul_);
     float utilization_ul = total_blocks_ul > 0 ? 100.0f * allocated_ul / total_blocks_ul : 0.0f;
@@ -672,13 +638,11 @@ void NRResourceGrid::DrawStatistics() {
         ImGui::Text("  DL Frame Size: %d symbols (1 frame)", dl_frame_symbols_);
         ImGui::Text("  UL Frame Size: %d symbols (%d + koffset)", ul_frame_symbols_, dl_frame_symbols_, ntn_koffset_ul_slots_ * nof_symbols_per_slot);
         
-        // Эффективная утилизация UL с учетом TA
         int ta_overhead_symbols = std::abs(ntn_current_ta_);
         int ta_overhead_blocks = num_rbs_ * ta_overhead_symbols;
         float effective_utilization_ul = 100.0f * std::max(0, allocated_ul - ta_overhead_blocks) / total_blocks_ul;
         ImGui::Text("  Effective UL Utilization (w/ TA): %.1f %%", effective_utilization_ul);
         
-        // Рекомендации
         if (utilization_ul > 80.0f && ntn_koffset_ul_slots_ > 0) {
             ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), 
                               "  ! High UL load - consider increasing koffset or bandwidth");

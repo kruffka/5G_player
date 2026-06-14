@@ -2278,7 +2278,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       /* Mark the corresponding RBs as used */
       n_rb_sched[beam.idx] -= sched_pusch->rbSize;
       for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
-        rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap;
+        rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
 
       remainUEs[beam.idx]--;
       continue;
@@ -2460,7 +2460,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
 
     n_rb_sched[beam.idx] -= sched_pusch->rbSize;
     for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
-      rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap;
+      rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
 
     /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
     remainUEs[beam.idx]--;
