@@ -10,6 +10,7 @@
 #include "stack/phy_nr/PHY/NR_UE_TRANSPORT/nr_transport_proto_ue.h"
 #include "stack/phy_nr/PHY/NR_TRANSPORT/nr_transport_proto.h"
 #include "src/core/time/time_meas.h"
+#include "ue/ue_api.h"
 
 extern double cpuf;
 
@@ -626,7 +627,7 @@ static int UE_dl_preprocessing(PHY_VARS_NR_UE *UE,
 
   // Таймеры
   if (UE->if_inst)
-    UE->if_inst->slot_indication(UE->mac_p, false);
+    UE->if_inst->slot_indication(UE->stack_p->mac, false);
 
   bool dl_slot = false;
   if (proc->rx_slot_type == NR_DOWNLINK_SLOT || proc->rx_slot_type == NR_MIXED_SLOT) {
@@ -651,7 +652,7 @@ static int UE_dl_preprocessing(PHY_VARS_NR_UE *UE,
     // good time to print statistics, we don't have to spend time  to decode DCI
     if (proc->frame_rx % 128 == 0) {
       if (*stats_printed == false) {
-        print_ue_mac_stats(UE->mac_p, proc->frame_rx, proc->nr_slot_rx);
+        print_ue_mac_stats(UE->stack_p->mac, proc->frame_rx, proc->nr_slot_rx);
         *stats_printed = true;
       }
     } else {
@@ -942,7 +943,7 @@ void processSlotTX(void *arg)
   bool sl_tx_action = false;
 
   if (UE->if_inst)
-    UE->if_inst->slot_indication(UE->mac_p, true);
+    UE->if_inst->slot_indication(UE->stack_p->mac, true);
 
   LOG_D(PHY, "SlotTx %d.%d => slot type %d\n", proc->frame_tx, proc->nr_slot_tx, proc->tx_slot_type);
 
@@ -965,7 +966,7 @@ void processSlotTX(void *arg)
                                                 .slot = proc->nr_slot_tx,
                                                 .phy_data = &phy_data};
 
-        UE->if_inst->ul_indication(UE->mac_p, &ul_indication);
+        UE->if_inst->ul_indication(UE->stack_p->mac, &ul_indication);
         stop_meas(&UE->ue_ul_indication_stats);
       }
       // dynamic_barrier_join(rxtxD->next_barrier);

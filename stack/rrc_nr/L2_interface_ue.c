@@ -190,3 +190,4 @@ void nr_mac_rrc_ra_ind(const module_id_t mod_id, bool success)
   NR_RRC_MAC_RA_IND (message_p).RA_succeeded = success;
   itti_send_msg_to_task(TASK_RRC_NRUE, GNB_MODULE_ID_TO_INSTANCE(mod_id), message_p);
 }
+

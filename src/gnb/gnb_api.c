@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include "gnb_api.h"
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
+#include "stack/rrc_nr/rrc.h"
 
 void nr_gnb_app_deinit(nr_gnb_t *gnb) {
     if (gnb) {
@@ -33,6 +34,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
             LOG_E(gNB_APP, "Error calloc RLC vars\n");
             goto exit;
         }
+        gnb->stack.rlc->stack_p = &gnb->stack;
     }
 
     // mac
@@ -47,6 +49,10 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
         if (rc < 0) {
             LOG_E(gNB_APP, "Error init MAC vars\n");
             goto exit;
+        }
+        gnb->stack.mac->stack_p = &gnb->stack;
+        if (gnb->stack.rlc) {
+            gnb->stack.rlc->srb0_func = nr_rrc_gnb_proc_msg3_send_msg4;
         }
     }
 
@@ -151,6 +157,10 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 
     nr_schedule_RA(gNB, frame, slot, &sched_info->UL_dci_req, &sched_info->DL_req, &sched_info->TX_req);
 
+    // This schedules the DCI for Downlink and PDSCH
+    start_meas(&gNB->schedule_dlsch);
+    nr_schedule_ue_spec(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
+    stop_meas(&gNB->schedule_dlsch);
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
 
@@ -236,11 +246,6 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     start_meas(&gNB->schedule_ulsch);
     nr_schedule_ulsch(gNB, frame, slot, &sched_info->UL_dci_req);
     stop_meas(&gNB->schedule_ulsch);
-
-    // This schedules the DCI for Downlink and PDSCH
-    start_meas(&gNB->schedule_dlsch);
-    nr_schedule_ue_spec(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
-    stop_meas(&gNB->schedule_dlsch);
 
     nr_sr_reporting(gNB, frame, slot);
 

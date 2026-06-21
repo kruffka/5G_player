@@ -419,7 +419,7 @@ typedef struct PHY_VARS_NR_UE_s {
   NR_UE_COMMON    common_vars;
 
   nr_ue_if_module_t *if_inst;
-  void *mac_p;
+  struct nr_ue_stack_s *stack_p;
   bool received_config_request;
   uint64_t absolute_slot;
   enum stream_status_e stream_status;

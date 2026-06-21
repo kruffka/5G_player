@@ -39,6 +39,7 @@
 #include "nr_mac.h"
 #include "nr_mac_common.h"
 #include "mac_proto.h"
+#include "ue/ue_api.h"
 
 /* utils */
 #include "assertions.h"
@@ -1159,7 +1160,7 @@ void nr_ue_dl_scheduler(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info)
                                                 .phy_data = dl_info->phy_data,
                                                 .mac = mac};
   if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL)
-    mac->if_module->scheduled_response(mac->phy_p, &scheduled_response);
+    mac->if_module->scheduled_response(mac->stack_p->phy, &scheduled_response);
   else
     LOG_E(NR_MAC, "Internal error, no scheduled_response function\n");
 }
@@ -1414,7 +1415,7 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
                                                   .module_id = mac->id,
                                                   .CC_id = cc_id,
                                                   .phy_data = ul_info->phy_data};
-    mac->if_module->scheduled_response(mac->phy_p, &scheduled_response);
+    mac->if_module->scheduled_response(mac->stack_p->phy, &scheduled_response);
   }
 
   if(mac->state == UE_CONNECTED)
@@ -2339,7 +2340,7 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
                                                     .module_id = mac->id,
                                                     .CC_id = 0 /*TBR fix*/};
       if(mac->if_module != NULL && mac->if_module->scheduled_response != NULL)
-        mac->if_module->scheduled_response(mac->phy_p, &scheduled_response);
+        mac->if_module->scheduled_response(mac->stack_p->phy, &scheduled_response);
 
       const int n_slots_frame = mac->frame_structure.numb_slots_frame;
       if (ra->ra_type == RA_4_STEP) {
@@ -2753,9 +2754,8 @@ static bool fill_mac_sdu(nr_mac_ue_t *mac,
   header_sz = bytes_requested < 256 ? sizeof(NR_MAC_SUBHEADER_SHORT) : sizeof(NR_MAC_SUBHEADER_LONG);
 
   uint16_t sdu_length = nr_mac_rlc_data_req(mac,
-                                            mac->id,
-                                            false,
                                             lcid,
+                                            mac->id,
                                             bytes_requested,
                                             (char *)mac_ce_p->cur_ptr + header_sz);
 

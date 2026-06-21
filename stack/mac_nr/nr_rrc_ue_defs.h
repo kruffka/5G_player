@@ -1,4 +1,5 @@
-
+#ifndef _NR_RRC_UE_DEFS_
+#define _NR_RRC_UE_DEFS_
 typedef struct UE_RRC_SI_INFO_NR_r17_s {
   bool sib15_validity;
   NR_timer_t sib15_timer;
@@ -53,13 +54,23 @@ typedef struct UE_RRC_SI_INFO_NR_s {
   int sib19_windowposition;
   int si_windowlength;
 } NR_UE_RRC_SI_INFO;
+
+typedef enum Rrc_State_NR_e {
+  RRC_STATE_IDLE_NR = 0,
+  RRC_STATE_INACTIVE_NR,
+  RRC_STATE_CONNECTED_NR,
+  RRC_STATE_DETACH_NR,
+} Rrc_State_NR_t;
 typedef struct nr_rrc_ue_s {
 
   int ue_id;
   int phyCellID;
   Rrc_State_NR_t nrRrcState;
 
-  void *stack_p;
+  struct nr_ue_stack_s *stack_p;
   NR_UE_RRC_SI_INFO SInfo;
   bool is_NTN_UE;
+  uint64_t fiveG_S_TMSI;
 } nr_rrc_ue_t;
+
+#endif // _NR_RRC_UE_DEFS_

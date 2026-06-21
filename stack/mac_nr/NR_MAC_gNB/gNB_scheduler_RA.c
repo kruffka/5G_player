@@ -33,6 +33,7 @@
 /* MAC */
 #include "nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
+#include "gnb/gnb_api.h"
 
 /* Utils */
 #include "log.h"
@@ -1681,13 +1682,13 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
     if (current_harq_pid < 0) {
       // Check for data on SRB0 (RRCSetup)
       mac_rlc_status_resp_t srb_status = {. bytes_in_buffer = 0};
-      if (nr_mac->stack_p) { // RLC
-        srb_status = nr_mac_rlc_status_ind(UE->rnti, frameP, lcid);
+      if (nr_mac->stack_p && nr_mac->stack_p->rlc) { // RLC
+        srb_status = nr_mac_rlc_status_ind(nr_mac->stack_p->rlc, frameP, lcid);
 
         if (srb_status.bytes_in_buffer == 0) {
           lcid = DL_SCH_LCID_DCCH;
           // Check for data on SRB1 (RRCReestablishment, RRCReconfiguration)
-          srb_status = nr_mac_rlc_status_ind(UE->rnti, frameP, lcid);
+          srb_status = nr_mac_rlc_status_ind(nr_mac->stack_p->rlc, frameP, lcid);
         }
       } else {
         // only MAC
@@ -1847,8 +1848,9 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
       uint8_t buffer[CCCH_SDU_SIZE];
       uint8_t mac_subheader_len = sizeof(NR_MAC_SUBHEADER_SHORT);
       // Get RLC data on the SRB (RRCSetup, RRCReestablishment)
-      if (nr_mac->stack_p) {
-        mac_sdu_length = nr_mac_rlc_data_req(nr_mac, UE->rnti, true, lcid, CCCH_SDU_SIZE, (char *)buffer);
+      if (nr_mac->stack_p && nr_mac->stack_p->rlc) {
+        // RRCSetup
+        mac_sdu_length = nr_mac_rlc_data_req(nr_mac->stack_p->rlc, lcid, UE->rnti, CCCH_SDU_SIZE, (char *)buffer);
       } else {
         memcpy(buffer, UE->msg4_payload, UE->msg4_size);
         mac_sdu_length = UE->msg4_size;

@@ -45,7 +45,7 @@
 #include "NR_RACH-ConfigDedicated.h"
 #include "NR_UplinkConfig.h"
 #include "stack/mac_nr/nr_mac_api.h"
-
+#include "ue/ue_api.h"
 
 #define ASIGN_P_VAL(dst, src) \
   do {                        \
@@ -1959,7 +1959,7 @@ void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_star
 
   // if (!get_softmodem_params()->emulate_l1)
   if (mac->if_module && mac->if_module->phy_config_request) {
-    mac->if_module->phy_config_request(mac->phy_p, &mac->phy_config);
+    mac->if_module->phy_config_request(mac->stack_p->phy, &mac->phy_config);
   }
   // ret = pthread_mutex_unlock(&mac->dl_if);
   // AssertFatal(!ret, "mutex failed %d\n", ret);
@@ -2124,7 +2124,7 @@ void nr_rrc_mac_config_req_sib19(nr_mac_ue_t *mac, NR_SIB19_r17_t *sib19, bool c
     // update ntn_Config_r17 with received values
     UPDATE_IE(mac->sc_info.ntn_Config_r17, sib19->ntn_Config_r17, NR_NTN_Config_r17_t);
     configure_ntn_ta(&mac->phy_config.config_req.ntn_config, mac->sc_info.ntn_Config_r17, hfn, frame, false);
-    mac->if_module->phy_config_request(mac->phy_p, &mac->phy_config);
+    mac->if_module->phy_config_request(mac->stack_p->phy, &mac->phy_config);
     mac->phy_config.config_req.ntn_config.params_changed = false;
     mac->ntn_koffset_slots = mac->phy_config.config_req.ntn_config.cell_specific_k_offset << mac->numerology;
   }

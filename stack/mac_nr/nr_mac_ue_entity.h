@@ -110,9 +110,7 @@ typedef struct nr_mac_ue_s {
     nr_ue_if_module_t *if_module;
     nr_csi_report_t csi_report_template[MAX_CSI_REPORTCONFIG];
     NR_CSIRS_meas_t csirs_measurements;
-    void *rrc_ue;
-    void *stack_p;
-    void *phy_p;
+    struct nr_ue_stack_s *stack_p;
 } nr_mac_ue_t;
 
 #endif // _NR_MAC_UE_ENTITY_H_

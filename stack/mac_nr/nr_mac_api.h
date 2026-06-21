@@ -4,12 +4,7 @@
 #include "stack/mac_nr/mac_config.h"
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
 #include "stack/mac_nr/nr_mac_ue_entity.h"
-typedef enum Rrc_State_NR_e {
-  RRC_STATE_IDLE_NR = 0,
-  RRC_STATE_INACTIVE_NR,
-  RRC_STATE_CONNECTED_NR,
-  RRC_STATE_DETACH_NR,
-} Rrc_State_NR_t;
+
 
 enum {
   NR_MODEL_MAC_PRACH_PDU = 0,

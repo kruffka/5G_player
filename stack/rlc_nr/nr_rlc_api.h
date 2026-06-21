@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include "nr_rlc_entity.h"
 #include "rlc_config.h"
+#include "platform_types.h"
 
 //-----------------------------------------------------------------------------
 // RLC TYPES
@@ -35,5 +36,15 @@ mac_rlc_status_resp_t nr_mac_rlc_status_ind(nr_rlc_t *ue, const uint32_t frame, 
 bool nr_rlc_activate_srb0(int ue_id,
                           void *data,
                           void (*send_initial_ul_rrc_message)(int ue_id, const uint8_t *sdu, int32_t sdu_len, void *data));
+void nr_mac_rlc_data_ind(nr_rlc_t *rlc,
+                         const logical_chan_id_t channel_idP,
+                         char *buffer_pP,
+                         const tb_size_t tb_sizeP);
 
+int nr_mac_rlc_data_req(nr_rlc_t *rlc,
+                        const logical_chan_id_t channel_idP,
+                        const int id,
+                        const int tb_sizeP,
+                        char *buffer_pP);
+void nr_rlc_srb_recv_sdu(nr_rlc_t *rlc, const int ue_id, const logical_chan_id_t channel_id, unsigned char *buf, int size);
 #endif // _NR_RLC_API_H_

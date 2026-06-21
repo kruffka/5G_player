@@ -38,9 +38,11 @@
 #include "mac_proto.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "time_meas.h"
+#include "nr_rrc_ue_defs.h"
 
 #include <math.h>
-
+#include "ue/ue_api.h"
+#include "NR_UL-CCCH-Message.h"
 
 int16_t get_prach_tx_power(nr_mac_ue_t *mac)
 {
@@ -1065,6 +1067,63 @@ static uint8_t *fill_msg3_crnti_pdu(RA_config_t *ra, uint8_t *pdu, uint16_t crnt
 // this is from random pcap file, 3gpp asn.1, contention res bytes hardcoded. TODO..
 static uint8_t msg3_payload[] = {0x1f, 0x75, 0x16, 0x37, 0x66, 0xa6};
 
+extern bool print_asn1;
+int do_RRCSetupRequest(uint8_t *buffer, size_t buffer_size, uint8_t *rv, uint64_t fiveG_S_TMSI)
+{
+  NR_UL_CCCH_Message_t ul_ccch_msg = {0};
+  ul_ccch_msg.message.present           = NR_UL_CCCH_MessageType_PR_c1;
+  asn1cCalloc(ul_ccch_msg.message.choice.c1, c1);
+  c1->present = NR_UL_CCCH_MessageType__c1_PR_rrcSetupRequest;
+  asn1cCalloc(c1->choice.rrcSetupRequest, rrcSetupRequest);
+
+  if (fiveG_S_TMSI == UINT64_MAX) {
+    /* set the ue-Identity to a random value */
+    rrcSetupRequest->rrcSetupRequest.ue_Identity.present = NR_InitialUE_Identity_PR_randomValue;
+    BIT_STRING_t *str = &rrcSetupRequest->rrcSetupRequest.ue_Identity.choice.randomValue;
+    str->size = 5;
+    str->bits_unused = 1;
+    str->buf = calloc_or_fail(str->size, sizeof(str->buf[0]));
+    str->buf[0] = rv[0];
+    str->buf[1] = rv[1];
+    str->buf[2] = rv[2];
+    str->buf[3] = rv[3];
+    str->buf[4] = rv[4] & 0xfe;
+  } else {
+    uint64_t fiveG_S_TMSI_part1 = fiveG_S_TMSI & ((1ULL << 39) - 1);
+    /** set the ue-Identity to ng-5G-S-TMSI-Part1
+     * ng-5G-S-TMSI-Part1: the rightmost 39 bits of 5G-S-TMSI
+     * BIT STRING (SIZE (39)) - 3GPP TS 38.331 */
+    LOG_D(NR_RRC, "5G-S-TMSI: %lu, set the ue-Identity to ng-5G-S-TMSI-Part1 %lu\n", fiveG_S_TMSI, fiveG_S_TMSI_part1);
+    rrcSetupRequest->rrcSetupRequest.ue_Identity.present = NR_InitialUE_Identity_PR_ng_5G_S_TMSI_Part1;
+    BIT_STRING_t *str = &rrcSetupRequest->rrcSetupRequest.ue_Identity.choice.ng_5G_S_TMSI_Part1;
+    str->size = 5;
+    str->bits_unused = 1;
+    str->buf = calloc_or_fail(str->size, sizeof(str->buf[0]));
+    str->buf[0] = (fiveG_S_TMSI_part1 >> 31) & 0xff;
+    str->buf[1] = (fiveG_S_TMSI_part1 >> 23) & 0xff;
+    str->buf[2] = (fiveG_S_TMSI_part1 >> 15) & 0xff;
+    str->buf[3] = (fiveG_S_TMSI_part1 >> 7) & 0xff;
+    str->buf[4] = (fiveG_S_TMSI_part1 << 1) & 0xff;
+  }
+
+  rrcSetupRequest->rrcSetupRequest.establishmentCause = NR_EstablishmentCause_mo_Signalling; //EstablishmentCause_mo_Data;
+  rrcSetupRequest->rrcSetupRequest.spare.buf = CALLOC(1, 1);
+  rrcSetupRequest->rrcSetupRequest.spare.buf[0] = 0; // spare not used
+  rrcSetupRequest->rrcSetupRequest.spare.size=1;
+  rrcSetupRequest->rrcSetupRequest.spare.bits_unused = 7;
+
+  if (print_asn1) {
+    xer_fprint(stdout, &asn_DEF_NR_UL_CCCH_Message, (void *)&ul_ccch_msg);
+  }
+
+  asn_enc_rval_t enc_rval = uper_encode_to_buffer(&asn_DEF_NR_UL_CCCH_Message, NULL, (void *)&ul_ccch_msg, buffer, buffer_size);
+  AssertFatal (enc_rval.encoded > 0, "ASN1 message encoding failed (%s, %lu)!\n", enc_rval.failed_type->name, enc_rval.encoded);
+  LOG_D(NR_RRC,"[UE] RRCSetupRequest Encoded %zd bits (%zd bytes)\n", enc_rval.encoded, (enc_rval.encoded+7)/8);
+  ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NR_UL_CCCH_Message, &ul_ccch_msg);
+  return((enc_rval.encoded+7)/8);
+}
+
+
 static uint8_t *fill_msg3_pdu_from_rlc(nr_mac_ue_t *mac, uint8_t *pdu, int TBS_max)
 {
   RA_config_t *ra = &mac->ra;
@@ -1073,14 +1132,14 @@ static uint8_t *fill_msg3_pdu_from_rlc(nr_mac_ue_t *mac, uint8_t *pdu, int TBS_m
   pdu += sizeof(NR_MAC_SUBHEADER_FIXED);
   tbs_size_t len = 0;
   
-  if (mac->stack_p) {
-    abort();   
-    len = nr_mac_rlc_data_req(mac->stack_p,
-                                       mac->id,
-                                       false,
-                                       0, // SRB0 for messages sent in MSG3
-                                       TBS_max - sizeof(NR_MAC_SUBHEADER_FIXED), /* size of mac_ce above */
-                                       (char *)pdu);
+  if (mac->stack_p && mac->stack_p->rlc) {
+    nr_rrc_ue_prepare_RRCSetupRequest(mac->stack_p); // RRC -> RLC
+    // MAC <- RLC
+    len = nr_mac_rlc_data_req(mac->stack_p->rlc,
+                               0, // SRB0 for messages sent in MSG3
+                               mac->id,
+                               TBS_max - sizeof(NR_MAC_SUBHEADER_FIXED), /* size of mac_ce above */
+                               (char *)pdu);
   } else {
     if (sizeof(msg3_payload) <= TBS_max - sizeof(NR_MAC_SUBHEADER_FIXED)) {
       len = sizeof(msg3_payload);

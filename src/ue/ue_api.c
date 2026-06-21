@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include "ue_api.h"
+#include "stack/mac_nr/nr_rrc_ue_defs.h"
 
 void nr_ue_app_deinit(nr_ue_t *ue) {
     if (ue) {
@@ -32,10 +33,13 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc RLC vars\n");
             goto exit;
         }
+        ue->stack.rlc->stack_p = &ue->stack;
     }
 
     // mac
     if (ue_cfg->mac) {
+        ue->stack.rrc = calloc(1, sizeof(nr_rrc_ue_t));
+        ue->stack.rrc->fiveG_S_TMSI = UINT64_MAX;
         LOG_I(UE_APP, "MAC enabled\n");
         ue_cfg->mac->id = ue_cfg->ue_id;
         ue->stack.mac = new_nr_ue_mac_entity(ue_cfg->mac);
@@ -43,6 +47,8 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc MAC vars\n");
             goto exit;
         }
+        ue->stack.mac->stack_p = &ue->stack;
+        ue->stack.rrc->stack_p = &ue->stack;
     }
 
     // phy
@@ -64,8 +70,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc PHY vars\n");
             goto exit;
         }
-        ue->stack.phy->mac_p = ue->stack.mac;
-        ue->stack.mac->phy_p = ue->stack.phy;
+        ue->stack.phy->stack_p = &ue->stack;
     }
     return ue;
 

@@ -5,6 +5,7 @@
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/mac_nr/nr_mac_api.h"
 #include "stack/phy_nr/nr_phy_api.h"
+#include "stack/mac_nr/nr_rrc_ue_defs.h"
 
 typedef struct nr_ue_config_s {
     uint32_t ue_id;
@@ -15,6 +16,7 @@ typedef struct nr_ue_config_s {
 } nr_ue_config_t;
 
 typedef struct nr_ue_stack_s {
+    nr_rrc_ue_t *rrc;
     nr_rlc_t *rlc;
     nr_mac_ue_t *mac;
     PHY_VARS_NR_UE *phy;

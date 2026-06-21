@@ -25,6 +25,8 @@
 #include <stdlib.h>
 #include "log.h"
 #include "nr_rlc_api.h"
+#include "platform_types.h"
+#include "assertions.h"
 
 // #include "NR_RLC-BearerConfig.h"
 // #include "NR_DRB-ToAddMod.h"
@@ -107,22 +109,14 @@ static uint64_t get_nr_rlc_current_time(nr_rlc_t *rlc)
 //   return 0;
 // }
 
-// static nr_rlc_entity_t *get_rlc_entity_from_lcid(nr_rlc_t *ue, logical_chan_id_t channel_id)
-// {
-//   if (channel_id == 0)
-//     return ue->srb0;
-//   nr_lcid_rb_t *rb = &ue->lcid2rb[channel_id - 1];
-//   if (rb->type == NR_LCID_NONE)
-//     return NULL;
-//   if (rb->type == NR_LCID_SRB) {
-//     AssertFatal(rb->choice.srb_id > 0, "logic bug: impossible to have srb0 here\n");
-//     return ue->srb[rb->choice.srb_id - 1];
-//   } else {
-//     AssertFatal(rb->type == NR_LCID_DRB,
-//                 "Invalid RB type\n");
-//     return ue->drb[rb->choice.drb_id - 1];
-//   }
-// }
+static nr_rlc_entity_t *get_rlc_entity_from_lcid(nr_rlc_t *ue, logical_chan_id_t channel_id)
+{
+  if (channel_id < MAX_SRBS_PER_INST) {
+    return ue->srb[channel_id];
+  } else {
+    return ue->drb[channel_id - MAX_SRBS_PER_INST];
+  }
+}
 
 // void nr_rlc_release_entity(int ue_id, logical_chan_id_t channel_id)
 // {
@@ -141,92 +135,85 @@ static uint64_t get_nr_rlc_current_time(nr_rlc_t *rlc)
 //   nr_rlc_manager_unlock(nr_rlc_ue_manager);
 // }
 
-// void nr_mac_rlc_data_outd(const module_id_t  module_idP,
-//                          const uint16_t ue_id,
-//                          const logical_chan_id_t channel_idP,
-//                          char *buffer_pP,
-//                          const tb_size_t tb_sizeP)
-// {
-//   nr_rlc_manager_lock(nr_rlc_ue_manager);
-//   nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
+void nr_mac_rlc_data_ind(nr_rlc_t *rlc,
+                         const logical_chan_id_t channel_idP,
+                         char *buffer_pP,
+                         const tb_size_t tb_sizeP)
+{
+  // mutex?
+  if(rlc == NULL)
+    LOG_I(RLC, "RLC instance for the given UE was not found \n");
 
-//   if(ue == NULL)
-//     LOG_I(RLC, "RLC instance for the given UE was not found \n");
+  nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(rlc, channel_idP);
 
-//   nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(ue, channel_idP);
+  if (rb != NULL) {
+    LOG_D(RLC, "RB found! (channel ID %d) \n", channel_idP);
+    rb->set_time(rb, rlc->nr_rlc_current_time);
+    rb->recv_pdu(rb, buffer_pP, tb_sizeP);
+  } else {
+    LOG_E(RLC, "Fatal: no RB found (channel ID %d)\n", channel_idP);
+    abort();
+  }
+  // mutex?
+}
 
-//   if (rb != NULL) {
-//     LOG_D(RLC, "RB found! (channel ID %d) \n", channel_idP);
-//     rb->set_time(rb, get_nr_rlc_current_time());
-//     rb->recv_pdu(rb, buffer_pP, tb_sizeP);
-//   } else {
-//     LOG_E(RLC, "Fatal: no RB found (channel ID %d UE ID %d)\n", channel_idP, ue_id);
-//     // exit(1);
-//   }
-
-//   nr_rlc_manager_unlock(nr_rlc_ue_manager);
-// }
-
-int nr_mac_rlc_data_req(const int  module_idP,
-                               const uint16_t ue_id,
-                               const int channel_idP,
-                               const int tb_sizeP,
-                               char *buffer_pP)
+int nr_mac_rlc_data_req(nr_rlc_t *rlc,
+                        const logical_chan_id_t channel_idP,
+                        const int id,
+                        const int tb_sizeP,
+                        char *buffer_pP)
 {
   int ret;
-  LOG_I(RLC, "rlc_data_req()\n");
-  // int maxsize;
+  int maxsize;
 
   // nr_rlc_manager_lock(nr_rlc_ue_manager);
   // nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
-  // nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(ue, channel_idP);
+  nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(rlc, channel_idP);
 
-  // if (rb != NULL) {
-  //   LOG_D(RLC, "MAC PDU to get created for channel_idP:%d \n", channel_idP);
-  //   rb->set_time(rb, get_nr_rlc_current_time());
-  //   maxsize = tb_sizeP;
-  //   ret = rb->generate_pdu(rb, buffer_pP, maxsize);
-  // } else {
-  //   LOG_D(RLC, "MAC PDU failed to get created for channel_idP:%d \n", channel_idP);
-  //   ret = 0;
-  // }
+  if (rb != NULL) {
+    LOG_D(RLC, "MAC PDU to get created for channel_idP:%d \n", channel_idP);
+    rb->set_time(rb, rlc->nr_rlc_current_time);
+    maxsize = tb_sizeP;
+    ret = rb->generate_pdu(rb, buffer_pP, maxsize);
+  } else {
+    LOG_D(RLC, "MAC PDU failed to get created for channel_idP:%d \n", channel_idP);
+    ret = 0;
+  }
 
   // nr_rlc_manager_unlock(nr_rlc_ue_manager);
 
   return ret;
 }
 
-mac_rlc_status_resp_t nr_mac_rlc_status_ind(nr_rlc_t *ue, const uint32_t frame, const unsigned int channel_idP)
+mac_rlc_status_resp_t nr_mac_rlc_status_ind(nr_rlc_t *rlc, const uint32_t frame, const unsigned int channel_idP)
 {
   mac_rlc_status_resp_t ret = {};
-  if (ue == NULL) {
+  if (rlc == NULL) {
     return ret;
   }
-  abort();
 
-  // nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(ue, channel_idP);
+  nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(rlc, channel_idP);
 
-  // if (rb != NULL) {
-  //   nr_rlc_entity_buffer_status_t buf_stat;
-  //   rb->set_time(rb, get_nr_rlc_current_time(ue));
-  //   /* 38.321 deals with BSR values up to 81338368 bytes, after what it
-  //    * reports '> 81338368' (table 6.1.3.1-2). Passing 100000000 is thus
-  //    * more than enough.
-  //    */
-  //   // Fix me: temproary reduction meanwhile cpu cost of this computation is optimized
-  //   buf_stat = rb->buffer_status(rb, 1000 * 1000);
-  //   ret.bytes_in_buffer = buf_stat.status_size + buf_stat.retx_size + buf_stat.tx_size;
-  // } else {
-  //   if (!(frame % 128) || channel_idP == 0) //to suppress this warning message
-  //     LOG_W(RLC, "Radio Bearer (channel ID %d) is NULL for UE %d\n", channel_idP, 0);
-  //   ret.bytes_in_buffer = 0;
-  // }
+  if (rb != NULL) {
+    nr_rlc_entity_buffer_status_t buf_stat;
+    rb->set_time(rb, get_nr_rlc_current_time(rlc));
+    /* 38.321 deals with BSR values up to 81338368 bytes, after what it
+     * reports '> 81338368' (table 6.1.3.1-2). Passing 100000000 is thus
+     * more than enough.
+     */
+    // Fix me: temproary reduction meanwhile cpu cost of this computation is optimized
+    buf_stat = rb->buffer_status(rb, 1000 * 1000);
+    ret.bytes_in_buffer = buf_stat.status_size + buf_stat.retx_size + buf_stat.tx_size;
+  } else {
+    if (!(frame % 128) || channel_idP == 0) //to suppress this warning message
+      LOG_W(RLC, "Radio Bearer (channel ID %d) is NULL for UE %d\n", channel_idP, 0);
+    ret.bytes_in_buffer = 0;
+  }
 
-  // ret.pdus_in_buffer = 0;
-  // /* TODO: creation time may be important (unit: frame, as it seems) */
-  // ret.head_sdu_creation_time = 0;
-  // ret.head_sdu_remaining_size_to_send = 0;
-  // ret.head_sdu_is_segmented = 0;
+  /* TODO: creation time may be important (unit: frame, as it seems) */
+  ret.head_sdu_creation_time = 0;
+  ret.head_sdu_remaining_size_to_send = 0;
+  ret.head_sdu_is_segmented = 0;
   return ret;
 }
 
@@ -948,27 +935,22 @@ bool nr_rlc_activate_srb0(int ue_id,
 //   return ret;
 // }
 
-// void nr_rlc_srb_recv_sdu(const int ue_id, const logical_chan_id_t channel_id, unsigned char *buf, int size)
-// {
-//   T(T_ENB_RLC_DL, T_INT(0), T_INT(ue_id), T_INT(0), T_INT(size));
+void nr_rlc_srb_recv_sdu(nr_rlc_t *rlc, const int ue_id, const logical_chan_id_t channel_id, unsigned char *buf, int size)
+{
+  // T(T_ENB_RLC_DL, T_INT(0), T_INT(ue_id), T_INT(0), T_INT(size));
 
-//   nr_rlc_manager_lock(nr_rlc_ue_manager);
-//   nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
+  // nr_rlc_manager_lock(nr_rlc_ue_manager);
+  // nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
 
-//   nr_rlc_entity_t *rb = NULL;
-//   if (channel_id == 0) {
-//     rb = ue->srb0;
-//   } else {
-//     rb = ue->srb[channel_id - 1];
-//   }
+  nr_rlc_entity_t *rb = rlc->srb[channel_id];
 
-//   AssertFatal(rb != NULL, "SDU sent to unknown RB UE-ID %d SRB %d\n", ue_id, channel_id);
+  AssertFatal(rb != NULL, "SDU sent to unknown RB UE-ID %d SRB %d\n", ue_id, channel_id);
 
-//   rb->set_time(rb, get_nr_rlc_current_time());
-//   rb->recv_sdu(rb, (char *)buf, size, -1);
+  rb->set_time(rb, rlc->nr_rlc_current_time);
+  rb->recv_sdu(rb, (char *)buf, size, -1);
 
-//   nr_rlc_manager_unlock(nr_rlc_ue_manager);
-// }
+  // nr_rlc_manager_unlock(nr_rlc_ue_manager);
+}
 
 static void deliver_sdu(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, char *buf, int size) {
   (void)deliver_sdu_data;
@@ -976,6 +958,33 @@ static void deliver_sdu(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, 
   LOG_D(RLC, "Got packet from RLC with size %d\n", size);
   LOG_BUF(RLC, buf, size);
 }
+
+// Приём только MSG3 на gNB от UE
+static void deliver_sdu_srb0(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, char *buf, int size) {
+
+  nr_rlc_t *rlc = (nr_rlc_t *)deliver_sdu_data;
+  LOG_W(RLC, "SRB0: Got packet from RLC with size %d\n", size);
+  // LOG_BUF(RLC, buf, size);
+  if (rlc->srb0_func) {
+    rlc->srb0_func(rlc->stack_p, rlc->UE_info, buf, size);
+  }
+
+}
+
+// Приём только MSG4 на UE от gNB
+static void deliver_sdu_srb1(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, char *buf, int size) {
+
+  LOG_W(RLC, "SRB1: Got packet from RLC with size %d\n", size);
+  // LOG_BUF(RLC, buf, size);
+}
+
+static void (*deliver_sdu_srbs[MAX_SRBS_PER_INST])(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, char *buf, int size) = 
+{
+  deliver_sdu_srb0,
+  deliver_sdu_srb1,
+  deliver_sdu,
+  deliver_sdu
+};
 
 void sdu_successful_delivery(void *sdu_successful_delivery_data,
                              struct nr_rlc_entity_t *entity,
@@ -1057,6 +1066,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
     LOG_E(RLC, "Error calloc rlc ue\n");
     return NULL;
   }
+  rlc->UE_info = NULL;
 
   rlc->nr_rlc_current_time = 0;
 
@@ -1068,7 +1078,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
     switch (rlc_cfg->srb[i]->mode) {
       case RLC_MODE_AM:
         rlc->srb[i] = new_nr_rlc_entity_am(rlc_cfg->srb[i]->rx_maxsize, rlc_cfg->srb[i]->tx_maxsize,
-                                                deliver_sdu, (void *)rlc,
+                                                deliver_sdu_srbs[i], (void *)rlc,
                                                 sdu_successful_delivery, (void *)rlc,
                                                 max_retx_reached, (void *)rlc,
                                                 rlc_cfg->srb[i]->t_poll_retransmit, rlc_cfg->srb[i]->t_reassembly, rlc_cfg->srb[i]->t_status_prohibit,
@@ -1077,13 +1087,13 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
       break;
       case RLC_MODE_UM:
          rlc->srb[i] = new_nr_rlc_entity_um(rlc_cfg->srb[i]->rx_maxsize, rlc_cfg->srb[i]->tx_maxsize,
-                                                deliver_sdu, (void *)rlc,
+                                                deliver_sdu_srbs[i], (void *)rlc,
                                                 rlc_cfg->srb[i]->t_reassembly,
                                                 rlc_cfg->srb[i]->sn_field_length);
       break;        
       case RLC_MODE_TM:
-        rlc->srb[i] = new_nr_rlc_entity_tm(rlc_cfg->srb[i]->rx_maxsize,
-                                                deliver_sdu, (void *)rlc);  
+        rlc->srb[i] = new_nr_rlc_entity_tm(rlc_cfg->srb[i]->tx_maxsize,
+                                                deliver_sdu_srbs[i], (void *)rlc);  
       break;
       default:
         rlc->srb[i] = NULL;
@@ -1112,7 +1122,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
                                                 rlc_cfg->drb[i]->sn_field_length);
       break;        
       case RLC_MODE_TM:
-        rlc->drb[i] = new_nr_rlc_entity_tm(rlc_cfg->drb[i]->rx_maxsize,
+        rlc->drb[i] = new_nr_rlc_entity_tm(rlc_cfg->drb[i]->tx_maxsize,
                                                 deliver_sdu, (void *)rlc);  
       break;
       default:
@@ -1161,7 +1171,6 @@ size_t rlc_tx_tick(void *arg, void *data_out, size_t size_out) {
 
   size_t size = rb->generate_pdu(rb, (char *)data_out, size_out);
 
-  buffer_status = rb->buffer_status(rb, 80);
   rb->set_time(rb, get_nr_rlc_current_time(rlc));
 
   return size;

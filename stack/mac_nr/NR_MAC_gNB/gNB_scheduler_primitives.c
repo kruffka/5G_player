@@ -53,7 +53,7 @@
 #include "ran_context.h"
 #include "nfapi/oai_integration/vendor_ext.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_radio_config.h"
-// #include "common/utils/alg/find.h"
+#include "alg/find.h"
 
 // 3GPP TS 38.331 Section 12 Table 12.1-1: UE performance requirements for RRC procedures for UEs
 #define NR_RRC_SETUP_DELAY_MS           10
@@ -3644,42 +3644,41 @@ static int cmp_lc_config(const void *va, const void *vb)
 nr_lc_config_t *nr_mac_get_lc_config(NR_UE_sched_ctrl_t* sched_ctrl, int lcid)
 {
   nr_lc_config_t c = {.lcid = lcid};
-  // elm_arr_t elm = find_if(&sched_ctrl->lc_config, &c, eq_lcid_config);
-  // if (elm.found)
-  //   return elm.it;
-  // else
+  elm_arr_t elm = find_if(&sched_ctrl->lc_config, &c, eq_lcid_config);
+  if (elm.found)
+    return elm.it;
+  else
     return NULL;
 }
 
 bool nr_mac_add_lcid(NR_UE_sched_ctrl_t* sched_ctrl, const nr_lc_config_t *c)
 {
-  // elm_arr_t elm = find_if(&sched_ctrl->lc_config, (void *) c, eq_lcid_config);
-  // if (elm.found) {
-  //   LOG_I(NR_MAC, "cannot add LCID %d: already present, updating configuration\n", c->lcid);
-  //   nr_lc_config_t *exist = (nr_lc_config_t *)elm.it;
-  //   *exist = *c;
-  // } else {
-  //   LOG_D(NR_MAC, "Add LCID %d\n", c->lcid);
-  //   seq_arr_push_back(&sched_ctrl->lc_config, (void*) c, sizeof(*c));
-  // }
-  // void *base = seq_arr_front(&sched_ctrl->lc_config);
-  // size_t nmemb = seq_arr_size(&sched_ctrl->lc_config);
-  // size_t size = sizeof(*c);
-  // qsort(base, nmemb, size, cmp_lc_config);
-  // return true;
-  return false;
+  elm_arr_t elm = find_if(&sched_ctrl->lc_config, (void *) c, eq_lcid_config);
+  if (elm.found) {
+    LOG_I(NR_MAC, "cannot add LCID %d: already present, updating configuration\n", c->lcid);
+    nr_lc_config_t *exist = (nr_lc_config_t *)elm.it;
+    *exist = *c;
+  } else {
+    LOG_D(NR_MAC, "Add LCID %d\n", c->lcid);
+    seq_arr_push_back(&sched_ctrl->lc_config, (void*) c, sizeof(*c));
+  }
+  void *base = seq_arr_front(&sched_ctrl->lc_config);
+  size_t nmemb = seq_arr_size(&sched_ctrl->lc_config);
+  size_t size = sizeof(*c);
+  qsort(base, nmemb, size, cmp_lc_config);
+  return true;
 }
 
 bool nr_mac_remove_lcid(NR_UE_sched_ctrl_t *sched_ctrl, long lcid)
 {
   nr_lc_config_t c = {.lcid = lcid};
-  // elm_arr_t elm = find_if(&sched_ctrl->lc_config, &c, eq_lcid_config);
-  // if (!elm.found) {
-  //   LOG_E(NR_MAC, "can not remove LC: no such LC with ID %ld\n", lcid);
+  elm_arr_t elm = find_if(&sched_ctrl->lc_config, &c, eq_lcid_config);
+  if (!elm.found) {
+    LOG_E(NR_MAC, "can not remove LC: no such LC with ID %ld\n", lcid);
     return false;
-  // }
+  }
 
-  // seq_arr_erase(&sched_ctrl->lc_config, elm.it);
+  seq_arr_erase(&sched_ctrl->lc_config, elm.it);
   return true;
 }
 

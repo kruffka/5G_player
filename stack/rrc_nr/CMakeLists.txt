@@ -13,3 +13,5 @@ file(GLOB nr_rrc_source ${NR_RRC_FULL_DIR}/*.c)
 file(GLOB nr_rrc_h ${NR_RRC_FULL_DIR}/*.h)
 add_library(ASN1_LIB ${nr_rrc_h} ${nr_rrc_source})
 target_compile_options(ASN1_LIB PRIVATE -w) # Выключает все предупреждения
+
+add_library(nr_rrc ${CMAKE_CURRENT_SOURCE_DIR}/rrc.c)

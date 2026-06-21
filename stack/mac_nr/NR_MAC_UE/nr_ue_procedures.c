@@ -39,6 +39,7 @@
 #include "mac_proto.h"
 #include "nr_common.h"
 #include "NR_UE_PHY_INTERFACE/NR_Packet_Drop.h"
+#include "ue/ue_api.h"
 
 /* utils */
 #include "assertions.h"
@@ -3730,13 +3731,15 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
         }
 
         if (mac_len > 0) {
-          
-          int handle_ccch_dl(nr_mac_ue_t *mac,
-                   const uint8_t *pduP,
-                   const sdu_size_t pdu_len);
-          handle_ccch_dl(mac, (char *)(pduP + mac_subheader_len), mac_len);
-          // LOG_DDUMP(NR_MAC, (void *)pduP, mac_subheader_len + mac_len, LOG_DUMP_CHAR, "DL_SCH_LCID_CCCH (e.g. RRCSetup) payload: ");
-          // nr_mac_rlc_data_ind(mac->ue_id, mac->ue_id, false, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
+            // LOG_DDUMP(NR_MAC, (void *)pduP, mac_subheader_len + mac_len, LOG_DUMP_CHAR, "DL_SCH_LCID_CCCH (e.g. RRCSetup) payload: ");
+          if (mac->stack_p->rlc) {
+            nr_mac_rlc_data_ind(mac->stack_p->rlc, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
+          } else {
+            int handle_ccch_dl(nr_mac_ue_t *mac,
+                    const uint8_t *pduP,
+                    const sdu_size_t pdu_len);
+            handle_ccch_dl(mac, (char *)(pduP + mac_subheader_len), mac_len);
+          }
         }
         break;
       case DL_SCH_LCID_TCI_STATE_ACT_UE_SPEC_PDSCH:

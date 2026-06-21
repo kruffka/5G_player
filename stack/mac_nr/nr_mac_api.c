@@ -9,7 +9,7 @@
 #include "resource_grid_if.h"
 #include "SCHED_NR/fapi_nr_l1.h"    
 #include "NR_DL-CCCH-Message.h"
-#include "stack/mac_nr/nr_rrc_ue_defs.h"
+#include "ue/ue_api.h"
 
 bool print_asn1 = false;
 
@@ -41,8 +41,6 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
   ue_init_config_request(mac, get_slots_per_frame_from_scs(mac->numerology));
   // nr_ue_mac_default_configs(mac);
   mac->if_module = nr_ue_if_module_init(mac->id);
-  mac->rrc_ue = calloc(1, sizeof(nr_rrc_ue_t));
-  ((nr_rrc_ue_t *)mac->rrc_ue)->stack_p = mac;
   return mac;
 }
 
@@ -740,7 +738,6 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
   nr_mac_fill_du_sibs_with_sib19(mac);
   nr_mac_configure_other_sib(mac, 0, NULL);
-  mac->stack_p = NULL;
 #if ENABLE_GUI 
   mac->updateGrid = nr_grid_update;
 #else
@@ -963,14 +960,14 @@ static void nr_rrc_ue_decode_NR_BCCH_BCH_Message(nr_rrc_ue_t *rrc,
   }
 
   if (bcch_message->message.present == NR_BCCH_BCH_MessageType_PR_mib) {
-      nr_rrc_mac_config_req_mib(rrc->stack_p,
+      nr_rrc_mac_config_req_mib(rrc->stack_p->mac,
                                 bcch_message->message.choice.mib,
                                 sched_sib,
                                 barred);
 
     if (get_sib) {
       SI_info->sib_pending = true;
-      nr_rrc_mac_sched_sib(rrc->stack_p, get_sib);
+      nr_rrc_mac_sched_sib(rrc->stack_p->mac, get_sib);
     }
   } else {
     LOG_E(NR_RRC, "RRC-received BCCH message is not a MIB\n");
@@ -1090,7 +1087,7 @@ static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR
   // nr_rrc_set_sib1_timers_and_constants(&rrc->timers_and_constants, sib1);
   // RRC storage of SIB1 timers and constants (eg needed in re-establishment)
   // UPDATE_IE(rrc->timers_and_constants.sib1_TimersAndConstants, sib1->ue_TimersAndConstants, NR_UE_TimersAndConstants_t);
-  nr_rrc_mac_config_req_sib1(rrc->stack_p, sib1, !rrc->is_NTN_UE /* can start ra? */);
+  nr_rrc_mac_config_req_sib1(rrc->stack_p->mac, sib1, !rrc->is_NTN_UE /* can start ra? */);
 
 }
 
@@ -1306,7 +1303,7 @@ static void nr_decode_SI(NR_UE_RRC_SI_INFO *SI_info, NR_SystemInformation_t *si,
     // sib19_msg->frame = frame;
     // sib19_msg->can_start_ra = rrc->is_NTN_UE;
     // nr_rrc_send_msg_to_mac(rrc, &rrc_msg);
-    nr_rrc_mac_config_req_sib19(rrc->stack_p, sib19, rrc->is_NTN_UE, hfn, frame);
+    nr_rrc_mac_config_req_sib19(rrc->stack_p->mac, sib19, rrc->is_NTN_UE, hfn, frame);
 
   }
 }
@@ -1384,7 +1381,7 @@ static void nr_rrc_ue_process_masterCellGroup(nr_rrc_ue_t *rrc,
   // nr_rrc_cellgroup_configuration(rrc, cellGroupConfig, gNB_index, false);
 
   LOG_D(RRC, "Sending CellGroupConfig to MAC\n"); //  the pointer will be managed by mac
-  nr_rrc_mac_config_req_cg(rrc->stack_p,
+  nr_rrc_mac_config_req_cg(rrc->stack_p->mac,
                            0,
                            cellGroupConfig,
                            NULL);
@@ -1496,7 +1493,7 @@ int8_t nr_mac_rrc_data_ind_ue(const void *stack_p,
   nr_rrc_ue_t *rrc_ue = stack_p;
   switch (channel) {
     case NR_BCCH_BCH:
-        nr_rrc_ue_decode_NR_BCCH_BCH_Message(rrc_ue, ((nr_mac_ue_t*)rrc_ue->stack_p)->physCellId, pduP, pdu_len);
+        nr_rrc_ue_decode_NR_BCCH_BCH_Message(rrc_ue, rrc_ue->stack_p->mac->physCellId, pduP, pdu_len);
       break;
     case NR_BCCH_DL_SCH:
         nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(rrc_ue, pduP, pdu_len);
@@ -1528,7 +1525,7 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
     mac->frequency_range = FR1;
 
   //  fixed 3 bytes MIB PDU
-  nr_mac_rrc_data_ind_ue(mac->rrc_ue, NR_BCCH_BCH, (uint8_t *)pduP, 3);
+  nr_mac_rrc_data_ind_ue(mac->stack_p->rrc, NR_BCCH_BCH, (uint8_t *)pduP, 3);
   return 0;
 }
 
@@ -1540,7 +1537,7 @@ int handle_ccch_dl(nr_mac_ue_t *mac,
 {
 
   //  fixed 3 bytes MIB PDU
-  nr_mac_rrc_data_ind_ue(mac->rrc_ue, NR_CCCH_DL, (uint8_t *)pduP, pdu_len);
+  nr_mac_rrc_data_ind_ue(mac->stack_p->rrc, NR_CCCH_DL, (uint8_t *)pduP, pdu_len);
   return 0;
 }
 
@@ -1562,7 +1559,7 @@ void nr_ue_decode_BCCH_DL_SCH(nr_mac_ue_t *mac,
                               uint32_t pdu_len)
 {
     LOG_D(NR_MAC, "Decoding NR-BCCH-DL-SCH-Message (SIB1 or SI)\n");
-    nr_mac_rrc_data_ind_ue(mac->rrc_ue, NR_BCCH_DL_SCH, pduP, pdu_len);
+    nr_mac_rrc_data_ind_ue(mac->stack_p->rrc, NR_BCCH_DL_SCH, pduP, pdu_len);
     if (mac->get_sib1)
       mac->get_sib1 = false;
     for (int i = 0; i < MAX_SI_GROUPS; i++) {

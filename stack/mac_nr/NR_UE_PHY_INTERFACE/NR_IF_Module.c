@@ -40,6 +40,7 @@
 #include "assertions.h"
 #include "SCHED_NR_UE/fapi_nr_ue_l1.h"
 #include <stdio.h>
+#include "ue/ue_api.h"
 
 #define MAX_IF_MODULES 100
 
@@ -1002,7 +1003,7 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
   else
     mac->frequency_range = FR1;
   //  fixed 3 bytes MIB PDU
-  nr_mac_rrc_data_ind_ue(mac->rrc_ue, NR_BCCH_BCH, (uint8_t *)pduP, 3);
+  nr_mac_rrc_data_ind_ue(mac->stack_p->rrc, NR_BCCH_BCH, (uint8_t *)pduP, 3);
   return 0;
 }
 
@@ -1174,7 +1175,7 @@ static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *
                                                     .module_id = dl_info->module_id,
                                                     .CC_id = dl_info->cc_id,
                                                     .phy_data = dl_info->phy_data};
-      nr_ue_if_module_inst[dl_info->module_id]->scheduled_response(mac->phy_p, &scheduled_response);
+      nr_ue_if_module_inst[dl_info->module_id]->scheduled_response(mac->stack_p->phy, &scheduled_response);
       memset(def_dci_pdu_rel15, 0, sizeof(*def_dci_pdu_rel15));
     }
     dl_info->dci_ind = NULL;
@@ -1252,7 +1253,7 @@ static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *
 int nr_ue_dl_indication(void *ue, nr_downlink_indication_t *dl_info)
 {
   uint32_t ret2 = 0;
-  nr_mac_ue_t  *mac = ((PHY_VARS_NR_UE *)ue)->mac_p;
+  nr_mac_ue_t *mac = ((PHY_VARS_NR_UE *)ue)->stack_p->mac;
   int ret = pthread_mutex_lock(&mac->dl_if);
   AssertFatal(!ret, "mutex failed %d\n", ret);
   if (!dl_info->dci_ind && !dl_info->rx_ind)

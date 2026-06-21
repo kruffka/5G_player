@@ -34,7 +34,7 @@
 #include "nr_mac.h"
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
-
+#include "gnb/gnb_api.h"
 /*TAG*/
 #include "NR_TAG-Id.h"
 
@@ -338,14 +338,17 @@ static void nr_store_dlsch_buffer(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
         continue;
       if (lcid == DL_SCH_LCID_DTCH && nr_timer_is_active(&sched_ctrl->transm_interrupt))
         continue;
-      sched_ctrl->rlc_status[lcid] = nr_mac_rlc_status_ind(rnti, frame, lcid);
-
+      if (mac->stack_p && mac->stack_p->rlc) {
+        sched_ctrl->rlc_status[lcid] = nr_mac_rlc_status_ind(mac->stack_p->rlc, frame, lcid);
+      } else {
+        sched_ctrl->rlc_status[lcid].bytes_in_buffer = 0;
+      }
       if (sched_ctrl->rlc_status[lcid].bytes_in_buffer == 0)
         continue;
 
       sched_ctrl->dl_pdus_total += sched_ctrl->rlc_status[lcid].pdus_in_buffer;
       sched_ctrl->num_total_bytes += sched_ctrl->rlc_status[lcid].bytes_in_buffer;
-      LOG_D(MAC,
+      LOG_I(MAC,
             "[gNB %d][%4d.%2d] %s%d->DLSCH, RLC status for UE %d: %d bytes in buffer, total DL buffer size = %d bytes, %d total PDU bytes, %s TA command\n",
             mac->id,
             frame,
@@ -691,7 +694,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
                                     0 /* tb_scaling */,
                                     sched_pdsch->nrOfLayers) >> 3;
       float coeff_ue = (float) tbs / UE->dl_thr_ue;
-      LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, thr_ue %f, tbs %d, coeff_ue %f\n",
+      LOG_I(NR_MAC, "[UE %04x][%4d.%2d] b %d, thr_ue %f, tbs %d, coeff_ue %f\n",
             UE->rnti,
             frame,
             slot,
@@ -1288,9 +1291,8 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
             const rlc_buffer_occupancy_t ndata = min(sched_ctrl->rlc_status[lcid].bytes_in_buffer,
                                                      bufEnd-buf-sizeof(NR_MAC_SUBHEADER_LONG));
             tbs_size_t len = nr_mac_rlc_data_req(gNB_mac,
-                                                 rnti,
-                                                 true,
                                                  lcid,
+                                                 rnti,
                                                  ndata,
                                                  (char *)buf+sizeof(NR_MAC_SUBHEADER_LONG));
             LOG_D(NR_MAC,
