@@ -3,6 +3,7 @@
 
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "threadPool/notified_fifo.h"
+#include "src/gui/nr_grid_types.h"
 
 typedef struct nr_mac_gnb_s {
     int id;
@@ -78,7 +79,7 @@ typedef struct nr_mac_gnb_s {
 
     int minRXTXTIME;
 
-    void (*updateGrid)(struct nr_mac_gnb_s *gNB, NR_Sched_Rsp_t *sched_info, int frame, int slot);
+    void (*updateGrid)(struct nr_mac_gnb_s *gNB, int frame, int slot);
 
 
     struct {
@@ -258,6 +259,7 @@ typedef struct nr_mac_gnb_s {
 
     gnb_mac_config_t radio_config;
     int cellSpecificKoffset_slots;
+    NRResourceGridData resourceGridData;
 
     int default_dl_tda_idx;
 } nr_mac_gnb_t;

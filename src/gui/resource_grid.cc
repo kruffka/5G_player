@@ -9,6 +9,7 @@
 #include <iostream>
 #include <cmath>
 #include "NRResourceGrid.h"
+#include "nr_grid_types.h"
 
 void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul) {
     num_rbs_ = num_rbs;
@@ -78,7 +79,6 @@ void NRResourceGrid::ClearSlot(int dl_slot, int ul_slot) {
     ClearAllocation(0, num_rbs_, start_sym, ul_end_sym, grid_ul_);
     
 }
-
 void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance) {
     current_frame_num_ = frame;
     current_slot_num_ = slot;
@@ -90,51 +90,28 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
     int slot_symbol_end = slot_symbol_start + nof_symbols_per_slot;
 
     for (int rb = 0; rb < MAX_BWP_SIZE; ++rb) {
-        uint32_t entry = vrb_map_dl[rb];
-        if (entry == 0) continue;
-        
-        uint16_t symbol_mask = entry & 0x3FFF;
-        uint16_t rnti = entry >> 16;
-        uint16_t type = entry & (0x3 << 14);
-        if (symbol_mask == 0) continue;
-        
-        // printf("RB=%d, entry=0x%X, type=0x%X, SSB=0x%X, PDCCH=0x%X, PDSCH=0x%X\n", 
-        //     rb, entry, type, VRB_MAP_SSB_TAG, VRB_MAP_PDCCH_TAG, VRB_MAP_PDSCH_TAG);
-        
-        int start_sym = __builtin_ctz(symbol_mask);
-        int duration  = __builtin_popcount(symbol_mask);
-        int abs_sym_start = start_sym + dl_symbols_before;
-        int abs_sym_end   = abs_sym_start + duration - 1;
-        
-        if (abs_sym_start >= dl_frame_symbols_) continue;
-        if (abs_sym_end >= dl_frame_symbols_) {
-            abs_sym_end = dl_frame_symbols_ - 1;
+    uint32_t entry = vrb_map_dl[rb];
+    if (entry == 0) continue;
+    
+    uint16_t symbol_mask = entry & 0x3FFF;
+    uint16_t rnti = entry >> 16;
+    uint16_t type = entry & (0x3 << 14);
+    
+    uint32_t color = 0;
+    if (type == VRB_MAP_SSB_TAG) color = PSS_COLOR;
+    else if (type == VRB_MAP_PDCCH_TAG) color = PDCCH_COLOR;
+    else if (type == VRB_MAP_PDSCH_TAG) color = PDSCH_COLOR;
+    
+    if (color == 0) continue;
+    
+    // Отрисовываем каждый символ отдельно
+    for (int sym = 0; sym < 14; sym++) {
+        if ((symbol_mask >> sym) & 1) {
+            int abs_sym = sym + dl_symbols_before;
+            SetAllocation(rb, rb + 1, abs_sym, abs_sym, rnti, color, grid_dl_);
         }
-        
-        int rb_end = rb;
-        while (rb_end + 1 < MAX_BWP_SIZE && vrb_map_dl[rb_end + 1] == entry) {
-            rb_end++;
-        }
-        
-        if (type == VRB_MAP_SSB_TAG) {
-            AllocateSSB(rb, abs_sym_start);
-            rb += 19;
-            continue;
-        }
-        
-        uint32_t color = 0;
-
-        if (type == VRB_MAP_PDCCH_TAG) {
-            color = PDCCH_COLOR;
-        } else if (type == VRB_MAP_PDSCH_TAG) {
-            color = PDSCH_COLOR;
-        }
-
-        if (color) {
-            SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, color, grid_dl_);
-        }
-        rb = rb_end;
     }
+}
 
     int ul_symbols_before = ul_future_slot * nof_symbols_per_slot;
     
@@ -178,6 +155,62 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
             SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, color, grid_ul_);
         }
         rb = rb_end;
+    }
+}
+
+void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int current_timing_advance, const NRResourceGridData *data) {
+    current_frame_num_ = frame;
+    current_slot_num_ = slot;
+    ntn_current_ta_ = current_timing_advance;
+    
+    ClearSlot(slot, ul_future_slot);
+    int dl_symbols_before_slot = slot * nof_symbols_per_slot;
+    int ul_symbols_before_slot = ul_future_slot * nof_symbols_per_slot;
+
+    if (data == NULL) {
+        return;
+    }
+
+    for (int i = 0; i < data->allocation_count; ++i) {
+        const NRAllocation *alloc = &data->allocations[i];
+        
+        // Автоматически определяем локальный цвет на основе типа канала
+        uint32_t color = 0;
+        switch (alloc->type) {
+            case CHANNEL_SSB:   AllocateSSB(alloc->start_rb, alloc->start_sym); continue;
+            case CHANNEL_PDCCH: color = PDCCH_COLOR; break; // Зеленый / Управление
+            case CHANNEL_PDSCH: color = PDSCH_COLOR; break; // Синий / Данные DL
+            case CHANNEL_PRACH: color = PRACH_COLOR; break; // Красный / Служебный UL
+            case CHANNEL_PUSCH: color = PUSCH_COLOR; break; // Фиолетовый / Данные UL
+            case CHANNEL_PUCCH: color = PUCCH_COLOR; break; // Коричневый / Управление UL
+            default:            color = 0x7F7F7F;    break; // Серый для неизвестных типов
+        }
+
+        // Вычисляем конечные координаты прямоугольника для вызова SetAllocation
+        int rb_start = alloc->start_rb;
+        int rb_end   = alloc->start_rb + alloc->num_rb; // end_rb обычно исключающий (не включается в блок)
+
+        // Разделяем отрисовку на DL и UL сетки на основе 1-битного поля direction
+        if (alloc->direction) {
+            // Downlink (DL)
+            int sym_start = dl_symbols_before_slot + alloc->start_sym;
+            int sym_end   = dl_symbols_before_slot + alloc->start_sym + alloc->num_sym - 1; // Включающий индекс конца по оси X
+
+            SetAllocation(rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, grid_dl_);
+        } else {
+            // Uplink (UL) с учетом сдвига Timing Advance (если он применяется к координате символа)
+            // int ta_sym_start = sym_start + current_timing_advance;
+            // int ta_sym_end   = sym_end + current_timing_advance;
+            int sym_start = ul_symbols_before_slot + alloc->start_sym;
+            int sym_end   = ul_symbols_before_slot + alloc->start_sym + alloc->num_sym - 1; // Включающий индекс конца по оси X
+
+            if (sym_start >= ul_frame_symbols_) continue;
+            if (sym_end >= ul_frame_symbols_) {
+                sym_end = ul_frame_symbols_ - 1;
+            }
+
+            SetAllocation(rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, grid_ul_);
+        }
     }
 }
 

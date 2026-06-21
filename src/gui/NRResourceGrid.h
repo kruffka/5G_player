@@ -6,6 +6,7 @@
 #include <algorithm>
 #include "imgui.h"
 #include "nr_common.h"
+#include "nr_grid_types.h"
 
 #define SI_RNTI_ID (0xffff)
 #define SSB_ID (0x10000)
@@ -99,6 +100,7 @@ public:
     void ClearSlot(int dl_slot, int ul_slot);
     void UpdateSlot(int slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul);
     void UpdateGrid(int frame, int slot, int ul_future_slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance);
+    void UpdateGrid(int frame, int slot, int ul_future_slot, int current_timing_advance, const NRResourceGridData *data);
     void AllocateSSB(int start_rb, int abs_sym_start);
     void AllocatePDCCH(int ue_id, int slot, int start_rb, int start_sym, int end_sym);
     void AllocatePDSCH(int ue_id, int slot, int start_rb, int end_rb, int start_sym, int end_sym);

@@ -7,7 +7,8 @@
 extern "C" {
 #endif
 
-void nr_grid_update(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info, int frame, int slot) {
+#ifdef NR_RESOURCE_GRID_USE_VRB
+void nr_grid_update(nr_mac_gnb_t *gNB, int frame, int slot) {
     
     NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
     if (!resource_grid || !sched_info) {
@@ -18,7 +19,20 @@ void nr_grid_update(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info, int frame, in
     const int index = ul_future_slot * MAX_BWP_SIZE;
     resource_grid->UpdateGrid(frame, slot, ul_future_slot, cc->vrb_map[0], &cc->vrb_map_UL[0][index], 0);
 }
-
+#else // NR_RESOURCE_GRID_USE_VRB
+void nr_grid_update(nr_mac_gnb_t *gNB, int frame, int slot) {
+    
+    NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
+    if (!resource_grid) {
+        return;
+    }
+    NRResourceGridData *data = &gNB->resourceGridData;
+    NR_COMMON_channels_t *cc = &gNB->common_channels[0];
+    const int ul_future_slot = (frame * gNB->frame_structure.numb_slots_frame + slot) % gNB->vrb_map_UL_size;
+    const int index = ul_future_slot * MAX_BWP_SIZE;
+    resource_grid->UpdateGrid(frame, slot, ul_future_slot, 0, data);
+}
+#endif // NR_RESOURCE_GRID_USE_VRB
 void nr_waterfall_setup(int sym_size, int antennas_tx, int symbols_per_tti, int samples_per_frame_woCP, int slots_per_frame) {
     NRWaterfallVisualizer* waterfall = &NRWaterfallVisualizer ::getInstance();
     if (waterfall) {

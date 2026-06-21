@@ -326,6 +326,7 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
         default:
           AssertFatal(0, "Invalid PUCCH format type\n");
         }
+        bool pucch_sched = true;
         // verify resources are free
         for (int i = start; i < start + len; ++i) {
           if((vrb_map_UL[i+bwp_start] & mask) != 0) {
@@ -336,10 +337,18 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
                   sched_frame,
                   sched_slot);
             memset(curr_pucch, 0, sizeof(*curr_pucch));
+            pucch_sched = false;
           }
-          else
+          else 
             vrb_map_UL[i+bwp_start] |= mask | VRB_MAP_PUCCH_TAG | (UE->rnti << 16);
         }
+        if (pucch_sched) {
+          int pucch_start_sym = 0;
+          int pucch_num_syms = 0;
+          SL_to_bitmap(pucch_start_sym, pucch_num_syms);
+          fill_resourceGridData(&nrmac->resourceGridData, 0, CHANNEL_PUCCH, UE->rnti, bwp_start + start, len, pucch_start_sym, pucch_num_syms);
+        }
+
       }
     }
   }
@@ -1039,7 +1048,7 @@ static bool test_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint32_t *
   return true;
 }
 
-static void set_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint32_t *vrb_map_UL, const int bwp_start, int16_t rnti)
+static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_t *pucch, uint32_t *vrb_map_UL, const int bwp_start, int16_t rnti)
 {
   for (int l=0; l<pucch->nr_of_symb; l++) {
     uint16_t symb = SL_to_bitmap(pucch->start_symb+l, 1);
@@ -1050,6 +1059,41 @@ static void set_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint32_t *v
       prb = pucch->prb_start;
     vrb_map_UL[bwp_start+prb] |= symb | VRB_MAP_PUCCH_TAG | (rnti << 16);
   }
+  // Количество RB для PUCCH Format 0 по спецификации всегда равно 1 PRB
+  const int pucch_num_rb = 1; 
+
+  // Проверяем, был ли частотный прыжок (прыжок происходит на 2-м символе, если nr_of_symb == 2 и задан second_hop_prb)
+  if (pucch->nr_of_symb == 2 && pucch->second_hop_prb != 0) {
+      fill_resourceGridData(&nrmac->resourceGridData, 
+                            0,                           // is_dl = 0 (Uplink)
+                            CHANNEL_PUCCH,               // Тип канала
+                            rnti,                        // RNTI пользователя
+                            bwp_start + pucch->prb_start,// Начальный RB
+                            pucch_num_rb,                // Высота (1 RB)
+                            pucch->start_symb,           // Начальный символ
+                            1);                          // Длительность (1 символ)
+
+      fill_resourceGridData(&nrmac->resourceGridData, 
+                            0,                           // is_dl = 0 (Uplink)
+                            CHANNEL_PUCCH,               // Тип канала
+                            rnti,                        // RNTI пользователя
+                            bwp_start + pucch->second_hop_prb, // Второй RB
+                            pucch_num_rb,                // Высота (1 RB)
+                            pucch->start_symb + 1,       // Начальный символ второго хопа
+                            1);                          // Длительность (1 символ)
+  } 
+  else {
+      // Без прыжков: один непрерывный блок на всю длительность (1 или 2 символа)
+      fill_resourceGridData(&nrmac->resourceGridData, 
+                            0,                           // is_dl = 0 (Uplink)
+                            CHANNEL_PUCCH,               // Тип канала
+                            rnti,                        // RNTI пользователя
+                            bwp_start + pucch->prb_start,// Начальный RB
+                            pucch_num_rb,                // Высота (1 RB)
+                            pucch->start_symb,           // Начальный символ
+                            pucch->nr_of_symb);          // Длительность (1 или 2 символа)
+  }
+
 }
 
 bool check_bits_vs_coderate_limit(NR_PUCCH_Config_t *pucch_Config, int O_uci, int pucch_resource)
@@ -1229,7 +1273,7 @@ int nr_acknack_scheduling(nr_mac_gnb_t *mac,
             frame, slot, curr_pucch->frame, curr_pucch->ul_slot, pucch_index, f, curr_pucch->dai_c);
 
       // blocking resources for current PUCCH in VRB map
-      set_pucch0_vrb_occupation(curr_pucch, vrb_map_UL, bwp_start, UE->rnti);
+      set_pucch0_vrb_occupation(mac, curr_pucch, vrb_map_UL, bwp_start, UE->rnti);
 
       return pucch_index; // index of current PUCCH structure
     }
@@ -1320,7 +1364,7 @@ void nr_sr_reporting(nr_mac_gnb_t *nrmac, frame_t SFN, slot_t slot)
         curr_pucch->resource_indicator = idx;
         curr_pucch->r_pucch = -1;
         curr_pucch->active = true;
-        set_pucch0_vrb_occupation(curr_pucch, vrb_map_UL, bwp_start, UE->rnti);
+        set_pucch0_vrb_occupation(nrmac, curr_pucch, vrb_map_UL, bwp_start, UE->rnti);
       }
     }
   }

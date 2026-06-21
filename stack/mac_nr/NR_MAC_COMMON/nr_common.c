@@ -1123,6 +1123,19 @@ uint16_t SL_to_bitmap(int startSymbolIndex, int nrOfSymbols) {
  return ((1<<nrOfSymbols)-1)<<startSymbolIndex;
 }
 
+bool bitmap_to_SL(uint16_t bitmap, int *startSymbolIndex, int *nrOfSymbols) {
+    // Если маска пустая, вычисления не имеют смысла
+    if (bitmap == 0) {
+        *startSymbolIndex = 0;
+        *nrOfSymbols = 0;
+        return false;
+    }
+
+    *startSymbolIndex = __builtin_ctz(bitmap);
+    *nrOfSymbols = __builtin_popcount(bitmap);
+
+    return true;
+}
 int get_SLIV(uint8_t S, uint8_t L) {
   return ( (uint16_t)(((L-1)<=7)? (14*(L-1)+S) : (14*(15-L)+(13-S))) );
 }

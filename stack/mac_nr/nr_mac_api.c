@@ -68,7 +68,6 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
     *target = source;                                                         \
   } while(0)
 
-
 /**
  * Allocate memory and initialize ServingCellConfigCommon struct members
  */
@@ -2008,13 +2007,14 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   sched_info->slot = gNB->tx_slot;
   // sched_info->DL_req.dl_tti_request_body.nPDUs = 0;
   // sched_info->TX_req.Number_of_PDUs = 0;
+  gNB->resourceGridData.allocation_count = 0;
 
   // clear_sched info
   gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, sched_info);
   gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, sched_info);
 #if ENABLE_GUI
   if (gNB->updateGrid) {
-      gNB->updateGrid(gNB, sched_info, gNB->tx_frame, gNB->tx_slot);
+      gNB->updateGrid(gNB, gNB->tx_frame, gNB->tx_slot);
   }
 #endif
   int pdu = 0;

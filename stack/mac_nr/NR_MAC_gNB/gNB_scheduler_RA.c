@@ -546,6 +546,7 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, frame_t frameP, slot_t slotP)
                  N_t_slot * N_dur,
                  cc);
       }
+      fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PRACH, 0x0, bwp_start + rach_ConfigGeneric->msg1_FrequencyStart, n_ra_rb * fdm, start_symb, N_t_slot * N_dur);
       mac->counters.nof_prach_scheduled++;
     }
   }
@@ -963,6 +964,7 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
     for (int rb = 0; rb < ra->msg3_nb_rb; rb++) {
       vrb_map_UL[rbStart + sched_pusch.bwp_info.bwpStart + rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
     }
+    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, rbStart + sched_pusch.bwp_info.bwpStart, ra->msg3_nb_rb, tda_info.startSymbolIndex,  tda_info.nrOfSymbols);
 
     // Restart RA contention resolution timer in Msg3 retransmission slot (current slot + K2)
     // 3GPP TS 38.321 Section 5.1.5 Contention Resolution
@@ -1126,6 +1128,7 @@ static void nr_add_msg3(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slo
                 ra->Msg3_slot);
     vrb_map_UL[i + ra->msg3_first_rb + ra->msg3_bwp_start] |= mask;
   }
+  fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, ra->msg3_first_rb + ra->msg3_bwp_start, ra->msg3_nb_rb, ra->msg3_startsymb, ra->msg3_nbSymb);
 
   LOG_D(NR_MAC, "UE %04x: %d.%d RA is active, Msg3 in (%d,%d)\n", UE->rnti, frameP, slotP, ra->Msg3_frame, ra->Msg3_slot);
   buffer_index = ul_buffer_index(ra->Msg3_frame, ra->Msg3_slot, slots_frame, mac->UL_tti_req_ahead_size);
@@ -1644,6 +1647,7 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   for (int rb = 0; rb < rbSize; rb++) {
     vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
   }
+  fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, bwp_info.bwpStart + rbStart, rbSize, tda_info.startSymbolIndex, tda_info.nrOfSymbols);
 
   ra->ra_state = nrRA_WAIT_Msg3;
 }
@@ -1936,6 +1940,7 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
     for (int rb = 0; rb < rbSize; rb++) {
       vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
     }
+    fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, bwp_info.bwpStart + rbStart, rbSize, msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols);
 
     ra->ra_state = nrRA_WAIT_Msg4_MsgB_ACK;
     LOG_I(NR_MAC,

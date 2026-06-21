@@ -9,8 +9,11 @@
 extern "C" {
 #endif
 
+#ifdef NR_RESOURCE_GRID_USE_VRB
 void nr_grid_update(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info, int frame, int slot);
-
+#else // NR_RESOURCE_GRID_USE_VRB
+void nr_grid_update(nr_mac_gnb_t *gNB, int frame, int slot);
+#endif // NR_RESOURCE_GRID_USE_VRB
 void nr_waterfall_update(c16_t* txdataF, int samples_per_slot_wCP, int prod, int beam, int antenna, int offset);
 
 void nr_waterfall_setup(int sym_size, int antennas_tx, int symbols_per_tti, int samples_per_frame_woCP, int slots_per_frame);
