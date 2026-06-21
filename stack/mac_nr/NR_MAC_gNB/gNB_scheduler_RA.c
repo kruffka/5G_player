@@ -966,6 +966,7 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
       vrb_map_UL[rbStart + sched_pusch.bwp_info.bwpStart + rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
     }
     fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, rbStart + sched_pusch.bwp_info.bwpStart, ra->msg3_nb_rb, tda_info.startSymbolIndex,  tda_info.nrOfSymbols);
+    nr_mac->counters.nof_pusch_scheduled++;
 
     // Restart RA contention resolution timer in Msg3 retransmission slot (current slot + K2)
     // 3GPP TS 38.321 Section 5.1.5 Contention Resolution
@@ -1130,6 +1131,7 @@ static void nr_add_msg3(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slo
     vrb_map_UL[i + ra->msg3_first_rb + ra->msg3_bwp_start] |= mask;
   }
   fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, ra->msg3_first_rb + ra->msg3_bwp_start, ra->msg3_nb_rb, ra->msg3_startsymb, ra->msg3_nbSymb);
+  mac->counters.nof_pusch_scheduled++;
 
   LOG_D(NR_MAC, "UE %04x: %d.%d RA is active, Msg3 in (%d,%d)\n", UE->rnti, frameP, slotP, ra->Msg3_frame, ra->Msg3_slot);
   buffer_index = ul_buffer_index(ra->Msg3_frame, ra->Msg3_slot, slots_frame, mac->UL_tti_req_ahead_size);

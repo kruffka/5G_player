@@ -52,7 +52,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
         }
         gnb->stack.mac->stack_p = &gnb->stack;
         if (gnb->stack.rlc) {
-            gnb->stack.rlc->srb0_func = nr_rrc_gnb_proc_msg3_send_msg4;
+            gnb->stack.rlc->srb0_recv_func = nr_rrc_gnb_proc_msg3_send_msg4;
         }
     }
 

@@ -209,6 +209,10 @@ void nr_rrc_gnb_proc_msg3_send_msg4(const void *stack_p,
           .du2cu_rrc_container_length = encoded_len
         };
         rrc_handle_RRCSetupRequest(&ul_rrc_msg, UE, &ul_ccch_msg->message.choice.c1->choice.rrcSetupRequest->rrcSetupRequest);
+
+        if (stack_p && ((nr_gNB_stack_t *)stack_p)->rlc) {
+          nr_rlc_srb_recv_sdu(((nr_gNB_stack_t *)stack_p)->rlc, UE->rnti, 0, UE->msg4_payload, UE->msg4_size); // srb0 TM
+        }
         break;
 
       case NR_UL_CCCH_MessageType__c1_PR_rrcResumeRequest:

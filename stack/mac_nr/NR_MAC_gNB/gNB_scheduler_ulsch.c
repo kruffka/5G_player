@@ -1835,6 +1835,7 @@ static bool allocate_ul_retransmission(nr_mac_gnb_t *nr_mac,
   for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
     rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
   fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
+  nr_mac->counters.nof_pusch_scheduled++;
   return true;
 }
 
@@ -2072,6 +2073,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
         rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
       fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
+      nr_mac->counters.nof_pusch_scheduled++;
 
       remainUEs[beam.idx]--;
       continue;
@@ -2255,7 +2257,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
       rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
     fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
-
+    nr_mac->counters.nof_pusch_scheduled++;
     /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
     remainUEs[beam.idx]--;
     iterator++;
@@ -2533,7 +2535,6 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
     UE->mac_stats.ul.current_rbs = sched_pusch->rbSize;
     sched_ctrl->last_ul_frame = sched_pusch->frame;
     sched_ctrl->last_ul_slot = sched_pusch->slot;
-    nr_mac->counters.nof_pusch_scheduled++;
 
     LOG_D(NR_MAC,
           "ULSCH/PUSCH: %4d.%2d RNTI %04x UL sched %4d.%2d DCI L %d start %2d RBS %3d startSymbol %2d nb_symbol %2d dmrs_pos %x MCS Table %2d MCS %2d nrOfLayers %2d num_dmrs_cdm_grps_no_data %2d TBS %4d HARQ PID %2d round %d RV %d NDI %d est %6d sched %6d est BSR %6d TPC %d\n",

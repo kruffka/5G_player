@@ -963,10 +963,10 @@ static void deliver_sdu(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, 
 static void deliver_sdu_srb0(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, char *buf, int size) {
 
   nr_rlc_t *rlc = (nr_rlc_t *)deliver_sdu_data;
-  LOG_W(RLC, "SRB0: Got packet from RLC with size %d\n", size);
+  LOG_D(RLC, "SRB0: Got packet from RLC with size %d\n", size);
   // LOG_BUF(RLC, buf, size);
-  if (rlc->srb0_func) {
-    rlc->srb0_func(rlc->stack_p, rlc->UE_info, buf, size);
+  if (rlc->srb0_recv_func) {
+    rlc->srb0_recv_func(rlc->stack_p, rlc->UE_info, buf, size);
   }
 
 }

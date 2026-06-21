@@ -202,7 +202,7 @@ typedef struct nr_rlc_s {
   rlf_handler_t rlf_handler;
   uint64_t nr_rlc_current_time;
   void *stack_p;
-  srb0 srb0_func;
+  srb0 srb0_recv_func;
   void *UE_info;
 } nr_rlc_t;
 
