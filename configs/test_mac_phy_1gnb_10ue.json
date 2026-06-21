@@ -132,7 +132,7 @@
                 "pMax": 20,
                 "initialULBWPlocationAndBandwidth": 17875,
                 "initialULBWPsubcarrierSpacing": 3,
-                "prach_ConfigurationIndex": 160,
+                "prach_ConfigurationIndex": 199,
                 "prach_msg1_FDM": 0,
                 "prach_msg1_FrequencyStart": 0,
                 "zeroCorrelationZoneConfig": 0,
@@ -200,7 +200,9 @@
             "cellBarredRedCap2Rx_r17": 0,
             "intraFreqReselectionRedCap_r17": 1
             },
-            "do_SINR": true
+            "do_SINR": true,
+            "cellSpecificKoffset_r17": 10,
+            "static_delay_slots": 0
         }
     }
     ]

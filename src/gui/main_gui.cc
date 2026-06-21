@@ -242,7 +242,7 @@ void show_config_window(char *config_file_path) {
 void renderCompactControls() {
     auto& simulator = SimulationController::getInstance();
 
-    ImGui::Begin("5G Player - Compact Controls", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    ImGui::Begin("5G Player", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
     
     // Статус бар
     ImGui::Text("Ticks: %llu | Paused: %s | Speed: %dx", 
