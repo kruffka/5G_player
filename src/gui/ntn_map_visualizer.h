@@ -118,7 +118,9 @@ private:
     bool loadEarthTexture(const std::string& path);
     void createProceduralTexture();
     unsigned int createGlowTexture();
-    
+    void drawCoordinateGrid();
+    void drawTropicLines();
+    void drawGridLabels();
     std::vector<Satellite_gNB> satellites_;
     std::vector<UserEquipment> ues_;
     

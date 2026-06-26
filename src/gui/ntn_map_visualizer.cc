@@ -10,6 +10,180 @@
 #include <cstdio>
 #include <random>
 
+void NTN_MapVisualizer::drawCoordinateGrid() {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    
+    // --- Параллели (широты) ---
+    for (int lat = -90; lat <= 90; lat += 10) {
+        bool isMajor = (lat % 30 == 0);
+        bool isEquator = (lat == 0);
+        
+        ImU32 color;
+        float thickness;
+        
+        if (isEquator) {
+            color = IM_COL32(255, 200, 50, 150);
+            thickness = 2.5f;
+        } else if (isMajor) {
+            color = IM_COL32(100, 160, 220, 80);
+            thickness = 1.5f;
+        } else {
+            color = IM_COL32(60, 90, 130, 40);
+            thickness = 0.5f;
+        }
+        
+        if (map_mode_ == MapMode::GLOBE_3D) {
+            for (double lon = -180; lon < 180; lon += 2) {
+                if (isOnVisibleSide(lat, lon) && isOnVisibleSide(lat, lon + 2)) {
+                    ImVec2 start = geoToScreen3D(lat, lon);
+                    ImVec2 end = geoToScreen3D(lat, lon + 2);
+                    dl->AddLine(start, end, color, thickness);
+                }
+            }
+        } else {
+            // Теперь от -180 до 180, lat от -90 до 90
+            ImVec2 start = geoToScreen2D(lat, -180);
+            ImVec2 end = geoToScreen2D(lat, 180);
+            dl->AddLine(start, end, color, thickness);
+        }
+    }
+    
+    // --- Меридианы (долготы) ---
+    for (int lon = -180; lon < 180; lon += 10) {
+        bool isMajor = (lon % 30 == 0);
+        bool isPrime = (lon == 0);
+        bool isDateLine = (abs(lon) == 180);
+        
+        ImU32 color;
+        float thickness;
+        
+        if (isPrime || isDateLine) {
+            color = IM_COL32(255, 150, 100, 150);
+            thickness = 2.0f;
+        } else if (isMajor) {
+            color = IM_COL32(100, 160, 220, 80);
+            thickness = 1.5f;
+        } else {
+            color = IM_COL32(60, 90, 130, 40);
+            thickness = 0.5f;
+        }
+        
+        if (map_mode_ == MapMode::GLOBE_3D) {
+            for (double lat = -85; lat < 85; lat += 2) {
+                if (isOnVisibleSide(lat, lon) && isOnVisibleSide(lat + 2, lon)) {
+                    ImVec2 start = geoToScreen3D(lat, lon);
+                    ImVec2 end = geoToScreen3D(lat + 2, lon);
+                    dl->AddLine(start, end, color, thickness);
+                }
+            }
+        } else {
+            // От южного полюса до северного (-90 до 90)
+            ImVec2 start = geoToScreen2D(-90, lon);
+            ImVec2 end = geoToScreen2D(90, lon);
+            dl->AddLine(start, end, color, thickness);
+        }
+    }
+}
+
+void NTN_MapVisualizer::drawTropicLines() {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    
+    struct SpecialLine {
+        double lat;
+        const char* name;
+        ImU32 color;
+    };
+    
+    static const SpecialLine lines[] = {
+        {66.5, "Arctic Circle", IM_COL32(150, 200, 255, 100)},
+        {23.5, "Tropic of Cancer", IM_COL32(255, 180, 100, 100)},
+        {0, "Equator", IM_COL32(255, 220, 80, 150)},
+        {-23.5, "Tropic of Capricorn", IM_COL32(255, 180, 100, 100)},
+        {-66.5, "Antarctic Circle", IM_COL32(150, 200, 255, 100)},
+    };
+    
+    for (const auto& line : lines) {
+        if (map_mode_ == MapMode::GLOBE_3D) {
+            for (double lon = -180; lon < 180; lon += 4) {
+                if (isOnVisibleSide(line.lat, lon)) {
+                    ImVec2 start = geoToScreen3D(line.lat, lon);
+                    ImVec2 end = geoToScreen3D(line.lat, lon + 2);
+                    dl->AddLine(start, end, line.color, 2.0f);
+                }
+            }
+        } else {
+            // Пунктир через всю карту от -180 до 180
+            for (double lon = -180; lon < 180; lon += 4) {
+                ImVec2 start = geoToScreen2D(line.lat, lon);
+                ImVec2 end = geoToScreen2D(line.lat, lon + 2);
+                dl->AddLine(start, end, line.color, 2.0f);
+            }
+        }
+        
+        // Подпись
+        ImVec2 label_pos;
+        if (map_mode_ == MapMode::GLOBE_3D) {
+            if (!isOnVisibleSide(line.lat, -160)) continue;
+            label_pos = geoToScreen3D(line.lat, -160);
+        } else {
+            label_pos = geoToScreen2D(line.lat, -170);
+        }
+        
+        dl->AddText(ImVec2(label_pos.x - 29, label_pos.y - 7), IM_COL32(0, 0, 0, 150), line.name);
+        dl->AddText(ImVec2(label_pos.x - 30, label_pos.y - 8), line.color, line.name);
+    }
+}
+void NTN_MapVisualizer::drawGridLabels() {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    
+    if (zoom_level_ < 0.5f && map_mode_ == MapMode::FLAT_2D) return;
+    if (globe_zoom_ < 0.7f && map_mode_ == MapMode::GLOBE_3D) return;
+    
+    // Широты (слева)
+    for (int lat = -90; lat <= 90; lat += 30) {
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%d°%s", abs(lat), lat >= 0 ? "N" : "S");
+        
+        ImVec2 pos;
+        if (map_mode_ == MapMode::GLOBE_3D) {
+            if (!isOnVisibleSide(lat, -175)) continue;
+            pos = geoToScreen3D(lat, -175);
+        } else {
+            pos = geoToScreen2D(lat, -175);
+        }
+        
+        dl->AddText(ImVec2(pos.x - 40, pos.y - 6), IM_COL32(180, 200, 230, 150), buf);
+    }
+    
+    // Долготы (снизу)
+    for (int lon = -180; lon < 180; lon += 30) {
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%d°%s", abs(lon), lon >= 0 ? "E" : "W");
+        
+        ImVec2 pos;
+        if (map_mode_ == MapMode::GLOBE_3D) {
+            if (!isOnVisibleSide(-85, lon)) continue;
+            pos = geoToScreen3D(-85, lon);
+        } else {
+            pos = geoToScreen2D(-85, lon);
+        }
+        
+        dl->AddText(ImVec2(pos.x - 15, pos.y + 5), IM_COL32(180, 200, 230, 150), buf);
+    }
+    
+    // Экватор
+    ImVec2 eq_pos = (map_mode_ == MapMode::GLOBE_3D) ? 
+                    geoToScreen3D(0, -175) : geoToScreen2D(0, -175);
+    dl->AddText(ImVec2(eq_pos.x - 45, eq_pos.y - 8), 
+               IM_COL32(255, 220, 80, 200), "0° Equator");
+    
+    // Гринвич
+    ImVec2 gm_pos = (map_mode_ == MapMode::GLOBE_3D) ? 
+                    geoToScreen3D(-80, 0) : geoToScreen2D(-80, 0);
+    dl->AddText(ImVec2(gm_pos.x - 25, gm_pos.y + 10), 
+               IM_COL32(255, 150, 100, 200), "0° Greenwich");
+}
+
 NTN_MapVisualizer& NTN_MapVisualizer::getInstance() {
     static NTN_MapVisualizer instance;
     return instance;
@@ -145,13 +319,19 @@ unsigned int NTN_MapVisualizer::createGlowTexture() {
 // 2D проекция
 // ============================================================
 ImVec2 NTN_MapVisualizer::geoToScreen2D(double lat, double lon) const {
-    ImVec2 ws=ImGui::GetWindowSize(), wp=ImGui::GetWindowPos();
-    double cx=wp.x+ws.x*0.5+pan_offset_.x, cy=wp.y+ws.y*0.5+pan_offset_.y;
-    double x=cx+lon*zoom_level_*3.0;
-    double cl=std::max(-85.0,std::min(85.0,lat));
-    double merc=std::log(std::tan(M_PI/4.0+DEG2RAD(cl)/2.0));
-    double y=cy-merc*zoom_level_*50.0;
-    return ImVec2((float)x,(float)y);
+    ImVec2 ws = ImGui::GetWindowSize();
+    ImVec2 wp = ImGui::GetWindowPos();
+    
+    double cx = wp.x + ws.x * 0.5 + pan_offset_.x;
+    double cy = wp.y + ws.y * 0.5 + pan_offset_.y;
+    
+    // Equirectangular: линейно по широте и долготе
+    // x: -180..180 -> вся ширина окна
+    // y: -90..90 -> вся высота окна (юг внизу, север вверху)
+    double x = cx + (lon / 180.0) * ws.x * 0.5 * zoom_level_;
+    double y = cy - (lat / 90.0) * ws.y * 0.5 * zoom_level_;
+    
+    return ImVec2((float)x, (float)y);
 }
 
 // ============================================================
@@ -216,6 +396,10 @@ void NTN_MapVisualizer::render() {
     } else {
         drawFlatMap();
     }
+
+    drawCoordinateGrid();    // Меридианы и параллели
+    drawTropicLines();       // Тропики и круги
+    drawGridLabels();        // Цифровые подписи
     
     drawSatellites();
     drawCells();
@@ -248,26 +432,23 @@ void NTN_MapVisualizer::drawSpaceBackground() {
 }
 
 void NTN_MapVisualizer::drawFlatMap() {
-    if(!texture_loaded_) return;
-    ImDrawList* dl=ImGui::GetWindowDrawList();
-    ImVec2 wp=ImGui::GetWindowPos(), ws=ImGui::GetWindowSize();
+    if (!texture_loaded_) return;
     
-    float s=(float)zoom_level_;
-    float tw=ws.x*s, th=tw*(float)texture_height_/texture_width_;
-    float tx=wp.x+(ws.x-tw)*0.5f+pan_offset_.x, ty=wp.y+(ws.y-th)*0.5f+pan_offset_.y;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 wp = ImGui::GetWindowPos();
+    ImVec2 ws = ImGui::GetWindowSize();
     
-    // Карта
-    dl->AddImage((ImTextureID)(intptr_t)earth_texture_id_, ImVec2(tx,ty), ImVec2(tx+tw,ty+th));
+    float scale = (float)zoom_level_;
     
-    // Сетка
-    for(int lat=-80;lat<=80;lat+=20){
-        ImVec2 a=geoToScreen2D(lat,-180), b=geoToScreen2D(lat,180);
-        dl->AddLine(a,b,Colors::GridLine,lat==0?1.5f:0.5f);
-    }
-    for(int lon=-180;lon<=180;lon+=30){
-        ImVec2 a=geoToScreen2D(-80,lon), b=geoToScreen2D(80,lon);
-        dl->AddLine(a,b,Colors::GridLine,0.5f);
-    }
+    // Вся текстура на всё окно (Equirectangular не искажает)
+    float tw = ws.x * scale;
+    float th = ws.y * scale;
+    
+    float tx = wp.x + (ws.x - tw) * 0.5f + pan_offset_.x;
+    float ty = wp.y + (ws.y - th) * 0.5f + pan_offset_.y;
+    
+    dl->AddImage((ImTextureID)(intptr_t)earth_texture_id_,
+                 ImVec2(tx, ty), ImVec2(tx + tw, ty + th));
 }
 
 void NTN_MapVisualizer::drawGlobe() {
