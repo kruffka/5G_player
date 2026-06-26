@@ -23,6 +23,11 @@
 #define DEG2RAD(x) ((x) * M_PI / 180.0)
 #define RAD2DEG(x) ((x) * 180.0 / M_PI)
 
+enum class MapMode {
+    FLAT_2D = 0,
+    GLOBE_3D = 1
+};
+
 struct UserEquipment {
     int id;
     double latitude, longitude;
@@ -80,19 +85,32 @@ private:
     NTN_MapVisualizer(const NTN_MapVisualizer&) = delete;
     NTN_MapVisualizer& operator=(const NTN_MapVisualizer&) = delete;
     
+    // 2D режим
+    void drawFlatMap();
+    ImVec2 geoToScreen2D(double lat, double lon) const;
+    
+    // 3D режим (глобус)
+    void drawGlobe();
+    ImVec2 geoToScreen3D(double lat, double lon) const;
+    bool isOnVisibleSide(double lat, double lon) const;
+    
+    // Общие
     void drawSpaceBackground();
-    void drawEarthWithAtmosphere();
-    void drawGridLines();
     void drawSatellites();
+    void drawSatelliteOnGlobe(const Satellite_gNB& sat);
+    void drawSatelliteOnMap(const Satellite_gNB& sat);
     void drawCells();
+    void drawCellOnGlobe(const Cell& cell, const Satellite_gNB& sat);
+    void drawCellOnMap(const Cell& cell);
     void drawUEs();
+    void drawUEOnGlobe(const UserEquipment& ue);
+    void drawUEOnMap(const UserEquipment& ue);
     void drawHUD();
     void drawStatusBar();
-    void drawMiniMap();
-    void drawParticles();
+    void drawModeSwitch();
     
-    ImVec2 geoToScreen(double lat, double lon) const;
     void handleScrollZoom();
+    void handleGlobeRotation();
     
     void updateSatellitePosition(Satellite_gNB& sat, double delta_time);
     void updateHandovers();
@@ -100,7 +118,6 @@ private:
     bool loadEarthTexture(const std::string& path);
     void createProceduralTexture();
     unsigned int createGlowTexture();
-    unsigned int createParticleTexture();
     
     std::vector<Satellite_gNB> satellites_;
     std::vector<UserEquipment> ues_;
@@ -109,19 +126,29 @@ private:
     double sim_speed_ = 1.0;
     bool is_paused_ = false;
     
+    MapMode map_mode_ = MapMode::GLOBE_3D;
+    
+    // 2D камера
     double zoom_level_ = 1.0;
     ImVec2 pan_offset_ = ImVec2(0, 0);
     double target_zoom_ = 1.0;
     ImVec2 target_pan_ = ImVec2(0, 0);
     
+    // 3D камера
+    double globe_rotation_x_ = 0.0;  // Долгота центра
+    double globe_rotation_y_ = 0.0;  // Широта центра
+    double globe_zoom_ = 1.0;
+    double target_globe_rot_x_ = 0.0;
+    double target_globe_rot_y_ = 0.0;
+    double target_globe_zoom_ = 1.0;
+    
     unsigned int earth_texture_id_ = 0;
     unsigned int glow_texture_id_ = 0;
-    unsigned int  = 0;
     int texture_width_ = 0;
     int texture_height_ = 0;
     bool texture_loaded_ = false;
     
-    float time_of_day_ = 0.5f;  // 0-1 для эффекта день/ночь
+    float mode_transition_ = 0.0f;  // 0=flat, 1=globe
     
     mutable std::mutex data_mutex_;
     
@@ -130,29 +157,22 @@ private:
     static constexpr double GRAVITATIONAL_CONSTANT = 398600.4418;
 };
 
-// Премиум цветовая схема
 namespace Colors {
-    // Фон
-    constexpr ImU32 SpaceDark    = IM_COL32(5, 8, 20, 255);
+    constexpr ImU32 SpaceDark     = IM_COL32(5, 8, 20, 255);
     constexpr ImU32 SpaceGradient = IM_COL32(12, 20, 45, 255);
+    constexpr ImU32 SatCore       = IM_COL32(255, 220, 60, 255);
+    constexpr ImU32 SatGlow       = IM_COL32(255, 180, 30, 60);
+    constexpr ImU32 SatTrail      = IM_COL32(255, 200, 50, 40);
+    constexpr ImU32 CellFill      = IM_COL32(60, 140, 255, 20);
+    constexpr ImU32 CellBorder    = IM_COL32(80, 170, 255, 100);
+    constexpr ImU32 GridLine      = IM_COL32(50, 70, 100, 50);
+    constexpr ImU32 HUDText       = IM_COL32(200, 210, 230, 255);
+    constexpr ImU32 HUDDim        = IM_COL32(130, 145, 170, 255);
+    constexpr ImU32 HUDAccent     = IM_COL32(255, 200, 60, 255);
+    constexpr ImU32 HUDTitle      = IM_COL32(120, 200, 255, 255);
+    constexpr ImU32 HUDBg         = IM_COL32(12, 16, 28, 230);
+    constexpr ImU32 HUDBorder     = IM_COL32(40, 55, 85, 150);
     
-    // Атмосфера Земли
-    constexpr ImU32 AtmoOuter    = IM_COL32(60, 140, 255, 15);
-    constexpr ImU32 AtmoInner    = IM_COL32(80, 160, 255, 8);
-    constexpr ImU32 AtmoGlow     = IM_COL32(100, 180, 255, 30);
-    
-    // Спутники
-    constexpr ImU32 SatCore      = IM_COL32(255, 220, 60, 255);
-    constexpr ImU32 SatGlow1     = IM_COL32(255, 180, 30, 60);
-    constexpr ImU32 SatGlow2     = IM_COL32(255, 150, 20, 30);
-    constexpr ImU32 SatTrail     = IM_COL32(255, 200, 50, 40);
-    
-    // Соты
-    constexpr ImU32 CellFill     = IM_COL32(60, 140, 255, 18);
-    constexpr ImU32 CellBorder   = IM_COL32(80, 170, 255, 100);
-    constexpr ImU32 CellPulse    = IM_COL32(100, 200, 255, 40);
-    
-    // UE
     inline ImU32 UEColor(int id) {
         constexpr ImU32 cols[] = {
             IM_COL32(255, 120, 150, 255),
@@ -163,25 +183,5 @@ namespace Colors {
         };
         return cols[id % 5];
     }
-    
-    // Сетка
-    constexpr ImU32 GridMajor   = IM_COL32(60, 80, 120, 50);
-    constexpr ImU32 GridMinor   = IM_COL32(40, 55, 85, 30);
-    
-    // HUD
-    constexpr ImU32 HUDBg       = IM_COL32(12, 16, 28, 230);
-    constexpr ImU32 HUDBorder   = IM_COL32(40, 55, 85, 150);
-    constexpr ImU32 HUDTitle    = IM_COL32(120, 200, 255, 255);
-    constexpr ImU32 HUDText     = IM_COL32(200, 210, 230, 255);
-    constexpr ImU32 HUDDim      = IM_COL32(130, 145, 170, 255);
-    constexpr ImU32 HUDAccent   = IM_COL32(255, 200, 60, 255);
-    
-    // Статус бар
-    constexpr ImU32 StatusBg    = IM_COL32(10, 14, 24, 240);
-    constexpr ImU32 StatusLine  = IM_COL32(50, 70, 100, 100);
-    
-    // Частицы
-    constexpr ImU32 StarBright  = IM_COL32(200, 220, 255, 200);
-    constexpr ImU32 StarDim     = IM_COL32(150, 170, 210, 100);
 }
 void show_map_window();
