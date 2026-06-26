@@ -23,7 +23,7 @@ NTN_MapVisualizer::~NTN_MapVisualizer() {
 void NTN_MapVisualizer::initialize() {
     std::lock_guard<std::mutex> lock(data_mutex_);
     
-    const char* paths[] = {"assets/earth_texture.jpg", "assets/earth.jpg", "../assets/earth_texture.jpg"};
+    const char* paths[] = { "../assets/earth_day.jpg", "../assets/earth_night.jpg", "../assets/earth.jpg"};
     for (const char* p : paths) {
         if (loadEarthTexture(p)) { printf("[NTN] Map: %s\n", p); break; }
     }
