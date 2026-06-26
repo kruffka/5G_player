@@ -29,12 +29,14 @@ typedef struct {
 size_t rlc_tx_tick(void *, void *, size_t);
 void rlc_rx_tick(void *, void *, size_t);
 
+void rlc_sdu_arrival_tick(nr_rlc_t *rlc);
+
 nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg);
 
 void print_nr_rlc_entity_stats(const char* title, const nr_rlc_statistics_t* stats);
 mac_rlc_status_resp_t nr_mac_rlc_status_ind(nr_rlc_t *ue, const uint32_t frame, const unsigned int channel_idP);
-bool nr_rlc_activate_srb0(int ue_id,
-                          void *data,
+bool nr_rlc_activate_srb0(nr_rlc_t *rlc,
+                          int ue_id,
                           void (*send_initial_ul_rrc_message)(int ue_id, const uint8_t *sdu, int32_t sdu_len, void *data));
 void nr_mac_rlc_data_ind(nr_rlc_t *rlc,
                          const logical_chan_id_t channel_idP,

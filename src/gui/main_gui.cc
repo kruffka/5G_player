@@ -12,6 +12,7 @@
 #include "waterfall.h"
 #include "iq_const.h"
 #include "statistics.h"
+#include "ntn_map_visualizer.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -309,7 +310,12 @@ void main_gui_loop(char *config_file_path) {
             ImGui::SetNextWindowPos(window_pos);
             ImGui::SetNextWindowSize(ImGui::GetContentRegionAvail());
 
-            if (ImGui::BeginTabItem("NR Model Configuration")) {
+            if (ImGui::BeginTabItem("5G Player Map")) {
+                show_map_window();
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem("Configuration")) {
                 show_config_window(config_file_path);
                 ImGui::EndTabItem();
             }

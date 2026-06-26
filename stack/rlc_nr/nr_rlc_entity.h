@@ -24,6 +24,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 #include "rlc_config.h"
 #include "time_stat.h"
 
@@ -139,6 +140,7 @@ typedef struct nr_rlc_entity_t {
   nr_rlc_statistics_t stats;
   time_average_t *txsdu_avg_time_to_tx;
   int             avg_time_is_on;
+  bool is_active;
 } nr_rlc_entity_t;
 
 nr_rlc_entity_t *new_nr_rlc_entity_am(
@@ -196,14 +198,37 @@ typedef void (*srb0)(const void *stack_p,
                      void *UE_p,
                      char *buffer_pP,
                      const unsigned int tb_sizeP);
+typedef enum {
+    TRAFFIC_OFF,
+    TRAFFIC_FULL_LOAD,
+    TRAFFIC_POISSON,
+    TRAFFIC_POISSON_PARETO
+} traffic_mode_t;
+
+/* Структура для сбора метрик — обязательна для графиков в работе */
+typedef struct {
+    uint64_t total_sdu;           // всего SDU
+    uint64_t total_bytes;         // всего байт
+    uint64_t queue_len_samples;   // число замеров очереди
+    double   avg_queue_len;       // средняя длина очереди
+} rlc_stats_t;
+
+
 typedef struct nr_rlc_s {
   nr_rlc_entity_t *srb[MAX_SRBS_PER_INST];
   nr_rlc_entity_t *drb[MAX_DRBS_PER_INST];
   rlf_handler_t rlf_handler;
-  uint64_t nr_rlc_current_time;
+  uint64_t nr_rlc_current_time; // ms
+  uint64_t nr_rlc_current_time_slots;
+  int slots_in_ms;
   void *stack_p;
   srb0 srb0_recv_func;
   void *UE_info;
+
+  traffic_mode_t mode[MAX_DRBS_PER_INST];
+  rlc_stats_t stats;
+  unsigned int id;
+
 } nr_rlc_t;
 
 #endif /* _NR_RLC_ENTITY_H_ */

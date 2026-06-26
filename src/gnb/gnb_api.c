@@ -264,9 +264,9 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 void gnb_tx_tick(nr_gnb_t *gNB, void *data) {
 
     // rlc
-    if (gNB->stack.rlc) {
-        // rlc_tx_tick();
-    }
+    // if (gNB->stack.rlc) {
+    //     rlc_tx_tick();
+    // }
 
     // mac
     if (gNB->stack.mac) {
@@ -298,6 +298,7 @@ void gnb_rx_tick(nr_gnb_t *gNB, void *data) {
     // }
 
     // phy
+    // тут и mac и rlc rx tick
     if (gNB->stack.phy) {        
         PHY_VARS_gNB *phy = gNB->stack.phy;
         phy_gnb_rx_tick(phy, data, gNB->frame_rx, gNB->slot_rx);

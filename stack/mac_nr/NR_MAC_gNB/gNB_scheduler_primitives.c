@@ -2686,6 +2686,7 @@ NR_UE_info_t *get_new_nr_ue_inst(uid_allocator_t *uia, rnti_t rnti, NR_CellGroup
   UE->ra = calloc(1, sizeof(*UE->ra));
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   sched_ctrl->ta_update = 31;
+  UE->rlc_inst = calloc(1, sizeof(*UE->rlc_inst));
 
   /* set illegal time domain allocation to force recomputation of all fields */
   sched_ctrl->sched_pdsch.time_domain_allocation = -1;
@@ -3456,7 +3457,7 @@ bool prepare_initial_ul_rrc_message(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
   NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
   /* activate SRB0 */
-  if (!nr_rlc_activate_srb0(UE->rnti, UE, send_initial_ul_rrc_message))
+  if (!nr_rlc_activate_srb0(UE->rlc_inst, UE, send_initial_ul_rrc_message))
     return false;
 
   if (UE->uid >= MAX_MOBILES_PER_GNB) {

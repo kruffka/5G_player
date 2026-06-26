@@ -35,6 +35,8 @@
 #include "mac_proto.h"
 #include "assertions.h"
 #include <pthread.h>
+#include "stack/rlc_nr/nr_rlc_api.h"
+#include "ue/ue_api.h"
 
 static NR_UE_MAC_INST_t *nr_ue_mac_inst; 
 

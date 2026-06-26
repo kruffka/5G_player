@@ -57,6 +57,18 @@ static uint64_t get_nr_rlc_current_time(nr_rlc_t *rlc)
   return ret;
 }
 
+// Приём только MSG3 на gNB от UE
+static void deliver_sdu_srb0(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, char *buf, int size) {
+
+  nr_rlc_t *rlc = (nr_rlc_t *)deliver_sdu_data;
+  LOG_D(RLC, "SRB0: Got packet from RLC with size %d\n", size);
+  // LOG_BUF(RLC, buf, size);
+  if (rlc->srb0_recv_func) {
+    rlc->srb0_recv_func(rlc->stack_p, rlc->UE_info, buf, size);
+  }
+
+}
+
 // static void release_rlc_entity_from_lcid(nr_rlc_t *ue, logical_chan_id_t channel_id)
 // {
 //   AssertFatal(channel_id != 0, "LCID = 0 shouldn't be handled here\n");
@@ -782,10 +794,11 @@ mac_rlc_status_resp_t nr_mac_rlc_status_ind(nr_rlc_t *rlc, const uint32_t frame,
 //   s0->send_initial_ul_rrc_message(s0->ue_id, (unsigned char *)buf, size, s0->data);
 // }
 
-bool nr_rlc_activate_srb0(int ue_id,
-                          void *data,
+bool nr_rlc_activate_srb0(nr_rlc_t *rlc,
+                          int ue_id,
                           void (*send_initial_ul_rrc_message)(int ue_id, const uint8_t *sdu, int32_t sdu_len, void *data))
 {
+  rlc->id = ue_id;
   // nr_rlc_manager_lock(nr_rlc_ue_manager);
   // nr_rlc_t *ue = nr_rlc_manager_get_ue(nr_rlc_ue_manager, ue_id);
   // if (ue->srb0 != NULL) {
@@ -800,11 +813,15 @@ bool nr_rlc_activate_srb0(int ue_id,
   // srb0_data->data = data;
   // srb0_data->send_initial_ul_rrc_message = send_initial_ul_rrc_message;
 
-  // nr_rlc_entity_t *nr_rlc_tm = new_nr_rlc_entity_tm(10000,
-  //                                 deliver_sdu_srb0, srb0_data);
-  // nr_rlc_ue_add_srb_rlc_entity(ue, 0, nr_rlc_tm);
+  if (rlc->srb[0] == NULL) {
+    nr_rlc_entity_t *nr_rlc_tm = new_nr_rlc_entity_tm(10000, deliver_sdu_srb0, (void *)rlc);
+    // nr_rlc_ue_add_srb_rlc_entity(ue, 0, nr_rlc_tm);
+    rlc->srb[0] = nr_rlc_tm;
+  }
 
-  // LOG_I(RLC, "Activated srb0 for UE %d\n", ue_id);
+  rlc->srb[0]->is_active = true;
+
+  LOG_I(RLC, "Activated srb0 for UE %d\n", rlc->id);
   // nr_rlc_manager_unlock(nr_rlc_ue_manager);
   return true;
 }
@@ -959,17 +976,6 @@ static void deliver_sdu(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, 
   LOG_BUF(RLC, buf, size);
 }
 
-// Приём только MSG3 на gNB от UE
-static void deliver_sdu_srb0(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, char *buf, int size) {
-
-  nr_rlc_t *rlc = (nr_rlc_t *)deliver_sdu_data;
-  LOG_D(RLC, "SRB0: Got packet from RLC with size %d\n", size);
-  // LOG_BUF(RLC, buf, size);
-  if (rlc->srb0_recv_func) {
-    rlc->srb0_recv_func(rlc->stack_p, rlc->UE_info, buf, size);
-  }
-
-}
 
 // Приём только MSG4 на UE от gNB
 static void deliver_sdu_srb1(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, char *buf, int size) {
@@ -1069,6 +1075,8 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
   rlc->UE_info = NULL;
 
   rlc->nr_rlc_current_time = 0;
+  rlc->nr_rlc_current_time_slots = 0;
+  rlc->slots_in_ms = 8;
 
   // SRBS
   for (int i = 0; i < MAX_SRBS_PER_INST; i++) {
@@ -1208,4 +1216,141 @@ void rlc_rx_tick(void *arg, void *data_in, size_t size_in) {
   rb->recv_pdu(rb, data_in, size_in);
   rb->set_time(rb, get_nr_rlc_current_time(rlc));
 
+}
+
+/* ===================================================================
+ * rlc_tx_tick() — TTI-тикер RLC для модели NTN 5G
+ * 3GPP TS 38.322 (RLC) / TR 38.879 (NTN)
+ * Однопоточный детерминированный вызов — один раз за слот/субфрейм
+ * =================================================================== */
+
+static uint32_t global_mui = 1;   // сквозной идентификатор SDU
+
+/* ----------------------------------------------------------------
+ *  Генератор трафика (rand как базовый ГПСЧ)
+ * ---------------------------------------------------------------- */
+static size_t generate_traffic(traffic_mode_t mode,
+                               bool is_srb,
+                               char *buf,
+                               size_t max_size,
+                               rlc_stats_t *stats)
+{
+    if (stats == NULL) return 0;
+
+    /* ---------- SRB: редкие управляющие сообщения ---------- */
+    if (is_srb) {
+        // Модель: Measurement Report раз в ~200 TTI (3GPP TS 38.331)
+        if ((rand() % 200) == 0) {
+            size_t sz = (max_size < 120) ? max_size : 120;
+            memset(buf, 0xA5, sz);
+            stats->total_sdu++;
+            stats->total_bytes += sz;
+            return sz;
+        }
+        return 0;
+    }
+
+    /* ---------- DRB: пользовательские данные ---------- */
+    size_t sz = 0;
+    switch (mode) {
+
+    case TRAFFIC_FULL_LOAD:
+        // FTP Model 1 — непрерывный поток MTU-пакетов (TR 38.913)
+        sz = (max_size >= 1500) ? 1500 : max_size;
+        memset(buf, 0x3F, sz);
+        break;
+
+    case TRAFFIC_POISSON:
+        // Пуассоновский поток: вероятность пакета в TTI = lambda * T_TTI
+        if ((rand() % 100) < 30) {           // p = 0.3 на TTI
+            sz = 400 + (rand() % 1100);       // 400...1500 байт
+            if (sz > max_size) sz = max_size;
+            memset(buf, 0x4B, sz);
+        }
+        break;
+
+    case TRAFFIC_POISSON_PARETO:
+        // M/G/1 с тяжёлым хвостом (веб-трафик, M2M)
+        // Параметр формы alpha = 1.5
+        if ((rand() % 100) < 30) {
+            double u = (double)rand() / RAND_MAX;
+            double pareto = 400.0 / pow(1.0 - u, 1.0/1.5);
+            sz = (size_t)fmin(pareto, 1500.0);
+            if (sz < 100) sz = 100;
+            if (sz > max_size) sz = max_size;
+            memset(buf, 0x4B, sz);
+        }
+        break;
+
+    default:
+        break;
+    }
+
+    if (sz > 0) {
+        stats->total_sdu++;
+        stats->total_bytes += sz;
+    }
+    return sz;
+}
+
+
+/* ===================================================================
+ *  ГЛАВНЫЙ ТИКЕР — вызывать один раз за TTI
+ *
+ *  Параметры:
+ *    rlc          — указатель на инстанс NR RLC
+ *    mode         — режим нагрузки для DRB
+ *    current_time — текущее время симуляции в мс
+ *    stats        — структура для накопления статистики
+ *
+ *  ВАЖНО: generate_pdu здесь НЕ вызывается.
+ *  Извлечением данных занимается MAC-планировщик (mac_rlc_data_req).
+ *  Тикер только наполняет буферы и продвигает таймеры.
+ * =================================================================== */
+void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
+{
+    if (rlc == NULL) return;
+
+    char sdu_buf[2000];   // достаточно для MTU = 1500
+
+    /* --- SRB ----------------------------------------------------- */
+    for (int i = 0; i < MAX_SRBS_PER_INST; i++) {
+        nr_rlc_entity_t *rb = rlc->srb[i];
+        if (rb == NULL) continue;
+        if (!rb->is_active) continue;
+
+        rb->set_time(rb, rlc->nr_rlc_current_time);
+
+        size_t n = generate_traffic(TRAFFIC_OFF, true,
+                                    sdu_buf, sizeof(sdu_buf), &rlc->stats);
+        if (n > 0) {
+            rb->recv_sdu(rb, sdu_buf, n, global_mui++);
+        }
+    }
+
+    /* --- DRB ----------------------------------------------------- */
+    for (int i = 0; i < MAX_DRBS_PER_INST; i++) {
+        nr_rlc_entity_t *rb = rlc->drb[i];
+        if (rb == NULL) continue;
+        if (!rb->is_active) continue;
+        rb->set_time(rb, rlc->nr_rlc_current_time);
+
+        size_t n = generate_traffic(rlc->mode[i], false,
+                                    sdu_buf, sizeof(sdu_buf), &rlc->stats);
+        if (n > 0) {
+            rb->recv_sdu(rb, sdu_buf, n, global_mui++);
+        }
+
+        /* Замер длины очереди для графика в работе */
+        nr_rlc_entity_buffer_status_t st =
+            rb->buffer_status(rb, 1000 * 1000);
+        double qlen = (double)(st.tx_size + st.retx_size);
+        rlc->stats.queue_len_samples++;
+        rlc->stats.avg_queue_len += (qlen - rlc->stats.avg_queue_len)
+                                / (double)rlc->stats.queue_len_samples;
+    }
+    rlc->nr_rlc_current_time_slots++;
+    if ((rlc->nr_rlc_current_time_slots % rlc->slots_in_ms) == 0) { // 8 слотов = 1 мс
+      rlc->nr_rlc_current_time++;
+    }
 }

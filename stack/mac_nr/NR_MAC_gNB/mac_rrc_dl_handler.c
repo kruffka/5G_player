@@ -604,7 +604,7 @@ static NR_UE_info_t *create_new_UE(gNB_MAC_INST *mac, uint32_t cu_id, const NR_C
 
     if (is_SA) {
       /* SRB1 is added to RLC and MAC in the handler later */
-      nr_rlc_activate_srb0(UE->rnti, UE, NULL);
+      nr_rlc_activate_srb0(UE->rlc_inst, UE, NULL);
     }
   }
   return UE;

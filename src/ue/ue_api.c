@@ -33,6 +33,8 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc RLC vars\n");
             goto exit;
         }
+        // nr_rlc_activate_srb0(ue->stack.rlc, ue_cfg->ue_id, NULL);
+
         ue->stack.rlc->stack_p = &ue->stack;
     }
 
@@ -109,6 +111,9 @@ void ue_tx_tick(void *arg, void *data_out) {
     nr_ue_t *UE = (nr_ue_t *)arg;
 
     // rlc
+    if (UE->stack.rlc) {
+        rlc_sdu_arrival_tick(UE->stack.rlc);
+    }
 
     // mac
     // mac_ue_tx_tick(UE->stack.mac, data_out);
