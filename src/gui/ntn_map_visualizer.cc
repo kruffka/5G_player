@@ -197,7 +197,7 @@ NTN_MapVisualizer::~NTN_MapVisualizer() {
 void NTN_MapVisualizer::initialize() {
     std::lock_guard<std::mutex> lock(data_mutex_);
     
-    const char* paths[] = { "../assets/earth_day.jpg", "../assets/earth_night.jpg", "../assets/earth.jpg"};
+    const char* paths[] = {"../assets/earth_day.jpg", "../assets/earth_night.jpg",  "../assets/earth.jpg"};
     for (const char* p : paths) {
         if (loadEarthTexture(p)) { printf("[NTN] Map: %s\n", p); break; }
     }
@@ -397,10 +397,9 @@ void NTN_MapVisualizer::render() {
         drawFlatMap();
     }
 
-    drawCoordinateGrid();    // Меридианы и параллели
-    drawTropicLines();       // Тропики и круги
-    drawGridLabels();        // Цифровые подписи
-    
+    if (is_grid_enabled_) drawCoordinateGrid(); // Меридианы и параллели
+    if (is_tropics_enabled_) drawTropicLines(); // Тропики и круги
+    if (is_labels_enabled_) drawGridLabels();   // Цифровые подписи
     drawSatellites();
     drawCells();
     drawUEs();
@@ -624,28 +623,98 @@ void NTN_MapVisualizer::drawUEOnGlobe(const UserEquipment& ue) {
 }
 
 void NTN_MapVisualizer::drawHUD() {
-    ImDrawList* dl=ImGui::GetWindowDrawList();
-    ImVec2 wp=ImGui::GetWindowPos(), ws=ImGui::GetWindowSize();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
     
-    float pw=280, ph=100, px=wp.x+15, py=wp.y+15;
-    dl->AddRectFilled(ImVec2(px,py),ImVec2(px+pw,py+ph),Colors::HUDBg,10);
-    dl->AddRect(ImVec2(px,py),ImVec2(px+pw,py+ph),Colors::HUDBorder,10,0,1.5f);
-    dl->AddLine(ImVec2(px+10,py+2),ImVec2(px+pw-10,py+2),IM_COL32(100,180,255,100),2);
+    float pw = 280, ph = 140, px = wp.x + 15, py = wp.y + 15;
+    dl->AddRectFilled(ImVec2(px, py), ImVec2(px + pw, py + ph), Colors::HUDBg, 10);
+    dl->AddRect(ImVec2(px, py), ImVec2(px + pw, py + ph), Colors::HUDBorder, 10, 0, 1.5f);
+    dl->AddLine(ImVec2(px + 10, py + 2), ImVec2(px + pw - 10, py + 2), IM_COL32(100, 180, 255, 100), 2);
     
-    dl->AddText(ImVec2(px+15,py+12),Colors::HUDTitle,"5G NTN Simulator");
-    dl->AddLine(ImVec2(px+15,py+32),ImVec2(px+pw-15,py+32),IM_COL32(40,60,90,80),1);
+    dl->AddText(ImVec2(px + 15, py + 12), Colors::HUDTitle, "5G NTN Simulator");
+    dl->AddLine(ImVec2(px + 15, py + 32), ImVec2(px + pw - 15, py + 32), IM_COL32(40, 60, 90, 80), 1);
     
     char b[128];
-    snprintf(b,sizeof(b),"Time: %.1fs | Speed: %.1fx",sim_time_,sim_speed_);
-    dl->AddText(ImVec2(px+15,py+40),Colors::HUDText,b);
+    snprintf(b, sizeof(b), "Time: %.1fs | Speed: %.1fx", sim_time_, sim_speed_);
+    dl->AddText(ImVec2(px + 15, py + 40), Colors::HUDText, b);
     
-    snprintf(b,sizeof(b),"%s mode",map_mode_==MapMode::GLOBE_3D?"Globe":"Flat Map");
-    dl->AddText(ImVec2(px+15,py+58),Colors::HUDDim,b);
+    snprintf(b, sizeof(b), "%s mode", map_mode_ == MapMode::GLOBE_3D ? "Globe" : "Flat Map");
+    dl->AddText(ImVec2(px + 15, py + 58), Colors::HUDDim, b);
     
-    snprintf(b,sizeof(b),"Sats: %zu | UEs: %zu",satellites_.size(),ues_.size());
-    dl->AddText(ImVec2(px+15,py+76),Colors::HUDAccent,b);
+    snprintf(b, sizeof(b), "Sats: %zu | UEs: %zu", satellites_.size(), ues_.size());
+    dl->AddText(ImVec2(px + 15, py + 76), Colors::HUDAccent, b);
+    
+    // ---- КНОПКИ ПЕРЕКЛЮЧЕНИЯ СЕТКИ ----
+    float btn_y = py + 100;
+    float btn_w = 80, btn_h = 24;
+    float gap = 8;
+    
+    // Кнопка линий сетки (Grid)
+    ImVec2 grid_btn_pos(px + 10, btn_y);
+    ImVec2 grid_btn_size(btn_w, btn_h);
+    bool grid_hover = ImGui::IsMouseHoveringRect(grid_btn_pos, 
+        ImVec2(grid_btn_pos.x + grid_btn_size.x, grid_btn_pos.y + grid_btn_size.y));
+    
+    ImU32 grid_bg = is_grid_enabled_ ? IM_COL32(60, 120, 200, 200) : IM_COL32(40, 50, 70, 150);
+    if (grid_hover) grid_bg = is_grid_enabled_ ? IM_COL32(80, 140, 220, 220) : IM_COL32(60, 70, 90, 180);
+    
+    dl->AddRectFilled(grid_btn_pos, 
+        ImVec2(grid_btn_pos.x + grid_btn_size.x, grid_btn_pos.y + grid_btn_size.y), 
+        grid_bg, 5);
+    dl->AddRect(grid_btn_pos, 
+        ImVec2(grid_btn_pos.x + grid_btn_size.x, grid_btn_pos.y + grid_btn_size.y), 
+        Colors::HUDBorder, 5);
+    dl->AddText(ImVec2(grid_btn_pos.x + 12, grid_btn_pos.y + 4), 
+        is_grid_enabled_ ? Colors::HUDText : Colors::HUDDim, "Grid");
+    
+    if (grid_hover && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        is_grid_enabled_ = !is_grid_enabled_;
+    }
+    
+    // Кнопка тропиков (Tropics)
+    ImVec2 trop_btn_pos(px + 10 + btn_w + gap, btn_y);
+    ImVec2 trop_btn_size(btn_w, btn_h);
+    bool trop_hover = ImGui::IsMouseHoveringRect(trop_btn_pos, 
+        ImVec2(trop_btn_pos.x + trop_btn_size.x, trop_btn_pos.y + trop_btn_size.y));
+    
+    ImU32 trop_bg = is_tropics_enabled_ ? IM_COL32(200, 140, 40, 200) : IM_COL32(40, 50, 70, 150);
+    if (trop_hover) trop_bg = is_tropics_enabled_ ? IM_COL32(220, 160, 60, 220) : IM_COL32(60, 70, 90, 180);
+    
+    dl->AddRectFilled(trop_btn_pos, 
+        ImVec2(trop_btn_pos.x + trop_btn_size.x, trop_btn_pos.y + trop_btn_size.y), 
+        trop_bg, 5);
+    dl->AddRect(trop_btn_pos, 
+        ImVec2(trop_btn_pos.x + trop_btn_size.x, trop_btn_pos.y + trop_btn_size.y), 
+        Colors::HUDBorder, 5);
+    dl->AddText(ImVec2(trop_btn_pos.x + 8, trop_btn_pos.y + 4), 
+        is_tropics_enabled_ ? Colors::HUDText : Colors::HUDDim, "Tropics");
+    
+    if (trop_hover && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        is_tropics_enabled_ = !is_tropics_enabled_;
+    }
+    
+    // Кнопка подписей (Labels)
+    ImVec2 lbl_btn_pos(px + 10 + (btn_w + gap) * 2, btn_y);
+    ImVec2 lbl_btn_size(btn_w, btn_h);
+    bool lbl_hover = ImGui::IsMouseHoveringRect(lbl_btn_pos, 
+        ImVec2(lbl_btn_pos.x + lbl_btn_size.x, lbl_btn_pos.y + lbl_btn_size.y));
+    
+    ImU32 lbl_bg = is_labels_enabled_ ? IM_COL32(60, 180, 120, 200) : IM_COL32(40, 50, 70, 150);
+    if (lbl_hover) lbl_bg = is_labels_enabled_ ? IM_COL32(80, 200, 140, 220) : IM_COL32(60, 70, 90, 180);
+    
+    dl->AddRectFilled(lbl_btn_pos, 
+        ImVec2(lbl_btn_pos.x + lbl_btn_size.x, lbl_btn_pos.y + lbl_btn_size.y), 
+        lbl_bg, 5);
+    dl->AddRect(lbl_btn_pos, 
+        ImVec2(lbl_btn_pos.x + lbl_btn_size.x, lbl_btn_pos.y + lbl_btn_size.y), 
+        Colors::HUDBorder, 5);
+    dl->AddText(ImVec2(lbl_btn_pos.x + 10, lbl_btn_pos.y + 4), 
+        is_labels_enabled_ ? Colors::HUDText : Colors::HUDDim, "Labels");
+    
+    if (lbl_hover && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        is_labels_enabled_ = !is_labels_enabled_;
+    }
 }
-
 void NTN_MapVisualizer::drawStatusBar() {
     ImDrawList* dl=ImGui::GetWindowDrawList();
     ImVec2 wp=ImGui::GetWindowPos(), ws=ImGui::GetWindowSize();

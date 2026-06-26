@@ -143,6 +143,9 @@ private:
     double target_globe_rot_x_ = 0.0;
     double target_globe_rot_y_ = 0.0;
     double target_globe_zoom_ = 1.0;
+    bool is_grid_enabled_ = true;      // Сетка меридианов/параллелей
+    bool is_tropics_enabled_ = true;   // Тропики и полярные круги
+    bool is_labels_enabled_ = true;    // Подписи координат    
     
     unsigned int earth_texture_id_ = 0;
     unsigned int glow_texture_id_ = 0;
