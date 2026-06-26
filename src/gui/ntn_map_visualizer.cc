@@ -290,8 +290,9 @@ void NTN_MapVisualizer::drawGlobe() {
     const int SEGS=60;
     for(int i=0;i<SEGS;i++){
         double lat1=-90.0+180.0*i/SEGS, lat2=-90.0+180.0*(i+1)/SEGS;
-        float v1=(float)i/SEGS, v2=(float)(i+1)/SEGS;
-        
+        // Инвертируем V для правильной ориентации на сфере
+        float v1 = 1.0f - (float)i / SEGS;
+        float v2 = 1.0f - (float)(i + 1) / SEGS;        
         for(int j=0;j<SEGS;j++){
             double lon1=-180.0+360.0*j/SEGS, lon2=-180.0+360.0*(j+1)/SEGS;
             float u1=(float)j/SEGS, u2=(float)(j+1)/SEGS;
