@@ -121,6 +121,12 @@ private:
     void drawCoordinateGrid();
     void drawTropicLines();
     void drawGridLabels();
+
+    void draw3DSatellite(const Satellite_gNB& sat);
+    void drawSolarPanels(const ImVec2& center, float angle, float size);
+    void drawSatelliteBody(const ImVec2& center, float size);
+    void drawAntenna(const ImVec2& center, float angle, float size);
+
     std::vector<Satellite_gNB> satellites_;
     std::vector<UserEquipment> ues_;
     

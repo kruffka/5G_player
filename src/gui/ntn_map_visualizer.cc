@@ -390,6 +390,23 @@ void NTN_MapVisualizer::render() {
     globe_zoom_ += (target_globe_zoom_-globe_zoom_)*0.1;
     
     drawSpaceBackground();
+
+    if (map_mode_ == MapMode::GLOBE_3D) {
+        // Звёздная пыль вокруг спутников
+        for (auto& sat : satellites_) {
+            if (!isOnVisibleSide(sat.latitude, sat.longitude)) continue;
+            ImVec2 pos = geoToScreen3D(sat.latitude, sat.longitude);
+            
+            // Частицы вокруг спутника
+            for (int i = 0; i < 5; i++) {
+                float a = i * 1.2f + sim_time_ * 2.0f;
+                float r = 15.0f + std::sin(sim_time_ * 3.0f + i) * 5.0f;
+                ImVec2 p(pos.x + std::cos(a) * r, pos.y + std::sin(a) * r);
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                dl->AddCircleFilled(p, 1.5f, IM_COL32(150, 200, 255, 150));
+            }
+        }
+    }
     
     if (map_mode_ == MapMode::GLOBE_3D) {
         drawGlobe();
@@ -500,6 +517,166 @@ void NTN_MapVisualizer::drawGlobe() {
         }
     }
 }
+void NTN_MapVisualizer::draw3DSatellite(const Satellite_gNB& sat) {
+    if (!isOnVisibleSide(sat.latitude, sat.longitude)) return;
+    
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 pos = geoToScreen3D(sat.latitude, sat.longitude);
+    
+    float size = 12.0f * globe_zoom_;
+    float orbit_angle = sim_time_ * 0.5f + sat.id * 1.5f;
+    
+    // Солнечные панели
+    drawSolarPanels(pos, orbit_angle, size);
+    
+    // Корпус спутника
+    drawSatelliteBody(pos, size);
+    
+    // --- BEAM SWEEPING: перебор сот ---
+    // Период сканирования: каждые 2 секунды переключаем соту
+    int beam_index = (int)(sim_time_ * 0.5) % sat.cells.size();
+    
+    for (size_t i = 0; i < sat.cells.size(); i++) {
+        const Cell& cell = sat.cells[i];
+        
+        // Находим позицию соты на поверхности
+        if (isOnVisibleSide(cell.center_lat, cell.center_lon)) {
+            ImVec2 cell_pos = geoToScreen3D(cell.center_lat, cell.center_lon);
+            
+            bool is_active = (i == beam_index);
+            
+            if (is_active) {
+                // АКТИВНАЯ сота — яркий луч
+                float antenna_angle = std::atan2(cell_pos.y - pos.y, cell_pos.x - pos.x);
+                drawAntenna(pos, antenna_angle, size);
+                
+                // Основной луч к соте
+                dl->AddLine(pos, cell_pos, IM_COL32(100, 200, 255, 200), 3.0f);
+                
+                // Подсветка соты
+                float cell_radius = cell.radius_km / EARTH_RADIUS_KM * 
+                    std::min(ImGui::GetWindowSize().x, ImGui::GetWindowSize().y) * 0.35 * globe_zoom_;
+                dl->AddCircleFilled(cell_pos, cell_radius, IM_COL32(100, 180, 255, 60));
+                dl->AddCircle(cell_pos, cell_radius, IM_COL32(100, 200, 255, 200), 0, 2.0f);
+            } else {
+                // Неактивные соты — тонкая пунктирная линия
+                float alpha = 0.15f + 0.05f * std::sin(sim_time_ * 3.0f + i);
+                dl->AddLine(pos, cell_pos, IM_COL32(60, 120, 200, (int)(alpha * 255)), 1.0f);
+                
+                float cell_radius = cell.radius_km / EARTH_RADIUS_KM * 
+                    std::min(ImGui::GetWindowSize().x, ImGui::GetWindowSize().y) * 0.35 * globe_zoom_;
+                dl->AddCircle(cell_pos, cell_radius, IM_COL32(60, 120, 200, (int)(alpha * 150)), 0, 1.0f);
+            }
+        }
+    }
+    
+    // Свечение двигателей
+    float engine_glow = 0.5f + 0.5f * std::sin(sim_time_ * 3.0f + sat.id);
+    dl->AddCircleFilled(pos, size * 0.8f, IM_COL32(100, 200, 255, (int)(30 * engine_glow)));
+    
+    // Подпись
+    char label[32];
+    snprintf(label, sizeof(label), "gNB-%d", sat.id);
+    dl->AddText(ImVec2(pos.x + size + 5, pos.y - size - 10), Colors::HUDTitle, label);
+    
+    // Высота орбиты
+    char alt[16];
+    snprintf(alt, sizeof(alt), "%.0f km", sat.altitude_km);
+    dl->AddText(ImVec2(pos.x + size + 5, pos.y + size + 2), Colors::HUDDim, alt);
+}
+void NTN_MapVisualizer::drawSolarPanels(const ImVec2& center, float angle, float size) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    
+    // Две панели по бокам
+    for (int side = -1; side <= 1; side += 2) {
+        float panel_angle = angle + side * 0.3f;
+        float cos_a = std::cos(panel_angle);
+        float sin_a = std::sin(panel_angle);
+        
+        // Прямоугольник панели
+        ImVec2 p1(center.x + side * size * 0.8f - size * 0.4f * cos_a,
+                  center.y - size * 1.5f - size * 0.4f * sin_a);
+        ImVec2 p2(center.x + side * size * 0.8f + size * 0.4f * cos_a,
+                  center.y - size * 1.5f + size * 0.4f * sin_a);
+        ImVec2 p3(center.x + side * size * 0.8f + size * 0.4f * cos_a,
+                  center.y + size * 1.5f + size * 0.4f * sin_a);
+        ImVec2 p4(center.x + side * size * 0.8f - size * 0.4f * cos_a,
+                  center.y + size * 1.5f - size * 0.4f * sin_a);
+        
+        // Панель (тёмно-синяя с голубым отливом)
+        dl->AddQuadFilled(p1, p2, p3, p4, IM_COL32(20, 40, 80, 200));
+        dl->AddQuad(p1, p2, p3, p4, IM_COL32(100, 180, 255, 150), 1.0f);
+        
+        // Линии на панелях (ячейки)
+        for (float t = -1.0f; t <= 1.0f; t += 0.5f) {
+            ImVec2 l1(center.x + side * size * 0.8f - size * 0.4f * cos_a,
+                      center.y + t * size * 1.5f - size * 0.4f * sin_a);
+            ImVec2 l2(center.x + side * size * 0.8f + size * 0.4f * cos_a,
+                      center.y + t * size * 1.5f + size * 0.4f * sin_a);
+            dl->AddLine(l1, l2, IM_COL32(150, 200, 255, 80), 0.5f);
+        }
+    }
+}
+
+void NTN_MapVisualizer::drawSatelliteBody(const ImVec2& center, float size) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    
+    // Основной корпус (шестиугольник)
+    ImVec2 hex[6];
+    for (int i = 0; i < 6; i++) {
+        float a = i * 60.0f * M_PI / 180.0f;
+        hex[i] = ImVec2(center.x + size * 0.7f * std::cos(a),
+                        center.y + size * 0.7f * std::sin(a));
+    }
+    dl->AddConvexPolyFilled(hex, 6, IM_COL32(180, 180, 200, 220));
+    
+    // Исправлено: AddPolyline(точки, количество, цвет, флаги, толщина)
+    dl->AddPolyline(hex, 6, IM_COL32(220, 220, 240, 200), ImDrawFlags_Closed, 1.5f);
+    
+    // Центральный модуль (круг)
+    dl->AddCircleFilled(center, size * 0.4f, IM_COL32(200, 200, 220, 230));
+    dl->AddCircle(center, size * 0.4f, IM_COL32(240, 240, 255, 200), 0, 1.5f);
+    
+    // Иллюминатор или датчик
+    dl->AddCircleFilled(center, size * 0.15f, IM_COL32(100, 200, 255, 200));
+}
+
+void NTN_MapVisualizer::drawAntenna(const ImVec2& center, float angle, float size) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    
+    float ant_x = center.x + size * 1.2f * std::cos(angle);
+    float ant_y = center.y + size * 1.2f * std::sin(angle);
+    
+    // Штанга
+    dl->AddLine(center, ImVec2(ant_x, ant_y), IM_COL32(200, 200, 210, 200), 2.0f);
+    
+    // Тарелка (дуга)
+    float dish_radius = size * 0.6f;
+    dl->PathArcTo(ImVec2(ant_x, ant_y), dish_radius, 
+                  angle - 0.8f, angle + 0.8f, 8);
+    // Исправлено: PathStroke(цвет, флаги, толщина)
+    dl->PathStroke(IM_COL32(220, 220, 240, 200), ImDrawFlags_None, 2.0f);
+    
+    // Заполнение тарелки
+    ImVec2 dish_center(ant_x + dish_radius * 0.3f * std::cos(angle),
+                       ant_y + dish_radius * 0.3f * std::sin(angle));
+    dl->AddCircleFilled(dish_center, dish_radius * 0.8f, IM_COL32(40, 60, 100, 150));
+    
+    // Луч
+    ImVec2 beam_end(ant_x + size * 3.0f * std::cos(angle),
+                    ant_y + size * 3.0f * std::sin(angle));
+    dl->AddLine(ImVec2(ant_x, ant_y), beam_end, 
+               IM_COL32(100, 200, 255, 60), 3.0f);
+    
+    // Сигнальные волны
+    for (float w = 0.2f; w <= 1.0f; w += 0.2f) {
+        float wave_alpha = 0.3f + 0.2f * std::sin(sim_time_ * 5.0f + w * 10.0f);
+        ImVec2 wave_pos(ant_x + size * 2.0f * w * std::cos(angle),
+                        ant_y + size * 2.0f * w * std::sin(angle));
+        dl->AddCircle(wave_pos, size * 0.8f * w, 
+                     IM_COL32(100, 200, 255, (int)(40 * wave_alpha)), 0, 1.0f);
+    }
+}
 
 void NTN_MapVisualizer::drawSatellites() {
     for(auto& sat:satellites_){
@@ -509,46 +686,57 @@ void NTN_MapVisualizer::drawSatellites() {
 }
 
 void NTN_MapVisualizer::drawSatelliteOnMap(const Satellite_gNB& sat) {
-    ImDrawList* dl=ImGui::GetWindowDrawList();
-    ImVec2 pos=geoToScreen2D(sat.latitude, sat.longitude);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 pos = geoToScreen2D(sat.latitude, sat.longitude);
     
     // Траектория
-    ImVec2 prev; bool first=true;
-    for(double t=-150;t<=150;t+=15){
-        double ma=sat.mean_anomaly_0+sat.mean_motion*(sim_time_+t);
-        double lat=std::asin(std::sin(sat.inclination)*std::sin(ma));
-        double lon=sat.raan+std::atan2(std::cos(sat.inclination)*std::sin(ma),std::cos(ma));
-        ImVec2 p=geoToScreen2D(RAD2DEG(lat),RAD2DEG(lon));
-        if(!first) dl->AddLine(prev,p,Colors::SatTrail,1.5f);
-        prev=p; first=false;
+    ImVec2 prev; bool first = true;
+    for (double t = -150; t <= 150; t += 15) {
+        double ma = sat.mean_anomaly_0 + sat.mean_motion * (sim_time_ + t);
+        double lat = std::asin(std::sin(sat.inclination) * std::sin(ma));
+        double lon = sat.raan + std::atan2(std::cos(sat.inclination) * std::sin(ma), std::cos(ma));
+        ImVec2 p = geoToScreen2D(RAD2DEG(lat), RAD2DEG(lon));
+        if (!first) dl->AddLine(prev, p, Colors::SatTrail, 1.5f);
+        prev = p; first = false;
+    }
+    
+    // Beam sweeping по сотам
+    int beam_index = (int)(sim_time_ * 0.5) % sat.cells.size();
+    
+    for (size_t i = 0; i < sat.cells.size(); i++) {
+        const Cell& cell = sat.cells[i];
+        ImVec2 cell_pos = geoToScreen2D(cell.center_lat, cell.center_lon);
+        bool is_active = (i == beam_index);
+        
+        if (is_active) {
+            // Активный луч
+            dl->AddLine(pos, cell_pos, IM_COL32(100, 200, 255, 200), 3.0f);
+            
+            // Подсветка соты
+            float r = cell.radius_km * zoom_level_ * 0.12f;
+            dl->AddCircleFilled(cell_pos, r, IM_COL32(100, 180, 255, 80));
+            dl->AddCircle(cell_pos, r, IM_COL32(100, 200, 255, 200), 0, 2.5f);
+        } else {
+            // Неактивные соты
+            float alpha = 0.15f;
+            dl->AddLine(pos, cell_pos, IM_COL32(60, 120, 200, (int)(alpha * 255)), 1.0f);
+        }
     }
     
     // Спутник
     dl->AddImage((ImTextureID)(intptr_t)glow_texture_id_,
-        ImVec2(pos.x-20,pos.y-20),ImVec2(pos.x+20,pos.y+20),
-        ImVec2(0,0),ImVec2(1,1),Colors::SatGlow);
-    dl->AddCircleFilled(pos,6,Colors::SatCore);
-    dl->AddCircle(pos,6,IM_COL32(255,240,150,200),0,1.5f);
+        ImVec2(pos.x - 20, pos.y - 20), ImVec2(pos.x + 20, pos.y + 20),
+        ImVec2(0, 0), ImVec2(1, 1), Colors::SatGlow);
+    dl->AddCircleFilled(pos, 6, Colors::SatCore);
+    dl->AddCircle(pos, 6, IM_COL32(255, 240, 150, 200), 0, 1.5f);
     
-    char lbl[32]; snprintf(lbl,sizeof(lbl),"gNB-%d",sat.id);
-    dl->AddText(ImVec2(pos.x-14,pos.y-22),IM_COL32(0,0,0,150),lbl);
-    dl->AddText(ImVec2(pos.x-15,pos.y-23),Colors::HUDTitle,lbl);
+    char lbl[32]; snprintf(lbl, sizeof(lbl), "gNB-%d", sat.id);
+    dl->AddText(ImVec2(pos.x - 14, pos.y - 22), IM_COL32(0, 0, 0, 150), lbl);
+    dl->AddText(ImVec2(pos.x - 15, pos.y - 23), Colors::HUDTitle, lbl);
 }
 
 void NTN_MapVisualizer::drawSatelliteOnGlobe(const Satellite_gNB& sat) {
-    if(!isOnVisibleSide(sat.latitude, sat.longitude)) return;
-    
-    ImDrawList* dl=ImGui::GetWindowDrawList();
-    ImVec2 pos=geoToScreen3D(sat.latitude, sat.longitude);
-    
-    dl->AddImage((ImTextureID)(intptr_t)glow_texture_id_,
-        ImVec2(pos.x-15,pos.y-15),ImVec2(pos.x+15,pos.y+15),
-        ImVec2(0,0),ImVec2(1,1),Colors::SatGlow);
-    dl->AddCircleFilled(pos,5,Colors::SatCore);
-    dl->AddCircle(pos,5,IM_COL32(255,240,150,200),0,1.5f);
-    
-    char lbl[32]; snprintf(lbl,sizeof(lbl),"gNB-%d",sat.id);
-    dl->AddText(ImVec2(pos.x+8,pos.y-8),Colors::HUDTitle,lbl);
+    draw3DSatellite(sat);
 }
 
 void NTN_MapVisualizer::drawCells() {

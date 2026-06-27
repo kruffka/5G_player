@@ -246,7 +246,7 @@ void renderCompactControls() {
     ImGui::Begin("5G Player", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
     
     // Статус бар
-    ImGui::Text("Ticks: %llu | Paused: %s | Speed: %dx", 
+    ImGui::Text("Ticks: %lu | Paused: %s | Speed: %dx", 
                 simulator.getTicksCompleted(),
                 simulator.isPaused() ? "Yes" : "No",
                 simulator.getSpeed());
