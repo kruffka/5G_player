@@ -361,7 +361,7 @@ int main(int argc, char **argv)
   UE_nr_rxtx_proc_t UE_proc;
   NR_Sched_Rsp_t *Sched_INFO;
   gNB_MAC_INST *gNB_mac;
-  NR_UE_MAC_INST_t *UE_mac;
+  nr_mac_ue_t *UE_mac;
   int cyclic_prefix_type = NFAPI_CP_NORMAL;
   int loglvl=OAILOG_WARNING;
 

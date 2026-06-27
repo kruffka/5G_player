@@ -7,7 +7,8 @@
             "srb": {
                 "0": {
                     "mode": "TM",
-                    "tx_maxsize": 100000
+                    "tx_maxsize": 100000,
+                    "traffic_mode": 0
                 },
                 "1": {
                     "mode": "AM",
@@ -19,7 +20,8 @@
                     "t_reassembly": 35,
                     "sn_field_length": 12,
                     "rx_maxsize": 100000,
-                    "tx_maxsize": 100000
+                    "tx_maxsize": 100000,
+                    "traffic_mode": 0
                 }
 
             },
@@ -29,7 +31,8 @@
                     "t_reassembly": 35,
                     "sn_field_length": 12,
                     "rx_maxsize": 100000,
-                    "tx_maxsize": 100000
+                    "tx_maxsize": 100000,
+                    "traffic_mode": 1
                 }
             }
         },
@@ -49,7 +52,8 @@
             "srb": {
                 "0": {
                     "mode": "TM",
-                    "tx_maxsize": 100000
+                    "tx_maxsize": 100000,
+                    "traffic_mode": 0
                 },
                 "1": {
                     "mode": "AM",
@@ -61,8 +65,10 @@
                     "t_reassembly": 35,
                     "sn_field_length": 12,
                     "rx_maxsize": 100000,
-                    "tx_maxsize": 100000
+                    "tx_maxsize": 100000,
+                    "traffic_mode": 0
                 }
+
             },
             "drb": {
                 "0": {
@@ -70,7 +76,8 @@
                     "t_reassembly": 35,
                     "sn_field_length": 12,
                     "rx_maxsize": 100000,
-                    "tx_maxsize": 100000
+                    "tx_maxsize": 100000,
+                    "traffic_mode": 1
                 }
             }
         },

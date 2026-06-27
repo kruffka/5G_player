@@ -1416,7 +1416,11 @@ int8_t nr_ue_process_csirs_measurements(nr_mac_ue_t*mac,
                                         int slot,
                                         fapi_nr_csirs_measurements_t *csirs_measurements) {
   LOG_D(NR_MAC,"(%d.%d) Received CSI-RS measurements\n", frame, slot);
-  memcpy(&mac->csirs_measurements, csirs_measurements, sizeof(*csirs_measurements));
+  mac->csirs_measurements.rsrp_dBm = csirs_measurements->rsrp_dBm;
+  mac->csirs_measurements.i1 = csirs_measurements->i1;
+  mac->csirs_measurements.i2 = csirs_measurements->i2;
+  mac->csirs_measurements.cqi = csirs_measurements->cqi;
+  mac->csirs_measurements.ri = csirs_measurements->rank_indicator;
   return 0;
 }
 
@@ -3735,10 +3739,11 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
           if (mac->stack_p->rlc) {
             nr_mac_rlc_data_ind(mac->stack_p->rlc, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
           } else {
-            int handle_ccch_dl(nr_mac_ue_t *mac,
-                    const uint8_t *pduP,
-                    const sdu_size_t pdu_len);
-            handle_ccch_dl(mac, (char *)(pduP + mac_subheader_len), mac_len);
+            int handle_ccch_dl(nr_ue_stack_t *stack_p,
+                   void *UE_p,
+                   const uint8_t *pduP,
+                   const sdu_size_t pdu_len);
+            handle_ccch_dl(mac->stack_p, NULL, (char *)(pduP + mac_subheader_len), mac_len);
           }
         }
         break;
@@ -3860,8 +3865,7 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
           break;
         }
         LOG_D(NR_MAC, "%4d.%2d : DLSCH -> LCID %d %d bytes\n", frameP, slot, rx_lcid, mac_len);
-        abort();
-        // nr_mac_rlc_data_ind(mac, mac->ue_id, false, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
+        nr_mac_rlc_data_ind(mac->stack_p->rlc, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
         break;
       default:
         LOG_W(MAC, "unknown lcid %02x\n", rx_lcid);

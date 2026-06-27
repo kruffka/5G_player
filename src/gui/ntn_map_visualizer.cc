@@ -621,12 +621,15 @@ void NTN_MapVisualizer::drawUEOnGlobe(const UserEquipment& ue) {
     dl->AddCircleFilled(pos,2.5f,col);
     dl->AddCircle(pos,2.5f,IM_COL32(255,255,255,100),0,1.0f);
 }
-
 void NTN_MapVisualizer::drawHUD() {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
     
-    float pw = 280, ph = 140, px = wp.x + 15, py = wp.y + 15;
+    float pw = 280, ph = 140;
+    // Правый нижний угол с отступом 15 пикселей
+    float px = wp.x + ws.x - pw - 15;
+    float py = wp.y + ws.y - ph - 45;  // -45 чтобы не перекрывать статус-бар
+    
     dl->AddRectFilled(ImVec2(px, py), ImVec2(px + pw, py + ph), Colors::HUDBg, 10);
     dl->AddRect(ImVec2(px, py), ImVec2(px + pw, py + ph), Colors::HUDBorder, 10, 0, 1.5f);
     dl->AddLine(ImVec2(px + 10, py + 2), ImVec2(px + pw - 10, py + 2), IM_COL32(100, 180, 255, 100), 2);
@@ -644,12 +647,12 @@ void NTN_MapVisualizer::drawHUD() {
     snprintf(b, sizeof(b), "Sats: %zu | UEs: %zu", satellites_.size(), ues_.size());
     dl->AddText(ImVec2(px + 15, py + 76), Colors::HUDAccent, b);
     
-    // ---- КНОПКИ ПЕРЕКЛЮЧЕНИЯ СЕТКИ ----
+    // Кнопки переключения сетки
     float btn_y = py + 100;
     float btn_w = 80, btn_h = 24;
     float gap = 8;
     
-    // Кнопка линий сетки (Grid)
+    // Кнопка Grid
     ImVec2 grid_btn_pos(px + 10, btn_y);
     ImVec2 grid_btn_size(btn_w, btn_h);
     bool grid_hover = ImGui::IsMouseHoveringRect(grid_btn_pos, 
@@ -671,7 +674,7 @@ void NTN_MapVisualizer::drawHUD() {
         is_grid_enabled_ = !is_grid_enabled_;
     }
     
-    // Кнопка тропиков (Tropics)
+    // Кнопка Tropics
     ImVec2 trop_btn_pos(px + 10 + btn_w + gap, btn_y);
     ImVec2 trop_btn_size(btn_w, btn_h);
     bool trop_hover = ImGui::IsMouseHoveringRect(trop_btn_pos, 
@@ -693,7 +696,7 @@ void NTN_MapVisualizer::drawHUD() {
         is_tropics_enabled_ = !is_tropics_enabled_;
     }
     
-    // Кнопка подписей (Labels)
+    // Кнопка Labels
     ImVec2 lbl_btn_pos(px + 10 + (btn_w + gap) * 2, btn_y);
     ImVec2 lbl_btn_size(btn_w, btn_h);
     bool lbl_hover = ImGui::IsMouseHoveringRect(lbl_btn_pos, 

@@ -57,11 +57,11 @@ NR_UE_UL_BWP_t *get_ul_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup);
 void send_srb0_rrc(int ue_id, const uint8_t *sdu, sdu_size_t sdu_len, void *data);
 void update_mac_ul_timers(nr_mac_ue_t *mac);
 void update_mac_dl_timers(nr_mac_ue_t *mac);
-NR_LC_SCHEDULING_INFO *get_scheduling_info_from_lcid(NR_UE_MAC_INST_t *mac, NR_LogicalChannelIdentity_t lcid);
+NR_LC_SCHEDULING_INFO *get_scheduling_info_from_lcid(nr_mac_ue_t *mac, NR_LogicalChannelIdentity_t lcid);
 
 /**\brief apply default configuration values in nr_mac instance
    \param mac           mac instance */
-void nr_ue_mac_default_configs(NR_UE_MAC_INST_t *mac);
+void nr_ue_mac_default_configs(nr_mac_ue_t *mac);
 
 void nr_ue_decode_mib(nr_mac_ue_t *mac, int cc_id);
 
@@ -74,7 +74,7 @@ void nr_rrc_mac_config_req_cg(nr_mac_ue_t *mac,
                               NR_UE_NR_Capability_t *ue_Capability);
 void release_dl_BWP(nr_mac_ue_t *mac, int index);
 void release_ul_BWP(nr_mac_ue_t *mac, int index);
-void nr_release_mac_config_logicalChannelBearer(NR_UE_MAC_INST_t *mac, long channel_identity);
+void nr_release_mac_config_logicalChannelBearer(nr_mac_ue_t *mac, long channel_identity);
 
 void nr_rrc_mac_config_req_mib(nr_mac_ue_t *mac, NR_MIB_t *mib, int sched_sib, bool barred);
 
@@ -83,15 +83,15 @@ void nr_rrc_mac_resume_rb(module_id_t module_id, bool is_srb, int rb_id);
 void nr_rrc_mac_config_req_reset(module_id_t module_id, NR_UE_MAC_reset_cause_t cause);
 
 /**\brief initialization NR UE MAC instance(s)*/
-NR_UE_MAC_INST_t * nr_l2_init_ue(int nb_inst);
+nr_mac_ue_t * nr_l2_init_ue(int nb_inst);
 
 /**\brief fetch MAC instance by module_id
    \param module_id index of MAC instance(s)*/
-NR_UE_MAC_INST_t *get_mac_inst(module_id_t module_id);
+nr_mac_ue_t *get_mac_inst(module_id_t module_id);
 
 void reset_mac_inst(nr_mac_ue_t *nr_mac);
 void reset_ra(nr_mac_ue_t *nr_mac, bool free_prach);
-void release_mac_configuration(NR_UE_MAC_INST_t *mac,
+void release_mac_configuration(nr_mac_ue_t *mac,
                                NR_UE_MAC_reset_cause_t cause);
 
 /**\brief called at each slot, slot length based on numerology. now use u=0, scs=15kHz, slot=1ms
@@ -101,7 +101,7 @@ void release_mac_configuration(NR_UE_MAC_INST_t *mac,
 void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info);
 void nr_ue_dl_scheduler(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info);
 
-csi_payload_t nr_ue_aperiodic_csi_reporting(NR_UE_MAC_INST_t *mac, dci_field_t csi_request, int tda, long *K2);
+csi_payload_t nr_ue_aperiodic_csi_reporting(nr_mac_ue_t *mac, dci_field_t csi_request, int tda, long *K2);
 
 nr_dci_format_t nr_ue_process_dci_indication_pdu(nr_mac_ue_t *mac, frame_t frame, int slot, fapi_nr_dci_indication_pdu_t *dci);
 
@@ -183,7 +183,7 @@ int get_pusch_tx_power_ue(
   bool is_rar_tx_retx,
   bool transform_precoding);
 
-int get_srs_tx_power_ue(NR_UE_MAC_INST_t *mac,
+int get_srs_tx_power_ue(nr_mac_ue_t *mac,
                         NR_SRS_Resource_t *srs_resource,
                         NR_SRS_ResourceSet_t *srs_resource_set,
                         int delta_srs,
@@ -212,7 +212,7 @@ float nr_get_Pcmax(int p_Max,
 float nr_get_Pcmin(int bandwidth_index);
 void set_antenna_port_parameters(fapi_nr_dl_config_dlsch_pdu_rel15_t *dlsch_pdu, int n_cw, long *max_length, long *dmrs, int ant);
 int get_sum_delta_pucch(nr_mac_ue_t *mac, int slot, frame_t frame);
-void ul_ports_config(NR_UE_MAC_INST_t *mac,
+void ul_ports_config(nr_mac_ue_t *mac,
                      int *n_front_load_symb,
                      nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
                      dci_pdu_rel15_t *dci,
@@ -242,7 +242,7 @@ void nr_get_RA_window(nr_mac_ue_t *mac);
 void configure_initial_pucch(PUCCH_sched_t *pucch, int res_ind);
 void release_PUCCH_SRS(nr_mac_ue_t *mac);
 void nr_ue_reset_sync_state(nr_mac_ue_t *mac);
-void nr_ue_send_synch_request(NR_UE_MAC_INST_t *mac, module_id_t module_id, int cc_id, const fapi_nr_synch_request_t *sync_req);
+void nr_ue_send_synch_request(nr_mac_ue_t *mac, module_id_t module_id, int cc_id, const fapi_nr_synch_request_t *sync_req);
 bool is_ss_monitor_occasion(const int frame, const int slot, const int slots_per_frame, const NR_SearchSpace_t *ss);
 
 /**
@@ -253,7 +253,7 @@ bool is_ss_monitor_occasion(const int frame, const int slot, const int slots_per
 NR_UE_L2_STATE_t nr_ue_get_sync_state(module_id_t mod_id);
 bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP);
 int16_t get_prach_tx_power(nr_mac_ue_t *mac);
-uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
+uint8_t nr_ue_get_sdu(nr_mac_ue_t *mac,
                              frame_t frame,
                              slot_t slot,
                              uint8_t *ulsch_buffer,
@@ -262,14 +262,14 @@ uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
                              int P_MAX,
                              bool *BSRsent);
 void nr_ue_schedule_msg3(nr_mac_ue_t *mac, int frame_tx, int slot_tx);
-void schedule_RA_after_SR_failure(NR_UE_MAC_INST_t *mac);
+void schedule_RA_after_SR_failure(nr_mac_ue_t *mac);
 void nr_rar_not_successful(nr_mac_ue_t *mac);
 void ra_resource_selection(nr_mac_ue_t *mac);
 void nr_Msg3_transmitted(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP);
 void trigger_MAC_UE_RA(nr_mac_ue_t *mac, dci_pdu_rel15_t *pdcch_order);
 void nr_get_Msg3_MsgA_PUSCH_payload(nr_mac_ue_t *mac, uint8_t *buf, int TBS_max);
 void handle_time_alignment_timer_expired(nr_mac_ue_t *mac);
-void handle_ulsync_loss(NR_UE_MAC_INST_t *mac);
+void handle_ulsync_loss(nr_mac_ue_t *mac);
 int8_t nr_ue_process_dci_freq_dom_resource_assignment(nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
                                                       fapi_nr_dl_config_dlsch_pdu_rel15_t *dlsch_config_pdu,
                                                       NR_PDSCH_Config_t *pdsch_Config,
@@ -370,7 +370,7 @@ uint8_t sl_determine_sci_1a_len(uint16_t *num_subchannels,
     @returns int : 0 or Sidelink slot type */
 int sl_nr_ue_slot_select(const sl_nr_phy_config_request_t *cfg, int nr_slot, uint8_t frame_duplex_type);
 
-void nr_ue_sidelink_scheduler(nr_sidelink_indication_t *sl_ind, NR_UE_MAC_INST_t *mac);
+void nr_ue_sidelink_scheduler(nr_sidelink_indication_t *sl_ind, nr_mac_ue_t *mac);
 
 NR_SearchSpace_t *get_common_search_space(const nr_mac_ue_t *mac, const NR_SearchSpaceId_t ss_id);
 

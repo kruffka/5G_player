@@ -1106,6 +1106,9 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
       default:
         rlc->srb[i] = NULL;
     }
+    if (rlc->srb[i]) {
+      rlc->srb[i]->traffic_mode = rlc_cfg->srb[i]->traffic_mode;
+    }
   }
 
   // DRBS
@@ -1135,6 +1138,9 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
       break;
       default:
         rlc->drb[i] = NULL;
+    }
+    if (rlc->drb[i]) {
+      rlc->drb[i]->traffic_mode = rlc_cfg->drb[i]->traffic_mode;
     }
   }
 
@@ -1321,7 +1327,7 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
 
         rb->set_time(rb, rlc->nr_rlc_current_time);
 
-        size_t n = generate_traffic(TRAFFIC_OFF, true,
+        size_t n = generate_traffic(rb->traffic_mode, true,
                                     sdu_buf, sizeof(sdu_buf), &rlc->stats);
         if (n > 0) {
             rb->recv_sdu(rb, sdu_buf, n, global_mui++);
@@ -1335,7 +1341,7 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
         if (!rb->is_active) continue;
         rb->set_time(rb, rlc->nr_rlc_current_time);
 
-        size_t n = generate_traffic(rlc->mode[i], false,
+        size_t n = generate_traffic(rb->traffic_mode, false,
                                     sdu_buf, sizeof(sdu_buf), &rlc->stats);
         if (n > 0) {
             rb->recv_sdu(rb, sdu_buf, n, global_mui++);

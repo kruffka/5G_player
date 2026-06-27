@@ -45,4 +45,8 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req);
 void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_model_req);
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info);
 bool is_cset0_present(frequency_range_t const fr, uint8_t const kssb);
+int8_t nr_mac_rrc_data_ind_ue(const struct nr_ue_stack_s *stack_p,
+                              const int channel,
+                              const uint8_t *pduP,
+                              const sdu_size_t pdu_len);
 #endif // _NR_MAC_API_H_

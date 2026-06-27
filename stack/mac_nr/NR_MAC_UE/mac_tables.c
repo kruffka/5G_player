@@ -467,7 +467,7 @@ void set_antenna_port_parameters(fapi_nr_dl_config_dlsch_pdu_rel15_t *dlsch_pdu,
   }
 }
 
-void ul_ports_config(NR_UE_MAC_INST_t *mac,
+void ul_ports_config(nr_mac_ue_t *mac,
                      int *n_front_load_symb,
                      nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
                      dci_pdu_rel15_t *dci,

@@ -594,7 +594,7 @@ int get_pusch_tx_power_ue(nr_mac_ue_t *mac,
   return min(P_CMAX, P_O_PUSCH + M_pusch_component + alpha * pathloss + DELTA_TF + f_b_f_c);
 }
 
-int get_srs_tx_power_ue(NR_UE_MAC_INST_t *mac,
+int get_srs_tx_power_ue(nr_mac_ue_t *mac,
                         NR_SRS_Resource_t *srs_resource,
                         NR_SRS_ResourceSet_t *srs_resource_set,
                         int delta_srs,

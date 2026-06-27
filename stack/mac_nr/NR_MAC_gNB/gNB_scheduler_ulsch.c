@@ -403,7 +403,7 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
         if (!srbc || srbc->suspended) {
           LOG_I(NR_MAC, "RNTI %04x LCID %d: ignoring %d bytes\n", UE->rnti, lcid, mac_len);
         } else {
-          // nr_mac_rlc_data_ind(nr_macP, UE->rnti, true, lcid, (char *)(pduP + mac_subheader_len), mac_len);
+          nr_mac_rlc_data_ind(UE->rlc_inst, lcid, (char *)(pduP + mac_subheader_len), mac_len);
 
           UE->mac_stats.ul.total_sdu_bytes += mac_len;
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
@@ -426,7 +426,7 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
         } else {
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
 
-          // nr_mac_rlc_data_ind(nr_macP, UE->rnti, true, lcid, (char *)(pduP + mac_subheader_len), mac_len);
+          nr_mac_rlc_data_ind(UE->rlc_inst, lcid, (char *)(pduP + mac_subheader_len), mac_len);
 
           sdus += 1;
           /* Updated estimated buffer when receiving data */

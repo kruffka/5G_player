@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include "ue_api.h"
 #include "stack/mac_nr/nr_rrc_ue_defs.h"
+#include "stack/rrc_nr/rrc.h"
 
 void nr_ue_app_deinit(nr_ue_t *ue) {
     if (ue) {
@@ -36,6 +37,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         // nr_rlc_activate_srb0(ue->stack.rlc, ue_cfg->ue_id, NULL);
 
         ue->stack.rlc->stack_p = &ue->stack;
+        ue->stack.rlc->srb0_recv_func = nr_rrc_ue_decode_ccch;
     }
 
     // mac

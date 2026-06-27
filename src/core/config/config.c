@@ -60,7 +60,7 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     if (!entity) return NULL;
 
     entity->mode = parse_rlc_mode(cJSON_GetObjectItem(entity_json, "mode"));
-
+    entity->traffic_mode = parse_rlc_mode(cJSON_GetObjectItem(entity_json, "traffic_mode"));
     switch (entity->mode) {
         case RLC_MODE_AM:
             entity->t_poll_retransmit = cJSON_GetObjectItem(entity_json, "t_poll_retransmit")->valueint;
@@ -599,6 +599,7 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    sn_field_length: %d\n", rlc->srb[s]->sn_field_length);
             printf("    rx_maxsize: %d\n", rlc->srb[s]->rx_maxsize);
             printf("    tx_maxsize: %d\n", rlc->srb[s]->tx_maxsize);
+            printf("    traffic_mode: %d\n", rlc->srb[s]->traffic_mode);
             printf("\n");
         }
     }
@@ -614,6 +615,7 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    sn_field_length: %d\n", rlc->drb[d]->sn_field_length);
             printf("    rx_maxsize: %d\n", rlc->drb[d]->rx_maxsize);
             printf("    tx_maxsize: %d\n", rlc->drb[d]->tx_maxsize);
+            printf("    traffic_mode: %d\n", rlc->drb[d]->traffic_mode);
             printf("\n");
         }
     }

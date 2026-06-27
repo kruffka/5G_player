@@ -38,8 +38,6 @@
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "ue/ue_api.h"
 
-static NR_UE_MAC_INST_t *nr_ue_mac_inst; 
-
 void send_srb0_rrc(int ue_id, const uint8_t *sdu, sdu_size_t sdu_len, void *data)
 {
   // AssertFatal(sdu_len > 0 && sdu_len < CCCH_SDU_SIZE, "invalid CCCH SDU size %d\n", sdu_len);
@@ -86,7 +84,7 @@ void nr_ue_init_mac(nr_mac_ue_t *mac)
   mac->pusch_power_control_initialized = false;
 }
 
-void nr_ue_mac_default_configs(NR_UE_MAC_INST_t *mac)
+void nr_ue_mac_default_configs(nr_mac_ue_t *mac)
 {
   // default values as defined in 38.331 sec 9.2.2
 
@@ -102,13 +100,14 @@ void nr_ue_mac_default_configs(NR_UE_MAC_INST_t *mac)
   nr_timer_setup(&mac->scheduling_info.phr_info.prohibitPHR_Timer, 10 * subframes_per_slot, 1);
 }
 
-void nr_ue_send_synch_request(NR_UE_MAC_INST_t *mac, module_id_t module_id, int cc_id, const fapi_nr_synch_request_t *sync_req)
+void nr_ue_send_synch_request(nr_mac_ue_t *mac, module_id_t module_id, int cc_id, const fapi_nr_synch_request_t *sync_req)
 {
   // Sending to PHY a request to resync
-  mac->synch_request.Mod_id = module_id;
-  mac->synch_request.CC_id = cc_id;
-  mac->synch_request.synch_req = *sync_req;
-  mac->if_module->synch_request(&mac->synch_request);
+  // mac->synch_request.Mod_id = module_id;
+  // mac->synch_request.CC_id = cc_id;
+  // mac->synch_request.synch_req = *sync_req;
+  // mac->if_module->synch_request(&mac->synch_request);
+  abort();
 }
 
 void nr_ue_reset_sync_state(nr_mac_ue_t *mac)
@@ -120,43 +119,36 @@ void nr_ue_reset_sync_state(nr_mac_ue_t *mac)
 
 NR_UE_L2_STATE_t nr_ue_get_sync_state(module_id_t mod_id)
 {
-  NR_UE_MAC_INST_t *mac = get_mac_inst(mod_id);
-  return mac->state;
+  // nr_mac_ue_t *mac = get_mac_inst(mod_id);
+  abort();
+  // return mac->state;
 }
 
-NR_UE_MAC_INST_t *nr_l2_init_ue(int nb_inst)
-{
-  //init mac here
-  nr_ue_mac_inst = (NR_UE_MAC_INST_t *)calloc(nb_inst, sizeof(NR_UE_MAC_INST_t));
-  AssertFatal(nr_ue_mac_inst, "Couldn't allocate %d instances of MAC module\n", nb_inst);
+// nr_mac_ue_t *nr_l2_init_ue(int nb_inst)
+// {
+//   //init mac here
+//   nr_mac_ue_t = (nr_mac_ue_t *)calloc(nb_inst, sizeof(nr_mac_ue_t));
+//   AssertFatal(nr_mac_ue_t, "Couldn't allocate %d instances of MAC module\n", nb_inst);
 
-  for (int j = 0; j < nb_inst; j++) {
-    NR_UE_MAC_INST_t *mac = &nr_ue_mac_inst[j];
-    mac->ue_id = j;
-    nr_ue_init_mac(mac);
-    int ret = pthread_mutex_init(&mac->if_mutex, NULL);
-    AssertFatal(ret == 0, "Mutex init failed\n");
-    nr_ue_mac_default_configs(mac);
-    ue_init_config_request(mac, get_slots_per_frame_from_scs(mac->numerology));
-  }
+//   for (int j = 0; j < nb_inst; j++) {
+//     nr_mac_ue_t *mac = &nr_mac_ue_t[j];
+//     mac->id = j;
+//     nr_ue_init_mac(mac);
+//     int ret = pthread_mutex_init(&mac->if_mutex, NULL);
+//     AssertFatal(ret == 0, "Mutex init failed\n");
+//     nr_ue_mac_default_configs(mac);
+//     ue_init_config_request(mac, get_slots_per_frame_from_scs(mac->numerology));
+//   }
 
-  // int rc = nr_rlc_module_init(NR_RLC_OP_MODE_UE);
-  // AssertFatal(rc == 0, "Could not initialize RLC layer\n");
+//   // int rc = nr_rlc_module_init(NR_RLC_OP_MODE_UE);
+//   // AssertFatal(rc == 0, "Could not initialize RLC layer\n");
 
-  for (int j = 0; j < nb_inst; j++) {
-    nr_rlc_activate_srb0(j, NULL, send_srb0_rrc);
-  }
+//   for (int j = 0; j < nb_inst; j++) {
+//     nr_rlc_activate_srb0(j, NULL, send_srb0_rrc);
+//   }
 
-  return (nr_ue_mac_inst);
-}
-
-NR_UE_MAC_INST_t *get_mac_inst(module_id_t module_id)
-{
-  NR_UE_MAC_INST_t *mac = &nr_ue_mac_inst[(int)module_id];
-  AssertFatal(mac, "Couldn't get MAC inst %d\n", module_id);
-  AssertFatal(mac->ue_id == module_id, "MAC ID %d doesn't match with input %d\n", mac->ue_id, module_id);
-  return mac;
-}
+//   return (nr_mac_ue_t);
+// }
 
 void reset_mac_inst(nr_mac_ue_t *nr_mac)
 {
@@ -232,7 +224,7 @@ void reset_mac_inst(nr_mac_ue_t *nr_mac)
   // TODO beam failure procedure not implemented
 }
 
-void release_mac_configuration(NR_UE_MAC_INST_t *mac, NR_UE_MAC_reset_cause_t cause)
+void release_mac_configuration(nr_mac_ue_t *mac, NR_UE_MAC_reset_cause_t cause)
 {
   NR_UE_ServingCell_Info_t *sc = &mac->sc_info;
   // if cause is Re-establishment, release spCellConfig only

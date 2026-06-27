@@ -143,7 +143,7 @@ typedef struct {
 // Downlink subframe P7
 
 struct PHY_VARS_NR_UE_s;
-struct NR_UE_MAC_INST_s;
+struct nr_mac_ue_s;
 typedef struct {
     /// module id
     module_id_t module_id; 
@@ -165,7 +165,7 @@ typedef struct {
     /// PHY data structure initially passed on to L2 via the nr_downlink_indication_t and
     /// returned to L1 via nr_scheduled_response_t
     void *phy_data;
-    struct NR_UE_MAC_INST_s *mac;
+    struct nr_mac_ue_s *mac;
 } nr_scheduled_response_t;
 
 typedef struct {

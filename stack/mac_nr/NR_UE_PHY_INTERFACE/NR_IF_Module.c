@@ -66,10 +66,12 @@ void nr_ue_decode_BCCH_DL_SCH(nr_mac_ue_t *mac,
                               uint32_t pdu_len);
 void print_ue_mac_stats(void *mac_p, const int frame_rx, const int slot_rx)
 {
-  NR_UE_MAC_INST_t *mac = mac_p;
+  nr_mac_ue_t *mac = mac_p;
   if (mac->state != UE_CONNECTED)
     return;
-  int ret = pthread_mutex_lock(&mac->if_mutex);
+  int ret = pthread_mutex_lock(&mac->dl_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+  ret = pthread_mutex_lock(&mac->ul_if);
   AssertFatal(!ret, "mutex failed %d\n", ret);
 
   char txt[1024];
@@ -91,7 +93,7 @@ void print_ue_mac_stats(void *mac_p, const int frame_rx, const int slot_rx)
   cur += snprintf(cur,
                   end - cur,
                   "UE %d RNTI %04x stats sfn: %d.%d, cumulated bad DCI %d\n",
-                  mac->ue_id,
+                  mac->id,
                   mac->crnti,
                   frame_rx,
                   slot_rx,
@@ -120,7 +122,10 @@ void print_ue_mac_stats(void *mac_p, const int frame_rx, const int slot_rx)
            mac->stats.ul.rb_size / nbul,
            mac->stats.ul.nr_of_symbols / nbul);
   LOG_I(NR_MAC, "%s", txt);
-  ret = pthread_mutex_unlock(&mac->if_mutex);
+  ret = pthread_mutex_unlock(&mac->ul_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
+  ret = pthread_mutex_unlock(&mac->dl_if);
+  AssertFatal(!ret, "mutex failed %d\n", ret);
   AssertFatal(!ret, "mutex failed %d\n", ret);
 }
 
@@ -291,7 +296,7 @@ static void fill_mib_in_rx_ind(nfapi_nr_dl_tti_request_pdu_t *pdu_list, fapi_nr_
   rx_ind->number_pdus = pdu_idx + 1;
 }
 
-static bool is_my_dci(NR_UE_MAC_INST_t *mac, nfapi_nr_dl_dci_pdu_t *received_pdu)
+static bool is_my_dci(nr_mac_ue_t *mac, nfapi_nr_dl_dci_pdu_t *received_pdu)
 {
   /* For multiple UEs, we need to be able to filter the rx'd messages by
      the RNTI. The filtering is different between NSA mode and SA mode.
@@ -320,224 +325,6 @@ static bool is_my_dci(NR_UE_MAC_INST_t *mac, nfapi_nr_dl_dci_pdu_t *received_pdu
   
   return true;
 }
-
-static void copy_dl_tti_req_to_dl_info(nr_downlink_indication_t *dl_info, nfapi_nr_dl_tti_request_t *dl_tti_request)
-{
-    NR_UE_MAC_INST_t *mac = get_mac_inst(dl_info->module_id);
-    mac->nr_ue_emul_l1.expected_sib = false;
-    memset(mac->nr_ue_emul_l1.index_has_sib, 0, sizeof(mac->nr_ue_emul_l1.index_has_sib));
-    mac->nr_ue_emul_l1.expected_rar = false;
-    memset(mac->nr_ue_emul_l1.index_has_rar, 0, sizeof(mac->nr_ue_emul_l1.index_has_rar));
-    mac->nr_ue_emul_l1.expected_dci = false;
-    memset(mac->nr_ue_emul_l1.index_has_dci, 0, sizeof(mac->nr_ue_emul_l1.index_has_dci));
-    int pdu_idx = 0;
-
-    int num_pdus = dl_tti_request->dl_tti_request_body.nPDUs;
-    AssertFatal(num_pdus >= 0, "Invalid dl_tti_request number of PDUS\n");
-
-    for (int i = 0; i < num_pdus; i++)
-    {
-        nfapi_nr_dl_tti_request_pdu_t *pdu_list = &dl_tti_request->dl_tti_request_body.dl_tti_pdu_list[i];
-        if (pdu_list->PDUType == NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE)
-        {
-            LOG_D(NR_PHY, "[%d, %d] PDSCH PDU for rnti %x\n",
-                dl_tti_request->SFN, dl_tti_request->Slot, pdu_list->pdsch_pdu.pdsch_pdu_rel15.rnti);
-        }
-
-        if (pdu_list->PDUType == NFAPI_NR_DL_TTI_PDCCH_PDU_TYPE)
-        {
-            LOG_D(NR_PHY, "[%d, %d] PDCCH DCI PDU (Format for incoming PDSCH PDU)\n",
-                dl_tti_request->SFN, dl_tti_request->Slot);
-            uint16_t num_dcis = pdu_list->pdcch_pdu.pdcch_pdu_rel15.numDlDci;
-            if (num_dcis > 0)
-            {
-                if (!dl_info->dci_ind)
-                {
-                    dl_info->dci_ind = CALLOC(1, sizeof(fapi_nr_dci_indication_t));
-                }
-                dl_info->dci_ind->SFN = dl_tti_request->SFN;
-                dl_info->dci_ind->slot = dl_tti_request->Slot;
-                AssertFatal(num_dcis <= sizeof(dl_info->dci_ind->dci_list) / sizeof(dl_info->dci_ind->dci_list[0]),
-                            "The number of DCIs is greater than dci_list");
-                for (int j = 0; j < num_dcis; j++)
-                {
-                    nfapi_nr_dl_dci_pdu_t *dci_pdu_list = &pdu_list->pdcch_pdu.pdcch_pdu_rel15.dci_pdu[j];
-                    if (!is_my_dci(mac, dci_pdu_list))
-                    {
-                        continue;
-                    }
-                    fill_dl_info_with_pdcch(dl_info->dci_ind, dci_pdu_list, pdu_idx);
-                    if (dci_pdu_list->RNTI == 0xffff)
-                    {
-                        mac->nr_ue_emul_l1.expected_sib = true;
-                        mac->nr_ue_emul_l1.index_has_sib[j] = true;
-                        LOG_D(NR_MAC, "Setting index_has_sib[%d] = true\n", j);
-                    }
-                    else if (dci_pdu_list->RNTI == mac->ra.ra_rnti)
-                    {
-                        mac->nr_ue_emul_l1.expected_rar = true;
-                        mac->nr_ue_emul_l1.index_has_rar[j] = true;
-                        LOG_D(NR_MAC, "Setting index_has_rar[%d] = true\n", j);
-                    }
-                    else
-                    {
-                        mac->nr_ue_emul_l1.expected_dci = true;
-                        mac->nr_ue_emul_l1.index_has_dci[j] = true;
-                        LOG_D(NR_MAC, "Setting index_has_dci[%d] = true\n", j);
-                    }
-                    pdu_idx++;
-                }
-            }
-        }
-        if (pdu_list->PDUType == NFAPI_NR_DL_TTI_SSB_PDU_TYPE)
-        {
-            /* If we get a MIB, we want to handle it right away and then come back.
-               The MIB and SIB come in the same dl_tti_req but the MIB should be
-               processed first and then the DCI and payload of the SIB1 can be
-               processed. The MIB should be handled first and then the rx_ind
-               will be freed after handling. This is why the PDU index will
-               always be zero for the RX_IND becasue we should not have more than
-               one MIB. */
-            if (!dl_info->rx_ind)
-            {
-                dl_info->rx_ind = CALLOC(1, sizeof(*dl_info->rx_ind));
-            }
-            fapi_nr_rx_indication_t *rx_ind = dl_info->rx_ind;
-            rx_ind->sfn = dl_tti_request->SFN;
-            rx_ind->slot = dl_tti_request->Slot;
-            fill_mib_in_rx_ind(pdu_list, rx_ind, 0, FAPI_NR_RX_PDU_TYPE_SSB);
-            // nr_ue_dl_indication(&mac->dl_info);
-            abort();
-        }
-    }
-    dl_info->slot = dl_tti_request->Slot;
-    dl_info->frame = dl_tti_request->SFN;
-}
-
-static void fill_rx_ind(nfapi_nr_pdu_t *pdu_list, fapi_nr_rx_indication_t *rx_ind, int pdu_idx, int pdu_type)
-{
-    NR_UE_MAC_INST_t *mac = get_mac_inst(0);
-    AssertFatal(pdu_list->num_TLV < sizeof(pdu_list->TLVs) / sizeof(pdu_list->TLVs[0]), "Num TLVs exceeds TLV array size");
-    int length = 0;
-    for (int j = 0; j < pdu_list->num_TLV; j++)
-    {
-        length += pdu_list->TLVs[j].length;
-    }
-    LOG_D(NR_PHY, "%s: num_tlv %d and length %d, pdu index %d\n",
-        __FUNCTION__, pdu_list->num_TLV, length, pdu_idx);
-    uint8_t *pdu = malloc(length);
-    AssertFatal(pdu != NULL, "%s: Out of memory in malloc", __FUNCTION__);
-    rx_ind->rx_indication_body[pdu_idx].pdsch_pdu.pdu = pdu;
-    for (int j = 0; j < pdu_list->num_TLV; j++)
-    {
-        const uint32_t *ptr;
-        if (pdu_list->TLVs[j].tag)
-            ptr = pdu_list->TLVs[j].value.ptr;
-        else
-            ptr = pdu_list->TLVs[j].value.direct;
-        memcpy(pdu, ptr, pdu_list->TLVs[j].length);
-        pdu += pdu_list->TLVs[j].length;
-    }
-    bool ack_nack = true;
-    if (mac->ra.ra_state >= nrRA_SUCCEEDED && should_drop_transport_block(rx_ind->slot, mac->crnti)) {
-      ack_nack = false;
-    }
-    rx_ind->rx_indication_body[pdu_idx].pdsch_pdu.ack_nack = ack_nack;
-    rx_ind->rx_indication_body[pdu_idx].pdsch_pdu.pdu_length = length;
-    rx_ind->rx_indication_body[pdu_idx].pdu_type = pdu_type;
-
-}
-
-
-static void copy_tx_data_req_to_dl_info(nr_downlink_indication_t *dl_info, nfapi_nr_tx_data_request_t *tx_data_request)
-{
-    NR_UE_MAC_INST_t *mac = get_mac_inst(dl_info->module_id);
-    int num_pdus = tx_data_request->Number_of_PDUs;
-    AssertFatal(num_pdus >= 0, "Invalid tx_data_request number of PDUS\n");
-
-    if (!dl_info->rx_ind)
-    {
-        dl_info->rx_ind = CALLOC(num_pdus, sizeof(fapi_nr_rx_indication_t));
-    }
-    AssertFatal(dl_info->rx_ind != NULL, "%s: Out of memory in calloc", __FUNCTION__);
-    fapi_nr_rx_indication_t *rx_ind = dl_info->rx_ind;
-    rx_ind->sfn = tx_data_request->SFN;
-    rx_ind->slot = tx_data_request->Slot;
-
-    int pdu_idx = 0;
-
-    for (int i = 0; i < num_pdus; i++)
-    {
-        nfapi_nr_pdu_t *pdu_list = &tx_data_request->pdu_list[i];
-        if (mac->nr_ue_emul_l1.index_has_sib[i])
-        {
-            fill_rx_ind(pdu_list, rx_ind, pdu_idx, FAPI_NR_RX_PDU_TYPE_SIB);
-            pdu_idx++;
-        }
-        else if (mac->nr_ue_emul_l1.index_has_rar[i])
-        {
-            fill_rx_ind(pdu_list, rx_ind, pdu_idx, FAPI_NR_RX_PDU_TYPE_RAR);
-            pdu_idx++;
-        }
-        else if (mac->nr_ue_emul_l1.index_has_dci[i])
-        {
-            fill_rx_ind(pdu_list, rx_ind, pdu_idx, FAPI_NR_RX_PDU_TYPE_DLSCH);
-            pdu_idx++;
-        }
-        else
-        {
-            LOG_D(NR_MAC, "mac->nr_ue_emul_l1.index_has_dci[%d] = 0, so this index contained a DCI for a different UE\n", i);
-        }
-
-    }
-    dl_info->slot = tx_data_request->Slot;
-    dl_info->frame = tx_data_request->SFN;
-    dl_info->rx_ind->number_pdus = pdu_idx;
-}
-
-static void copy_ul_dci_data_req_to_dl_info(nr_downlink_indication_t *dl_info, nfapi_nr_ul_dci_request_t *ul_dci_req)
-{
-    NR_UE_MAC_INST_t *mac = get_mac_inst(dl_info->module_id);
-    int pdu_idx = 0;
-
-    int num_pdus = ul_dci_req->numPdus;
-    AssertFatal(num_pdus >= 0, "Invalid ul_dci_request number of PDUS\n");
-
-    for (int i = 0; i < num_pdus; i++)
-    {
-        nfapi_nr_ul_dci_request_pdus_t *pdu_list = &ul_dci_req->ul_dci_pdu_list[i];
-        AssertFatal(pdu_list->PDUType == 0, "ul_dci_req pdu type != PUCCH");
-        LOG_D(NR_PHY, "[%d %d] PUCCH PDU in ul_dci for rnti %x and numDLDCI = %d\n",
-             ul_dci_req->SFN, ul_dci_req->Slot, pdu_list->pdcch_pdu.pdcch_pdu_rel15.dci_pdu->RNTI,
-             pdu_list->pdcch_pdu.pdcch_pdu_rel15.numDlDci);
-        uint16_t num_dci = pdu_list->pdcch_pdu.pdcch_pdu_rel15.numDlDci;
-        if (num_dci > 0)
-        {
-            if (!dl_info->dci_ind)
-            {
-                dl_info->dci_ind = CALLOC(1, sizeof(fapi_nr_dci_indication_t));
-            }
-            AssertFatal(dl_info->dci_ind != NULL, "%s: Out of memory in calloc", __FUNCTION__);
-            dl_info->dci_ind->SFN = ul_dci_req->SFN;
-            dl_info->dci_ind->slot = ul_dci_req->Slot;
-            AssertFatal(num_dci < sizeof(dl_info->dci_ind->dci_list) / sizeof(dl_info->dci_ind->dci_list[0]), "The number of DCIs is greater than dci_list");
-            for (int j = 0; j < num_dci; j++)
-            {
-                nfapi_nr_dl_dci_pdu_t *dci_pdu_list = &pdu_list->pdcch_pdu.pdcch_pdu_rel15.dci_pdu[j];
-                if (dci_pdu_list->RNTI != mac->crnti)
-                {
-                  LOG_D(NR_MAC, "dci_pdu_list->RNTI (%x) != mac->crnti (%x)\n", dci_pdu_list->RNTI, mac->crnti);
-                  continue;
-                }
-                fill_dl_info_with_pdcch(dl_info->dci_ind, dci_pdu_list, pdu_idx);
-                pdu_idx++;
-            }
-        }
-    }
-    dl_info->frame = ul_dci_req->SFN;
-    dl_info->slot = ul_dci_req->Slot;
-}
-
 // static bool send_crc_ind_and_rx_ind(int sfn, int slot)
 // {
 //   bool sent_crc_rx = true;
@@ -548,7 +335,7 @@ static void copy_ul_dci_data_req_to_dl_info(nr_downlink_indication_t *dl_info, n
 
 //   if (crc_ind && crc_ind->number_crcs > 0)
 //   {
-//     NR_UE_MAC_INST_t *mac = get_mac_inst(0);
+//     nr_mac_ue_t *mac = get_mac_inst(0);
 //     for (int i = 0; i < crc_ind->number_crcs; i++) {
 //         int harq_pid = crc_ind->crc_list[i].harq_id;
 //         LOG_D(NR_MAC, "Resetting harq_pid %d active_ul_harq_sfn/slot\n", harq_pid);
@@ -636,81 +423,6 @@ static void fill_dci_from_dl_config(nr_downlink_indication_t*dl_ind, fapi_nr_dl_
   }
 }
 
-// This piece of code is not used in "normal" ue, but in "fapi mode"
-void check_and_process_dci(nfapi_nr_dl_tti_request_t *dl_tti_request,
-                           nfapi_nr_tx_data_request_t *tx_data_request,
-                           nfapi_nr_ul_dci_request_t *ul_dci_request,
-                           nfapi_nr_ul_tti_request_t *ul_tti_request)
-{
-    frame_t frame = 0;
-    int slot = 0;
-    NR_UE_MAC_INST_t *mac = get_mac_inst(0);
-
-    if (pthread_mutex_lock(&mac->mutex_dl_info)) abort();
-
-    if (dl_tti_request) {
-        frame = dl_tti_request->SFN;
-        slot = dl_tti_request->Slot;
-        LOG_D(NR_PHY, "[%d, %d] dl_tti_request\n", frame, slot);
-        copy_dl_tti_req_to_dl_info(&mac->dl_info, dl_tti_request);
-    }
-    /* This checks if the previously recevied DCI matches our current RNTI
-       value. The assumption is that if the DCI matches our RNTI, then the
-       incoming tx_data_request is also destined for the current UE. If the
-       RAR hasn't been processed yet, we do not want to be filtering the
-       tx_data_requests. */
-    if (tx_data_request) {
-        if (mac->nr_ue_emul_l1.expected_sib ||
-            mac->nr_ue_emul_l1.expected_rar ||
-            mac->nr_ue_emul_l1.expected_dci) {
-            frame = tx_data_request->SFN;
-            slot = tx_data_request->Slot;
-            LOG_D(NR_PHY, "[%d, %d] PDSCH in tx_request\n", frame, slot);
-            copy_tx_data_req_to_dl_info(&mac->dl_info, tx_data_request);
-        }
-        else {
-            LOG_D(NR_MAC, "Unexpected tx_data_req\n");
-        }
-    }
-    else if (ul_dci_request) {
-        frame = ul_dci_request->SFN;
-        slot = ul_dci_request->Slot;
-        LOG_D(NR_PHY, "[%d, %d] ul_dci_request\n", frame, slot);
-        copy_ul_dci_data_req_to_dl_info(&mac->dl_info, ul_dci_request);
-    }
-    else if (ul_tti_request) {
-        frame = ul_tti_request->SFN;
-        slot = ul_tti_request->Slot;
-        LOG_D(NR_PHY, "[%d, %d] ul_tti_request\n", frame, slot);
-        copy_ul_tti_data_req_to_dl_info(&mac->dl_info, ul_tti_request);
-    }
-    else {
-        if (pthread_mutex_unlock(&mac->mutex_dl_info)) abort();
-        LOG_D(NR_MAC, "All indications were NULL in %s\n", __FUNCTION__);
-        return;
-    }
-
-    if (dl_tti_request || tx_data_request || ul_dci_request) {
-      fapi_nr_dl_config_request_t *dl_config = get_dl_config_request(mac, slot);
-      fill_dci_from_dl_config(&mac->dl_info, dl_config);
-    }
-    nr_ue_dl_scheduler(mac, &mac->dl_info);
-    // nr_ue_dl_indication(&mac->dl_info);
-    abort();
-
-    if (pthread_mutex_unlock(&mac->mutex_dl_info))
-      abort();
-    int slots_per_frame = 20; //30 kHZ subcarrier spacing
-    int slot_ahead = 2; // TODO: Make this dynamic
-
-    if (is_ul_slot((slot + slot_ahead) % slots_per_frame, &mac->frame_structure)
-        && mac->ra.ra_state != nrRA_SUCCEEDED) {
-      // If we filled dl_info AFTER we got the slot indication, we want to check if we should fill tx_req:
-      nr_uplink_indication_t ul_info = {.slot = (slot + slot_ahead) % slots_per_frame,
-                                        .frame = slot + slot_ahead >= slots_per_frame ? (frame + 1) % 1024 : frame};
-      // nr_ue_ul_scheduler(mac, &ul_info);
-    }
-}
 
 void save_nr_measurement_info(nfapi_nr_dl_tti_request_t *dl_tti_request)
 {
@@ -751,7 +463,7 @@ void save_nr_measurement_info(nfapi_nr_dl_tti_request_t *dl_tti_request)
 
 // static void enqueue_nr_nfapi_msg(void *buffer, ssize_t len, nfapi_p7_message_header_t header)
 // {
-//     NR_UE_MAC_INST_t *mac = get_mac_inst(0);
+//     nr_mac_ue_t *mac = get_mac_inst(0);
 //     switch (header.message_id)
 //     {
 //         case NFAPI_NR_PHY_MSG_TYPE_DL_TTI_REQUEST:
@@ -855,34 +567,6 @@ void save_nr_measurement_info(nfapi_nr_dl_tti_request_t *dl_tti_request)
 //     }
 //     return;
 // }
-
-static void save_pdsch_pdu_for_crnti(nfapi_nr_dl_tti_request_t *dl_tti_request)
-{
-  int count_sent = 0;
-  NR_UE_MAC_INST_t *mac = get_mac_inst(0);
-  int number_of_pdu = dl_tti_request->dl_tti_request_body.nPDUs;
-  if (number_of_pdu <= 0)
-  {
-    LOG_E(NR_MAC, "%s: dl_tti_request pdu size <= 0\n", __FUNCTION__);
-    abort();
-  }
-
-  for (int i = 0; i < number_of_pdu; i++)
-  {
-    const nfapi_nr_dl_tti_request_pdu_t *pdu_list = &dl_tti_request->dl_tti_request_body.dl_tti_pdu_list[i];
-
-    if (pdu_list->PDUType == NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE)
-    {
-      const nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &pdu_list->pdsch_pdu.pdsch_pdu_rel15;
-      if (pdsch_pdu->rnti == mac->crnti && mac->ra.ra_state == nrRA_SUCCEEDED) {
-        read_channel_param(pdsch_pdu, dl_tti_request->Slot, count_sent);
-        count_sent++;
-        LOG_D(NR_MAC, "pdsch_pdu->rnti %x  mac->crnti %x mac->ra.ra_state %d count_sent %d\n",
-                      pdsch_pdu->rnti, mac->crnti, mac->ra.ra_state, count_sent);
-      }
-    }
-  }
-}
 
 static uint16_t get_message_id(const uint8_t *buffer, ssize_t len)
 {
@@ -1003,7 +687,7 @@ static int handle_bcch_bch(nr_mac_ue_t *mac,
   else
     mac->frequency_range = FR1;
   //  fixed 3 bytes MIB PDU
-  nr_mac_rrc_data_ind_ue(mac->stack_p->rrc, NR_BCCH_BCH, (uint8_t *)pduP, 3);
+  nr_mac_rrc_data_ind_ue(mac->stack_p, NR_BCCH_BCH, (uint8_t *)pduP, 3);
   return 0;
 }
 
@@ -1043,7 +727,7 @@ static nr_dci_format_t handle_dci(nr_mac_ue_t *mac,
   return nr_ue_process_dci_indication_pdu(mac, frame, slot, dci);
 }
 
-static void handle_ssb_meas(NR_UE_MAC_INST_t *mac, uint8_t ssb_index, int16_t rsrp_dbm, float_t sinr_dB)
+static void handle_ssb_meas(nr_mac_ue_t *mac, uint8_t ssb_index, int16_t rsrp_dbm, float_t sinr_dB)
 {
   mac->ssb_measurements.ssb_index = ssb_index;
   mac->ssb_measurements.ssb_rsrp_dBm = rsrp_dbm;
@@ -1075,7 +759,7 @@ static int8_t handle_rar(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, in
   return 0;
 }
 
-static void handle_rlm(rlm_t rlm_result, int frame, NR_UE_MAC_INST_t *mac)
+static void handle_rlm(rlm_t rlm_result, int frame, nr_mac_ue_t *mac)
 {
   if (rlm_result == RLM_no_monitoring)
     return;
@@ -1083,7 +767,7 @@ static void handle_rlm(rlm_t rlm_result, int frame, NR_UE_MAC_INST_t *mac)
   // nr_mac_rrc_sync_ind(mac->ue_id, frame, is_sync);
 }
 
-static int8_t handle_csirs_measurements(NR_UE_MAC_INST_t *mac,
+static int8_t handle_csirs_measurements(nr_mac_ue_t *mac,
                                         frame_t frame,
                                         int slot,
                                         fapi_nr_csirs_measurements_t *csirs_measurements)
@@ -1331,117 +1015,3 @@ nr_ue_if_module_t *nr_ue_if_module_init(uint32_t module_id)
 //     }
 //   }
 // }
-
-static void handle_sl_bch(int ue_id,
-                          sl_nr_ue_mac_params_t *sl_mac,
-                          uint8_t *const sl_mib,
-                          const uint8_t len,
-                          uint16_t frame_rx,
-                          uint16_t slot_rx,
-                          uint16_t rx_slss_id)
-{
-  LOG_D(NR_MAC, " decode SL-MIB %d\n", rx_slss_id);
-
-  uint8_t sl_tdd_config[2] = {0, 0};
-
-  sl_tdd_config[0] = sl_mib[0];
-  sl_tdd_config[1] = sl_mib[1] & 0xF0;
-  uint8_t incov = sl_mib[1] & 0x08;
-  uint16_t frame_0 = (sl_mib[2] & 0xFE) >> 1;
-  uint16_t frame_1 = sl_mib[1] & 0x07;
-  frame_0 |= (frame_1 & 0x01) << 7;
-  frame_1 = ((frame_1 & 0x06) >> 1) << 8;
-  uint16_t frame = frame_1 | frame_0;
-  uint8_t slot = ((sl_mib[2] & 0x01) << 6) | ((sl_mib[3] & 0xFC) >> 2);
-
-  LOG_D(NR_MAC,
-        "[UE%d]In %d:%d Received SL-MIB:%x .Contents- SL-TDD config:%x, Incov:%d, FN:%d, Slot:%d\n",
-        ue_id,
-        frame_rx,
-        slot_rx,
-        *((uint32_t *)sl_mib),
-        *((uint16_t *)sl_tdd_config),
-        incov,
-        frame,
-        slot);
-
-  sl_mac->decoded_DFN = frame;
-  sl_mac->decoded_slot = slot;
-
-  // nr_mac_rrc_data_ind_ue(ue_id, 0, 0, frame_rx, slot_rx, 0, rx_slss_id, 0, NR_SBCCH_SL_BCH, (uint8_t *)sl_mib, len);
-
-  return;
-}
-/*
-if PSBCH rx - handle_psbch()
-  - Extract FN, Slot
-  - Extract TDD configuration from the 12 bits
-  - SEND THE SL-MIB to RRC
-if PSSCH DATa rx - handle slsch()
-*/
-void sl_nr_process_rx_ind(int ue_id,
-                          uint32_t frame,
-                          uint32_t slot,
-                          sl_nr_ue_mac_params_t *sl_mac,
-                          sl_nr_rx_indication_t *rx_ind)
-{
-  uint8_t num_pdus = rx_ind->number_pdus;
-  uint8_t pdu_type = rx_ind->rx_indication_body[num_pdus - 1].pdu_type;
-
-  switch (pdu_type) {
-    case SL_NR_RX_PDU_TYPE_SSB:
-
-      if (rx_ind->rx_indication_body[num_pdus - 1].ssb_pdu.decode_status) {
-        LOG_D(NR_MAC,
-              "[UE%d]SL-MAC Received SL-SSB: RSRP:%d dBm/RE, rx_psbch_payload:%x, rx_slss_id:%d\n",
-              ue_id,
-              rx_ind->rx_indication_body[num_pdus - 1].ssb_pdu.rsrp_dbm,
-              *((uint32_t *)rx_ind->rx_indication_body[num_pdus - 1].ssb_pdu.psbch_payload),
-              rx_ind->rx_indication_body[num_pdus - 1].ssb_pdu.rx_slss_id);
-
-        handle_sl_bch(ue_id,
-                      sl_mac,
-                      rx_ind->rx_indication_body[num_pdus - 1].ssb_pdu.psbch_payload,
-                      4,
-                      frame,
-                      slot,
-                      rx_ind->rx_indication_body[num_pdus - 1].ssb_pdu.rx_slss_id);
-        sl_mac->ssb_rsrp_dBm = rx_ind->rx_indication_body[num_pdus - 1].ssb_pdu.rsrp_dbm;
-      } else {
-        LOG_I(NR_MAC, "[UE%d]SL-MAC - NO SL-SSB Received\n", ue_id);
-      }
-
-      break;
-    case SL_NR_RX_PDU_TYPE_SLSCH:
-      break;
-
-    default:
-      AssertFatal(1 == 0, "Incorrect type received. %s\n", __FUNCTION__);
-      break;
-  }
-}
-
-/*
- * Sidelink indication is sent from PHY->MAC.
- * This interface function handles these
- *  - rx_ind (SSB on PSBCH/SLSCH on PSSCH).
- *  - sci_ind (received scis during rxpool reception/txpool sensing)
- */
-void nr_ue_sl_indication(nr_sidelink_indication_t *sl_indication)
-{
-  // NR_UE_L2_STATE_t ret;
-  int ue_id = sl_indication->module_id;
-  NR_UE_MAC_INST_t *mac = get_mac_inst(ue_id);
-
-  uint16_t slot = sl_indication->slot_rx;
-  uint16_t frame = sl_indication->frame_rx;
-
-  sl_nr_ue_mac_params_t *sl_mac = mac->SL_MAC_PARAMS;
-
-  if (sl_indication->rx_ind) {
-    sl_nr_process_rx_ind(ue_id, frame, slot, sl_mac, sl_indication->rx_ind);
-  } else {
-    nr_ue_sidelink_scheduler(sl_indication, mac);
-  }
-
-}

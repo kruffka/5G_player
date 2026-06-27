@@ -140,6 +140,7 @@ typedef struct nr_rlc_entity_t {
   nr_rlc_statistics_t stats;
   time_average_t *txsdu_avg_time_to_tx;
   int             avg_time_is_on;
+  traffic_mode_t traffic_mode;
   bool is_active;
 } nr_rlc_entity_t;
 
@@ -198,12 +199,7 @@ typedef void (*srb0)(const void *stack_p,
                      void *UE_p,
                      char *buffer_pP,
                      const unsigned int tb_sizeP);
-typedef enum {
-    TRAFFIC_OFF,
-    TRAFFIC_FULL_LOAD,
-    TRAFFIC_POISSON,
-    TRAFFIC_POISSON_PARETO
-} traffic_mode_t;
+
 
 /* Структура для сбора метрик — обязательна для графиков в работе */
 typedef struct {

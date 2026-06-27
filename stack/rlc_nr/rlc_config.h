@@ -18,8 +18,15 @@ typedef struct nr_lcid_rb_t {
   } choice;
 } nr_lcid_rb_t;
 
+typedef enum {
+    TRAFFIC_OFF,
+    TRAFFIC_FULL_LOAD,
+    TRAFFIC_POISSON,
+    TRAFFIC_POISSON_PARETO
+} traffic_mode_t;
 typedef struct rlc_entity_conf_s {
     rlc_mode_e mode;
+    traffic_mode_t traffic_mode;
 
     /* AM */
     int t_poll_retransmit;

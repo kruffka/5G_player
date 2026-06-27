@@ -58,18 +58,18 @@
     AssertFatal(ret == 0, "Failure in mutex management ret=%d\n", a); \
   }
 
-static void schedule_ta_command(fapi_nr_dl_config_request_t *dl_config, NR_UE_MAC_INST_t *mac);
-static void schedule_ntn_config_command(fapi_nr_dl_config_request_t *dl_config, NR_UE_MAC_INST_t *mac);
+static void schedule_ta_command(fapi_nr_dl_config_request_t *dl_config, nr_mac_ue_t *mac);
+static void schedule_ntn_config_command(fapi_nr_dl_config_request_t *dl_config, nr_mac_ue_t *mac);
 
-static void nr_ue_fill_phr(NR_UE_MAC_INST_t *mac,
+static void nr_ue_fill_phr(nr_mac_ue_t *mac,
                            NR_SINGLE_ENTRY_PHR_MAC_CE *phr,
                            float P_CMAX,
                            float tx_power,
                            frame_t frame,
                            slot_t slot);
 
-static void nr_schedule_csirs_reception(NR_UE_MAC_INST_t *mac, int frame, int slot);
-static void nr_schedule_csi_for_im(NR_UE_MAC_INST_t *mac, int frame, int slot);
+static void nr_schedule_csirs_reception(nr_mac_ue_t *mac, int frame, int slot);
+static void nr_schedule_csi_for_im(nr_mac_ue_t *mac, int frame, int slot);
 
 static void clear_ul_config_request(nr_mac_ue_t *mac)
 {
@@ -133,13 +133,13 @@ static int lcid_buffer_index(NR_LogicalChannelIdentity_t lcid)
   return lcid - 1;
 }
 
-NR_LC_SCHEDULING_INFO *get_scheduling_info_from_lcid(NR_UE_MAC_INST_t *mac, NR_LogicalChannelIdentity_t lcid)
+NR_LC_SCHEDULING_INFO *get_scheduling_info_from_lcid(nr_mac_ue_t *mac, NR_LogicalChannelIdentity_t lcid)
 {
   int idx = lcid_buffer_index(lcid);
   return &mac->scheduling_info.lc_sched_info[idx];
 }
 
-static void trigger_regular_bsr(NR_UE_MAC_INST_t *mac, NR_LogicalChannelIdentity_t lcid, bool sr_DelayTimerApplied)
+static void trigger_regular_bsr(nr_mac_ue_t *mac, NR_LogicalChannelIdentity_t lcid, bool sr_DelayTimerApplied)
 {
   // Regular BSR trigger
   mac->scheduling_info.BSR_reporting_active |= NR_BSR_TRIGGER_REGULAR;
@@ -177,7 +177,7 @@ void handle_time_alignment_timer_expired(nr_mac_ue_t *mac)
   // TODO not sure what to do here
 }
 
-void handle_ulsync_loss(NR_UE_MAC_INST_t *mac)
+void handle_ulsync_loss(nr_mac_ue_t *mac)
 {
   // flush all HARQ buffers for all Serving Cells
   for (int k = 0; k < NR_MAX_HARQ_PROCESSES; k++) {
@@ -241,7 +241,7 @@ void update_mac_ul_timers(nr_mac_ue_t *mac)
   if (periodicBSR_expired) {
     // periodicBSR-Timer expires, trigger BSR
     mac->scheduling_info.BSR_reporting_active |= NR_BSR_TRIGGER_PERIODIC;
-    LOG_D(NR_MAC, "[UE %d] MAC BSR Triggered PeriodicBSR Timer expiry\n", mac->ue_id);
+    LOG_D(NR_MAC, "[UE %d] MAC BSR Triggered PeriodicBSR Timer expiry\n", mac->id);
   }
   for (int i = 0; i < NR_MAX_NUM_LCID; i++)
     AssertFatal(!nr_timer_tick(&mac->scheduling_info.lc_sched_info[i].Bj_timer),
@@ -343,7 +343,7 @@ fapi_nr_dl_config_request_t *get_dl_config_request(nr_mac_ue_t *mac, int slot)
   return &mac->dl_config_request[slot];
 }
 
-void ul_layers_config(NR_UE_MAC_INST_t *mac, nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu, dci_pdu_rel15_t *dci, nr_dci_format_t dci_format)
+void ul_layers_config(nr_mac_ue_t *mac, nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu, dci_pdu_rel15_t *dci, nr_dci_format_t dci_format)
 {
   NR_UE_UL_BWP_t *current_UL_BWP = mac->current_UL_BWP;
   NR_SRS_Config_t *srs_config = current_UL_BWP->srs_Config;
@@ -885,7 +885,7 @@ int nr_config_pusch_pdu(nr_mac_ue_t *mac,
   return 0;
 }
 
-csi_payload_t nr_ue_aperiodic_csi_reporting(NR_UE_MAC_INST_t *mac, dci_field_t csi_request, int tda, long *k2)
+csi_payload_t nr_ue_aperiodic_csi_reporting(nr_mac_ue_t *mac, dci_field_t csi_request, int tda, long *k2)
 {
   NR_CSI_AperiodicTriggerStateList_t *aperiodicTriggerStateList = mac->sc_info.aperiodicTriggerStateList;
   AssertFatal(aperiodicTriggerStateList, "Received CSI request via DCI but aperiodicTriggerStateList is not present\n");
@@ -1074,7 +1074,7 @@ void nr_ue_aperiodic_srs_scheduling(nr_mac_ue_t *mac, long resource_trigger, int
 
 
 // Periodic SRS scheduling
-static bool nr_ue_periodic_srs_scheduling(NR_UE_MAC_INST_t *mac, frame_t frame, slot_t slot)
+static bool nr_ue_periodic_srs_scheduling(nr_mac_ue_t *mac, frame_t frame, slot_t slot)
 {
   NR_UE_UL_BWP_t *current_UL_BWP = mac->current_UL_BWP;
   NR_SRS_Config_t *srs_config = current_UL_BWP ? current_UL_BWP->srs_Config : NULL;
@@ -1178,7 +1178,7 @@ static bool check_pucchres_for_pending_SR(NR_PUCCH_Config_t *pucch_Config, int t
   return false;
 }
 
-void schedule_RA_after_SR_failure(NR_UE_MAC_INST_t *mac)
+void schedule_RA_after_SR_failure(nr_mac_ue_t *mac)
 {
   trigger_MAC_UE_RA(mac, NULL);
   // release PUCCH for all Serving Cells;
@@ -1193,7 +1193,7 @@ void schedule_RA_after_SR_failure(NR_UE_MAC_INST_t *mac)
   // TODO we don't have semi-persistent CSI reporting
 }
 
-static void nr_update_sr(NR_UE_MAC_INST_t *mac, bool BSRsent)
+static void nr_update_sr(nr_mac_ue_t *mac, bool BSRsent)
 {
   NR_UE_SCHEDULING_INFO *sched_info = &mac->scheduling_info;
 
@@ -1269,7 +1269,7 @@ static void nr_update_sr(NR_UE_MAC_INST_t *mac, bool BSRsent)
   }
 }
 
-static void nr_update_rlc_buffers_status(NR_UE_MAC_INST_t *mac, frame_t frameP, slot_t slotP, uint8_t gNB_index)
+static void nr_update_rlc_buffers_status(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP, uint8_t gNB_index)
 {
   for (int i = 0; i < mac->lc_ordered_list.count; i++) {
     nr_lcordered_info_t *lc_info = mac->lc_ordered_list.array[i];
@@ -1277,11 +1277,11 @@ static void nr_update_rlc_buffers_status(NR_UE_MAC_INST_t *mac, frame_t frameP, 
       continue;
     int lcid = lc_info->lcid;
     NR_LC_SCHEDULING_INFO *lc_sched_info = get_scheduling_info_from_lcid(mac, lcid);
-    mac_rlc_status_resp_t rlc_status = nr_mac_rlc_status_ind(mac->ue_id, frameP, lcid);
+    mac_rlc_status_resp_t rlc_status = nr_mac_rlc_status_ind(mac->stack_p->rlc, frameP, lcid);
     if (rlc_status.bytes_in_buffer > 0) {
       LOG_D(NR_MAC,
             "[UE %d] LCID %d has %d bytes to transmit at sfn %d.%d\n",
-            mac->ue_id,
+            mac->id,
             lcid,
             rlc_status.bytes_in_buffer,
             frameP,
@@ -1408,8 +1408,8 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
     nr_ue_pucch_scheduler(mac, frame_tx, slot_tx);
 
   if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL) {
-    LOG_D(NR_MAC, "3# scheduled_response transmitted,%d, %d\n", frame_tx, slot_tx);
     int config_idx = (slot_tx + frame_tx * mac->frame_structure.numb_slots_frame) % (mac->frame_structure.numb_slots_frame + mac->ntn_koffset_slots);
+    LOG_D(NR_MAC, "3# scheduled_response transmitted,%d, %d config_idx %d\n", frame_tx, slot_tx, config_idx);
     nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + config_idx,
                                                   .mac = mac,
                                                   .module_id = mac->id,
@@ -1472,7 +1472,7 @@ which case the BSR is referred below to as 'Regular BSR';
 
 */
 
-static void nr_update_bsr(NR_UE_MAC_INST_t *mac, uint32_t *LCG_bytes)
+static void nr_update_bsr(nr_mac_ue_t *mac, uint32_t *LCG_bytes)
 {
   bool bsr_regular_triggered = mac->scheduling_info.BSR_reporting_active & NR_BSR_TRIGGER_REGULAR;
   for (int i = 0; i < mac->lc_ordered_list.count; i++) {
@@ -1487,7 +1487,7 @@ static void nr_update_bsr(NR_UE_MAC_INST_t *mac, uint32_t *LCG_bytes)
       if (!bsr_regular_triggered) {
         bsr_regular_triggered = true;
         trigger_regular_bsr(mac, lcid, lc_info->sr_DelayTimerApplied);
-        LOG_D(NR_MAC, "[UE %d] MAC BSR Triggered\n", mac->ue_id);
+        LOG_D(NR_MAC, "[UE %d] MAC BSR Triggered\n", mac->id);
       }
     }
   }
@@ -1937,7 +1937,7 @@ void nr_ue_pucch_scheduler(nr_mac_ue_t *mac, frame_t frameP, int slotP)
 
 }
 
-static void nr_schedule_csi_for_im(NR_UE_MAC_INST_t *mac, int frame, int slot)
+static void nr_schedule_csi_for_im(nr_mac_ue_t *mac, int frame, int slot)
 {
   if (!mac->sc_info.csi_MeasConfig)
     return;
@@ -2178,7 +2178,7 @@ void configure_csi_resource_mapping(fapi_nr_dl_config_csirs_pdu_rel15_t *csirs_c
   }
 }
 
-static void nr_schedule_csirs_reception(NR_UE_MAC_INST_t *mac, int frame, int slot)
+static void nr_schedule_csirs_reception(nr_mac_ue_t *mac, int frame, int slot)
 {
   if (!mac->sc_info.csi_MeasConfig)
     return;
@@ -2374,7 +2374,7 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
         fapi_nr_ul_config_request_pdu_t *pdu =
             lockGet_ul_config(mac, msgA_pusch_frame, msgA_pusch_slot, FAPI_NR_UL_CONFIG_TYPE_PUSCH);
         if (!pdu)
-          return;
+          return false;
 
         // Config Msg3/MsgA-PUSCH PDU
         NR_tda_info_t tda_info = {0};
@@ -2424,7 +2424,7 @@ typedef struct {
   uint32_t lcp_allocation_counter;
 } NR_UE_MAC_CE_INFO;
 
-void nr_ue_get_sdu_mac_ce_pre(NR_UE_MAC_INST_t *mac,
+void nr_ue_get_sdu_mac_ce_pre(nr_mac_ue_t *mac,
                                      frame_t frame,
                                      slot_t slot,
                                      uint8_t *ulsch_buffer,
@@ -2486,7 +2486,7 @@ void nr_ue_get_sdu_mac_ce_pre(NR_UE_MAC_INST_t *mac,
   bsr_l
   bsr_t
 */
-static void nr_ue_get_sdu_mac_ce_post(NR_UE_MAC_INST_t *mac,
+static void nr_ue_get_sdu_mac_ce_post(nr_mac_ue_t *mac,
                                       frame_t frame,
                                       slot_t slot,
                                       NR_UE_MAC_CE_INFO *mac_ce_p,
@@ -2533,7 +2533,7 @@ static void nr_ue_get_sdu_mac_ce_post(NR_UE_MAC_INST_t *mac,
         nr_locate_BsrIndexByBufferSize(NR_SHORT_BSR_TABLE_SIZE, LCG_bytes[lcg_id_bsr_max]);
     LOG_D(NR_MAC,
           "[UE %d] sfn %d.%d BSR Trigger=0x%x report SHORT BSR with level %d for LCGID %d\n",
-          mac->ue_id,
+          mac->id,
           frame,
           slot,
           sched_info->BSR_reporting_active,
@@ -2549,7 +2549,7 @@ static void nr_ue_get_sdu_mac_ce_post(NR_UE_MAC_INST_t *mac,
     }
     LOG_D(NR_MAC,
           "[UE %d] sfn %d.%d BSR Trig=0x%x report LONG BSR (level LCGID %d %d %d %d %d %d %d %d)\n",
-          mac->ue_id,
+          mac->id,
           frame,
           slot,
           sched_info->BSR_reporting_active,
@@ -2583,7 +2583,7 @@ static void nr_ue_get_sdu_mac_ce_post(NR_UE_MAC_INST_t *mac,
   if (mac_ce_p->bsr.type_bsr != b_none) {
     LOG_D(NR_MAC,
           "[UE %d] MAC BSR Sent! buff_len %ld triggering LCID %ld\n",
-          mac->ue_id,
+          mac->id,
           mac_ce_p->pdu_end - mac_ce_p->cur_ptr,
           sched_info->regularBSR_trigger_lcid);
     *BSRsent = true;
@@ -2592,14 +2592,14 @@ static void nr_ue_get_sdu_mac_ce_post(NR_UE_MAC_INST_t *mac,
     // Reset Periodic Timer except when BSR is truncated
     if (mac_ce_p->bsr.type_bsr != b_long_trunc && mac_ce_p->bsr.type_bsr != b_short_trunc) {
       nr_timer_start(&sched_info->periodicBSR_Timer);
-      LOG_D(NR_MAC, "[UE %d] MAC Periodic BSR Timer Reset\n", mac->ue_id);
+      LOG_D(NR_MAC, "[UE %d] MAC Periodic BSR Timer Reset\n", mac->id);
     }
 
     if (sched_info->regularBSR_trigger_lcid > 0) {
       nr_lcordered_info_t *lc_info = get_lc_info_from_lcid(mac, sched_info->regularBSR_trigger_lcid);
       AssertFatal(lc_info, "Couldn't find logical channel with LCID %ld\n", sched_info->regularBSR_trigger_lcid);
       if (lc_info->sr_id >= 0 && lc_info->sr_id < NR_MAX_SR_ID) {
-        LOG_D(NR_MAC, "[UE %d][SR] Gave SDU to PHY, clearing scheduling request with ID %d\n", mac->ue_id, lc_info->sr_id);
+        LOG_D(NR_MAC, "[UE %d][SR] Gave SDU to PHY, clearing scheduling request with ID %d\n", mac->id, lc_info->sr_id);
         nr_sr_info_t *sr = &sched_info->sr_info[lc_info->sr_id];
         sr->pending = false;
         sr->counter = 0;
@@ -2685,7 +2685,7 @@ static bool get_dataavailability_buffers(uint8_t total_active_lcids,
   return false;
 }
 
-static uint select_logical_channels(NR_UE_MAC_INST_t *mac, nr_lcordered_info_t *active_lcids[])
+static uint select_logical_channels(nr_mac_ue_t *mac, nr_lcordered_info_t *active_lcids[])
 {
   // (TODO: selection of logical channels for logical channel prioritization procedure as per 5.4.3.1.2 Selection of logical
   // channels, TS38.321)
@@ -2753,7 +2753,7 @@ static bool fill_mac_sdu(nr_mac_ue_t *mac,
                                                 &target);
   header_sz = bytes_requested < 256 ? sizeof(NR_MAC_SUBHEADER_SHORT) : sizeof(NR_MAC_SUBHEADER_LONG);
 
-  uint16_t sdu_length = nr_mac_rlc_data_req(mac,
+  uint16_t sdu_length = nr_mac_rlc_data_req(mac->stack_p->rlc,
                                             lcid,
                                             mac->id,
                                             bytes_requested,
@@ -2847,7 +2847,7 @@ static bool fill_mac_sdu(nr_mac_ue_t *mac,
  * @ulsch_buffer  Pointer to ULSCH PDU
  * @buflen        TBS
  */
-uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
+uint8_t nr_ue_get_sdu(nr_mac_ue_t *mac,
                              frame_t frame,
                              slot_t slot,
                              uint8_t *ulsch_buffer,
@@ -2872,7 +2872,7 @@ uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
 
   LOG_D(NR_MAC,
         "[UE %d] [%d.%d] process UL transport block with size TBS = %d bytes, number of existing LCids %d \n",
-        mac->ue_id,
+        mac->id,
         frame,
         slot,
         buflen,
@@ -2923,7 +2923,7 @@ uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
       int remain = mac_ce_info.end_for_tailer - mac_ce_info.cur_ptr;
       LOG_D(NR_MAC,
             "[UE %d] [%d.%d] UL-DXCH -> ULSCH, RLC with LCID 0x%02x buflen_remain %d bytes)\n",
-            mac->ue_id,
+            mac->id,
             frame,
             slot,
             lcid,
@@ -2993,7 +2993,7 @@ uint8_t nr_ue_get_sdu(NR_UE_MAC_INST_t *mac,
 }
 
 
-static void schedule_ta_command(fapi_nr_dl_config_request_t *dl_config, NR_UE_MAC_INST_t *mac)
+static void schedule_ta_command(fapi_nr_dl_config_request_t *dl_config, nr_mac_ue_t *mac)
 {
   NR_UL_TIME_ALIGNMENT_t *ul_time_alignment = &mac->ul_time_alignment;
   fapi_nr_ta_command_pdu *ta = &dl_config->dl_config_list[dl_config->number_pdus].ta_command_pdu;
@@ -3006,7 +3006,7 @@ static void schedule_ta_command(fapi_nr_dl_config_request_t *dl_config, NR_UE_MA
   ul_time_alignment->ta_apply = no_ta;
 }
 
-static void nr_ue_fill_phr(NR_UE_MAC_INST_t *mac,
+static void nr_ue_fill_phr(nr_mac_ue_t *mac,
                            NR_SINGLE_ENTRY_PHR_MAC_CE *phr,
                            float P_CMAX,
                            float tx_power,

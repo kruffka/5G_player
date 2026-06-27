@@ -1290,7 +1290,7 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
              * such that TBS is full */
             const rlc_buffer_occupancy_t ndata = min(sched_ctrl->rlc_status[lcid].bytes_in_buffer,
                                                      bufEnd-buf-sizeof(NR_MAC_SUBHEADER_LONG));
-            tbs_size_t len = nr_mac_rlc_data_req(gNB_mac,
+            tbs_size_t len = nr_mac_rlc_data_req(gNB_mac->stack_p->rlc,
                                                  lcid,
                                                  rnti,
                                                  ndata,

@@ -754,233 +754,233 @@ static void configure_ss_coreset(NR_BWP_PDCCH_t *pdcch, NR_PDCCH_Config_t *pdcch
   }
 }
 
-// static int lcid_cmp(const void *a, const void *b)
-// {
-//   long priority_a = (*((nr_lcordered_info_t**)a))->priority;
-//   AssertFatal(priority_a > 0 && priority_a < 17, "Invalid priority value %ld\n", priority_a);
-//   long priority_b = (*((nr_lcordered_info_t**)b))->priority;
-//   AssertFatal(priority_b > 0 && priority_b < 17, "Invalid priority value %ld\n", priority_b);
-//   return priority_a - priority_b;
-// }
+static int lcid_cmp(const void *a, const void *b)
+{
+  long priority_a = (*((nr_lcordered_info_t**)a))->priority;
+  AssertFatal(priority_a > 0 && priority_a < 17, "Invalid priority value %ld\n", priority_a);
+  long priority_b = (*((nr_lcordered_info_t**)b))->priority;
+  AssertFatal(priority_b > 0 && priority_b < 17, "Invalid priority value %ld\n", priority_b);
+  return priority_a - priority_b;
+}
 
-// static int nr_get_ms_bucketsizeduration(long bucketsizeduration)
-// {
-//   switch (bucketsizeduration) {
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms5:
-//       return 5;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms10:
-//       return 10;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms20:
-//       return 20;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms50:
-//       return 50;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms100:
-//       return 100;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms150:
-//       return 150;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms300:
-//       return 300;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms500:
-//       return 500;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms1000:
-//       return 1000;
-//     default:
-//       AssertFatal(false, "Invalid bucketSizeDuration %ld\n", bucketsizeduration);
-//   }
-// }
+static int nr_get_ms_bucketsizeduration(long bucketsizeduration)
+{
+  switch (bucketsizeduration) {
+    case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms5:
+      return 5;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms10:
+      return 10;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms20:
+      return 20;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms50:
+      return 50;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms100:
+      return 100;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms150:
+      return 150;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms300:
+      return 300;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms500:
+      return 500;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms1000:
+      return 1000;
+    default:
+      AssertFatal(false, "Invalid bucketSizeDuration %ld\n", bucketsizeduration);
+  }
+}
 
-// static uint32_t nr_get_pbr(long prioritizedbitrate)  // returns Bps
-// {
-//   uint32_t pbr = 0;
-//   switch (prioritizedbitrate) {
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps0:
-//       pbr = 0;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps8:
-//       pbr = 8;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps16:
-//       pbr = 16;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps32:
-//       pbr = 32;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps64:
-//       pbr = 64;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps128:
-//       pbr = 128;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps256:
-//       pbr = 256;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps512:
-//       pbr = 512;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps1024:
-//       pbr = 1024;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps2048:
-//       pbr = 2048;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps4096:
-//       pbr = 4096;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps8192:
-//       pbr = 8192;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps16384:
-//       pbr = 16384;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps32768:
-//       pbr = 32768;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps65536:
-//       pbr = 65536;
-//       break;
-//     case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_infinity:
-//       pbr = UINT_MAX;
-//       break;
-//     default:
-//       AssertFatal(false, "The proritized bit rate value is not one of the enum values\n");
-//   }
-//   uint32_t pbr_bytes =
-//       (prioritizedbitrate < NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_infinity) ? pbr * 1000 : pbr;
-//   return pbr_bytes;
-// }
+static uint32_t nr_get_pbr(long prioritizedbitrate)  // returns Bps
+{
+  uint32_t pbr = 0;
+  switch (prioritizedbitrate) {
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps0:
+      pbr = 0;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps8:
+      pbr = 8;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps16:
+      pbr = 16;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps32:
+      pbr = 32;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps64:
+      pbr = 64;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps128:
+      pbr = 128;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps256:
+      pbr = 256;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps512:
+      pbr = 512;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps1024:
+      pbr = 1024;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps2048:
+      pbr = 2048;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps4096:
+      pbr = 4096;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps8192:
+      pbr = 8192;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps16384:
+      pbr = 16384;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps32768:
+      pbr = 32768;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_kBps65536:
+      pbr = 65536;
+      break;
+    case NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_infinity:
+      pbr = UINT_MAX;
+      break;
+    default:
+      AssertFatal(false, "The proritized bit rate value is not one of the enum values\n");
+  }
+  uint32_t pbr_bytes =
+      (prioritizedbitrate < NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_infinity) ? pbr * 1000 : pbr;
+  return pbr_bytes;
+}
 
-// static uint32_t get_lc_bucket_size(long prioritisedBitRate, long bucketSizeDuration)
-// {
-//   uint32_t pbr = nr_get_pbr(prioritisedBitRate);
-//   // if infinite pbr, the bucket is saturated by pbr
-//   int bsd = 0;
-//   if (prioritisedBitRate == NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_infinity)
-//     bsd = 1;
-//   else
-//     bsd = nr_get_ms_bucketsizeduration(bucketSizeDuration);
+static uint32_t get_lc_bucket_size(long prioritisedBitRate, long bucketSizeDuration)
+{
+  uint32_t pbr = nr_get_pbr(prioritisedBitRate);
+  // if infinite pbr, the bucket is saturated by pbr
+  int bsd = 0;
+  if (prioritisedBitRate == NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_infinity)
+    bsd = 1;
+  else
+    bsd = nr_get_ms_bucketsizeduration(bucketSizeDuration);
 
-//   return pbr * bsd;
-// }
+  return pbr * bsd;
+}
 
-// // default configuration as per 38.331 section 9.2.1
-// static void set_default_logicalchannelconfig(nr_lcordered_info_t *lc_info, int srb_id)
-// {
-//   lc_info->lcid = srb_id;
-//   lc_info->priority = srb_id == 2 ? 3 : 1;
-//   lc_info->pbr = UINT_MAX;
-//   lc_info->bucket_size = UINT_MAX;
-// }
+// default configuration as per 38.331 section 9.2.1
+static void set_default_logicalchannelconfig(nr_lcordered_info_t *lc_info, int srb_id)
+{
+  lc_info->lcid = srb_id;
+  lc_info->priority = srb_id == 2 ? 3 : 1;
+  lc_info->pbr = UINT_MAX;
+  lc_info->bucket_size = UINT_MAX;
+}
 
-// static void nr_configure_lc_config(nr_mac_ue_t *mac,
-//                                    nr_lcordered_info_t *lc_info,
-//                                    NR_LogicalChannelConfig_t *mac_lc_config,
-//                                    nr_lcid_rb_t rb)
-// {
-//   NR_LC_SCHEDULING_INFO *lc_sched_info = get_scheduling_info_from_lcid(mac, lc_info->lcid);
-//   lc_info->rb = rb;
-//   lc_info->rb_suspended = false;
-//   if (rb.type == NR_LCID_SRB && !mac_lc_config->ul_SpecificParameters) {
-//     // release configuration and reset to default
-//     set_default_logicalchannelconfig(lc_info, rb.choice.srb_id);
-//     // invalid LCGID to signal it is absent in the configuration
-//     lc_sched_info->LCGID = NR_INVALID_LCGID;
-//     return;
-//   }
-//   AssertFatal(mac_lc_config->ul_SpecificParameters, "UL parameters shouldn't be NULL for DRBs\n");
-//   struct NR_LogicalChannelConfig__ul_SpecificParameters *ul_parm = mac_lc_config->ul_SpecificParameters;
-//   lc_info->priority = ul_parm->priority;
-//   lc_info->sr_id = ul_parm->schedulingRequestID ? *ul_parm->schedulingRequestID : -1;
-//   lc_info->sr_DelayTimerApplied = ul_parm->logicalChannelSR_DelayTimerApplied;
-//   lc_info->lc_SRMask = ul_parm->logicalChannelSR_Mask;
-//   lc_info->pbr = nr_get_pbr(ul_parm->prioritisedBitRate);
-//   // if logicalChannelGroup we release LCGID and set it to invalid
-//   lc_sched_info->LCGID = ul_parm->logicalChannelGroup ? *ul_parm->logicalChannelGroup : NR_INVALID_LCGID;
-//   lc_info->bucket_size = get_lc_bucket_size(ul_parm->prioritisedBitRate, ul_parm->bucketSizeDuration);
-//   // setup and start Bj timer for this LC
-//   NR_timer_t *bjt = &lc_sched_info->Bj_timer;
-//   nr_timer_setup(bjt, UINT_MAX, 1);  // this timer never expires in principle, counter incremented by number of slots
-//   nr_timer_start(bjt);
-// }
+static void nr_configure_lc_config(nr_mac_ue_t *mac,
+                                   nr_lcordered_info_t *lc_info,
+                                   NR_LogicalChannelConfig_t *mac_lc_config,
+                                   nr_lcid_rb_t rb)
+{
+  NR_LC_SCHEDULING_INFO *lc_sched_info = get_scheduling_info_from_lcid(mac, lc_info->lcid);
+  lc_info->rb = rb;
+  lc_info->rb_suspended = false;
+  if (rb.type == NR_LCID_SRB && !mac_lc_config->ul_SpecificParameters) {
+    // release configuration and reset to default
+    set_default_logicalchannelconfig(lc_info, rb.choice.srb_id);
+    // invalid LCGID to signal it is absent in the configuration
+    lc_sched_info->LCGID = NR_INVALID_LCGID;
+    return;
+  }
+  AssertFatal(mac_lc_config->ul_SpecificParameters, "UL parameters shouldn't be NULL for DRBs\n");
+  struct NR_LogicalChannelConfig__ul_SpecificParameters *ul_parm = mac_lc_config->ul_SpecificParameters;
+  lc_info->priority = ul_parm->priority;
+  lc_info->sr_id = ul_parm->schedulingRequestID ? *ul_parm->schedulingRequestID : -1;
+  lc_info->sr_DelayTimerApplied = ul_parm->logicalChannelSR_DelayTimerApplied;
+  lc_info->lc_SRMask = ul_parm->logicalChannelSR_Mask;
+  lc_info->pbr = nr_get_pbr(ul_parm->prioritisedBitRate);
+  // if logicalChannelGroup we release LCGID and set it to invalid
+  lc_sched_info->LCGID = ul_parm->logicalChannelGroup ? *ul_parm->logicalChannelGroup : NR_INVALID_LCGID;
+  lc_info->bucket_size = get_lc_bucket_size(ul_parm->prioritisedBitRate, ul_parm->bucketSizeDuration);
+  // setup and start Bj timer for this LC
+  NR_timer_t *bjt = &lc_sched_info->Bj_timer;
+  nr_timer_setup(bjt, UINT_MAX, 1);  // this timer never expires in principle, counter incremented by number of slots
+  nr_timer_start(bjt);
+}
 
-// static nr_lcid_rb_t configure_lcid_rb(NR_RLC_BearerConfig_t *rlc_bearer)
-// {
-//   nr_lcid_rb_t rb;
-//   if (rlc_bearer->servedRadioBearer->present == NR_RLC_BearerConfig__servedRadioBearer_PR_srb_Identity) {
-//     rb.type = NR_LCID_SRB;
-//     rb.choice.srb_id = rlc_bearer->servedRadioBearer->choice.srb_Identity;
-//     return rb;
-//   }
+static nr_lcid_rb_t configure_lcid_rb(NR_RLC_BearerConfig_t *rlc_bearer)
+{
+  nr_lcid_rb_t rb;
+  if (rlc_bearer->servedRadioBearer->present == NR_RLC_BearerConfig__servedRadioBearer_PR_srb_Identity) {
+    rb.type = NR_LCID_SRB;
+    rb.choice.srb_id = rlc_bearer->servedRadioBearer->choice.srb_Identity;
+    return rb;
+  }
 
-//   if (rlc_bearer->servedRadioBearer->present == NR_RLC_BearerConfig__servedRadioBearer_PR_drb_Identity) {
-//     rb.type = NR_LCID_DRB;
-//     rb.choice.drb_id = rlc_bearer->servedRadioBearer->choice.drb_Identity;
-//     return rb;
-//   }
-//   LOG_E(NR_MAC, "Error. RLC should be linked to either DRB or SRB.\n");
-//   rb.type = NR_LCID_NONE;
-//   return rb;
-// }
+  if (rlc_bearer->servedRadioBearer->present == NR_RLC_BearerConfig__servedRadioBearer_PR_drb_Identity) {
+    rb.type = NR_LCID_DRB;
+    rb.choice.drb_id = rlc_bearer->servedRadioBearer->choice.drb_Identity;
+    return rb;
+  }
+  LOG_E(NR_MAC, "Error. RLC should be linked to either DRB or SRB.\n");
+  rb.type = NR_LCID_NONE;
+  return rb;
+}
 
-// static void configure_logicalChannelBearer(nr_mac_ue_t *mac,
-//                                            struct NR_CellGroupConfig__rlc_BearerToAddModList *rlc_toadd_list,
-//                                            struct NR_CellGroupConfig__rlc_BearerToReleaseList *rlc_torelease_list)
-// {
-//   if (rlc_torelease_list) {
-//     for (int i = 0; i < rlc_torelease_list->list.count; i++) {
-//       long id = *rlc_torelease_list->list.array[i];
-//       int j;
-//       for (j = 0; j < mac->lc_ordered_list.count; j++) {
-//         if (id == mac->lc_ordered_list.array[j]->lcid)
-//           break;
-//       }
-//       if (j < mac->lc_ordered_list.count)
-//         asn_sequence_del(&mac->lc_ordered_list, j, 1);
-//       else
-//         LOG_E(NR_MAC, "Element not present in the list, impossible to release\n");
-//     }
-//   }
+static void configure_logicalChannelBearer(nr_mac_ue_t *mac,
+                                           struct NR_CellGroupConfig__rlc_BearerToAddModList *rlc_toadd_list,
+                                           struct NR_CellGroupConfig__rlc_BearerToReleaseList *rlc_torelease_list)
+{
+  if (rlc_torelease_list) {
+    for (int i = 0; i < rlc_torelease_list->list.count; i++) {
+      long id = *rlc_torelease_list->list.array[i];
+      int j;
+      for (j = 0; j < mac->lc_ordered_list.count; j++) {
+        if (id == mac->lc_ordered_list.array[j]->lcid)
+          break;
+      }
+      if (j < mac->lc_ordered_list.count)
+        asn_sequence_del(&mac->lc_ordered_list, j, 1);
+      else
+        LOG_E(NR_MAC, "Element not present in the list, impossible to release\n");
+    }
+  }
 
-//   if (rlc_toadd_list) {
-//     for (int i = 0; i < rlc_toadd_list->list.count; i++) {
-//       NR_RLC_BearerConfig_t *rlc_bearer = rlc_toadd_list->list.array[i];
-//       nr_lcid_rb_t rb = configure_lcid_rb(rlc_bearer);
-//       if (rb.type == NR_LCID_NONE)
-//         continue;
-//       int lc_identity = rlc_bearer->logicalChannelIdentity;
-//       NR_LogicalChannelConfig_t *mac_lc_config = rlc_bearer->mac_LogicalChannelConfig;
-//       int j;
-//       for (j = 0; j < mac->lc_ordered_list.count; j++) {
-//         if (lc_identity == mac->lc_ordered_list.array[j]->lcid)
-//           break;
-//       }
-//       if (j < mac->lc_ordered_list.count) {
-//         LOG_D(NR_MAC, "Logical channel %d is already established, Reconfiguring now\n", lc_identity);
-//         if (mac_lc_config != NULL)
-//           nr_configure_lc_config(mac, mac->lc_ordered_list.array[j], mac_lc_config, rb);
-//       } else {
-//         /* setup of new LCID*/
-//         nr_lcordered_info_t *lc_info = calloc(1, sizeof(*lc_info));
-//         lc_info->lcid = lc_identity;
-//         LOG_D(NR_MAC, "Establishing the logical channel %d\n", lc_identity);
-//         AssertFatal(rlc_bearer->servedRadioBearer, "servedRadioBearer should be present for LCID establishment\n");
-//         if (rlc_bearer->servedRadioBearer->present == NR_RLC_BearerConfig__servedRadioBearer_PR_srb_Identity) { /* SRB */
-//           NR_SRB_Identity_t srb_id = rlc_bearer->servedRadioBearer->choice.srb_Identity;
-//           if (mac_lc_config != NULL)
-//             nr_configure_lc_config(mac, lc_info, mac_lc_config, rb);
-//           else
-//             set_default_logicalchannelconfig(lc_info, srb_id);
-//         } else { /* DRB */
-//           AssertFatal(mac_lc_config, "When establishing a DRB, LogicalChannelConfig should be mandatorily present\n");
-//           nr_configure_lc_config(mac, lc_info, mac_lc_config, rb);
-//         }
-//         ASN_SEQUENCE_ADD(&mac->lc_ordered_list, lc_info);
-//       }
-//     }
+  if (rlc_toadd_list) {
+    for (int i = 0; i < rlc_toadd_list->list.count; i++) {
+      NR_RLC_BearerConfig_t *rlc_bearer = rlc_toadd_list->list.array[i];
+      nr_lcid_rb_t rb = configure_lcid_rb(rlc_bearer);
+      if (rb.type == NR_LCID_NONE)
+        continue;
+      int lc_identity = rlc_bearer->logicalChannelIdentity;
+      NR_LogicalChannelConfig_t *mac_lc_config = rlc_bearer->mac_LogicalChannelConfig;
+      int j;
+      for (j = 0; j < mac->lc_ordered_list.count; j++) {
+        if (lc_identity == mac->lc_ordered_list.array[j]->lcid)
+          break;
+      }
+      if (j < mac->lc_ordered_list.count) {
+        LOG_D(NR_MAC, "Logical channel %d is already established, Reconfiguring now\n", lc_identity);
+        if (mac_lc_config != NULL)
+          nr_configure_lc_config(mac, mac->lc_ordered_list.array[j], mac_lc_config, rb);
+      } else {
+        /* setup of new LCID*/
+        nr_lcordered_info_t *lc_info = calloc(1, sizeof(*lc_info));
+        lc_info->lcid = lc_identity;
+        LOG_D(NR_MAC, "Establishing the logical channel %d\n", lc_identity);
+        AssertFatal(rlc_bearer->servedRadioBearer, "servedRadioBearer should be present for LCID establishment\n");
+        if (rlc_bearer->servedRadioBearer->present == NR_RLC_BearerConfig__servedRadioBearer_PR_srb_Identity) { /* SRB */
+          NR_SRB_Identity_t srb_id = rlc_bearer->servedRadioBearer->choice.srb_Identity;
+          if (mac_lc_config != NULL)
+            nr_configure_lc_config(mac, lc_info, mac_lc_config, rb);
+          else
+            set_default_logicalchannelconfig(lc_info, srb_id);
+        } else { /* DRB */
+          AssertFatal(mac_lc_config, "When establishing a DRB, LogicalChannelConfig should be mandatorily present\n");
+          nr_configure_lc_config(mac, lc_info, mac_lc_config, rb);
+        }
+        ASN_SEQUENCE_ADD(&mac->lc_ordered_list, lc_info);
+      }
+    }
 
-//     // reorder the logical channels as per its priority
-//     qsort(mac->lc_ordered_list.array, mac->lc_ordered_list.count, sizeof(nr_lcordered_info_t*), lcid_cmp);
-//   }
-// }
+    // reorder the logical channels as per its priority
+    qsort(mac->lc_ordered_list.array, mac->lc_ordered_list.count, sizeof(nr_lcordered_info_t*), lcid_cmp);
+  }
+}
 
 void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 {
@@ -2967,7 +2967,7 @@ void nr_rrc_mac_config_req_cg(nr_mac_ue_t *mac,
       configure_timeAlignmentTimer(&mac->time_alignment_timer, mac->TAG_list.array[j]->timeAlignmentTimer, mac->current_UL_BWP->scs);
   }
 
-  // configure_logicalChannelBearer(mac, cell_group_config->rlc_BearerToAddModList, cell_group_config->rlc_BearerToReleaseList);
+  configure_logicalChannelBearer(mac, cell_group_config->rlc_BearerToAddModList, cell_group_config->rlc_BearerToReleaseList);
 
   if (ue_Capability)
     handle_mac_uecap_info(mac, ue_Capability);
