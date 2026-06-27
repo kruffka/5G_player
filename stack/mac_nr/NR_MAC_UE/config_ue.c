@@ -982,6 +982,58 @@ static void configure_logicalChannelBearer(nr_mac_ue_t *mac,
   }
 }
 
+
+void nr_rrc_mac_configure_logicalChannelBearer(nr_ue_stack_t *stack_p,
+                                               NR_LogicalChannelConfig_t *mac_lc_config,
+                                               int rb_id,
+                                               bool is_srb)
+{
+  nr_mac_ue_t *mac = stack_p->mac;
+  nr_lcid_rb_t rb = {.type = NR_LCID_NONE};
+
+  if (is_srb) {
+    rb.type = NR_LCID_SRB;
+    rb.choice.srb_id = rb_id;
+  } else {
+    rb.type = NR_LCID_DRB;
+    rb.choice.drb_id = rb_id;
+  }
+
+  if (rb.type == NR_LCID_NONE)
+    return;
+  int lc_identity = is_srb ? rb_id : (rb_id + MAX_SRBS_PER_INST);
+  int j;
+  for (j = 0; j < mac->lc_ordered_list.count; j++) {
+    if (lc_identity == mac->lc_ordered_list.array[j]->lcid)
+      break;
+  }
+  if (j < mac->lc_ordered_list.count) {
+    LOG_D(NR_MAC, "Logical channel %d is already established, Reconfiguring now\n", lc_identity);
+    if (mac_lc_config != NULL)
+      nr_configure_lc_config(mac, mac->lc_ordered_list.array[j], mac_lc_config, rb);
+  } else {
+    /* setup of new LCID*/
+    nr_lcordered_info_t *lc_info = calloc(1, sizeof(*lc_info));
+    lc_info->lcid = lc_identity;
+    LOG_D(NR_MAC, "Establishing the logical channel %d\n", lc_identity);
+    if (rb.type == NR_LCID_SRB) { /* SRB */
+      NR_SRB_Identity_t srb_id = lc_identity;
+      if (mac_lc_config != NULL)
+        nr_configure_lc_config(mac, lc_info, mac_lc_config, rb);
+      else
+        set_default_logicalchannelconfig(lc_info, srb_id);
+    } else { /* DRB */
+      AssertFatal(mac_lc_config, "When establishing a DRB, LogicalChannelConfig should be mandatorily present\n");
+      nr_configure_lc_config(mac, lc_info, mac_lc_config, rb);
+    }
+    ASN_SEQUENCE_ADD(&mac->lc_ordered_list, lc_info);
+  }
+
+  // reorder the logical channels as per its priority
+  qsort(mac->lc_ordered_list.array, mac->lc_ordered_list.count, sizeof(nr_lcordered_info_t*), lcid_cmp);
+}
+
+
 void ue_init_config_request(nr_mac_ue_t *mac, int slots_per_frame)
 {
   LOG_I(NR_MAC, "Initializing dl and ul config_request. num_slots = %d\n", slots_per_frame);

@@ -2677,7 +2677,7 @@ static void init_bler_stats(const NR_bler_options_t *bler_options, NR_bler_stats
  * It will be typically added to the access_ue_list, but not always (e.g.,
  * phytest mode), so this is not done in this function (and also, to allow
  * error handling). Remove with delete_nr_ue_data().  */
-NR_UE_info_t *get_new_nr_ue_inst(uid_allocator_t *uia, rnti_t rnti, NR_CellGroupConfig_t *CellGroup)
+NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rnti_t rnti, NR_CellGroupConfig_t *CellGroup)
 {
   NR_UE_info_t *UE = calloc_or_fail(1, sizeof(NR_UE_info_t));
   UE->uid = uid_linear_allocator_new(uia);
@@ -2686,8 +2686,11 @@ NR_UE_info_t *get_new_nr_ue_inst(uid_allocator_t *uia, rnti_t rnti, NR_CellGroup
   UE->ra = calloc(1, sizeof(*UE->ra));
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   sched_ctrl->ta_update = 31;
-  UE->rlc_inst = calloc(1, sizeof(*UE->rlc_inst));
-
+  if (rlc_cfg) {
+    UE->rlc_inst = new_nr_rlc_entity(rlc_cfg);
+  } else {
+    UE->rlc_inst = NULL;
+  }
   /* set illegal time domain allocation to force recomputation of all fields */
   sched_ctrl->sched_pdsch.time_domain_allocation = -1;
   sched_ctrl->sched_pusch.time_domain_allocation = -1;
@@ -2762,6 +2765,11 @@ bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
     NR_SCHED_UNLOCK(&UE_info->mutex);
     return false;
   }
+
+  if (UE->rlc_inst) {
+    
+  }
+  
 
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   sched_ctrl->dl_max_mcs = 28; /* do not limit MCS for individual UEs */

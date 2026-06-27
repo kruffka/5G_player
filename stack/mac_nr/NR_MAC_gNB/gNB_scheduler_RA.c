@@ -708,7 +708,11 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
       return;
     }
 
-    UE = get_new_nr_ue_inst(&nr_mac->UE_info.uid_allocator, rnti, NULL);
+    rlc_config_t *rlc_cfg = NULL;
+    if (nr_mac->stack_p && nr_mac->stack_p->gnb_cfg && nr_mac->stack_p->gnb_cfg->rlc) {
+      rlc_cfg = nr_mac->stack_p->gnb_cfg->rlc;
+    }
+    UE = get_new_nr_ue_inst(rlc_cfg, &nr_mac->UE_info.uid_allocator, rnti, NULL);
     if (!add_new_UE_RA(nr_mac, UE)) {
       LOG_E(NR_MAC, "FAILURE: %4d.%2d initiating RA procedure for preamble index %d: no free RA process\n", frame, slot, preamble_index);
       delete_nr_ue_data(UE, NULL, &nr_mac->UE_info.uid_allocator);

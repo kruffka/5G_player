@@ -2921,7 +2921,7 @@ uint8_t nr_ue_get_sdu(nr_mac_ue_t *mac,
       }
 
       int remain = mac_ce_info.end_for_tailer - mac_ce_info.cur_ptr;
-      LOG_D(NR_MAC,
+      LOG_W(NR_MAC,
             "[UE %d] [%d.%d] UL-DXCH -> ULSCH, RLC with LCID 0x%02x buflen_remain %d bytes)\n",
             mac->id,
             frame,

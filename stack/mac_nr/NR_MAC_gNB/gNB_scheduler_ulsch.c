@@ -2162,7 +2162,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     uint32_t *rballoc_mask = &nr_mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
     int rbStart = 0;
-    const uint16_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
+    const uint32_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (iterator->UE->rnti << 16);
     bwp_info_t bwp_info = get_pusch_bwp_start_size(iterator->UE);
     const uint32_t bwpStart = bwp_info.bwpStart;
     const uint32_t bwpSize = bwp_info.bwpSize;
@@ -2251,12 +2251,12 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     /* Mark the corresponding RBs as used */
 
     sched_ctrl->cce_index = CCEIndex;
-    fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx, UE->rnti);
+    fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx, iterator->UE->rnti);
 
     n_rb_sched[beam.idx] -= sched_pusch->rbSize;
     for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
-      rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
-    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
+      rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (iterator->UE->rnti << 16);
+    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, iterator->UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
     nr_mac->counters.nof_pusch_scheduled++;
     /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
     remainUEs[beam.idx]--;

@@ -35,6 +35,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
             goto exit;
         }
         gnb->stack.rlc->stack_p = &gnb->stack;
+        gnb->stack.gnb_cfg = gnb_cfg;
     }
 
     // mac

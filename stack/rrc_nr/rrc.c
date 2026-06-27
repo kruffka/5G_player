@@ -612,6 +612,22 @@ static void nr_rrc_process_rrcsetup(nr_rrc_ue_t *rrc, const NR_RRCSetup_t *rrcSe
   // or RRCResumeRequest or RRCResumeRequest1
   // if (rrc->ra_trigger == RRC_CONNECTION_REESTABLISHMENT || rrc->ra_trigger == RRC_RESUME_REQUEST)
   //   nr_rrc_rrcsetup_fallback(rrc);
+  NR_LogicalChannelConfig_t mac_lc_config = {.ext1 = NULL, .ul_SpecificParameters = calloc(1, sizeof(*mac_lc_config.ul_SpecificParameters))};
+  long *sr_id = calloc(1, sizeof(*sr_id));
+  long *lcg = calloc(1, sizeof(*lcg));
+  struct NR_LogicalChannelConfig__ul_SpecificParameters params = {
+    .priority = 1,
+    .prioritisedBitRate = NR_LogicalChannelConfig__ul_SpecificParameters__prioritisedBitRate_infinity,
+    .bucketSizeDuration = NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms100,
+    .logicalChannelSR_Mask = 0,
+    .logicalChannelSR_DelayTimerApplied = 0,
+    .schedulingRequestID = sr_id,
+    .logicalChannelGroup = lcg,
+  };
+  
+  *mac_lc_config.ul_SpecificParameters = params;
+  *sr_id = 0;
+  *lcg = 0;
 
   // perform the cell group configuration procedure in accordance with the received masterCellGroup
   nr_rrc_ue_process_masterCellGroup(rrc, &rrcSetup->criticalExtensions.choice.rrcSetup->masterCellGroup, NULL, 0);
@@ -619,14 +635,25 @@ static void nr_rrc_process_rrcsetup(nr_rrc_ue_t *rrc, const NR_RRCSetup_t *rrcSe
     for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
       if (rrc->stack_p->rlc->srb[s] != NULL) {
         rrc->stack_p->rlc->srb[s]->is_active = true;
+        mac_lc_config.ul_SpecificParameters->bucketSizeDuration = NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms1000;
+        nr_rrc_mac_configure_logicalChannelBearer(rrc->stack_p, &mac_lc_config, s + 1, true);
+        mac_lc_config.ul_SpecificParameters->priority++;
       }
     } 
     for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
       if (rrc->stack_p->rlc->drb[d] != NULL) {
         rrc->stack_p->rlc->drb[d]->is_active = true;
+        mac_lc_config.ul_SpecificParameters->bucketSizeDuration = NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms100;
+        nr_rrc_mac_configure_logicalChannelBearer(rrc->stack_p, &mac_lc_config, d, false);
+        mac_lc_config.ul_SpecificParameters->priority++;
       }
-    } 
+    }
+    free(mac_lc_config.ul_SpecificParameters);
+    free(sr_id);
+    free(lcg);
   }
+
+
   // perform the radio bearer configuration procedure in accordance with the received radioBearerConfig
   // nr_rrc_ue_process_RadioBearerConfig(rrc, &rrcSetup->criticalExtensions.choice.rrcSetup->radioBearerConfig);
 

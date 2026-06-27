@@ -57,6 +57,10 @@ NR_UE_UL_BWP_t *get_ul_bwp_structure(nr_mac_ue_t *mac, int bwp_id, bool setup);
 void send_srb0_rrc(int ue_id, const uint8_t *sdu, sdu_size_t sdu_len, void *data);
 void update_mac_ul_timers(nr_mac_ue_t *mac);
 void update_mac_dl_timers(nr_mac_ue_t *mac);
+void nr_rrc_mac_configure_logicalChannelBearer(struct nr_ue_stack_s *stack_p,
+                                               NR_LogicalChannelConfig_t *mac_lc_config,
+                                               int rb_id,
+                                               bool is_srb);
 NR_LC_SCHEDULING_INFO *get_scheduling_info_from_lcid(nr_mac_ue_t *mac, NR_LogicalChannelIdentity_t lcid);
 
 /**\brief apply default configuration values in nr_mac instance

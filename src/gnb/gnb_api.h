@@ -20,6 +20,7 @@ typedef struct nr_gNB_stack_s {
     nr_rlc_t *rlc; // gnb
     nr_mac_gnb_t *mac;
     PHY_VARS_gNB *phy;
+    nr_gNB_config_t *gnb_cfg;
 } nr_gNB_stack_t;
 
 typedef struct nr_gNB_s {
