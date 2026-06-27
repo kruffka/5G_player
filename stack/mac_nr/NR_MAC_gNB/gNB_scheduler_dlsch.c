@@ -339,7 +339,7 @@ static void nr_store_dlsch_buffer(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
       if (lcid == DL_SCH_LCID_DTCH && nr_timer_is_active(&sched_ctrl->transm_interrupt))
         continue;
       if (mac->stack_p && mac->stack_p->rlc) {
-        sched_ctrl->rlc_status[lcid] = nr_mac_rlc_status_ind(mac->stack_p->rlc, frame, lcid);
+        sched_ctrl->rlc_status[lcid] = nr_mac_rlc_status_ind(UE->rlc_inst, frame, lcid);
       } else {
         sched_ctrl->rlc_status[lcid].bytes_in_buffer = 0;
       }
@@ -818,7 +818,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
     int alloc = -1;
     if (!get_FeedbackDisabled(iterator->UE->sc_info.downlinkHARQ_FeedbackDisabled_r17, sched_pdsch->dl_harq_pid)) {
       int r_pucch = nr_get_pucch_resource(sched_ctrl->coreset, ul_bwp->pucch_Config, CCEIndex);
-      // alloc = nr_acknack_scheduling(mac, iterator->UE, frame, slot, iterator->UE->UE_beam_index, r_pucch, 0);
+      alloc = nr_acknack_scheduling(mac, iterator->UE, frame, slot, iterator->UE->UE_beam_index, r_pucch, 0);
       if (alloc < 0) {
         LOG_D(NR_MAC, "[UE %04x][%4d.%2d] could not find PUCCH for DL DCI\n", rnti, frame, slot);
         reset_beam_status(&mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, beam.new_beam);
@@ -828,7 +828,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
     }
 
     sched_ctrl->cce_index = CCEIndex;
-    fill_pdcch_vrb_map(mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, beam.idx, UE->rnti);
+    fill_pdcch_vrb_map(mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, beam.idx, iterator->UE->rnti);
 
     sched_pdsch->dmrs_parms = get_dl_dmrs_params(scc, dl_bwp, tda_info, sched_pdsch->nrOfLayers);
     sched_pdsch->Qm = nr_get_Qm_dl(sched_pdsch->mcs, dl_bwp->mcsTableIdx);
@@ -860,8 +860,8 @@ static void pf_dl(nr_mac_gnb_t *mac,
     n_rb_sched[beam.idx] -= sched_pdsch->rbSize;
 
     for (int rb = bwp_start; rb < sched_pdsch->rbSize; rb++)
-      rballoc_mask[rb + sched_pdsch->rbStart] |= slbitmap | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
-    fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, sched_pdsch->rbStart, sched_pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols);
+      rballoc_mask[rb + sched_pdsch->rbStart] |= slbitmap | VRB_MAP_PDSCH_TAG | (iterator->UE->rnti << 16);
+    fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDSCH, iterator->UE->rnti, sched_pdsch->rbStart, sched_pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols);
 
     remainUEs[beam.idx]--;
     iterator++;

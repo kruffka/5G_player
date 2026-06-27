@@ -265,9 +265,11 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 void gnb_tx_tick(nr_gnb_t *gNB, void *data) {
 
     // rlc
-    // if (gNB->stack.rlc) {
-    //     rlc_tx_tick();
-    // }
+    if (gNB->stack.rlc && gNB->stack.mac) {
+        UE_iterator(gNB->stack.mac->UE_info.connected_ue_list, UE) {
+            rlc_sdu_arrival_tick(UE->rlc_inst);
+        }
+    }
 
     // mac
     if (gNB->stack.mac) {
