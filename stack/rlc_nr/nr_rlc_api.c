@@ -973,7 +973,7 @@ static void deliver_sdu(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, 
   (void)deliver_sdu_data;
   (void)entity;
   LOG_D(RLC, "Got packet from RLC with size %d\n", size);
-  LOG_BUF(RLC, buf, size);
+  // LOG_BUF(RLC, buf, size);
 }
 
 

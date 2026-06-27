@@ -2665,7 +2665,9 @@ NR_BCCH_DL_SCH_Message_t *get_SIB1_NR(const NR_ServingCellConfigCommon_t *scc,
     asn1cSeqAdd(&UL->frequencyInfoUL.scs_SpecificCarrierList.list, new);
   }
 
-  asn1cCallocOne(UL->frequencyInfoUL.p_Max, *frequencyInfoUL->p_Max);
+  if (frequencyInfoUL->p_Max) {
+    asn1cCallocOne(UL->frequencyInfoUL.p_Max, *frequencyInfoUL->p_Max);
+  }
 
   frame_type_t frame_type =
       get_frame_type((int)*scc->downlinkConfigCommon->frequencyInfoDL->frequencyBandList.list.array[0],

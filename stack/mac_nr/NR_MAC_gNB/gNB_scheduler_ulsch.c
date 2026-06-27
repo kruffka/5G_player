@@ -136,13 +136,13 @@ static int estimate_ul_buffer_short_bsr(const NR_BSR_SHORT *bsr)
   int max = NR_SHORT_BSR_TABLE_SIZE - 1;
   int idx = min(estim_idx, max);
   int estim_size = get_short_bsr_value(idx);
-  LOG_D(NR_MAC, "short BSR LCGID %d index %d estim index %d size %d\n", bsr->LcgID, rep_idx, estim_idx, estim_size);
+  LOG_I(NR_MAC, "short BSR LCGID %d index %d estim index %d size %d\n", bsr->LcgID, rep_idx, estim_idx, estim_size);
   return estim_size;
 }
 
 static int estimate_ul_buffer_long_bsr(const NR_BSR_LONG *bsr)
 {
-  LOG_D(NR_MAC,
+  LOG_I(NR_MAC,
         "LONG BSR, LCG ID(7-0) %d/%d/%d/%d/%d/%d/%d/%d\n",
         bsr->LcgID7,
         bsr->LcgID6,
@@ -167,7 +167,7 @@ static int estimate_ul_buffer_long_bsr(const NR_BSR_LONG *bsr)
     int idx = min(estim_idx, max);
     estim_size += get_long_bsr_value(idx);
 
-    LOG_D(NR_MAC, "LONG BSR LCGID/m %d/%d Index %d estim index %d size %d", n, m, rep_idx, estim_idx, estim_size);
+    LOG_I(NR_MAC, "LONG BSR LCGID/m %d/%d Index %d estim index %d size %d", n, m, rep_idx, estim_idx, estim_size);
     m++;
   }
   return estim_size;
@@ -2197,9 +2197,10 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     /* Calculate the current scheduling bytes */
     const int B = cmax(sched_ctrl->estimated_ul_buffer - sched_ctrl->sched_ul_bytes, 0);
     /* adjust rbSize and MCS according to PHR and BPRE */
+#if 0 // Здесь пока не понятно, зациклен с PH расчетом на rb, что здесь же скедулит, еще FR2 не сделан p_max там хардкод 23
     if(sched_ctrl->pcmax != 0 || sched_ctrl->ph != 0) // verify if the PHR related parameter have been initialized
       nr_ue_max_mcs_min_rb(current_BWP->scs, sched_ctrl->ph, sched_pusch, current_BWP, min_rb, B, &max_rbSize, &sched_pusch->mcs);
-
+#endif
     if (sched_pusch->mcs < sched_ctrl->ul_bler_stats.mcs)
       sched_ctrl->ul_bler_stats.mcs = sched_pusch->mcs; /* force estimated MCS down */
 
@@ -2236,7 +2237,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     sched_pusch->bwp_info = bwp_info;
     sched_pusch->frame = sched_frame;
     sched_pusch->slot = sched_slot;
-    LOG_D(NR_MAC,
+    LOG_W(NR_MAC,
           "rbSize %d (max_rbSize %d), TBS %d, est buf %d, sched_ul %d, B %d, CCE %d, num_dmrs_symb %d, N_PRB_DMRS %d\n",
           rbSize,
           max_rbSize,
@@ -2536,7 +2537,7 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
     sched_ctrl->last_ul_frame = sched_pusch->frame;
     sched_ctrl->last_ul_slot = sched_pusch->slot;
 
-    LOG_D(NR_MAC,
+    LOG_I(NR_MAC,
           "ULSCH/PUSCH: %4d.%2d RNTI %04x UL sched %4d.%2d DCI L %d start %2d RBS %3d startSymbol %2d nb_symbol %2d dmrs_pos %x MCS Table %2d MCS %2d nrOfLayers %2d num_dmrs_cdm_grps_no_data %2d TBS %4d HARQ PID %2d round %d RV %d NDI %d est %6d sched %6d est BSR %6d TPC %d\n",
           frame,
           slot,

@@ -164,6 +164,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, gnb_mac_config_t *mac_
 
   ALLOC_AND_SET_ELEM(frequencyInfoUL->absoluteFrequencyPointA, config->ul_absoluteFrequencyPointA);
   frequencyInfoUL->p_Max = calloc_or_fail(1, sizeof(*frequencyInfoUL->p_Max));
+  *frequencyInfoUL->p_Max = 20;
 
   struct NR_SCS_SpecificCarrier *ul_subcarrierSpacing = calloc_or_fail(1, sizeof(*ul_subcarrierSpacing));
   ul_subcarrierSpacing->subcarrierSpacing = config->ul_subcarrierSpacing;
@@ -694,6 +695,15 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   else
     ul_bler_options->harq_round_max = 4;// todo config
 
+    dl_bler_options->upper = 0.35;
+    dl_bler_options->lower = 0.15;
+    dl_bler_options->min_mcs = 0;
+    dl_bler_options->max_mcs = 28;
+    ul_bler_options->upper = 0.35;
+    ul_bler_options->lower = 0.15;
+    ul_bler_options->min_mcs = 0;
+    ul_bler_options->max_mcs = 28;
+
   RCconfig_nr_macrlc(mac, mac_cfg);
 
   mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
@@ -709,7 +719,7 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->pucch_failure_thres = 100;
   mac->pusch_target_snrx10 = 300;
   mac->pucch_target_snrx10 = 250;
-  
+
   mac->default_dl_tda_idx = 1; 
   LOG_W(MAC, "Set default TDA idx for PDSCH = %d\n", mac->default_dl_tda_idx);
 

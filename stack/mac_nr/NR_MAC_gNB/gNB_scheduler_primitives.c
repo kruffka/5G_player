@@ -759,7 +759,7 @@ NR_pusch_dmrs_t get_ul_dmrs_params(const NR_ServingCellConfigCommon_t *scc,
   return dmrs;
 }
 
-#define BLER_UPDATE_FRAME 10
+#define BLER_UPDATE_FRAME 2
 #define BLER_FILTER 0.9f
 int get_mcs_from_bler(const NR_bler_options_t *bler_options,
                       const NR_mac_dir_stats_t *stats,
@@ -2766,11 +2766,6 @@ bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
     return false;
   }
 
-  if (UE->rlc_inst) {
-    
-  }
-  
-
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   sched_ctrl->dl_max_mcs = 28; /* do not limit MCS for individual UEs */
   sched_ctrl->sched_srs.frame = -1;
@@ -2778,6 +2773,26 @@ bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
   sched_ctrl->pdcch_cl_adjust = 0;
   reset_srs_stats(UE);
 
+  if (UE->rlc_inst) {
+    int priority = 1;
+    for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
+      if (UE->rlc_inst->srb[s] != NULL) {
+        UE->rlc_inst->srb[s]->is_active = true;
+        nr_lc_config_t c = {.lcid = s + 1, .priority = priority};
+        nr_mac_add_lcid(sched_ctrl, &c);
+        priority++;
+      }
+    } 
+    for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
+      if (UE->rlc_inst->drb[d] != NULL) {
+        nr_lc_config_t c = {.lcid = d + MAX_SRBS_PER_INST, .priority = priority};
+
+        UE->rlc_inst->drb[d]->is_active = true;
+        nr_mac_add_lcid(sched_ctrl, &c);
+        priority++;
+      }
+    }
+  }
   // Initialize bler_stats
   init_bler_stats(&nr_mac->dl_bler, &sched_ctrl->dl_bler_stats, nr_mac->frame);
   init_bler_stats(&nr_mac->ul_bler, &sched_ctrl->ul_bler_stats, nr_mac->frame);

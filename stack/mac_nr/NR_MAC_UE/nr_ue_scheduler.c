@@ -1279,7 +1279,7 @@ static void nr_update_rlc_buffers_status(nr_mac_ue_t *mac, frame_t frameP, slot_
     NR_LC_SCHEDULING_INFO *lc_sched_info = get_scheduling_info_from_lcid(mac, lcid);
     mac_rlc_status_resp_t rlc_status = nr_mac_rlc_status_ind(mac->stack_p->rlc, frameP, lcid);
     if (rlc_status.bytes_in_buffer > 0) {
-      LOG_D(NR_MAC,
+      LOG_I(NR_MAC,
             "[UE %d] LCID %d has %d bytes to transmit at sfn %d.%d\n",
             mac->id,
             lcid,
@@ -2531,7 +2531,7 @@ static void nr_ue_get_sdu_mac_ce_post(nr_mac_ue_t *mac,
     mac_ce_p->bsr.bsr.s.LcgID = lcg_id_bsr_max;
     mac_ce_p->bsr.bsr.s.Buffer_size =
         nr_locate_BsrIndexByBufferSize(NR_SHORT_BSR_TABLE_SIZE, LCG_bytes[lcg_id_bsr_max]);
-    LOG_D(NR_MAC,
+    LOG_I(NR_MAC,
           "[UE %d] sfn %d.%d BSR Trigger=0x%x report SHORT BSR with level %d for LCGID %d\n",
           mac->id,
           frame,
@@ -2547,7 +2547,7 @@ static void nr_ue_get_sdu_mac_ce_post(nr_mac_ue_t *mac,
     for (int lcg_id = 0; lcg_id < 8; lcg_id++) {
       tmp[lcg_id] = nr_locate_BsrIndexByBufferSize(NR_LONG_BSR_TABLE_SIZE, LCG_bytes[lcg_id]);
     }
-    LOG_D(NR_MAC,
+    LOG_I(NR_MAC,
           "[UE %d] sfn %d.%d BSR Trig=0x%x report LONG BSR (level LCGID %d %d %d %d %d %d %d %d)\n",
           mac->id,
           frame,
@@ -2581,7 +2581,7 @@ static void nr_ue_get_sdu_mac_ce_post(nr_mac_ue_t *mac,
 
   /* Actions when a BSR is sent */
   if (mac_ce_p->bsr.type_bsr != b_none) {
-    LOG_D(NR_MAC,
+    LOG_I(NR_MAC,
           "[UE %d] MAC BSR Sent! buff_len %ld triggering LCID %ld\n",
           mac->id,
           mac_ce_p->pdu_end - mac_ce_p->cur_ptr,
@@ -2610,7 +2610,7 @@ static void nr_ue_get_sdu_mac_ce_post(nr_mac_ue_t *mac,
 
   int size =
       nr_write_ce_ulsch_pdu(mac_ce_p->cur_ptr, mac, mac_ce_p->phr_len ? &mac_ce_p->phr : NULL, &mac_ce_p->bsr, mac_ce_p->pdu_end);
-  LOG_D(NR_MAC, "Added %d bytes of BSR\n", size);
+  LOG_I(NR_MAC, "Added %d bytes of BSR\n", size);
   mac_ce_p->cur_ptr += size;
 }
 
@@ -2921,7 +2921,7 @@ uint8_t nr_ue_get_sdu(nr_mac_ue_t *mac,
       }
 
       int remain = mac_ce_info.end_for_tailer - mac_ce_info.cur_ptr;
-      LOG_W(NR_MAC,
+      LOG_D(NR_MAC,
             "[UE %d] [%d.%d] UL-DXCH -> ULSCH, RLC with LCID 0x%02x buflen_remain %d bytes)\n",
             mac->id,
             frame,
@@ -3027,7 +3027,7 @@ static void nr_ue_fill_phr(nr_mac_ue_t *mac,
     phr->PH = min(0x3f, 55 + (headroom - POWER_HEADROOM_55) / 2);
   }
 
-  LOG_D(NR_MAC,
+  LOG_I(NR_MAC,
         "PHR Reporting sfn.slot %d.%d reason = %d, P_CMAX = %d (%5.2f dBm), headrom = %d (%d dB) tx_power = %5.2f dBm\n",
         frame,
         slot,
