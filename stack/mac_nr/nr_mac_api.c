@@ -680,9 +680,10 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->min_grant_prb = 6;
   NR_bler_options_t *dl_bler_options = &mac->dl_bler;
   NR_bler_options_t *ul_bler_options = &mac->ul_bler;
+  // здесь после msg4 кандидаты в DCI
   mac->mac_config->num_agg_level_candidates[PDCCH_AGG_LEVEL1] = NR_SearchSpace__nrofCandidates__aggregationLevel1_n0;
   mac->mac_config->num_agg_level_candidates[PDCCH_AGG_LEVEL2] = NR_SearchSpace__nrofCandidates__aggregationLevel2_n0;
-  mac->mac_config->num_agg_level_candidates[PDCCH_AGG_LEVEL4] = NR_SearchSpace__nrofCandidates__aggregationLevel4_n1;
+  mac->mac_config->num_agg_level_candidates[PDCCH_AGG_LEVEL4] = NR_SearchSpace__nrofCandidates__aggregationLevel4_n2;
   mac->mac_config->num_agg_level_candidates[PDCCH_AGG_LEVEL8] = NR_SearchSpace__nrofCandidates__aggregationLevel8_n0;
   mac->mac_config->num_agg_level_candidates[PDCCH_AGG_LEVEL16] = NR_SearchSpace__nrofCandidates__aggregationLevel16_n0;
 

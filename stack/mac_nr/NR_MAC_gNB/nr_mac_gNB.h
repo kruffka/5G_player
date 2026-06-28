@@ -524,7 +524,6 @@ typedef struct nr_lc_config {
   /// QoS config for DRB
   NR_QoS_config_t qos_config[NR_MAX_NUM_QFI];
 } nr_lc_config_t;
-
 /*! \brief scheduling control information set through an API */
 #define MAX_CSI_REPORTS 48
 typedef struct {

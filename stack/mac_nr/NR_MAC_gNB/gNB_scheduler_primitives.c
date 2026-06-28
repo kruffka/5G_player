@@ -577,6 +577,7 @@ int get_cce_index(const nr_mac_gnb_t *nrmac,
     if (nr_of_candidates > 0)
       break;
   }
+  LOG_I(MAC, ">>> nr_of_candidates %d\n", nr_of_candidates);
   int CCEIndex = find_pdcch_candidate(nrmac, CC_id, *aggregation_level, nr_of_candidates, beam_idx, sched_pdcch, coreset, Y);
   return CCEIndex;
 }

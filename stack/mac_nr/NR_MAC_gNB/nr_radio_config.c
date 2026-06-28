@@ -272,39 +272,65 @@ NR_SearchSpace_t *rrc_searchspace_config(bool is_common,
   else {
     ss->searchSpaceType->present = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
     ss->searchSpaceType->choice.ue_Specific = calloc(1,sizeof(*ss->searchSpaceType->choice.ue_Specific));
-    ss->searchSpaceType->choice.ue_Specific->dci_Formats=NR_SearchSpace__searchSpaceType__ue_Specific__dci_Formats_formats0_1_And_1_1;
+    ss->searchSpaceType->choice.ue_Specific->dci_Formats=NR_SearchSpace__searchSpaceType__ue_Specific__dci_Formats_formats0_0_And_1_0;
   }
   return ss;
 }
 
-static NR_ControlResourceSet_t *get_coreset_config(int bwp_id, int curr_bwp, uint64_t ssb_bitmap)
+static NR_ControlResourceSet_t *get_coreset_config(int bwp_id,
+                                                   int cset_offset,
+                                                   int cset_limit,
+                                                   int bwp_start,
+                                                   int bwp_size,
+                                                   uint64_t ssb_bitmap,
+                                                   bool doTCI)
 {
   NR_ControlResourceSet_t *coreset = calloc(1, sizeof(*coreset));
   AssertFatal(coreset != NULL, "out of memory\n");
   // frequency domain resources depending on BWP size
+  int additional_offset = (bwp_start + 5) / 6 * 6 - bwp_start;
+  int cset_shift = 0;
+  if (cset_offset > additional_offset) {
+    cset_shift = cset_offset / 6 + (cset_offset % 6 > 0);
+    additional_offset += cset_shift * 6;
+  }
+  int eff_bwp_size = bwp_size - additional_offset;
+  if (cset_limit && eff_bwp_size > cset_limit)
+    eff_bwp_size = cset_limit;
+  AssertFatal(eff_bwp_size >= 24, "CORESET effective BWP size %d is less than 24 PRB, can't allocate\n", eff_bwp_size);
   coreset->frequencyDomainResources.buf = calloc(1,6);
-  coreset->frequencyDomainResources.buf[0] = (curr_bwp < 48) ? 0xf0 : 0xff;
-  coreset->frequencyDomainResources.buf[1] = (curr_bwp < 96) ? 0x00 : 0xff;
-  coreset->frequencyDomainResources.buf[2] = (curr_bwp < 144) ? 0x00 : 0xff;
-  coreset->frequencyDomainResources.buf[3] = (curr_bwp < 192) ? 0x00 : 0xff;
-  coreset->frequencyDomainResources.buf[4] = (curr_bwp < 240) ? 0x00 : 0xff;
-  coreset->frequencyDomainResources.buf[5] = 0x00;
+  uint64_t buf = 0;
+  if (eff_bwp_size < 48)
+    buf = 0xf;
+  else {
+    for (int i = 0; i < eff_bwp_size / 48; i++) {
+      buf <<= 8;
+      buf += 0xff;
+    }
+  }
+  buf <<= cset_shift;
+  for (int b = 0; b < 6; b++) {
+    uint8_t temp_buf = (buf >> (8 * b)) & 0xff;
+    reverse_bits_u8(&temp_buf, 1, &coreset->frequencyDomainResources.buf[b]);
+  }
   coreset->frequencyDomainResources.size = 6;
   coreset->frequencyDomainResources.bits_unused = 3;
-  coreset->duration = (curr_bwp < 48) ? 2 : 1;
+  coreset->duration = (eff_bwp_size < 48) ? 2 : 1;
   coreset->cce_REG_MappingType.present = NR_ControlResourceSet__cce_REG_MappingType_PR_nonInterleaved;
   coreset->precoderGranularity = NR_ControlResourceSet__precoderGranularity_sameAsREG_bundle;
 
   // The ID space is used across the BWPs of a Serving Cell as per 38.331
   coreset->controlResourceSetId = bwp_id + 1;
 
-  coreset->tci_StatesPDCCH_ToAddList=calloc(1,sizeof(*coreset->tci_StatesPDCCH_ToAddList));
-  NR_TCI_StateId_t *tci[64];
-  for (int i=0;i<64;i++) {
-    if ((ssb_bitmap>>(63-i))&0x01){
-      tci[i]=calloc(1,sizeof(*tci[i]));
-      *tci[i] = i;
-      asn1cSeqAdd(&coreset->tci_StatesPDCCH_ToAddList->list,tci[i]);
+  if (doTCI) {
+    coreset->tci_StatesPDCCH_ToAddList = calloc(1,sizeof(*coreset->tci_StatesPDCCH_ToAddList));
+    int num_ssb = 0;
+    for (int i = 0; i < 64; i++) {
+      if ((ssb_bitmap >> (63 - i)) & 0x01) {
+        NR_TCI_StateId_t *tci = calloc(1, sizeof(*tci));
+        *tci = num_ssb++;
+        asn1cSeqAdd(&coreset->tci_StatesPDCCH_ToAddList->list, tci);
+      }
     }
   }
   coreset->tci_StatesPDCCH_ToReleaseList = NULL;
@@ -1501,9 +1527,57 @@ static struct NR_SetupRelease_PUSCH_Config *config_pusch(NR_PUSCH_Config_t *pusc
   return setup_puschconfig;
 }
 
-static struct NR_SetupRelease_PDSCH_Config *config_pdsch(uint64_t ssb_bitmap, int bwp_Id, int dl_antenna_ports)
+static NR_PTRS_DownlinkConfig_t *config_dlptrs(const nr_ptrs_config_t *ptrs)
 {
-  struct NR_SetupRelease_PDSCH_Config *setup_pdsch_Config = calloc(1,sizeof(*setup_pdsch_Config));
+  NR_PTRS_DownlinkConfig_t *ptrs_config = calloc_or_fail(1, sizeof(*ptrs_config));
+  AssertFatal(ptrs->dl_FreqDensity0_0 < 277, "Invalid dl_FreqDensity0_0 %d\n", ptrs->dl_FreqDensity0_0);
+  if (ptrs->dl_FreqDensity0_0 > 0) {
+    ptrs_config->frequencyDensity = calloc_or_fail(1, sizeof(*ptrs_config->frequencyDensity));
+    asn1cSequenceAdd(ptrs_config->frequencyDensity->list, long, f0);
+    *f0 = ptrs->dl_FreqDensity0_0;
+    AssertFatal(ptrs->dl_FreqDensity1_0 < 277, "Invalid dl_FreqDensity1_0 %d\n", ptrs->dl_FreqDensity1_0);
+    if (ptrs->dl_FreqDensity1_0 > 0) {
+      asn1cSequenceAdd(ptrs_config->frequencyDensity->list, long, f1);
+      *f1 = ptrs->dl_FreqDensity1_0;
+    }
+  }
+
+  AssertFatal(ptrs->dl_TimeDensity0_0 < 30, "Invalid dl_TimeDensity0_0 %d\n", ptrs->dl_TimeDensity0_0);
+  if (ptrs->dl_TimeDensity0_0 >= 0) {
+    ptrs_config->timeDensity = calloc_or_fail(1, sizeof(*ptrs_config->timeDensity));
+    asn1cSequenceAdd(ptrs_config->timeDensity->list, long, t0);
+    *t0 = ptrs->dl_TimeDensity0_0;
+    AssertFatal(ptrs->dl_TimeDensity1_0 < 30, "Invalid dl_TimeDensity1_0 %d\n", ptrs->dl_TimeDensity1_0);
+    if (ptrs->dl_TimeDensity1_0 >= 0) {
+      asn1cSequenceAdd(ptrs_config->timeDensity->list, long, t1);
+      *t1 = ptrs->dl_TimeDensity1_0;
+    }
+    AssertFatal(ptrs->dl_TimeDensity2_0 < 30, "Invalid dl_TimeDensity2_0 %d\n", ptrs->dl_TimeDensity2_0);
+    if (ptrs->dl_TimeDensity2_0 >= 0) {
+      asn1cSequenceAdd(ptrs_config->timeDensity->list, long, t2);
+      *t2 = ptrs->dl_TimeDensity2_0;
+    }
+  }
+
+  AssertFatal(ptrs->dl_EpreRatio_0 < 4, "Invalid dl_EpreRatio_0 %d\n", ptrs->dl_EpreRatio_0);
+  if (ptrs->dl_EpreRatio_0 >= 0) {
+    ptrs_config->epre_Ratio = calloc_or_fail(1, sizeof(*ptrs_config->epre_Ratio));
+    *ptrs_config->epre_Ratio = ptrs->dl_EpreRatio_0;
+  }
+  AssertFatal(ptrs->dl_ReOffset_0 < 3, "Invalid dl_ReOffset_0 %d\n", ptrs->dl_ReOffset_0);
+  if (ptrs->dl_ReOffset_0 >= 0) {
+    ptrs_config->resourceElementOffset = calloc_or_fail(1, sizeof(*ptrs_config->resourceElementOffset));
+    *ptrs_config->resourceElementOffset = ptrs->dl_ReOffset_0;
+  }
+  return ptrs_config;
+}
+static NR_SetupRelease_PDSCH_Config_t *config_pdsch(uint64_t ssb_bitmap,
+                                                    int bwp_Id,
+                                                    int dl_antenna_ports,
+                                                    bool enable_TCI,
+                                                    nr_ptrs_config_t *ptrs)
+{
+  NR_SetupRelease_PDSCH_Config_t *setup_pdsch_Config = calloc(1,sizeof(*setup_pdsch_Config));
   setup_pdsch_Config->present = NR_SetupRelease_PDSCH_Config_PR_setup;
   NR_PDSCH_Config_t *pdsch_Config = calloc(1, sizeof(*pdsch_Config));
   setup_pdsch_Config->choice.setup = pdsch_Config;
@@ -1511,6 +1585,13 @@ static struct NR_SetupRelease_PDSCH_Config *config_pdsch(uint64_t ssb_bitmap, in
   pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->present = NR_SetupRelease_DMRS_DownlinkConfig_PR_setup;
   pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->choice.setup = calloc(1, sizeof(*pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->choice.setup));
   NR_DMRS_DownlinkConfig_t *dmrs_DownlinkForPDSCH_MappingTypeA = pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->choice.setup;
+  if (ptrs) {
+    NR_PTRS_DownlinkConfig_t *ptrs_config = config_dlptrs(ptrs);
+    NR_SetupRelease_PTRS_DownlinkConfig_t *phaseTrackingRS = calloc(1, sizeof(*phaseTrackingRS));
+    phaseTrackingRS->present = NR_SetupRelease_PTRS_DownlinkConfig_PR_setup;
+    phaseTrackingRS->choice.setup = ptrs_config;
+    dmrs_DownlinkForPDSCH_MappingTypeA->phaseTrackingRS = phaseTrackingRS;
+  }
   dmrs_DownlinkForPDSCH_MappingTypeA->dmrs_Type = NULL;
   dmrs_DownlinkForPDSCH_MappingTypeA->maxLength = NULL;
   dmrs_DownlinkForPDSCH_MappingTypeA->scramblingID0 = NULL;
@@ -1527,57 +1608,54 @@ static struct NR_SetupRelease_PDSCH_Config *config_pdsch(uint64_t ssb_bitmap, in
   pdsch_Config->prb_BundlingType.choice.staticBundling->bundleSize = calloc(1, sizeof(*pdsch_Config->prb_BundlingType.choice.staticBundling->bundleSize));
   *pdsch_Config->prb_BundlingType.choice.staticBundling->bundleSize = NR_PDSCH_Config__prb_BundlingType__staticBundling__bundleSize_wideband;
 
-  int n_ssb = 0;
-  if (!pdsch_Config->tci_StatesToAddModList)
-    pdsch_Config->tci_StatesToAddModList=calloc(1,sizeof(*pdsch_Config->tci_StatesToAddModList));
-  for (int i = 0; i < 64; i++) {
-    if (((ssb_bitmap >> (63 - i)) & 0x01) == 0)
-      continue;
-    asn1cSequenceAdd(pdsch_Config->tci_StatesToAddModList->list, NR_TCI_State_t, tcid);
-    tcid->tci_StateId = n_ssb++;
-    tcid->qcl_Type1.cell = NULL;
-    asn1cCallocOne(tcid->qcl_Type1.bwp_Id, bwp_Id);
-    tcid->qcl_Type1.referenceSignal.present = NR_QCL_Info__referenceSignal_PR_ssb;
-    tcid->qcl_Type1.referenceSignal.choice.ssb = i;
-    tcid->qcl_Type1.qcl_Type = NR_QCL_Info__qcl_Type_typeC;
+  if (enable_TCI) {
+    int n_ssb = 0;
+    if (!pdsch_Config->tci_StatesToAddModList)
+      pdsch_Config->tci_StatesToAddModList=calloc(1,sizeof(*pdsch_Config->tci_StatesToAddModList));
+    for (int i = 0; i < 64; i++) {
+      if (((ssb_bitmap >> (63 - i)) & 0x01) == 0)
+        continue;
+      asn1cSequenceAdd(pdsch_Config->tci_StatesToAddModList->list, NR_TCI_State_t, tcid);
+      tcid->tci_StateId = n_ssb++;
+      tcid->qcl_Type1.cell = NULL;
+      asn1cCallocOne(tcid->qcl_Type1.bwp_Id, bwp_Id);
+      tcid->qcl_Type1.referenceSignal.present = NR_QCL_Info__referenceSignal_PR_ssb;
+      tcid->qcl_Type1.referenceSignal.choice.ssb = i;
+      tcid->qcl_Type1.qcl_Type = NR_QCL_Info__qcl_Type_typeC;
+    }
   }
   return setup_pdsch_Config;
 }
-
-static void config_downlinkBWP(NR_BWP_Downlink_t *bwp,
-                               const NR_ServingCellConfigCommon_t *scc,
-                               const NR_ServingCellConfig_t *servingcellconfigdedicated,
-                               const NR_UE_NR_Capability_t *uecap,
-                               int dl_antenna_ports,
-                               bool force_256qam_off,
-                               int bwp_loop,
-                               bool is_SA,
-                               const int num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS])
+static NR_BWP_Downlink_t *config_downlinkBWP(const NR_ServingCellConfigCommon_t *scc,
+                                             const NR_UE_NR_Capability_t *uecap,
+                                             int dl_antenna_ports,
+                                             bool force_256qam_off,
+                                             bool is_SA,
+                                             const gnb_mac_config_t *configuration)
 {
+  NR_BWP_Downlink_t *bwp = calloc_or_fail(1, sizeof(*bwp));
+  bwp->bwp_Id = 1;
   bwp->bwp_Common = calloc(1,sizeof(*bwp->bwp_Common));
-
-  if(servingcellconfigdedicated->downlinkBWP_ToAddModList &&
-     bwp_loop < servingcellconfigdedicated->downlinkBWP_ToAddModList->list.count) {
-    bwp->bwp_Id = servingcellconfigdedicated->downlinkBWP_ToAddModList->list.array[bwp_loop]->bwp_Id;
-    bwp->bwp_Common->genericParameters.locationAndBandwidth = servingcellconfigdedicated->downlinkBWP_ToAddModList->list.array[bwp_loop]->bwp_Common->genericParameters.locationAndBandwidth;
-    bwp->bwp_Common->genericParameters.subcarrierSpacing = servingcellconfigdedicated->downlinkBWP_ToAddModList->list.array[bwp_loop]->bwp_Common->genericParameters.subcarrierSpacing;
-    bwp->bwp_Common->genericParameters.cyclicPrefix = servingcellconfigdedicated->downlinkBWP_ToAddModList->list.array[bwp_loop]->bwp_Common->genericParameters.cyclicPrefix;
-  } else {
-    bwp->bwp_Id=bwp_loop+1;
+  // if(configuration->num_additional_bwps > 0 && configuration->first_active_bwp > 0) {
+  //   const nr_bwp_config_t *bwp_config = &configuration->bwp_config[configuration->first_active_bwp - 1];
+  //   bwp->bwp_Common->genericParameters.locationAndBandwidth = bwp_config->location_and_bw;
+  //   bwp->bwp_Common->genericParameters.subcarrierSpacing = bwp_config->scs;
+  //   bwp->bwp_Common->genericParameters.cyclicPrefix = NULL;
+  // } else {
     bwp->bwp_Common->genericParameters.locationAndBandwidth = PRBalloc_to_locationandbandwidth(scc->downlinkConfigCommon->frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth,0);
     bwp->bwp_Common->genericParameters.subcarrierSpacing = scc->downlinkConfigCommon->initialDownlinkBWP->genericParameters.subcarrierSpacing;
     bwp->bwp_Common->genericParameters.cyclicPrefix = scc->downlinkConfigCommon->initialDownlinkBWP->genericParameters.cyclicPrefix;
-  }
+  // }
 
   bwp->bwp_Common->pdcch_ConfigCommon=calloc(1,sizeof(*bwp->bwp_Common->pdcch_ConfigCommon));
   bwp->bwp_Common->pdcch_ConfigCommon->present = NR_SetupRelease_PDCCH_ConfigCommon_PR_setup;
   bwp->bwp_Common->pdcch_ConfigCommon->choice.setup = calloc(1,sizeof(*bwp->bwp_Common->pdcch_ConfigCommon->choice.setup));
   bwp->bwp_Common->pdcch_ConfigCommon->choice.setup->controlResourceSetZero = NULL;
 
-  int curr_bwp = NRRIV2BW(bwp->bwp_Common->genericParameters.locationAndBandwidth,MAX_BWP_SIZE);
-
+  int bwp_size = NRRIV2BW(bwp->bwp_Common->genericParameters.locationAndBandwidth, MAX_BWP_SIZE);
+  int bwp_start = NRRIV2PRBOFFSET(bwp->bwp_Common->genericParameters.locationAndBandwidth, MAX_BWP_SIZE);
   uint64_t ssb_bitmap = get_ssb_bitmap(scc);
-  NR_ControlResourceSet_t *coreset = get_coreset_config(bwp->bwp_Id, curr_bwp, ssb_bitmap);
+  NR_ControlResourceSet_t *coreset = get_coreset_config(bwp->bwp_Id, 0, 0, bwp_start, bwp_size, ssb_bitmap, configuration->enable_TCI);
   bwp->bwp_Common->pdcch_ConfigCommon->choice.setup->commonControlResourceSet = coreset;
 
   bwp->bwp_Common->pdcch_ConfigCommon->choice.setup->searchSpaceZero=NULL;
@@ -1589,7 +1667,7 @@ static void config_downlinkBWP(NR_BWP_Downlink_t *bwp,
   NR_SearchSpace_t *ss = NULL;
   if (!is_SA) {
     int num_cces = get_coreset_num_cces(coreset->frequencyDomainResources.buf, coreset->duration);
-    verify_agg_levels(num_cces, num_agg_level_candidates, coreset->controlResourceSetId, agg_level_candidates);
+    verify_agg_levels(num_cces, configuration->num_agg_level_candidates, coreset->controlResourceSetId, agg_level_candidates);
     ss = rrc_searchspace_config(true, searchspaceid, coreset->controlResourceSetId, agg_level_candidates);
   } else {
     agg_level_candidates[PDCCH_AGG_LEVEL1] = NR_SearchSpace__nrofCandidates__aggregationLevel1_n0;
@@ -1597,7 +1675,7 @@ static void config_downlinkBWP(NR_BWP_Downlink_t *bwp,
     agg_level_candidates[PDCCH_AGG_LEVEL4] = NR_SearchSpace__nrofCandidates__aggregationLevel4_n1;
     agg_level_candidates[PDCCH_AGG_LEVEL8] = NR_SearchSpace__nrofCandidates__aggregationLevel8_n0;
     agg_level_candidates[PDCCH_AGG_LEVEL16] = NR_SearchSpace__nrofCandidates__aggregationLevel16_n0;
-    ss = rrc_searchspace_config(true, searchspaceid, 0, agg_level_candidates);
+    ss = rrc_searchspace_config(true, searchspaceid, coreset->controlResourceSetId, agg_level_candidates);
   }
   asn1cSeqAdd(&bwp->bwp_Common->pdcch_ConfigCommon->choice.setup->commonSearchSpaceList->list, ss);
 
@@ -1618,7 +1696,7 @@ static void config_downlinkBWP(NR_BWP_Downlink_t *bwp,
   nr_rrc_config_dl_tda(bwp->bwp_Common->pdsch_ConfigCommon->choice.setup->pdsch_TimeDomainAllocationList,
                        get_frame_type((int)*scc->downlinkConfigCommon->frequencyInfoDL->frequencyBandList.list.array[0], *scc->ssbSubcarrierSpacing),
                        scc->tdd_UL_DL_ConfigurationCommon,
-                       curr_bwp);
+                       bwp_size);
 
   if (!bwp->bwp_Dedicated) {
     bwp->bwp_Dedicated=calloc(1,sizeof(*bwp->bwp_Dedicated));
@@ -1629,30 +1707,30 @@ static void config_downlinkBWP(NR_BWP_Downlink_t *bwp,
   bwp->bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList = calloc(1,sizeof(*bwp->bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList));
   bwp->bwp_Dedicated->pdcch_Config->choice.setup->controlResourceSetToAddModList = calloc(1,sizeof(*bwp->bwp_Dedicated->pdcch_Config->choice.setup->controlResourceSetToAddModList));
 
-  // coreset2 is identical to coreset above, but reallocated to prevent double
-  // frees
-  NR_ControlResourceSet_t *coreset2 = get_coreset_config(bwp->bwp_Id, curr_bwp, ssb_bitmap);
+  // coreset2 is identical to coreset above, but reallocated to prevent double frees
+  NR_ControlResourceSet_t *coreset2 = get_coreset_config(bwp->bwp_Id, 0, 0, bwp_start, bwp_size, ssb_bitmap, configuration->enable_TCI);
   asn1cSeqAdd(&bwp->bwp_Dedicated->pdcch_Config->choice.setup->controlResourceSetToAddModList->list, coreset2);
   int rrc_num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS];
   int num_cces = get_coreset_num_cces(coreset2->frequencyDomainResources.buf, coreset2->duration);
-  verify_agg_levels(num_cces, num_agg_level_candidates, coreset2->controlResourceSetId, rrc_num_agg_level_candidates);
+  verify_agg_levels(num_cces, configuration->num_agg_level_candidates, coreset2->controlResourceSetId, rrc_num_agg_level_candidates);
 
   searchspaceid = 10 + bwp->bwp_Id;
-  NR_SearchSpace_t *ss2 = rrc_searchspace_config(true, searchspaceid, is_SA ? 0 : coreset2->controlResourceSetId, agg_level_candidates);
+  NR_SearchSpace_t *ss2 = rrc_searchspace_config(true, searchspaceid, coreset2->controlResourceSetId, agg_level_candidates);
   asn1cSeqAdd(&bwp->bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList->list, ss2);
 
-  searchspaceid = 20 + bwp->bwp_Id;
-  NR_SearchSpace_t *ss3 =
-      rrc_searchspace_config(false, searchspaceid, coreset2->controlResourceSetId, rrc_num_agg_level_candidates);
-  asn1cSeqAdd(&bwp->bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList->list, ss3);
+  // searchspaceid = 20 + bwp->bwp_Id;
+  // NR_SearchSpace_t *ss3 =
+  //     rrc_searchspace_config(false, searchspaceid, coreset2->controlResourceSetId, rrc_num_agg_level_candidates);
+  // asn1cSeqAdd(&bwp->bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList->list, ss3);
 
   bwp->bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToReleaseList = NULL;
-  bwp->bwp_Dedicated->pdsch_Config = config_pdsch(ssb_bitmap, bwp->bwp_Id, dl_antenna_ports);
+  bwp->bwp_Dedicated->pdsch_Config = config_pdsch(ssb_bitmap, bwp->bwp_Id, dl_antenna_ports, configuration->enable_TCI, configuration->ptrs_cfg);
 
   set_dl_mcs_table(bwp->bwp_Common->genericParameters.subcarrierSpacing,
                    force_256qam_off ? NULL : uecap,
                    bwp->bwp_Dedicated,
                    scc);
+  return bwp;
 }
 
 static void config_uplinkBWP(nr_mac_gnb_t *mac, NR_BWP_Uplink_t *ubwp,
@@ -3176,31 +3254,29 @@ static NR_SpCellConfig_t *get_initial_SpCellConfig(nr_mac_gnb_t *mac, int uid,
       calloc(1, sizeof(*bwp_Dedicated->pdcch_Config->choice.setup->controlResourceSetToAddModList));
 
   uint64_t bitmap = get_ssb_bitmap(scc);
-  NR_ControlResourceSet_t *coreset = get_coreset_config(0, curr_bwp, bitmap);
+  int bwp_size = NRRIV2BW(scc->uplinkConfigCommon->initialUplinkBWP->genericParameters.locationAndBandwidth, MAX_BWP_SIZE);
+  int bwp_start = NRRIV2PRBOFFSET(scc->uplinkConfigCommon->initialUplinkBWP->genericParameters.locationAndBandwidth, MAX_BWP_SIZE);
+  NR_ControlResourceSet_t *coreset = get_coreset_config(0, 0, 0, bwp_start, bwp_size, bitmap, configuration->enable_TCI);
 
   asn1cSeqAdd(&bwp_Dedicated->pdcch_Config->choice.setup->controlResourceSetToAddModList->list, coreset);
 
   int css_num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS];
   css_num_agg_level_candidates[PDCCH_AGG_LEVEL1] = NR_SearchSpace__nrofCandidates__aggregationLevel1_n0;
   css_num_agg_level_candidates[PDCCH_AGG_LEVEL2] = NR_SearchSpace__nrofCandidates__aggregationLevel2_n0;
-  css_num_agg_level_candidates[PDCCH_AGG_LEVEL4] = NR_SearchSpace__nrofCandidates__aggregationLevel4_n1;
+  css_num_agg_level_candidates[PDCCH_AGG_LEVEL4] = NR_SearchSpace__nrofCandidates__aggregationLevel4_n2;
   css_num_agg_level_candidates[PDCCH_AGG_LEVEL8] = NR_SearchSpace__nrofCandidates__aggregationLevel8_n0;
   css_num_agg_level_candidates[PDCCH_AGG_LEVEL16] = NR_SearchSpace__nrofCandidates__aggregationLevel16_n0;
   int searchspaceid = 4;
-  NR_SearchSpace_t *ss = rrc_searchspace_config(true, searchspaceid, 0 /*coreset->controlResourceSetId*/, css_num_agg_level_candidates);
+  NR_SearchSpace_t *ss = rrc_searchspace_config(true, searchspaceid, 0, css_num_agg_level_candidates);
+  searchspaceid = 5;
+  int rrc_num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS];
+  int num_cces = get_coreset_num_cces(coreset->frequencyDomainResources.buf, coreset->duration);
+  verify_agg_levels(num_cces, configuration->num_agg_level_candidates, coreset->controlResourceSetId, rrc_num_agg_level_candidates);
+  NR_SearchSpace_t *ss2 = rrc_searchspace_config(true /*false*/, searchspaceid, coreset->controlResourceSetId, rrc_num_agg_level_candidates);
   asn1cSeqAdd(&bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList->list, ss);
-  // ue specific here
-  // searchspaceid = 5;
-  // int rrc_num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS];
-  // int num_cces = get_coreset_num_cces(coreset->frequencyDomainResources.buf, coreset->duration);
-  // verify_agg_levels(num_cces,
-  //                   configuration->num_agg_level_candidates,
-  //                   coreset->controlResourceSetId,
-  //                   rrc_num_agg_level_candidates);
-  // NR_SearchSpace_t *ss2 = rrc_searchspace_config(false, searchspaceid, coreset->controlResourceSetId, rrc_num_agg_level_candidates);
-  // asn1cSeqAdd(&bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList->list, ss2);
+  asn1cSeqAdd(&bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList->list, ss2);
 
-  bwp_Dedicated->pdsch_Config = config_pdsch(bitmap, 0, pdsch_AntennaPorts);
+  bwp_Dedicated->pdsch_Config = config_pdsch(bitmap, 0, pdsch_AntennaPorts, configuration->enable_TCI, configuration->ptrs_cfg);
 
   SpCellConfig->spCellConfigDedicated->tag_Id = 0;
   SpCellConfig->spCellConfigDedicated->pdsch_ServingCellConfig =
@@ -3240,8 +3316,12 @@ static NR_SpCellConfig_t *get_initial_SpCellConfig(nr_mac_gnb_t *mac, int uid,
     SpCellConfig->spCellConfigDedicated->downlinkBWP_ToAddModList =
         calloc(1, sizeof(*SpCellConfig->spCellConfigDedicated->downlinkBWP_ToAddModList));
     for (int bwp_loop = 0; bwp_loop < n_dl_bwp; bwp_loop++) {
-      NR_BWP_Downlink_t *bwp = calloc(1, sizeof(*bwp));
-      config_downlinkBWP(bwp, scc, servingcellconfigdedicated, NULL, 0, false, bwp_loop, true, configuration->num_agg_level_candidates);
+      NR_BWP_Downlink_t *bwp = config_downlinkBWP(scc,
+                                                  NULL,
+                                                  0,
+                                                  false,
+                                                  true,
+                                                  configuration);
       asn1cSeqAdd(&SpCellConfig->spCellConfigDedicated->downlinkBWP_ToAddModList->list, bwp);
     }
     const NR_BWP_Id_t *firstActiveDownlinkBWP_Id = servingcellconfigdedicated->firstActiveDownlinkBWP_Id;
@@ -3812,7 +3892,7 @@ NR_CellGroupConfig_t *get_default_secondaryCellGroup(nr_mac_gnb_t *mac, const NR
       calloc(1, sizeof(*secondaryCellGroup->spCellConfig->spCellConfigDedicated->initialDownlinkBWP));
   secondaryCellGroup->spCellConfig->spCellConfigDedicated->initialDownlinkBWP->pdcch_Config = NULL;
   secondaryCellGroup->spCellConfig->spCellConfigDedicated->initialDownlinkBWP->pdsch_Config =
-      config_pdsch(bitmap, 0, dl_antenna_ports);
+      config_pdsch(bitmap, 0, dl_antenna_ports, configuration->enable_TCI, configuration->ptrs_cfg);
   secondaryCellGroup->spCellConfig->spCellConfigDedicated->initialDownlinkBWP->sps_Config =
       NULL; // calloc(1,sizeof(struct NR_SetupRelease_SPS_Config));
 
@@ -3862,16 +3942,12 @@ NR_CellGroupConfig_t *get_default_secondaryCellGroup(nr_mac_gnb_t *mac, const NR
     secondaryCellGroup->spCellConfig->spCellConfigDedicated->downlinkBWP_ToAddModList =
         calloc(1, sizeof(*secondaryCellGroup->spCellConfig->spCellConfigDedicated->downlinkBWP_ToAddModList));
     for (int bwp_loop = 0; bwp_loop < n_dl_bwp; bwp_loop++) {
-      NR_BWP_Downlink_t *bwp = calloc(1, sizeof(*bwp));
-      config_downlinkBWP(bwp,
-                         servingcellconfigcommon,
-                         servingcellconfigdedicated,
-                         uecap,
-                         dl_antenna_ports,
-                         configuration->force_256qam_off,
-                         bwp_loop,
-                         false,
-                         configuration->num_agg_level_candidates);
+      NR_BWP_Downlink_t *bwp = config_downlinkBWP(servingcellconfigcommon,
+                                                  uecap,
+                                                  dl_antenna_ports,
+                                                  configuration->force_256qam_off,
+                                                  false,
+                                                  configuration);
       asn1cSeqAdd(&secondaryCellGroup->spCellConfig->spCellConfigDedicated->downlinkBWP_ToAddModList->list, bwp);
     }
     secondaryCellGroup->spCellConfig->spCellConfigDedicated->firstActiveDownlinkBWP_Id =

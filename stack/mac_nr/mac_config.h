@@ -112,11 +112,35 @@ typedef struct {
     int8_t ssPBCH_BlockPower;
 } NRconfig_servingCellConfigCommon_t;
  
+typedef struct {
+  int id;
+  int scs;
+  int location_and_bw;
+} nr_bwp_config_t;
+
+typedef struct {
+int dl_FreqDensity0_0;
+int dl_FreqDensity1_0;
+int dl_TimeDensity0_0;
+int dl_TimeDensity1_0;
+int dl_TimeDensity2_0;
+int dl_EpreRatio_0;
+int dl_ReOffset_0;
+int ul_FreqDensity0_0;
+int ul_FreqDensity1_0;
+int ul_TimeDensity0_0;
+int ul_TimeDensity1_0;
+int ul_TimeDensity2_0;
+int ul_ReOffset_0;
+int ul_MaxPorts_0;
+int ul_Power_0;
+} nr_ptrs_config_t;
 typedef struct mac_config_s {
     uint32_t id;
     int numerology; // scs
     int minRXTXTIME;
-
+    int enable_TCI;
+    nr_ptrs_config_t *ptrs_cfg; // TODO!
     NRconfig_servingCellConfigCommon_t scc;
     int sib1_tda;
     nr_pdsch_AntennaPorts_t pdsch_AntennaPorts;

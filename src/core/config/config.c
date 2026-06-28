@@ -318,6 +318,8 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->id = cJSON_GetObjectItem(mac_config, "id")->valueint;
     mac->numerology = cJSON_GetObjectItem(mac_config, "numerology")->valueint;
     mac->minRXTXTIME = cJSON_GetObjectItem(mac_config, "minRXTXTIME")->valueint;
+    mac->enable_TCI = cJSON_GetObjectItem(mac_config, "enable_TCI")->valueint;
+    mac->ptrs_cfg = NULL; // TODO
     mac->sib1_tda = cJSON_GetObjectItem(mac_config, "sib1_tda")->valueint;
     mac->pusch_AntennaPorts = cJSON_GetObjectItem(mac_config, "pusch_AntennaPorts")->valueint;
     mac->do_CSIRS = cJSON_GetObjectItem(mac_config, "do_CSIRS")->valueint;
