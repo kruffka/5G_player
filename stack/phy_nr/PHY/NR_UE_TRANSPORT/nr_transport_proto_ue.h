@@ -115,20 +115,6 @@ int nr_ulsch_encoding(PHY_VARS_NR_UE *ue,
                       uint8_t *ULSCH_ids,
                       uint16_t number_dmrs_symbols);
 
-/*! \brief Perform PUSCH scrambling. TS 38.211 V15.4.0 subclause 6.3.1.1
-  @param[in] in Pointer to input bits
-  @param[in] size of input bits
-  @param[in] Nid cell id
-  @param[in] n_RNTI CRNTI
-  @param[in] uci_on_pusch whether UCI placeholder bits need to be scrambled (true -> no optimized scrambling)
-  @param[out] out the scrambled bits
-*/
-void nr_pusch_codeword_scrambling(uint8_t *in,
-                                  uint32_t size,
-                                  uint32_t Nid,
-                                  uint32_t n_RNTI,
-                                  bool uci_on_pusch,
-                                  uint32_t* out);
 
 
 /** \brief Alternative entry point to UE uplink shared channels procedures.

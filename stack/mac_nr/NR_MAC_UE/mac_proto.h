@@ -42,7 +42,7 @@
 #include "NR_SIB19-r17.h"
 
 // #include "RRC/NR_UE/rrc_defs.h"
-// #include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
+#include "nfapi/open-nFAPI/nfapi/public_inc/nfapi_nr_interface.h"
 
 #define NR_DL_MAX_DAI                            (4)                      /* TS 38.213 table 9.1.3-1 Value of counter DAI for DCI format 1_0 and 1_1 */
 #define NR_DL_MAX_NB_CW                          (2)                      /* number of downlink code word */
@@ -105,7 +105,7 @@ void release_mac_configuration(nr_mac_ue_t *mac,
 void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info);
 void nr_ue_dl_scheduler(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info);
 
-csi_payload_t nr_ue_aperiodic_csi_reporting(nr_mac_ue_t *mac, dci_field_t csi_request, int tda, long *K2);
+nfapi_nr_ue_csi_payload_t nr_ue_aperiodic_csi_reporting(nr_mac_ue_t *mac, dci_field_t csi_request, int tda, long *K2);
 
 nr_dci_format_t nr_ue_process_dci_indication_pdu(nr_mac_ue_t *mac, frame_t frame, int slot, fapi_nr_dci_indication_pdu_t *dci);
 
@@ -120,12 +120,17 @@ bool trigger_periodic_scheduling_request(nr_mac_ue_t *mac,
                                          frame_t frame,
                                          int slot);
 
-int nr_get_csi_measurements(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch);
+int nr_get_csi_measurements(nr_mac_ue_t *mac,
+                            frame_t frame,
+                            int slot,
+                            nfapi_nr_ue_csi_payload_t *csi_payload,
+                            NR_PUCCH_Resource_t **csi_pucch,
+                            bool csi_on_pusch);
 
-csi_payload_t nr_get_csi_payload(nr_mac_ue_t *mac,
-                                 int csi_report_id,
-                                 CSI_mapping_t mapping_type,
-                                 NR_CSI_MeasConfig_t *csi_MeasConfig);
+nfapi_nr_ue_csi_payload_t nr_get_csi_payload(nr_mac_ue_t *mac,
+                                             int csi_report_id,
+                                             CSI_mapping_t mapping_type,
+                                             const NR_CSI_MeasConfig_t *csi_MeasConfig);
 
 /* \brief Get payload (MAC PDU) from UE PHY
 @param dl_info            pointer to dl indication
@@ -307,7 +312,6 @@ int nr_ue_pusch_scheduler(const nr_mac_ue_t *mac,
                           frame_t *frame_tx,
                           int *slot_tx,
                           const long k2);
-void nr_ue_pucch_scheduler(nr_mac_ue_t *mac, frame_t frameP, int slotP);
 
 /* \brief Function called by PHY to process the received RAR and check that the preamble matches what was sent by the gNB. It
 provides the timing advance and t-CRNTI.
@@ -339,7 +343,7 @@ int nr_config_pusch_pdu(nr_mac_ue_t *mac,
                         NR_tda_info_t *tda_info,
                         nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
                         dci_pdu_rel15_t *dci,
-                        csi_payload_t *csi_report,
+                        nfapi_nr_ue_csi_payload_t *csi_report,
                         RAR_grant_t *rar_grant,
                         rnti_t rnti,
                         int ss_type,

@@ -49,40 +49,99 @@
 #include "PHY/NR_REFSIG/ul_ref_seq_nr.h"
 
 #include "PHY/log_tools.h"
-
+#include "PHY/NR_UE_TRANSPORT/nr_transport_ue.h"
 //#define DEBUG_PUSCH_MAPPING
 //#define DEBUG_MAC_PDU
 //#define DEBUG_DFT_IDFT
 
 //extern int32_t uplink_counter;
 
-void nr_pusch_codeword_scrambling_uci(uint8_t *in, uint32_t size, uint32_t Nid, uint32_t n_RNTI, uint32_t* out)
+
+#define MAX_RE_PER_SYMBOL_IN_ALLOC (275 * 12)
+#define MAX_NLQM (4 * 8)
+#define MAX_UCI_CODED_BITS 1024
+
+
+struct map_uci_common_arg {
+  uci_on_pusch_bit_type_t *template;
+  uci_on_pusch_bit_type_t uci_type_to_map;
+  uint32_t n_symbols;
+  uint32_t nlqm;
+  uint16_t G_uci;
+  uint8_t l1_c;
+  uint32_t *m_uci_current;
+  uint32_t *m_ulsch_initial;
+  uint32_t (*resv_ack_pos_symb)[MAX_UCI_CODED_BITS];
+  uint32_t *resv_ack_count_symb;
+};
+
+static void nr_pusch_codeword_scrambling_uci(uint8_t *in,
+                                             uint32_t size,
+                                             uint32_t Nid,
+                                             uint32_t n_RNTI,
+                                             const uci_on_pusch_bit_type_t *template,
+                                             uint32_t *out)
 {
   uint32_t *seq = gold_cache((n_RNTI << 15) + Nid, (size + 31) / 32);
-  for (int i=0; i<size; i++) {
-    int idx = i / 32;
-    int b_idx = i % 32;
-    if (in[i]==NR_PUSCH_x)
-      out[idx] ^= 1 << b_idx;
-    else if (in[i]==NR_PUSCH_y){
-      if (b_idx)
-        out[idx] ^= (out[idx] & (1 << (b_idx - 1))) << 1;
-      else{
-        uint32_t temp_out = out[idx - 1];
-        out[idx] ^= temp_out >> 31;
+  uint32_t num_words = (size + 31) / 32;
+
+  // Step 1: Initial general scrambling
+  // First convert unpacked input to bit-packed words
+  uint32_t in_words[num_words];
+  memset(in_words, 0, num_words * sizeof(uint32_t));
+
+  for (uint32_t i = 0; i < size; i++) {
+    uint32_t word_idx = i / 32;
+    uint32_t bit_idx = i % 32;
+    if (in[i] & 1) {
+      in_words[word_idx] |= (1U << bit_idx);
+    }
+  }
+
+  for (uint32_t i = 0; i < num_words; i++) {
+    out[i] = in_words[i] ^ seq[i];
+  }
+
+  // According to 38.211 6.3.1.1
+  for (uint32_t i = 0; i < size; i++) {
+    if (template[i] == BIT_TYPE_ACK_ULSCH) {
+      // Step 2: Overwrite/Correct positions for UCI bits including placeholders X, Y when O_ACK <= 2
+      uint32_t pos = i;
+      uint32_t idx = pos / 32;
+      uint32_t b_idx = pos % 32;
+
+      if (in[pos] == NR_PUSCH_y) {
+        // Clear bit
+        out[idx] &= ~(1U << b_idx);
+        if (b_idx > 0) {
+          // Y depends on the final value of the previous bit in the same word.
+          // This previous bit could be an ACK (already corrected) or ULSCH (from initial scramble).
+          out[idx] |= ((out[idx] >> (b_idx - 1)) & 1) << b_idx;
+        } else if (idx > 0) {
+          // Y depends on the last bit of the previous word.
+          out[idx] |= ((out[idx - 1] >> 31) & 1);
+        }
+      } else if (in[pos] == NR_PUSCH_x) {
+        out[idx] |= (1U << b_idx);
       }
     }
-    else
-      out[idx] ^= (((in[i]) & 1) ^ ((seq[idx] >> b_idx) & 1)) << b_idx;
-    //printf("i %d b_idx %d in %d s 0x%08x out 0x%08x\n", i, b_idx, in[i], s, *out);
   }
 }
 
-void nr_pusch_codeword_scrambling(uint8_t *in, uint32_t size, uint32_t Nid, uint32_t n_RNTI, bool uci_on_pusch, uint32_t* out)
+
+void nr_pusch_codeword_scrambling(uint8_t *in,
+                                  uint32_t size,
+                                  uint32_t Nid,
+                                  uint32_t n_RNTI,
+                                  bool uci_on_pusch,
+                                  const uci_on_pusch_bit_type_t *template,
+                                  uint32_t *out)
 {
   if (uci_on_pusch)
-    nr_pusch_codeword_scrambling_uci(in, size, Nid, n_RNTI, out);
+    // in buffer is in byte-packed format
+    nr_pusch_codeword_scrambling_uci(in, size, Nid, n_RNTI, template, out);
   else
+    // in buffer is in bit-packed format
     nr_codeword_scrambling(in, size, 0, Nid, n_RNTI, out);
 }
 
@@ -464,6 +523,691 @@ static void map_symbols(const nr_phy_pxsch_params_t p,
   }
 }
 
+
+static inline bool skip_mapping_current_uci(const uci_on_pusch_bit_type_t template, const uci_on_pusch_bit_type_t uci_type_to_map)
+{
+  bool ret = false;
+  switch (uci_type_to_map) {
+    case BIT_TYPE_ACK_RESERVED:
+    case BIT_TYPE_ACK:
+      // ACK bits get the highest priority. Don't skip
+      ret = false;
+      break;
+
+    case BIT_TYPE_CSI1:
+      // Skip if already occupied by ACK and reserved ACK. Template is initialized with ULSCH
+      ret = (template != BIT_TYPE_ULSCH);
+      break;
+
+    case BIT_TYPE_CSI2:
+      // Skip if already occupied by ACK but not reserved ACK
+      ret = (template != BIT_TYPE_ACK_RESERVED && template != BIT_TYPE_ULSCH);
+      break;
+
+    default:
+      AssertFatal(0, "Mapping called with incorrect UCI type\n");
+  }
+  return ret;
+}
+
+/*
+ * This function gets the CRC size of UCI
+ */
+static int get_crc_uci(const uint16_t ouci)
+{
+  int L = 0;
+  if (ouci > 19) {
+    L = 11;
+  } else if (ouci > 11) {
+    L = 6;
+  } else {
+    L = 0; // no ACK/NACK
+  }
+
+  return L;
+}
+
+static double get_alpha_scaling_value(uint8_t alpha_scaling)
+{
+  switch (alpha_scaling) {
+    case 0:
+      return 0.5;
+    case 1:
+      return 0.65;
+    case 2:
+      return 0.8;
+    case 3:
+      return 1.0;
+    default:
+      AssertFatal(false, "Invalid alpha_scaling value %d, valid range is 0-3", alpha_scaling);
+      return 1.0;
+  }
+}
+// Function to lookup beta offset value from Table 9.3-1 in TS 38.213
+static double get_beta_offset_harq_ack(uint8_t beta_offset_index)
+{
+  static const double beta_offset_values[21] = {
+      1.000, // Index 0
+      2.000, // Index 1
+      2.500, // Index 2
+      3.125, // Index 3
+      4.000, // Index 4
+      5.000, // Index 5
+      6.250, // Index 6
+      8.000, // Index 7
+      10.000, // Index 8
+      12.625, // Index 9
+      15.875, // Index 10
+      20.000, // Index 11
+      31.000, // Index 12
+      50.000, // Index 13
+      80.000, // Index 14
+      126.000, // Index 15
+      0.6, // Index 16
+      0.4, // Index 17
+      0.2, // Index 18
+      0.1, // Index 19
+      0.05, // Index 20
+  };
+
+  if (beta_offset_index > 20) {
+    LOG_E(PHY, "Invalid beta_offset_index %d, using default value\n", beta_offset_index);
+    return 20.000; // Default value using index 11
+  }
+
+  return beta_offset_values[beta_offset_index];
+}
+static int initialize_mapping_resources(const nfapi_nr_ue_pusch_pdu_t *pusch_pdu,
+                                        uint32_t *m_ulsch_initial,
+                                        uint32_t *m_uci_current)
+{
+  if (!pusch_pdu || !m_ulsch_initial || !m_uci_current)
+    return -1;
+
+  const uint8_t n_pusch_sym_all = pusch_pdu->nr_of_symbols;
+  const uint16_t ul_dmrs_symb_pos = pusch_pdu->ul_dmrs_symb_pos;
+  const uint8_t dmrs_type = pusch_pdu->dmrs_config_type;
+  const uint8_t cdm_grps_no_data = pusch_pdu->num_dmrs_cdm_grps_no_data;
+  const uint32_t res_per_symbol_non_dmrs = pusch_pdu->rb_size * NR_NB_SC_PER_RB;
+  const uint32_t data_re_on_dmrs_sym_per_prb = NR_NB_SC_PER_RB - get_num_dmrs_re_per_rb(dmrs_type, cdm_grps_no_data);
+
+  // Initialize resources per symbol for ULSCH and UCI
+  for (uint8_t i = 0; i < n_pusch_sym_all; i++) {
+    uint8_t absolute_symbol_idx = pusch_pdu->start_symbol_index + i;
+
+    if ((ul_dmrs_symb_pos >> absolute_symbol_idx) & 0x01) {
+      // Calculate available data REs on DMRS symbols based on DMRS configuration
+
+      m_ulsch_initial[i] = pusch_pdu->rb_size * data_re_on_dmrs_sym_per_prb;
+      m_uci_current[i] = 0; // UCI is not mapped on DMRS symbols
+
+    } else { // Not a DMRS symbol
+
+      m_ulsch_initial[i] = res_per_symbol_non_dmrs;
+      m_uci_current[i] = res_per_symbol_non_dmrs;
+    }
+  }
+
+  return 0;
+}
+
+
+static uint32_t get_d_factor_re(const uint32_t a, const uint32_t b)
+{
+  uint32_t d_factor_re;
+  if (a >= b) {
+    d_factor_re = 1;
+  } else {
+    d_factor_re = floor((double)b / a);
+    if (d_factor_re == 0) {
+      d_factor_re = 1;
+    }
+  }
+  return d_factor_re;
+}
+// Function to lookup beta offset value from Table 9.3-2 in TS 38.213
+static double get_beta_offset_csi(const uint8_t beta_offset_idx)
+{
+  static const double beta_offset_values[19] = {1.125,
+                                                1.250,
+                                                1.375,
+                                                1.625,
+                                                1.750,
+                                                2.000,
+                                                2.250,
+                                                2.500,
+                                                2.875,
+                                                3.125,
+                                                3.500,
+                                                4.000,
+                                                5.000,
+                                                6.250,
+                                                8.000,
+                                                10.000,
+                                                12.625,
+                                                15.875,
+                                                20.000};
+
+  if (beta_offset_idx >= sizeofArray(beta_offset_values)) {
+    LOG_E(PHY, "Invalid beta_offset_index %d, using default value\n", beta_offset_idx);
+    return beta_offset_values[9];
+  }
+
+  return beta_offset_values[beta_offset_idx];
+}
+static uint16_t get_Qd(const uint16_t oack,
+                       double beta,
+                       double alpha,
+                       const uint32_t sumKr,
+                       const uint32_t s1,
+                       const uint32_t s2,
+                       const uint32_t sub)
+{
+  if (oack == 0)
+    return 0;
+
+  uint16_t first_term = ceil(((double)oack + get_crc_uci(oack)) * (double)beta * s1 / sumKr);
+  uint16_t second_term = ceil(alpha * s2) - sub;
+
+  return (first_term < second_term) ? first_term : second_term;
+}
+
+/*
+ * This function calculates the rate matching information for UCI multiplexing with PUSCH
+ */
+static rate_match_info_uci_t calc_rate_match_info_uci(const nfapi_nr_ue_pusch_pdu_t *pusch_pdu,
+                                                      const NR_UL_UE_HARQ_t *harq_process_ul_ue,
+                                                      const uint8_t nlqm,
+                                                      unsigned int *G)
+{
+  // get beta offset
+  uint8_t beta_offset_index = pusch_pdu->pusch_uci.beta_offset_harq_ack;
+  double beta = get_beta_offset_harq_ack(beta_offset_index);
+
+  // get alpha scaling value
+  uint8_t alpha_scaling = pusch_pdu->pusch_uci.alpha_scaling;
+  double alpha = get_alpha_scaling_value(alpha_scaling);
+
+  // Calculate sumKr (total bits in all code blocks)
+  uint32_t sumKr = 0;
+  if (harq_process_ul_ue->C == 0) {
+    sumKr = 0;
+  } else if (harq_process_ul_ue->C == 1) {
+    sumKr = harq_process_ul_ue->K;
+  } else {
+    sumKr = harq_process_ul_ue->K * harq_process_ul_ue->C;
+  }
+
+  // Calculate s1: total number of non-DMRS REs in allocation
+  uint16_t nb_rb = pusch_pdu->rb_size;
+  uint8_t start_symbol = pusch_pdu->start_symbol_index;
+  uint8_t number_of_symbols = pusch_pdu->nr_of_symbols;
+  uint16_t ul_dmrs_symb_pos = pusch_pdu->ul_dmrs_symb_pos;
+
+  uint32_t s1 = 0;
+  for (int l = start_symbol; l < start_symbol + number_of_symbols; l++) {
+    if (!((ul_dmrs_symb_pos >> l) & 0x01)) {
+      s1 += nb_rb * NR_NB_SC_PER_RB;
+    }
+  }
+
+  // Calculate s2: number of non-DMRS REs after first DMRS symbol
+  int first_dmrs_symbol = -1;
+  for (int l = start_symbol; l < start_symbol + number_of_symbols; l++) {
+    if ((ul_dmrs_symb_pos >> l) & 0x01) {
+      first_dmrs_symbol = l;
+      break;
+    }
+  }
+  int l0 = -1;
+  if (first_dmrs_symbol >= 0 && first_dmrs_symbol < start_symbol + number_of_symbols - 1) {
+    l0 = first_dmrs_symbol + 1;
+  }
+  uint32_t s2 = 0;
+  for (int l = l0; l < start_symbol + number_of_symbols; l++) {
+    if (!((ul_dmrs_symb_pos >> l) & 0x01)) {
+      s2 += nb_rb * NR_NB_SC_PER_RB;
+    }
+  }
+
+  uint16_t oack = pusch_pdu->pusch_uci.harq_ack_bit_length;
+  uint16_t oack_rvd = (oack <= 2) ? 2 : 0; // get the reserved bits when oACK <= 2 according to TS 38.212 section 6.2.7, step 1
+
+  rate_match_info_uci_t rminfo = {0};
+
+  // get the number of coded HARQ-ACK symbols and bits, TS 38.212 section 6.3.2.4.1.1
+  rminfo.Q_dash_ACK = get_Qd(oack, beta, alpha, sumKr, s1, s2, 0);
+  rminfo.E_uci_ACK = rminfo.Q_dash_ACK * nlqm;
+
+  if (oack_rvd > 0) {
+    rminfo.Q_dash_ACK_rvd = get_Qd(oack_rvd, beta, alpha, sumKr, s1, s2, 0);
+    rminfo.E_uci_ACK_rvd = rminfo.Q_dash_ACK_rvd * nlqm;
+  }
+
+  // get beta offset for csi
+  const double beta_csi1 = get_beta_offset_csi(pusch_pdu->pusch_uci.beta_offset_csi1);
+
+  // get the number of coded CSI part 1 symbols and bits, TS 38.212 section 6.3.2.4.1.2
+  const uint16_t ocsi1 = pusch_pdu->pusch_uci.csi_payload.p1_bits;
+  rminfo.Q_dash_CSI1 = get_Qd(ocsi1, beta_csi1, alpha, sumKr, s1, s1, rminfo.Q_dash_ACK);
+  rminfo.E_uci_CSI1 = rminfo.Q_dash_CSI1 * nlqm;
+
+  // get the number of coded CSI part 2 symbols and bits, TS 38.212 section 6.3.2.4.1.3
+  const double beta_csi2 = get_beta_offset_csi(pusch_pdu->pusch_uci.beta_offset_csi2);
+  const uint16_t ocsi2 = pusch_pdu->pusch_uci.csi_payload.p2_bits;
+  rminfo.Q_dash_CSI2 = get_Qd(ocsi2, beta_csi2, alpha, sumKr, s1, s1, rminfo.Q_dash_ACK + rminfo.Q_dash_CSI1);
+  rminfo.E_uci_CSI2 = rminfo.Q_dash_CSI2 * nlqm;
+
+  rminfo.G_ulsch = *G - (rminfo.E_uci_CSI1 + rminfo.E_uci_CSI2);
+  if (oack_rvd == 0) {
+    rminfo.G_ulsch -= rminfo.E_uci_ACK;
+  }
+
+  *G = rminfo.G_ulsch;
+  LOG_D(PHY, "[UCI_RATE_MATCH] sumKr=%u, s1=%u, s2=%u, Final G_ulsch (output G): %u\n", sumKr, s1, s2, *G);
+  LOG_D(PHY,
+        "[UCI_RATE_MATCH] rate matching info returned: E_uci_ACK=%u, E_uci_ACK_rvd=%u, E_uci_CSI1=%u, E_uci_CSI2=%u, G_ulsch=%u\n",
+        rminfo.E_uci_ACK,
+        rminfo.E_uci_ACK_rvd,
+        rminfo.E_uci_CSI1,
+        rminfo.E_uci_CSI2,
+        rminfo.G_ulsch);
+
+  return rminfo;
+}
+
+
+
+static void map_uci_common(struct map_uci_common_arg p)
+{
+  DevAssert((p.resv_ack_count_symb && p.resv_ack_pos_symb && (p.uci_type_to_map == BIT_TYPE_ACK_RESERVED))
+            || (!p.resv_ack_count_symb && !p.resv_ack_pos_symb && (p.uci_type_to_map != BIT_TYPE_ACK_RESERVED)));
+
+  uint32_t symbol_start_bit_idx[NR_SYMBOLS_PER_SLOT] = {0};
+  for (uint8_t s = 1; s < p.n_symbols; s++) {
+    symbol_start_bit_idx[s] = symbol_start_bit_idx[s - 1] + (p.m_ulsch_initial[s - 1] * p.nlqm);
+  }
+
+  if (p.uci_type_to_map == BIT_TYPE_ACK_RESERVED)
+    memset(p.resv_ack_count_symb, 0, sizeof(*p.resv_ack_count_symb) * NR_SYMBOLS_PER_SLOT);
+
+  uint32_t total_placed = 0;
+  for (uint8_t sym = p.l1_c; sym < p.n_symbols && total_placed < p.G_uci; sym++) {
+    const uint32_t uci_re_on_sym = p.m_uci_current[sym];
+
+    if (uci_re_on_sym <= 0) {
+      continue;
+    }
+
+    const uint32_t remaining_to_place = p.G_uci - total_placed;
+    const uint32_t num_re_to_select = ceil((double)remaining_to_place / p.nlqm);
+
+    uint32_t d_factor_re = get_d_factor_re(num_re_to_select, uci_re_on_sym);
+    uint32_t re_offset = 0;
+    uint32_t *cur_sym_resv_ack_pos = p.resv_ack_pos_symb[sym];
+    while (re_offset < uci_re_on_sym && total_placed < p.G_uci) {
+      uci_on_pusch_bit_type_t cur_template = p.template[symbol_start_bit_idx[sym] + (re_offset * p.nlqm)];
+      if (skip_mapping_current_uci(cur_template, p.uci_type_to_map)) {
+        re_offset++;
+        continue; // if RE already allocated to UCI or reserved for ACK
+      }
+      for (uint32_t bit_in_re = 0; bit_in_re < p.nlqm; bit_in_re++) {
+        if (total_placed >= p.G_uci) {
+          break;
+        }
+
+        uint32_t bit_offset_in_sym = (re_offset * p.nlqm) + bit_in_re;
+        uint32_t cw_idx = symbol_start_bit_idx[sym] + bit_offset_in_sym;
+        p.template[cw_idx] = p.uci_type_to_map;
+        if (p.uci_type_to_map == BIT_TYPE_ACK_RESERVED) {
+          cur_sym_resv_ack_pos[p.resv_ack_count_symb[sym]++] = cw_idx;
+        }
+
+        total_placed++;
+      }
+      re_offset += d_factor_re;
+    }
+  }
+}
+
+
+
+/*
+ * This function maps the HARQ-ACK bits when O_ACK <= 2
+ */
+static void map_overlapped_ack(uci_on_pusch_bit_type_t *template,
+                               uint16_t G_ack,
+                               uint8_t l1_c,
+                               uint8_t n_symbols,
+                               uint32_t positions_by_sym[][MAX_UCI_CODED_BITS],
+                               const uint32_t *count_by_sym)
+{
+  uint32_t ack_bits_marked = 0;
+
+  for (uint8_t sym_iter = l1_c; sym_iter < n_symbols && ack_bits_marked < G_ack; sym_iter++) {
+    const uint32_t num_reserved_bits_on_sym = count_by_sym[sym_iter];
+
+    if (num_reserved_bits_on_sym > 0) {
+      const uint32_t num_ack_remaining = G_ack - ack_bits_marked;
+
+      // This d-factor is calculated for stepping through the list of *reserved bits*.
+      const uint32_t d_factor_re = get_d_factor_re(num_ack_remaining, num_reserved_bits_on_sym);
+
+      const uint32_t *reserved_indices_on_this_sym = positions_by_sym[sym_iter];
+
+      for (uint32_t i = 0; i < num_reserved_bits_on_sym && ack_bits_marked < G_ack; i += d_factor_re) {
+        uint32_t pos_to_mark = reserved_indices_on_this_sym[i];
+        template[pos_to_mark] = BIT_TYPE_ACK_ULSCH;
+
+        ack_bits_marked++;
+      }
+    }
+  }
+}
+
+
+/*
+ * Applies the template to build the final codeword
+ */
+static void apply_template_to_codeword(uint8_t *codeword,
+                                       const uci_on_pusch_bit_type_t *template,
+                                       uint32_t codeword_len,
+                                       const uint8_t *ulsch_bits,
+                                       const uint64_t *cack,
+                                       const uint64_t *csi1,
+                                       const uint64_t *csi2,
+                                       uint16_t G_ack,
+                                       uint32_t G_csi1,
+                                       uint32_t G_csi2,
+                                       uint32_t G_ulsch)
+{
+  uint32_t ulsch_idx = 0;
+  uint32_t ack_idx = 0;
+  uint32_t csi1_idx = 0;
+  uint32_t csi2_idx = 0;
+
+  for (uint32_t i = 0; i < codeword_len; i++) {
+    switch (template[i]) {
+      case BIT_TYPE_ACK:
+        if (G_ack > 0 && ack_idx < G_ack) {
+          uint32_t word_idx = ack_idx / 64;
+          uint32_t bit_in_word_idx = ack_idx % 64;
+          codeword[i] = (cack[word_idx] >> bit_in_word_idx) & 1;
+          ack_idx++;
+        }
+        break;
+
+      case BIT_TYPE_ACK_ULSCH:
+        if (G_ack > 0 && ack_idx < G_ack) {
+          codeword[i] = ((const uint8_t *)cack)[ack_idx++];
+          if (G_ulsch > 0 && ulsch_idx < G_ulsch) {
+            ulsch_idx++;
+          }
+        }
+        break;
+
+      case BIT_TYPE_CSI1:
+        if (G_csi1 > 0 && csi1_idx < G_csi1) {
+          uint32_t word_idx = csi1_idx / 64;
+          uint32_t bit_in_word_idx = csi1_idx % 64;
+          codeword[i] = (csi1[word_idx] >> bit_in_word_idx) & 1;
+          csi1_idx++;
+        }
+        break;
+
+      case BIT_TYPE_CSI2:
+        if (G_csi2 > 0 && csi2_idx < G_csi2) {
+          uint32_t word_idx = csi2_idx / 64;
+          uint32_t bit_in_word_idx = csi2_idx % 64;
+          codeword[i] = (csi2[word_idx] >> bit_in_word_idx) & 1;
+          csi2_idx++;
+        }
+        break;
+
+      case BIT_TYPE_ACK_RESERVED:
+      case BIT_TYPE_ULSCH:
+      default:
+        if (G_ulsch > 0 && ulsch_idx < G_ulsch) {
+          uint32_t byte_idx = ulsch_idx / 8;
+          uint32_t bit_in_byte_idx = ulsch_idx % 8;
+          codeword[i] = (ulsch_bits[byte_idx] >> bit_in_byte_idx) & 1;
+          ulsch_idx++;
+        }
+        break;
+    }
+  }
+}
+static void get_first_uci_symbol(const uint8_t start_symbol,
+                                 const uint8_t num_symbols,
+                                 const uint16_t dmrs_map,
+                                 uint8_t *first_non_dmrs_sym,
+                                 uint8_t *dmrs_p1)
+{
+  // First non-DMRS symbol
+  const uint16_t last_sym = start_symbol + num_symbols;
+  for (uint_fast8_t s = start_symbol; s < last_sym; s++) {
+    if (!is_dmrs_symbol(s, dmrs_map)) {
+      *first_non_dmrs_sym = s;
+      break;
+    }
+  }
+
+  // Symbol after first consequtive DMRS symbol
+  const uint8_t first_dmrs_sym = get_next_dmrs_symbol_in_slot(dmrs_map, start_symbol, last_sym);
+  *dmrs_p1 = first_dmrs_sym + 1;
+  while (is_dmrs_symbol(*dmrs_p1, dmrs_map) && *dmrs_p1 < last_sym) {
+    (*dmrs_p1)++;
+  }
+
+  // Return relative symbol idx
+  *first_non_dmrs_sym -= start_symbol;
+  *dmrs_p1 -= start_symbol;
+}
+
+/*
+ * This function implements the UCI multiplexing on PUSCH according to TS 38.212 section 6.2.7.
+ */
+static uci_on_pusch_bit_type_t *nr_data_control_mapping(const nfapi_nr_ue_pusch_pdu_t *pusch_pdu,
+                                                        uci_on_pusch_bit_type_t *template,
+                                                        unsigned int G_ulsch,
+                                                        uint16_t G_ack,
+                                                        uint32_t G_ack_rvd,
+                                                        uint32_t G_csi1,
+                                                        uint32_t G_csi2,
+                                                        uint8_t *codeword,
+                                                        uint32_t codeword_len,
+                                                        const uint8_t *ulsch_bits,
+                                                        const uint64_t *cack,
+                                                        const uint64_t *csi1,
+                                                        const uint64_t *csi2)
+{
+  if (!pusch_pdu || !codeword || codeword_len == 0 || !template)
+    return NULL;
+  const uint8_t n_symbols = pusch_pdu->nr_of_symbols;
+  if (n_symbols == 0 || n_symbols > NR_NUMBER_OF_SYMBOLS_PER_SLOT)
+    return NULL;
+
+  uint32_t m_ulsch_initial[NR_NUMBER_OF_SYMBOLS_PER_SLOT] = {0};
+  uint32_t m_uci_current[NR_NUMBER_OF_SYMBOLS_PER_SLOT] = {0}; // This holds RE counts, not bit counts
+
+  if (initialize_mapping_resources(pusch_pdu, m_ulsch_initial, m_uci_current) != 0) {
+    LOG_E(PHY, "Failed to initialize mapping resources\n");
+    return NULL;
+  }
+
+  uint8_t first_non_dmrs_sym = 0;
+  uint8_t l1_c = 0;
+  get_first_uci_symbol(pusch_pdu->start_symbol_index,
+                       pusch_pdu->nr_of_symbols,
+                       pusch_pdu->ul_dmrs_symb_pos,
+                       &first_non_dmrs_sym,
+                       &l1_c);
+
+  memset(template, 0, codeword_len * sizeof(uci_on_pusch_bit_type_t));
+
+  uint32_t positions_by_sym[NR_NUMBER_OF_SYMBOLS_PER_SLOT][MAX_UCI_CODED_BITS] = {0};
+  uint32_t count_by_sym[NR_NUMBER_OF_SYMBOLS_PER_SLOT] = {0};
+
+  struct map_uci_common_arg map_arg = {.template = template,
+                                       .n_symbols = pusch_pdu->nr_of_symbols,
+                                       .nlqm = pusch_pdu->qam_mod_order * pusch_pdu->nrOfLayers,
+                                       .l1_c = l1_c,
+                                       .m_uci_current = m_uci_current,
+                                       .m_ulsch_initial = m_ulsch_initial};
+  if (G_ack_rvd > 0) {
+    map_arg.uci_type_to_map = BIT_TYPE_ACK_RESERVED;
+    map_arg.G_uci = G_ack_rvd;
+    map_arg.resv_ack_pos_symb = positions_by_sym;
+    map_arg.resv_ack_count_symb = count_by_sym;
+    map_uci_common(map_arg);
+  } else if (G_ack > 0) {
+    map_arg.uci_type_to_map = BIT_TYPE_ACK;
+    map_arg.G_uci = G_ack;
+    map_uci_common(map_arg);
+  }
+
+  // CSI part 1
+  map_arg.uci_type_to_map = BIT_TYPE_CSI1;
+  map_arg.G_uci = G_csi1;
+  map_arg.resv_ack_pos_symb = NULL;
+  map_arg.resv_ack_count_symb = NULL;
+  map_uci_common(map_arg);
+  // CSI part 2
+  map_arg.uci_type_to_map = BIT_TYPE_CSI2;
+  map_arg.G_uci = G_csi2;
+  map_uci_common(map_arg);
+
+  if (G_ack > 0 && G_ack_rvd > 0) {
+    map_overlapped_ack(template, G_ack, l1_c, n_symbols, positions_by_sym, count_by_sym);
+  }
+
+  apply_template_to_codeword(codeword, template, codeword_len, ulsch_bits, cack, csi1, csi2, G_ack, G_csi1, G_csi2, G_ulsch);
+
+  return template;
+}
+
+int nr_ulsch_pre_encoding(PHY_VARS_NR_UE *ue,
+                          const NR_UE_ULSCH_t *ulsch,
+                          const uint32_t frame,
+                          const uint8_t slot,
+                          const unsigned int *G,
+                          const int nb_ulsch,
+                          const uint8_t *ULSCH_ids)
+{
+  for (uint_fast8_t pusch_id = 0; pusch_id < nb_ulsch; pusch_id++) {
+    const uint8_t ULSCH_id = ULSCH_ids[pusch_id];
+    const uint8_t harq_pid = ulsch[ULSCH_id].pusch_pdu.pusch_data.harq_process_id;
+
+    /////////////////////////parameters and variables initialization/////////////////////////
+
+    NR_UL_UE_HARQ_t *harq_process = &ue->ul_harq_processes[harq_pid];
+    const nfapi_nr_ue_pusch_pdu_t *pusch_pdu = &ulsch->pusch_pdu;
+    const uint16_t nb_rb = pusch_pdu->rb_size;
+    const uint32_t A = pusch_pdu->pusch_data.tb_size << 3;
+    const uint8_t Qm = pusch_pdu->qam_mod_order;
+    // target_code_rate is in 0.1 units
+    const float Coderate = (float)pusch_pdu->target_code_rate / 10240.0f;
+
+    LOG_D(NR_PHY, "ulsch coding nb_rb %d, Nl = %d\n", nb_rb, pusch_pdu->nrOfLayers);
+    LOG_D(NR_PHY, "ulsch coding A %d G %d mod_order %d Coderate %f\n", A, G[pusch_id], Qm, Coderate);
+    LOG_D(NR_PHY, "harq_pid %d, pusch_data.new_data_indicator %d\n", harq_pid, pusch_pdu->pusch_data.new_data_indicator);
+
+    ///////////////////////// a---->| add CRC |---->b /////////////////////////
+
+    const int max_payload_bytes = MAX_NUM_NR_ULSCH_SEGMENTS_PER_LAYER * pusch_pdu->nrOfLayers * 1056;
+    int B;
+    if (A > NR_MAX_PDSCH_TBS) {
+      // Add 24-bit crc (polynomial A) to payload
+      const unsigned int crc = crc24a(harq_process->payload_AB, A) >> 8;
+      harq_process->payload_AB[A >> 3] = ((uint8_t *)&crc)[2];
+      harq_process->payload_AB[1 + (A >> 3)] = ((uint8_t *)&crc)[1];
+      harq_process->payload_AB[2 + (A >> 3)] = ((uint8_t *)&crc)[0];
+      B = A + 24;
+      AssertFatal((A / 8) + 4 <= max_payload_bytes, "A %d is too big (A/8+4 = %d > %d)\n", A, (A / 8) + 4, max_payload_bytes);
+    } else {
+      // Add 16-bit crc (polynomial A) to payload
+      const unsigned int crc = crc16(harq_process->payload_AB, A) >> 16;
+      harq_process->payload_AB[A >> 3] = ((uint8_t *)&crc)[1];
+      harq_process->payload_AB[1 + (A >> 3)] = ((uint8_t *)&crc)[0];
+      B = A + 16;
+      AssertFatal((A / 8) + 3 <= max_payload_bytes, "A %d is too big (A/8+3 = %d > %d)\n", A, (A / 8) + 3, max_payload_bytes);
+    }
+
+#if T_TRACER
+    if (T_ACTIVE(T_UE_PHY_UL_PAYLOAD_TX_BITS)) {
+      // Get Time Stamp for T-tracer messages
+      char trace_tx_payload_time_stamp_str[30];
+      get_time_stamp_usec(trace_tx_payload_time_stamp_str);
+      // trace_time_stamp_str = 8 bytes timestamp = YYYYMMDD
+      //                      + 9 bytes timestamp = HHMMSSMMM
+      // Log UE_PHY_UL_PAYLOAD_TX_BITS using T-Tracer if activated
+      // FORMAT = int,frame : int,slot : int,datetime_yyyymmdd : int,datetime_hhmmssmmm :
+      // int,frame_type : int,freq_range : int,subcarrier_spacing : int,cyclic_prefix : int,symbols_per_slot :
+      // int,Nid_cell : int,rnti :
+      // int,rb_size : int,rb_start : int,start_symbol_index : int,nr_of_symbols :
+      // int,qam_mod_order : int,mcs_index : int,mcs_table : int,nrOfLayers :
+      // int,transform_precoding : int,dmrs_config_type : int,ul_dmrs_symb_pos :  int,number_dmrs_symbols : int,dmrs_port :
+      // int,dmrs_nscid : nb_antennas_tx : int,number_of_bits : buffer,data Define the subcarrier spacing vector
+      // int subcarrier_spacing_vect[] = {15000, 30000, 60000, 120000};
+      NR_DL_FRAME_PARMS *frame_parms = &ue->frame_parms;
+      int subcarrier_spacing_index = frame_parms->subcarrier_spacing / 15000 - 1;
+      T(T_UE_PHY_UL_PAYLOAD_TX_BITS,
+        T_INT((int)frame),
+        T_INT((int)slot),
+        T_INT((int)split_time_stamp_and_convert_to_int(trace_tx_payload_time_stamp_str, 0, 8)),
+        T_INT((int)split_time_stamp_and_convert_to_int(trace_tx_payload_time_stamp_str, 8, 9)),
+        T_INT((int)frame_parms->frame_type), // Frame type (0 FDD, 1 TDD)  frame_structure
+        T_INT((int)frame_parms->freq_range), // Frequency range (0 FR1, 1 FR2)
+        T_INT((int)subcarrier_spacing_index), // Subcarrier spacing (0 15kHz, 1 30kHz, 2 60kHz)
+        T_INT((int)ulsch->pusch_pdu.cyclic_prefix), // Normal or extended prefix (0 normal, 1 extended)
+        T_INT((int)frame_parms->symbols_per_slot), // Number of symbols per slot
+        T_INT((int)frame_parms->Nid_cell),
+        T_INT((int)ulsch->pusch_pdu.rnti),
+        T_INT((int)ulsch->pusch_pdu.rb_size),
+        T_INT((int)ulsch->pusch_pdu.rb_start),
+        T_INT((int)ulsch->pusch_pdu.start_symbol_index), // start_ofdm_symbol
+        T_INT((int)ulsch->pusch_pdu.nr_of_symbols), // num_ofdm_symbols
+        T_INT((int)ulsch->pusch_pdu.qam_mod_order), // modulation
+        T_INT((int)ulsch->pusch_pdu.mcs_index), // mcs
+        T_INT((int)ulsch->pusch_pdu.mcs_table), // mcs_table_index
+        T_INT((int)ulsch->pusch_pdu.nrOfLayers), // num_layer
+        T_INT((int)ulsch->pusch_pdu.transform_precoding), // transformPrecoder_enabled = 0, transformPrecoder_disabled = 1
+        T_INT((int)ulsch->pusch_pdu.dmrs_config_type), // dmrs_resource_map_config: pusch_dmrs_type1 = 0, pusch_dmrs_type2 = 1
+        T_INT((int)ulsch->pusch_pdu.ul_dmrs_symb_pos), // used to derive the DMRS symbol positions
+        T_INT((int)get_num_dmrs(ulsch->pusch_pdu.ul_dmrs_symb_pos)),
+        // dmrs_start_ofdm_symbol
+        // dmrs_duration_num_ofdm_symbols
+        // dmrs_num_add_positions
+        T_INT((int)get_dmrs_port(0, ulsch->pusch_pdu.dmrs_ports)), // dmrs_antenna_port
+        T_INT((int)ulsch->pusch_pdu.scid), // dmrs_nscid
+        T_INT((int)frame_parms->nb_antennas_tx), // number of tx antennas
+        T_INT((int)A), // number_of_bits
+        T_BUFFER((uint8_t *)harq_process->payload_AB, A / 8));
+    }
+#endif
+    ///////////////////////// b---->| block segmentation |---->c /////////////////////////
+
+    harq_process->BG = pusch_pdu->ldpcBaseGraph;
+
+    // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_NR_SEGMENTATION, VCD_FUNCTION_IN);
+    start_meas_nr_ue_phy(ue, ULSCH_SEGMENTATION_STATS);
+    harq_process->Kb = nr_segmentation(harq_process->payload_AB,
+                                       harq_process->c,
+                                       B,
+                                       &harq_process->C,
+                                       &harq_process->K,
+                                       &harq_process->Z,
+                                       &harq_process->F,
+                                       harq_process->BG);
+    if (harq_process->C > MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * pusch_pdu->nrOfLayers) {
+      LOG_E(PHY, "nr_segmentation.c: too many segments %d, B %d\n", harq_process->C, B);
+      return (-1);
+    }
+    stop_meas_nr_ue_phy(ue, ULSCH_SEGMENTATION_STATS);
+    // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_NR_SEGMENTATION, VCD_FUNCTION_OUT);
+  } // pusch_id
+  return 0;
+}
 void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
                             const uint32_t frame,
                             const uint8_t slot,
@@ -471,8 +1215,7 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
                             c16_t **txdataF,
                             bool was_symbol_used[NR_NUMBER_OF_SYMBOLS_PER_SLOT])
 {
-
-  int harq_pid = phy_data->ulsch.pusch_pdu.pusch_data.harq_process_id;
+int harq_pid = phy_data->ulsch.pusch_pdu.pusch_data.harq_process_id;
 
   if (phy_data->ulsch.status != ACTIVE)
     return;
@@ -486,8 +1229,11 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
   LOG_D(PHY, "nr_ue_ulsch_procedures_slot hard_id %d %d.%d prepare for coding\n", harq_pid, frame, slot);
 
   NR_UE_ULSCH_t *ulsch_ue = &phy_data->ulsch;
+  NR_UE_PUCCH *pucch_ue = &phy_data->pucch_vars;
   NR_UL_UE_HARQ_t *harq_process_ul_ue = &UE->ul_harq_processes[harq_pid];
   const nfapi_nr_ue_pusch_pdu_t *pusch_pdu = &ulsch_ue->pusch_pdu;
+  const fapi_nr_ul_config_pucch_pdu *pucch_pdu = &pucch_ue->pucch_pdu[0];
+  uci_on_pusch_bit_type_t *uci_mapping_template = NULL;
 
   uint16_t number_dmrs_symbols = 0;
 
@@ -528,6 +1274,11 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
 
   G[pusch_id] = nr_get_G(nb_rb, number_of_symbols, nb_dmrs_re_per_rb, number_dmrs_symbols, unav_res, mod_order, Nl);
 
+  // Capture the initial total PUSCH bits. This is the total_codeword_length for mapping.
+  unsigned int G_initial_total_pusch_bits = G[pusch_id];
+
+  uci_on_pusch_bit_type_t template_buffer[G_initial_total_pusch_bits];
+
   // ws_trace_t tmp = {.nr = true,
   //                   .direction = DIRECTION_UPLINK,
   //                   .pdu_buffer = harq_process_ul_ue->payload_AB,
@@ -544,6 +1295,18 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
 
   /////////////////////////ULSCH coding/////////////////////////
 
+  rate_match_info_uci_t rm_info = {0};
+  const uint8_t nl_qm = Nl * mod_order; // product of number of layers and modulation order
+  if(nr_ulsch_pre_encoding(UE, &phy_data->ulsch, frame, slot, G, 1, ULSCH_ids) != 0) {
+    LOG_E(PHY, "Error pre-encoding\n");
+    return;
+  }
+
+  bool uci_present = (pusch_pdu->pusch_uci.harq_ack_bit_length != 0) || (pusch_pdu->pusch_uci.csi_payload.p1_bits != 0);
+  if (uci_present) {
+    rm_info = calc_rate_match_info_uci(pusch_pdu, harq_process_ul_ue, nl_qm, &G[pusch_id]);
+  }
+
   if (nr_ulsch_encoding(UE, &phy_data->ulsch, frame, slot, G, 1, ULSCH_ids, number_dmrs_symbols) == -1) {
     stop_meas_nr_ue_phy(UE, PUSCH_PROC_STATS);
     return;
@@ -557,9 +1320,75 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
 
   int N_PRB_oh = 0; // higher layer (RRC) parameter xOverhead in PUSCH-ServingCellConfig
 
-  AssertFatal(pusch_pdu->pusch_uci.harq_ack_bit_length == 0 && pusch_pdu->pusch_uci.csi_part1_bit_length == 0
-                  && pusch_pdu->pusch_uci.csi_part2_bit_length == 0,
-              "UCI on PUSCH not supported at PHY\n");
+  // b is the block of bits transmitted on the physical channel after payload coding
+  uint64_t b_ack[16] = {0}; // limit to 1024-bit encoded length
+
+  if (pusch_pdu->pusch_uci.harq_ack_bit_length != 0) {
+    if (pucch_pdu == NULL) {
+      LOG_E(PHY, "nr_ue_ulsch_procedures: pucch_pdu is NULL but HARQ-ACK is present. Cannot proceed with UCI encoding.\n");
+      stop_meas_nr_ue_phy(UE, PUSCH_PROC_STATS);
+      return;
+    }
+
+    nr_uci_encoding(pusch_pdu->pusch_uci.harq_payload,
+                    pusch_pdu->pusch_uci.harq_ack_bit_length,
+                    pucch_pdu->prb_size,
+                    true,
+                    rm_info.E_uci_ACK,
+                    mod_order,
+                    &b_ack[0]);
+
+    LOG_D(PHY,
+          "[UCI_ON_PUSCH] G_ulsch=%u (updated G[pusch_id]), G_ack=%u (M_bit), G_ack_rvd=%u, total_len=%u "
+          "(G_initial_total_pusch_bits).\n",
+          G[pusch_id],
+          rm_info.E_uci_ACK,
+          rm_info.E_uci_ACK_rvd,
+          G_initial_total_pusch_bits);
+  }
+
+  uint64_t b_csi1[16] = {0}; // limit to 1024-bit encoded length
+  uint64_t b_csi2[16] = {0}; // limit to 1024-bit encoded length
+  if (pusch_pdu->pusch_uci.csi_payload.p1_bits != 0) {
+    nr_uci_encoding(pusch_pdu->pusch_uci.csi_payload.part1_payload,
+                    pusch_pdu->pusch_uci.csi_payload.p1_bits,
+                    pucch_pdu->prb_size,
+                    true,
+                    rm_info.E_uci_CSI1,
+                    mod_order,
+                    &b_csi1[0]);
+
+    // Process CSI Part 2 if any
+    if (pusch_pdu->pusch_uci.csi_payload.p2_bits > 0)
+      nr_uci_encoding(pusch_pdu->pusch_uci.csi_payload.part2_payload,
+                      pusch_pdu->pusch_uci.csi_payload.p2_bits,
+                      pucch_pdu->prb_size,
+                      true,
+                      rm_info.E_uci_CSI2,
+                      mod_order,
+                      &b_csi2[0]);
+  }
+
+  if (uci_present) {
+    uint8_t temp_codeword[G_initial_total_pusch_bits];
+    // start_meas_nr_ue_phy(UE, UCI_ON_PUSCH_MAPPING);
+    nr_data_control_mapping(pusch_pdu,
+                            template_buffer,
+                            G[pusch_id],
+                            rm_info.E_uci_ACK,
+                            rm_info.E_uci_ACK_rvd,
+                            rm_info.E_uci_CSI1,
+                            rm_info.E_uci_CSI2,
+                            temp_codeword,
+                            G_initial_total_pusch_bits,
+                            harq_process_ul_ue->f,
+                            b_ack,
+                            b_csi1,
+                            b_csi2);
+    // stop_meas_nr_ue_phy(UE, UCI_ON_PUSCH_MAPPING);
+    memcpy(harq_process_ul_ue->f, temp_codeword, G_initial_total_pusch_bits);
+    uci_mapping_template = template_buffer;
+  }
 
   uint16_t start_rb = pusch_pdu->rb_start;
   uint16_t start_sc = frame_parms->first_carrier_offset + (start_rb + pusch_pdu->bwp_start) * NR_NB_SC_PER_RB;
@@ -570,7 +1399,7 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
   ulsch_ue->Nid_cell = frame_parms->Nid_cell;
 
   LOG_D(PHY,
-        "ulsch TX 0x%x: start_rb %d nb_rb %d mod_order %d Nl %d Tpmi %d bwp_start %d start_sc %d start_symbol %d num_symbols %d "
+        "ulsch TX %x : start_rb %d nb_rb %d mod_order %d Nl %d Tpmi %d bwp_start %d start_sc %d start_symbol %d num_symbols %d "
         "cdmgrpsnodata %d "
         "num_dmrs %d dmrs_re_per_rb %d\n",
         rnti,
@@ -592,17 +1421,31 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
 
   /////////////////////////ULSCH scrambling/////////////////////////
 
-  uint32_t available_bits = G[pusch_id];
-  // +1 because size can be not modulo 4
-  uint32_t scrambled_output[available_bits / (8 * sizeof(uint32_t)) + 1];
+  uint32_t available_bits;
+
+  if (uci_present) {
+    // UCI on PUSCH is present, so available bits are the total codeword length
+    available_bits = G_initial_total_pusch_bits;
+  } else {
+    // No UCI on PUSCH, so available bits are the initial G value
+    available_bits = G[pusch_id];
+  }
+
+  // +1 because size can be not modulo 4 for the uint32_t array
+  uint32_t scrambled_output_len_u32 = (available_bits + 31) / 32; // Round up to nearest uint32_t count
+  uint32_t scrambled_output[scrambled_output_len_u32];
   memset(scrambled_output, 0, sizeof(scrambled_output));
 
   nr_pusch_codeword_scrambling(harq_process_ul_ue->f,
                                available_bits,
                                pusch_pdu->data_scrambling_id,
                                rnti,
-                               false,
+                               uci_present,
+                               uci_mapping_template,
                                scrambled_output);
+  // if (UE->phy_sim_test_buf) {
+  //   memcpy(UE->phy_sim_test_buf, scrambled_output, (available_bits + 7) / 8);
+  // }
 #if T_TRACER
   if (T_ACTIVE(T_UE_PHY_UL_SCRAMBLED_TX_BITS)) {
     // Get Time Stamp for T-tracer messages
@@ -876,50 +1719,5 @@ void nr_ue_ulsch_procedures(PHY_VARS_NR_UE *UE,
   } // port loop
 
   stop_meas_nr_ue_phy(UE, PUSCH_PROC_STATS);
-}
-
-uint8_t nr_ue_pusch_common_procedures(PHY_VARS_NR_UE *UE,
-                                      const uint8_t slot,
-                                      const NR_DL_FRAME_PARMS *frame_parms,
-                                      const uint8_t n_antenna_ports,
-                                      c16_t **txdataF,
-                                      c16_t **txdata,
-                                      uint32_t linktype,
-                                      bool was_symbol_used[NR_NUMBER_OF_SYMBOLS_PER_SLOT])
-{
-  int N_RB = (linktype == link_type_sl) ? frame_parms->N_RB_SL : frame_parms->N_RB_UL;
-
-  for (int i = 0; i < NR_NUMBER_OF_SYMBOLS_PER_SLOT; i++) {
-    if (was_symbol_used[i] == false)
-      continue;
-    for (int ap = 0; ap < n_antenna_ports; ap++) {
-      apply_nr_rotation_TX(frame_parms, txdataF[ap], frame_parms->symbol_rotation[linktype], slot, N_RB, i, 1);
-    }
-  }
-
-
-  for (int ap = 0; ap < n_antenna_ports; ap++) {
-    if (frame_parms->Ncp == 1) { // extended cyclic prefix
-      for (int i = 0; i < NR_NUMBER_OF_SYMBOLS_PER_SLOT_EXTENDED_CP; i++) {
-        if (was_symbol_used[i] == false) {
-          memset(&txdata[ap][(frame_parms->ofdm_symbol_size + frame_parms->nb_prefix_samples) * i],
-                 0,
-                 (frame_parms->nb_prefix_samples + frame_parms->ofdm_symbol_size) * sizeof(int32_t));
-          continue;
-        }
-        PHY_ofdm_mod((int *)&txdataF[ap][frame_parms->ofdm_symbol_size * i],
-                     (int *)&txdata[ap][frame_parms->ofdm_symbol_size * i],
-                     frame_parms->ofdm_symbol_size,
-                     1,
-                     frame_parms->nb_prefix_samples,
-                     CYCLIC_PREFIX);
-      }
-    } else { // normal cyclic prefix
-      nr_normal_prefix_mod(txdataF[ap], txdata[ap], NR_NUMBER_OF_SYMBOLS_PER_SLOT, frame_parms, slot, was_symbol_used);
-    }
-  }
-
-  ///////////
-  ////////////////////////////////////////////////////
   return 0;
 }

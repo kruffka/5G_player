@@ -62,6 +62,10 @@ uint8_t allowed_xlsch_re_in_dmrs_symbol(uint16_t k,
 }
 
 
+int8_t get_num_dmrs_re_per_rb(const uint8_t dmrs_type, const uint8_t num_cdm_grp_no_data)
+{
+  return (dmrs_type == NFAPI_NR_DMRS_TYPE1 ? 6 * num_cdm_grp_no_data : 4 * num_cdm_grp_no_data);
+}
 /*******************************************************************
 *
 * NAME :         pseudo_random_gold_sequence

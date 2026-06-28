@@ -136,6 +136,8 @@ typedef struct {
   // openair0_timestamp timestamp_rx;
 } UE_nr_proc_t;
 
+#define NR_PUCCH_DMRS_RB 4
+
 typedef enum {
   NR_PBCH_EST=0,
   NR_PDCCH_EST,
@@ -417,7 +419,8 @@ typedef struct PHY_VARS_NR_UE_s {
   /// \brief Frame parame before ho used to recover if ho fails.
   NR_DL_FRAME_PARMS  frame_parms_before_ho;
   NR_UE_COMMON    common_vars;
-
+  /// Phase precompensation flag
+  bool no_phase_pre_comp;
   nr_ue_if_module_t *if_inst;
   struct nr_ue_stack_s *stack_p;
   bool received_config_request;

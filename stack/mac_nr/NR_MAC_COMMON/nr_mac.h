@@ -40,6 +40,7 @@
 #include <netinet/in.h>
 #include "log.h"
 #include "NR_CellGroupConfig.h"
+#include "fapi_nr_ue_interface.h"
 
 #define MAX_FRAME_NUMBER 0x400
 #define NR_SHORT_BSR_TABLE_SIZE 32

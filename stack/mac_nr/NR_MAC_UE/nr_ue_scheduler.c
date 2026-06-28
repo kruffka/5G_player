@@ -60,7 +60,7 @@
 
 static void schedule_ta_command(fapi_nr_dl_config_request_t *dl_config, nr_mac_ue_t *mac);
 static void schedule_ntn_config_command(fapi_nr_dl_config_request_t *dl_config, nr_mac_ue_t *mac);
-
+void nr_ue_pucch_scheduler(nr_mac_ue_t *mac, frame_t frame, int slot);
 static void nr_ue_fill_phr(nr_mac_ue_t *mac,
                            NR_SINGLE_ENTRY_PHR_MAC_CE *phr,
                            float P_CMAX,
@@ -113,6 +113,26 @@ fapi_nr_ul_config_request_pdu_t *lockGet_ul_config(nr_mac_ue_t *mac, frame_t fra
   pdu->privateNBpdus = &ul_config->number_pdus;
   LOG_D(NR_MAC, "Added ul pdu for %d.%d, type %d\n", frame_tx, slot_tx, pdu_type);
   return pdu;
+}
+
+static void fill_pusch_uci_struct(const NR_PUSCH_Config_t *pusch_Config,
+                                  const nfapi_nr_ue_csi_payload_t *csi_payload,
+                                  nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu)
+{
+  pusch_config_pdu->pusch_uci.csi_payload = *csi_payload;
+  AssertFatal(pusch_Config && pusch_Config->uci_OnPUSCH, "UCI on PUSCH need to be configured\n");
+  NR_UCI_OnPUSCH_t *onPusch = pusch_Config->uci_OnPUSCH->choice.setup;
+  AssertFatal(onPusch && onPusch->betaOffsets && onPusch->betaOffsets->present == NR_UCI_OnPUSCH__betaOffsets_PR_semiStatic,
+              "Only semistatic beta offset is supported\n");
+  NR_BetaOffsets_t *beta_offsets = onPusch->betaOffsets->choice.semiStatic;
+
+  pusch_config_pdu->pusch_uci.beta_offset_csi1 = pusch_config_pdu->pusch_uci.csi_payload.p1_bits < 12
+                                                     ? *beta_offsets->betaOffsetCSI_Part1_Index1
+                                                     : *beta_offsets->betaOffsetCSI_Part1_Index2;
+  pusch_config_pdu->pusch_uci.beta_offset_csi2 = pusch_config_pdu->pusch_uci.csi_payload.p2_bits < 12
+                                                     ? *beta_offsets->betaOffsetCSI_Part2_Index1
+                                                     : *beta_offsets->betaOffsetCSI_Part2_Index2;
+  pusch_config_pdu->pusch_uci.alpha_scaling = onPusch->scaling;
 }
 
 static nr_lcordered_info_t *get_lc_info_from_lcid(nr_mac_ue_t *mac, NR_LogicalChannelIdentity_t lcid)
@@ -372,7 +392,7 @@ int nr_config_pusch_pdu(nr_mac_ue_t *mac,
                         NR_tda_info_t *tda_info,
                         nfapi_nr_ue_pusch_pdu_t *pusch_config_pdu,
                         dci_pdu_rel15_t *dci,
-                        csi_payload_t *csi_report,
+                        nfapi_nr_ue_csi_payload_t *csi_report,
                         RAR_grant_t *rar_grant,
                         rnti_t rnti,
                         int ss_type,
@@ -392,7 +412,7 @@ int nr_config_pusch_pdu(nr_mac_ue_t *mac,
   pusch_config_pdu->nrOfLayers = 1;
   pusch_config_pdu->Tpmi = 0;
   pusch_config_pdu->rnti = rnti;
-
+  pusch_config_pdu->dmrs_ports = 1;
   pusch_dmrs_AdditionalPosition_t add_pos = pusch_dmrs_pos2;
   int dmrslength = 1;
   NR_PUSCH_Config_t *pusch_Config = current_UL_BWP->pusch_Config;
@@ -429,7 +449,6 @@ int nr_config_pusch_pdu(nr_mac_ue_t *mac,
     pusch_config_pdu->rb_size = msgA_PUSCH_Resource->nrofPRBs_PerMsgA_PO_r16;
     pusch_config_pdu->mcs_table = 0;
     pusch_config_pdu->frequency_hopping = msgA_PUSCH_Resource->msgA_IntraSlotFrequencyHopping_r16 ? *msgA_PUSCH_Resource->msgA_IntraSlotFrequencyHopping_r16 : 0;
-    pusch_config_pdu->dmrs_ports = 1; // is in SIB1 nrofDMRS_Sequences_r16?
     pusch_config_pdu->pusch_data.new_data_indicator = 1; // new data
     pusch_config_pdu->num_dmrs_cdm_grps_no_data = 2;
     pusch_config_pdu->ul_dmrs_symb_pos = get_l_prime(3, 0, pusch_dmrs_pos2, pusch_len1, 10, mac->dmrs_TypeA_Position);
@@ -523,7 +542,6 @@ int nr_config_pusch_pdu(nr_mac_ue_t *mac,
 
     // DM-RS configuration according to 6.2.2 UE DM-RS transmission procedure in 38.214
     pusch_config_pdu->num_dmrs_cdm_grps_no_data = 2;
-    pusch_config_pdu->dmrs_ports = 1;
 
     // DMRS sequence initialization [TS 38.211, sec 6.4.1.1.1].
     // Should match what is sent in DCI 0_1, otherwise set to 0.
@@ -551,41 +569,22 @@ int nr_config_pusch_pdu(nr_mac_ue_t *mac,
     pusch_config_pdu->tbslbrm = 0;
 
   } else if (dci) {
+    pusch_config_pdu->subcarrier_spacing = scs;
     pusch_config_pdu->ulsch_indicator = dci->ulsch_indicator;
     if (dci->csi_request.nbits > 0 && dci->csi_request.val > 0) {
       AssertFatal(csi_report, "CSI report needs to be present in case of CSI request\n");
-      pusch_config_pdu->pusch_uci.csi_part1_bit_length = csi_report->p1_bits;
-      pusch_config_pdu->pusch_uci.csi_part1_payload = csi_report->part1_payload;
-      pusch_config_pdu->pusch_uci.csi_part2_bit_length = csi_report->p2_bits;
-      pusch_config_pdu->pusch_uci.csi_part2_payload = csi_report->part2_payload;
-      AssertFatal(pusch_Config && pusch_Config->uci_OnPUSCH, "UCI on PUSCH need to be configured\n");
-      NR_UCI_OnPUSCH_t *onPusch = pusch_Config->uci_OnPUSCH->choice.setup;
-      AssertFatal(onPusch &&
-                  onPusch->betaOffsets &&
-                  onPusch->betaOffsets->present == NR_UCI_OnPUSCH__betaOffsets_PR_semiStatic,
-                  "Only semistatic beta offset is supported\n");
-      NR_BetaOffsets_t *beta_offsets = onPusch->betaOffsets->choice.semiStatic;
-
-      pusch_config_pdu->pusch_uci.beta_offset_csi1 = pusch_config_pdu->pusch_uci.csi_part1_bit_length < 12 ?
-                                                     *beta_offsets->betaOffsetCSI_Part1_Index1 :
-                                                     *beta_offsets->betaOffsetCSI_Part1_Index2;
-      pusch_config_pdu->pusch_uci.beta_offset_csi2 = pusch_config_pdu->pusch_uci.csi_part2_bit_length < 12 ?
-                                                     *beta_offsets->betaOffsetCSI_Part2_Index1 :
-                                                     *beta_offsets->betaOffsetCSI_Part2_Index2;
-      pusch_config_pdu->pusch_uci.alpha_scaling = onPusch->scaling;
-    }
-    else {
-      pusch_config_pdu->pusch_uci.csi_part1_bit_length = 0;
-      pusch_config_pdu->pusch_uci.csi_part2_bit_length = 0;
+      fill_pusch_uci_struct(pusch_Config, csi_report, pusch_config_pdu);
+    } else {
+      pusch_config_pdu->pusch_uci.csi_payload.p1_bits = 0;
+      pusch_config_pdu->pusch_uci.csi_payload.p2_bits = 0;
     }
 
     pusch_config_pdu->pusch_uci.harq_ack_bit_length = 0;
 
+    pusch_config_pdu->bwp_start = current_UL_BWP->BWPStart;
     if (dci_format == NR_UL_DCI_FORMAT_0_0 && ss_type == NR_SearchSpace__searchSpaceType_PR_common) {
-      pusch_config_pdu->bwp_start = sc_info->initial_ul_BWPStart;
       pusch_config_pdu->bwp_size = sc_info->initial_ul_BWPSize;
     } else {
-      pusch_config_pdu->bwp_start = current_UL_BWP->BWPStart;
       pusch_config_pdu->bwp_size = current_UL_BWP->BWPSize;
     }
 
@@ -620,7 +619,7 @@ int nr_config_pusch_pdu(nr_mac_ue_t *mac,
     int mappingtype = tda_info->mapping_type;
 
     NR_DMRS_UplinkConfig_t *NR_DMRS_ulconfig = NULL;
-    if(pusch_Config && (pusch_Config->dmrs_UplinkForPUSCH_MappingTypeA || pusch_Config->dmrs_UplinkForPUSCH_MappingTypeB)) {
+    if(pusch_Config) {
       NR_DMRS_ulconfig = (mappingtype == NR_PUSCH_TimeDomainResourceAllocation__mappingType_typeA)
                              ? pusch_Config->dmrs_UplinkForPUSCH_MappingTypeA->choice.setup
                              : pusch_Config->dmrs_UplinkForPUSCH_MappingTypeB->choice.setup;
@@ -885,13 +884,13 @@ int nr_config_pusch_pdu(nr_mac_ue_t *mac,
   return 0;
 }
 
-csi_payload_t nr_ue_aperiodic_csi_reporting(nr_mac_ue_t *mac, dci_field_t csi_request, int tda, long *k2)
+nfapi_nr_ue_csi_payload_t nr_ue_aperiodic_csi_reporting(nr_mac_ue_t *mac, dci_field_t csi_request, int tda, long *k2)
 {
   NR_CSI_AperiodicTriggerStateList_t *aperiodicTriggerStateList = mac->sc_info.aperiodicTriggerStateList;
   AssertFatal(aperiodicTriggerStateList, "Received CSI request via DCI but aperiodicTriggerStateList is not present\n");
   int n_states = aperiodicTriggerStateList->list.count;
   int n_ts = csi_request.nbits;
-  csi_payload_t csi = {0};
+  nfapi_nr_ue_csi_payload_t csi = {0};
   AssertFatal(n_states <= ((1 << n_ts) - 1), "Case of subselection indication of trigger states not supported yet\n");
   int num_trig = 0;
   for (int i = 0; i < n_ts; i++) {
@@ -1848,9 +1847,17 @@ static bool schedule_uci_on_pusch(nr_mac_ue_t *mac,
       LOG_E(NR_MAC, "UCI on PUSCH need to be configured to schedule UCI on PUSCH\n");
     }
   }
-  if (pusch_pdu->pusch_uci.csi_part1_bit_length == 0 && pusch_pdu->pusch_uci.csi_part2_bit_length == 0) {
-    // To support this we would need to shift some bits into CSI part2 -> need to change the logic
-    AssertFatal(pucch->n_csi == 0, "Multiplexing periodic CSI on PUSCH not supported\n");
+
+  AssertFatal(pusch_pdu->pusch_uci.csi_payload.p1_bits == 0, "PUSCH already has CSI report\n");
+
+  // Check if this PUCCH has CSI report to send. If so, multiplex it on PUSCH
+  if (pucch->csi_payload.p1_bits > 0) {
+    nfapi_nr_ue_csi_payload_t csi_payload = {0};
+    NR_PUSCH_Config_t *pusch_Config = mac->current_UL_BWP->pusch_Config;
+    NR_PUCCH_Resource_t *csi_pucch = NULL;
+    nr_get_csi_measurements(mac, frame_tx, slot_tx, &csi_payload, &csi_pucch, true);
+    fill_pusch_uci_struct(pusch_Config, &csi_payload, pusch_pdu);
+    mux_done = true;
   }
 
   release_ul_config(ulcfg_pdu, false);
@@ -1858,83 +1865,79 @@ static bool schedule_uci_on_pusch(nr_mac_ue_t *mac,
   return mux_done;
 }
 
-void nr_ue_pucch_scheduler(nr_mac_ue_t *mac, frame_t frameP, int slotP)
+void nr_ue_pucch_scheduler(nr_mac_ue_t *mac, frame_t frame, int slot)
 {
   PUCCH_sched_t pucch[3] = {0}; // TODO the size might change in the future in case of multiple SR or multiple CSI in a slot
-
-  // mac->nr_ue_emul_l1.num_srs = 0;
-  // mac->nr_ue_emul_l1.num_harqs = 0;
-  // mac->nr_ue_emul_l1.num_csi_reports = 0;
   int num_res = 0;
 
-  // SR
-  if (mac->state == UE_CONNECTED && trigger_periodic_scheduling_request(mac, &pucch[0], frameP, slotP)) {
-    num_res++;
-    // TODO check if the PUCCH resource for the SR transmission occasion overlap with a UL-SCH resource
+  if (mac->ra.ra_pucch) {
+    // scheduling PUCCH prepared in advance for MSG4
+    RA_PUCCH_SCHED_t *ra_pucch = mac->ra.ra_pucch;
+    if (ra_pucch->sched_frame == frame && ra_pucch->sched_slot == slot) {
+      pucch[0] = ra_pucch->pucch_sched;
+      num_res++;
+      free_and_zero(mac->ra.ra_pucch);
+    }
+  } else {
+    // SR
+    if (mac->state == UE_CONNECTED && trigger_periodic_scheduling_request(mac, &pucch[0], frame, slot)) {
+      num_res++;
+      // TODO check if the PUCCH resource for the SR transmission occasion overlap with a UL-SCH resource
+    }
+
+    // CSI
+    int csi_res = 0;
+    if (mac->state == UE_CONNECTED)
+      csi_res = nr_get_csi_measurements(mac, frame, slot, &pucch[num_res].csi_payload, &pucch[num_res].pucch_resource, false);
+    if (csi_res > 0) {
+      num_res += csi_res;
+    }
+
+    // ACKNACK
+    bool any_harq = get_downlink_ack(mac, frame, slot, &pucch[num_res]);
+    if (any_harq)
+      num_res++;
+
+    if (num_res == 0)
+      return;
+    // do no transmit pucch if only SR scheduled and it is negative
+    if (num_res == 1 && pucch[0].n_sr > 0 && pucch[0].sr_payload == 0)
+      return;
+
+    if (num_res > 1)
+      multiplex_pucch_resource(mac, pucch, num_res);
   }
-
-  // CSI
-  int csi_res = 0;
-  if (mac->state == UE_CONNECTED)
-    csi_res = nr_get_csi_measurements(mac, frameP, slotP, &pucch[num_res]);
-  if (csi_res > 0) {
-    num_res += csi_res;
-  }
-
-  // ACKNACK
-  bool any_harq = get_downlink_ack(mac, frameP, slotP, &pucch[num_res]);
-  if (any_harq)
-    num_res++;
-
-  if (num_res == 0)
-    return;
-  // do no transmit pucch if only SR scheduled and it is negative
-  if (num_res == 1 && pucch[0].n_sr > 0 && pucch[0].sr_payload == 0)
-    return;
-
-  if (num_res > 1)
-    multiplex_pucch_resource(mac, pucch, num_res);
 
   for (int j = 0; j < num_res; j++) {
-    if (pucch[j].n_harq + pucch[j].n_sr + pucch[j].n_csi != 0) {
+    if (pucch[j].n_harq + pucch[j].n_sr + pucch[j].csi_payload.p1_bits != 0) {
       LOG_D(NR_MAC,
             "%d.%d configure pucch, O_ACK %d, O_SR %d, O_CSI %d\n",
-            frameP,
-            slotP,
+            frame,
+            slot,
             pucch[j].n_harq,
             pucch[j].n_sr,
-            pucch[j].n_csi);
-      // mac->nr_ue_emul_l1.num_srs = pucch[j].n_sr;
-      // mac->nr_ue_emul_l1.num_harqs = pucch[j].n_harq;
-      // mac->nr_ue_emul_l1.num_csi_reports = pucch[j].n_csi;
+            pucch[j].csi_payload.p1_bits);
 
       // checking if we need to schedule pucch[j] on PUSCH
-      if (schedule_uci_on_pusch(mac, frameP, slotP, &pucch[j], mac->current_UL_BWP))
+      if (schedule_uci_on_pusch(mac, frame, slot, &pucch[j], mac->current_UL_BWP))
         continue;
 
-      fapi_nr_ul_config_request_pdu_t *pdu = lockGet_ul_config(mac, frameP, slotP, FAPI_NR_UL_CONFIG_TYPE_PUCCH);
+      fapi_nr_ul_config_request_pdu_t *pdu = lockGet_ul_config(mac, frame, slot, FAPI_NR_UL_CONFIG_TYPE_PUCCH);
       if (!pdu) {
         LOG_E(NR_MAC, "Error in pucch allocation\n");
         return;
       }
-      DevAssert(mac->current_DL_BWP != NULL);
-      int mu = mac->current_DL_BWP->scs;
-      // mac->nr_ue_emul_l1.active_uci_sfn_slot = NFAPI_SFNSLOT2DEC(mu, frameP, slotP);
       int ret = nr_ue_configure_pucch(mac,
-                                      slotP,
-                                      frameP,
+                                      slot,
+                                      frame,
                                       mac->crnti, // FIXME not sure this is valid for all pucch instances
                                       &pucch[j],
                                       &pdu->pucch_config_pdu);
-      pdu->pucch_config_pdu.harq_pid = pucch[0].harq;
-      mac->ul_pdus_to_send = 1; //num_res;
-
       if (ret != 0)
         remove_ul_config_last_item(pdu);
       release_ul_config(pdu, false);
     }
   }
-
 }
 
 static void nr_schedule_csi_for_im(nr_mac_ue_t *mac, int frame, int slot)

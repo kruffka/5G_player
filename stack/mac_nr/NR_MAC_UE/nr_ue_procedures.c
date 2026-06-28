@@ -46,6 +46,7 @@
 #include "oai_asn1.h"
 #include "log.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
+#include "fapi_nr_ue_interface.h"
 
 // #define DEBUG_MIB
 // #define ENABLE_MAC_PAYLOAD_DEBUG 1
@@ -96,17 +97,17 @@ static const int sequence_cyclic_shift_2_harq_ack_bits[4]
           If the max number of retransmissions is reached, it triggers a new RA  */
 static int8_t nr_ue_get_SR(nr_mac_ue_t*mac, frame_t frame, slot_t slot, NR_SchedulingRequestId_t sr_id);
 
-static csi_payload_t get_ssb_rsrp_payload(nr_mac_ue_t*mac,
+static nfapi_nr_ue_csi_payload_t get_ssb_rsrp_payload(nr_mac_ue_t*mac,
                                           struct NR_CSI_ReportConfig *csi_reportconfig,
                                           NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                           NR_CSI_MeasConfig_t *csi_MeasConfig);
 
-static csi_payload_t get_csirs_RI_PMI_CQI_payload(nr_mac_ue_t*mac,
+static nfapi_nr_ue_csi_payload_t get_csirs_RI_PMI_CQI_payload(nr_mac_ue_t*mac,
                                                   struct NR_CSI_ReportConfig *csi_reportconfig,
                                                   NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                                   NR_CSI_MeasConfig_t *csi_MeasConfig,
                                                   CSI_mapping_t mapping_type);
-static csi_payload_t get_csirs_RSRP_payload(nr_mac_ue_t*mac,
+static nfapi_nr_ue_csi_payload_t get_csirs_RSRP_payload(nr_mac_ue_t*mac,
                                             struct NR_CSI_ReportConfig *csi_reportconfig,
                                             NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                             const NR_CSI_MeasConfig_t *csi_MeasConfig);
@@ -549,7 +550,7 @@ static int nr_ue_process_dci_ul_01(nr_mac_ue_t*mac,
 
   /* CSI_REQUEST */
   long csi_K2 = -1;
-  csi_payload_t csi_report = {0};
+  nfapi_nr_ue_csi_payload_t csi_report = {0};
   if (dci->csi_request.nbits > 0 && dci->csi_request.val > 0)
     csi_report = nr_ue_aperiodic_csi_reporting(mac, dci->csi_request, dci->time_domain_assignment.val, &csi_K2);
 
@@ -1494,6 +1495,7 @@ initial_pucch_resource_t get_initial_pucch_resource(const int idx)
   return initial_pucch_resource[idx];
 }
 
+
 int nr_ue_configure_pucch(nr_mac_ue_t *mac,
                            int slot,
                            frame_t frame,
@@ -1586,7 +1588,7 @@ int nr_ue_configure_pucch(nr_mac_ue_t *mac,
     pucch_pdu->second_hop_prb = pucchres->secondHopPRB!= NULL ?  *pucchres->secondHopPRB : 0;
     pucch_pdu->prb_size = 1; // format 0 or 1
 
-    int n_uci = pucch->n_sr + pucch->n_harq + pucch->n_csi;
+    int n_uci = pucch->n_sr + pucch->n_harq + pucch->csi_payload.p1_bits;
     if (n_uci > (sizeof(uint64_t) * 8)) {
       LOG_E(NR_MAC, "PUCCH number of UCI bits exceeds payload size\n");
       return -1;
@@ -1628,14 +1630,15 @@ int nr_ue_configure_pucch(nr_mac_ue_t *mac,
         pucch_pdu->dmrs_scrambling_id = id0 != NULL ? *id0 : mac->physCellId;
         pucch_pdu->prb_size = compute_pucch_prb_size(2,
                                                      pucchres->format.choice.format2->nrofPRBs,
-                                                     pucch->n_csi,
+                                                     pucch->csi_payload.p1_bits,
                                                      pucch->n_harq,
                                                      pucch->n_sr,
                                                      pucch_Config->format2->choice.setup->maxCodeRate,
                                                      2,
                                                      pucchres->format.choice.format2->nrofSymbols,
                                                      8);
-        pucch_pdu->payload = (pucch->csi_part1_payload << (pucch->n_harq + pucch->n_sr)) | (pucch->sr_payload << pucch->n_harq) | pucch->ack_payload;
+        pucch_pdu->payload = (pucch->csi_payload.part1_payload << (pucch->n_harq + pucch->n_sr))
+                             | (pucch->sr_payload << pucch->n_harq) | pucch->ack_payload;
         break;
       case NR_PUCCH_Resource__format_PR_format3 :
         pucch_pdu->format_type = 3;
@@ -1663,14 +1666,15 @@ int nr_ue_configure_pucch(nr_mac_ue_t *mac,
         }
         pucch_pdu->prb_size = compute_pucch_prb_size(3,
                                                      pucchres->format.choice.format3->nrofPRBs,
-                                                     pucch->n_csi,
+                                                     pucch->csi_payload.p1_bits,
                                                      pucch->n_harq,
                                                      pucch->n_sr,
                                                      pucch_Config->format3->choice.setup->maxCodeRate,
                                                      2 - pucch_pdu->pi_2bpsk,
                                                      pucchres->format.choice.format3->nrofSymbols - f3_dmrs_symbols,
                                                      12);
-        pucch_pdu->payload = (pucch->csi_part1_payload << (pucch->n_harq + pucch->n_sr)) | (pucch->sr_payload << pucch->n_harq) | pucch->ack_payload;
+        pucch_pdu->payload = (pucch->csi_payload.part1_payload << (pucch->n_harq + pucch->n_sr))
+                             | (pucch->sr_payload << pucch->n_harq) | pucch->ack_payload;
         break;
       case NR_PUCCH_Resource__format_PR_format4 :
         pucch_pdu->format_type = 4;
@@ -1688,7 +1692,8 @@ int nr_ue_configure_pucch(nr_mac_ue_t *mac,
           pucch_pdu->pi_2bpsk = pucchfmt->pi2BPSK!= NULL ?  1 : 0;
           pucch_pdu->add_dmrs_flag = pucchfmt->additionalDMRS!= NULL ?  1 : 0;
         }
-        pucch_pdu->payload = (pucch->csi_part1_payload << (pucch->n_harq + pucch->n_sr)) | (pucch->sr_payload << pucch->n_harq) | pucch->ack_payload;
+        pucch_pdu->payload = (pucch->csi_payload.part1_payload << (pucch->n_harq + pucch->n_sr))
+                             | (pucch->sr_payload << pucch->n_harq) | pucch->ack_payload;
         break;
       default :
         LOG_E(NR_MAC, "Undefined PUCCH format \n");
@@ -1880,6 +1885,7 @@ bool check_overlapping_resources(PUCCH_sched_t *pucch, int j, int o)
   else
     return true;
 }
+
 
 // 38.213 section 9.2.5
 void merge_resources(PUCCH_sched_t *res, int num_res, NR_PUCCH_Config_t *pucch_Config)
@@ -2129,8 +2135,8 @@ void merge_resources(PUCCH_sched_t *res, int num_res, NR_PUCCH_Config_t *pucch_C
           case NR_PUCCH_Resource__format_PR_format2:
           case NR_PUCCH_Resource__format_PR_format4:
           case NR_PUCCH_Resource__format_PR_format3:
-            if (res[i + 1].n_csi > 0) {
-              AssertFatal(res[i].n_csi == 0, "Multiplexing multiple CSI report in a single PUCCH not supported yet\n");
+            if (res[i + 1].csi_payload.p1_bits > 0) {
+              AssertFatal(res[i].csi_payload.p1_bits == 0, "Multiplexing multiple CSI report in a single PUCCH not supported yet\n");
               AssertFatal(res[i].n_harq > 0 && res[i + 1].n_harq == 0,
                           "There is CSI in next F2 or above resource, since there is no CSI in current one, we expect HARQ in "
                           "there and not in next\n");
@@ -2143,8 +2149,8 @@ void merge_resources(PUCCH_sched_t *res, int num_res, NR_PUCCH_Config_t *pucch_C
                   res[i].n_sr = res[i + 1].n_sr;
                   res[i].sr_payload = res[i + 1].sr_payload;
                 }
-                res[i].n_csi = res[i + 1].n_csi;
-                res[i].csi_part1_payload = res[i + 1].csi_part1_payload;
+                res[i].csi_payload.p1_bits = res[i + 1].csi_payload.p1_bits;
+                res[i].csi_payload.part1_payload = res[i + 1].csi_payload.part1_payload;
                 res[i + 1] = res[i];
                 res[i] = empty;
               } else {
@@ -2165,8 +2171,8 @@ void merge_resources(PUCCH_sched_t *res, int num_res, NR_PUCCH_Config_t *pucch_C
                   res[i] = empty;
                 }
               }
-            } else if (res[i].n_csi > 0) {
-              AssertFatal(res[i + 1].n_csi == 0, "Multiplexing multiple CSI report in a single PUCCH not supported yet\n");
+            } else if (res[i].csi_payload.p1_bits > 0) {
+              AssertFatal(res[i + 1].csi_payload.p1_bits == 0, "Multiplexing multiple CSI report in a single PUCCH not supported yet\n");
               AssertFatal(res[i + 1].n_harq > 0 && res[i].n_harq == 0,
                           "There is CSI in next F2 or above resource, since there is no CSI in current one, we expect HARQ in "
                           "there and not in next\n");
@@ -2179,8 +2185,8 @@ void merge_resources(PUCCH_sched_t *res, int num_res, NR_PUCCH_Config_t *pucch_C
                   res[i + 1].n_sr = res[i].n_sr;
                   res[i + 1].sr_payload = res[i].sr_payload;
                 }
-                res[i + 1].n_csi = res[i].n_csi;
-                res[i + 1].csi_part1_payload = res[i].csi_part1_payload;
+                res[i + 1].csi_payload.p1_bits = res[i].csi_payload.p1_bits;
+                res[i + 1].csi_payload.part1_payload = res[i].csi_payload.part1_payload;
                 res[i] = empty;
               } else {
                 if (res[i + 1].n_sr > 0) {
@@ -2315,18 +2321,13 @@ bool get_downlink_ack(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *
         LOG_D(PHY, "HARQ pid %d is active for %d.%d\n",
               dl_harq_pid, current_harq->ul_frame, current_harq->ul_slot);
         /* check if current tx slot should transmit downlink acknowlegment */
-        // if (current_harq->ul_frame == frame && current_harq->ul_slot == slot) {
-          // if (get_softmodem_params()->emulate_l1) {
-          //   mac->nr_ue_emul_l1.harq[dl_harq_pid].active = true;
-          //   mac->nr_ue_emul_l1.harq[dl_harq_pid].active_dl_harq_sfn = frame;
-          //   mac->nr_ue_emul_l1.harq[dl_harq_pid].active_dl_harq_slot = slot;
-          // }
-          if (res_ind != -1 && res_ind != current_harq->pucch_resource_indicator) {
+        if (current_harq->ul_frame == frame && current_harq->ul_slot == slot) {
+          if (res_ind != -1 && res_ind != current_harq->pucch_resource_indicator)
             LOG_E(NR_MAC,
                   "Value of pucch_resource_indicator %d not matching with what set before %d (Possibly due to a false DCI) \n",
                   current_harq->pucch_resource_indicator,
                   res_ind);
-          }  else {
+          else {
             if (!current_harq->ack_received)
               LOG_E(NR_MAC, "DLSCH ACK/NACK reporting initiated for harq pid %d before DLSCH decoding completed\n", dl_harq_pid);
 
@@ -2350,7 +2351,6 @@ bool get_downlink_ack(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *
               ack_data[code_word][dai_index] = current_harq->ack;
               current_harq->active = false;
               current_harq->ack_received = false;
-              pucch->harq = dl_harq_pid;
             } else {
               ack_data[code_word][dai_index] = 0;
             }
@@ -2365,7 +2365,7 @@ bool get_downlink_ack(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *
             pucch->N_CCE = current_harq->N_CCE;
             LOG_D(NR_MAC,"%4d.%2d Sent %d ack on harq pid %d\n", frame, slot, current_harq->ack, dl_harq_pid);
           }
-        // }
+        }
       }
     }
   }
@@ -2576,68 +2576,72 @@ int compute_csi_priority(nr_mac_ue_t*mac, NR_CSI_ReportConfig_t *csirep)
   return 2 * Ncells * Ms * y + Ncells * Ms * k + Ms * c + s;
 }
 
-int nr_get_csi_measurements(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *pucch)
+int nr_get_csi_measurements(nr_mac_ue_t *mac,
+                            frame_t frame,
+                            int slot,
+                            nfapi_nr_ue_csi_payload_t *csi_payload,
+                            NR_PUCCH_Resource_t **csi_pucch,
+                            bool csi_on_pusch)
 {
   NR_UE_UL_BWP_t *current_UL_BWP = mac->current_UL_BWP;
   NR_PUCCH_Config_t *pucch_Config = current_UL_BWP ? current_UL_BWP->pucch_Config : NULL;
+
+  if (!mac->sc_info.csi_MeasConfig || !pucch_Config)
+    return 0;
+
   int num_csi = 0;
+  NR_CSI_MeasConfig_t *csi_measconfig = mac->sc_info.csi_MeasConfig;
 
-  if (mac->sc_info.csi_MeasConfig) {
-    NR_CSI_MeasConfig_t *csi_measconfig = mac->sc_info.csi_MeasConfig;
+  int csi_priority = INT_MAX;
+  for (int csi_report_id = 0; csi_report_id < csi_measconfig->csi_ReportConfigToAddModList->list.count; csi_report_id++) {
+    NR_CSI_ReportConfig_t *csirep = csi_measconfig->csi_ReportConfigToAddModList->list.array[csi_report_id];
 
-    int csi_priority = INT_MAX;
-    for (int csi_report_id = 0; csi_report_id < csi_measconfig->csi_ReportConfigToAddModList->list.count; csi_report_id++) {
-      NR_CSI_ReportConfig_t *csirep = csi_measconfig->csi_ReportConfigToAddModList->list.array[csi_report_id];
+    AssertFatal(csirep->reportConfigType.present == NR_CSI_ReportConfig__reportConfigType_PR_aperiodic
+                    || csirep->reportConfigType.present == NR_CSI_ReportConfig__reportConfigType_PR_periodic,
+                "Not supported CSI report type\n");
 
-      if(csirep->reportConfigType.present == NR_CSI_ReportConfig__reportConfigType_PR_periodic) {
-        int period, offset;
-        csi_period_offset(csirep, NULL, &period, &offset);
-        const int n_slots_frame = mac->frame_structure.numb_slots_frame;
-        if (((n_slots_frame*frame + slot - offset)%period) == 0 && pucch_Config) {
-          int csi_res_id = -1;
-          for (int i = 0; i < csirep->reportConfigType.choice.periodic->pucch_CSI_ResourceList.list.count; i++) {
-            const NR_PUCCH_CSI_Resource_t *pucchcsires =
-                csirep->reportConfigType.choice.periodic->pucch_CSI_ResourceList.list.array[i];
-            if (pucchcsires->uplinkBandwidthPartId == current_UL_BWP->bwp_id) {
-              csi_res_id = pucchcsires->pucch_Resource;
-              break;
-            }
-          }
-          if (csi_res_id < 0) {
-            // This CSI Report ID is not associated with current active BWP
-            continue;
-          }
-          NR_PUCCH_Resource_t *csi_pucch = find_pucch_resource_from_list(pucch_Config->resourceToAddModList, csi_res_id);
-          AssertFatal(csi_pucch != NULL, "Couldn't find PUCCH Resource ID for SR in PUCCH resource list\n");
-          LOG_D(NR_MAC, "Preparing CSI report in frame %d slot %d CSI report ID %d\n", frame, slot, csi_report_id);
-          int temp_priority = compute_csi_priority(mac, csirep);
-          if (num_csi > 0) {
-            // need to verify if we can multiplex multiple CSI report
-            if (pucch_Config->multi_CSI_PUCCH_ResourceList) {
-              AssertFatal(false, "Multiplexing multiple CSI report in a single PUCCH not supported yet\n");
-            } else if (temp_priority < csi_priority) {
-              // we discard previous report
-              csi_priority = temp_priority;
-              num_csi = 1;
-              csi_payload_t csi = nr_get_csi_payload(mac, csi_report_id, WIDEBAND_ON_PUCCH, csi_measconfig);
-              pucch->n_csi = csi.p1_bits;
-              pucch->csi_part1_payload = csi.part1_payload;
-              pucch->pucch_resource = csi_pucch;
-            } else
-              continue;
-          } else {
-            num_csi = 1;
-            csi_priority = temp_priority;
-            csi_payload_t csi = nr_get_csi_payload(mac, csi_report_id, WIDEBAND_ON_PUCCH, csi_measconfig);
-            pucch->n_csi = csi.p1_bits;
-            pucch->csi_part1_payload = csi.part1_payload;
-            pucch->pucch_resource = csi_pucch;
-          }
-        }
+    // Aperiodic CSI measurements handled in nr_ue_aperiodic_csi_reporting function
+    if (csirep->reportConfigType.present != NR_CSI_ReportConfig__reportConfigType_PR_periodic)
+      continue;
+
+    int period, offset;
+    csi_period_offset(csirep, NULL, &period, &offset);
+    const int n_slots_frame = mac->frame_structure.numb_slots_frame;
+    // Check if current slot falls in the report period
+    if (((n_slots_frame * frame + slot - offset) % period) != 0)
+      continue;
+
+    int csi_res_id = -1;
+    for (int i = 0; i < csirep->reportConfigType.choice.periodic->pucch_CSI_ResourceList.list.count; i++) {
+      const NR_PUCCH_CSI_Resource_t *pucchcsires = csirep->reportConfigType.choice.periodic->pucch_CSI_ResourceList.list.array[i];
+      if (pucchcsires->uplinkBandwidthPartId == current_UL_BWP->bwp_id) {
+        csi_res_id = pucchcsires->pucch_Resource;
+        break;
       }
-      else
-        AssertFatal(csirep->reportConfigType.present == NR_CSI_ReportConfig__reportConfigType_PR_aperiodic,
-                    "Not supported CSI report type\n");
+    }
+    if (csi_res_id < 0) {
+      // This CSI Report ID is not associated with current active BWP
+      continue;
+    }
+    *csi_pucch = find_pucch_resource_from_list(pucch_Config->resourceToAddModList, csi_res_id);
+    AssertFatal(*csi_pucch != NULL, "Couldn't find PUCCH Resource ID for CSI in PUCCH resource list\n");
+    LOG_D(NR_MAC, "Preparing CSI report in frame %d slot %d CSI report ID %d\n", frame, slot, csi_report_id);
+    int temp_priority = compute_csi_priority(mac, csirep);
+    if (num_csi > 0) {
+      // need to verify if we can multiplex multiple CSI report
+      if (pucch_Config->multi_CSI_PUCCH_ResourceList) {
+        AssertFatal(false, "Multiplexing multiple CSI report in a single PUCCH not supported yet\n");
+      } else if (temp_priority < csi_priority) {
+        // we discard previous report
+        csi_priority = temp_priority;
+        num_csi = 1;
+        *csi_payload = nr_get_csi_payload(mac, csi_report_id, csi_on_pusch ? ON_PUSCH : WIDEBAND_ON_PUCCH, csi_measconfig);
+      } else
+        continue;
+    } else {
+      num_csi = 1;
+      csi_priority = temp_priority;
+      *csi_payload = nr_get_csi_payload(mac, csi_report_id, csi_on_pusch ? ON_PUSCH : WIDEBAND_ON_PUCCH, csi_measconfig);
     }
   }
   return num_csi;
@@ -2667,7 +2671,7 @@ static uint8_t get_sinr_diff_index(float best_sinr, float current_sinr)
     return diff;
 }
 
-static csi_payload_t get_ssb_sinr_payload(nr_mac_ue_t*mac,
+static nfapi_nr_ue_csi_payload_t get_ssb_sinr_payload(nr_mac_ue_t*mac,
                                           struct NR_CSI_ReportConfig *csi_reportconfig,
                                           NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                           NR_CSI_MeasConfig_t *csi_MeasConfig)
@@ -2744,17 +2748,17 @@ static csi_payload_t get_ssb_sinr_payload(nr_mac_ue_t*mac,
     }
   }
   AssertFatal(bits <= 32, "Not supporting CSI report with more than 32 bits\n");
-  csi_payload_t csi = {.part1_payload = temp_payload, .p1_bits = bits, csi.p2_bits = 0};
+  nfapi_nr_ue_csi_payload_t csi = {.part1_payload = temp_payload, .p1_bits = bits, csi.p2_bits = 0};
   return csi;
 }
 
-csi_payload_t nr_get_csi_payload(nr_mac_ue_t*mac,
-                                 int csi_report_id,
-                                 CSI_mapping_t mapping_type,
-                                 NR_CSI_MeasConfig_t *csi_MeasConfig)
+nfapi_nr_ue_csi_payload_t nr_get_csi_payload(nr_mac_ue_t *mac,
+                                             int csi_report_id,
+                                             CSI_mapping_t mapping_type,
+                                             const NR_CSI_MeasConfig_t *csi_MeasConfig)
 {
   AssertFatal(csi_MeasConfig->csi_ReportConfigToAddModList->list.count > 0,"No CSI Report configuration available\n");
-  csi_payload_t csi = {0};
+  nfapi_nr_ue_csi_payload_t csi = {0};
   struct NR_CSI_ReportConfig *csi_reportconfig = csi_MeasConfig->csi_ReportConfigToAddModList->list.array[csi_report_id];
   NR_CSI_ResourceConfigId_t csi_ResourceConfigId = csi_reportconfig->resourcesForChannelMeasurement;
   if (csi_reportconfig->ext2 && csi_reportconfig->ext2->reportQuantity_r16) {
@@ -2794,7 +2798,7 @@ csi_payload_t nr_get_csi_payload(nr_mac_ue_t*mac,
   return csi;
 }
 
-static csi_payload_t get_ssb_rsrp_payload(nr_mac_ue_t*mac,
+static nfapi_nr_ue_csi_payload_t get_ssb_rsrp_payload(nr_mac_ue_t*mac,
                                           struct NR_CSI_ReportConfig *csi_reportconfig,
                                           NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                           NR_CSI_MeasConfig_t *csi_MeasConfig)
@@ -2870,11 +2874,11 @@ static csi_payload_t get_ssb_rsrp_payload(nr_mac_ue_t*mac,
     }
   }
   AssertFatal(bits <= 32, "Not supporting CSI report with more than 32 bits\n");
-  csi_payload_t csi = {.part1_payload = temp_payload, .p1_bits = bits, csi.p2_bits = 0};
+  nfapi_nr_ue_csi_payload_t csi = {.part1_payload = temp_payload, .p1_bits = bits, csi.p2_bits = 0};
   return csi;
 }
 
-static csi_payload_t get_csirs_RI_PMI_CQI_payload(nr_mac_ue_t*mac,
+static nfapi_nr_ue_csi_payload_t get_csirs_RI_PMI_CQI_payload(nr_mac_ue_t*mac,
                                                   struct NR_CSI_ReportConfig *csi_reportconfig,
                                                   NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                                   NR_CSI_MeasConfig_t *csi_MeasConfig,
@@ -2958,11 +2962,11 @@ static csi_payload_t get_csirs_RI_PMI_CQI_payload(nr_mac_ue_t*mac,
     }
   }
   AssertFatal(p1_bits <= 32 && p2_bits <= 32, "Not supporting CSI report with more than 32 bits\n");
-  csi_payload_t csi = {.part1_payload = temp_payload_1, .part2_payload = temp_payload_2, .p1_bits = p1_bits, csi.p2_bits = p2_bits};
+  nfapi_nr_ue_csi_payload_t csi = {.part1_payload = temp_payload_1, .part2_payload = temp_payload_2, .p1_bits = p1_bits, csi.p2_bits = p2_bits};
   return csi;
 }
 
-static csi_payload_t get_csirs_RSRP_payload(nr_mac_ue_t*mac,
+static nfapi_nr_ue_csi_payload_t get_csirs_RSRP_payload(nr_mac_ue_t*mac,
                                             struct NR_CSI_ReportConfig *csi_reportconfig,
                                             NR_CSI_ResourceConfigId_t csi_ResourceConfigId,
                                             const NR_CSI_MeasConfig_t *csi_MeasConfig)
@@ -3022,7 +3026,7 @@ static csi_payload_t get_csirs_RSRP_payload(nr_mac_ue_t*mac,
     }
   }
   AssertFatal(n_bits <= 32, "Not supporting CSI report with more than 32 bits\n");
-  csi_payload_t csi = {.part1_payload = temp_payload, .p1_bits = n_bits, csi.p2_bits = 0};
+  nfapi_nr_ue_csi_payload_t csi = {.part1_payload = temp_payload, .p1_bits = n_bits, csi.p2_bits = 0};
   return csi;
 }
 

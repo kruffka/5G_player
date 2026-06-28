@@ -50,8 +50,6 @@
  * @{
  */
 
-
-
 typedef struct {
   /// Indicator of first transmission
   uint8_t first_tx;
