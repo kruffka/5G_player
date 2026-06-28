@@ -86,6 +86,7 @@
             "numerology": 3,
             "minRXTXTIME": 6,
             "ssb_bitmap": 1,
+            "enable_TCI": 0,
             "scc": {
                 "physCellId": 123,
                 "n_TimingAdvanceOffset": 0,
