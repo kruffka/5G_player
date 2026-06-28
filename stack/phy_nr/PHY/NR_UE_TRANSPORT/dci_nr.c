@@ -67,11 +67,6 @@
 #define NR_NBR_SEARCHSPACE_ACT_BWP \
   10 // The number of SearSpaces per BWP is limited to 10 (including initial SEARCHSPACE: SearchSpaceId 0)
 
-#ifdef LOG_I
-#undef LOG_I
-#define LOG_I(A, B...) printf(B)
-#endif
-
 static void nr_pdcch_demapping_deinterleaving(c16_t *llr,
                                               c16_t *e_rx,
                                               uint8_t coreset_time_dur,

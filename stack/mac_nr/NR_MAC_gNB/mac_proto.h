@@ -192,15 +192,16 @@ nfapi_nr_dl_dci_pdu_t *prepare_dci_pdu(nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_
 
 void nr_schedule_pucch(nr_mac_gnb_t *nrmac, frame_t frameP, slot_t slotP);
 
-void nr_srs_ri_computation(const nfapi_nr_srs_normalized_channel_iq_matrix_t *nr_srs_normalized_channel_iq_matrix,
+void nr_srs_ri_computation(nr_mac_gnb_t *mac,
+                           const nfapi_nr_srs_normalized_channel_iq_matrix_t *nr_srs_normalized_channel_iq_matrix,
                            const NR_UE_UL_BWP_t *current_BWP,
                            uint8_t *ul_ri);
 
 int get_pucch_resourceid(NR_PUCCH_Config_t *pucch_Config, int O_uci, int pucch_resource);
 
-void nr_schedule_srs(int module_id, frame_t frame, int slot);
+void nr_schedule_srs(nr_mac_gnb_t *gNB, frame_t frame, int slot);
 
-void nr_csirs_scheduling(int Mod_idP, frame_t frame, slot_t slot, nfapi_nr_dl_tti_request_t *DL_req);
+void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfapi_nr_dl_tti_request_t *DL_req);
 
 void nr_csi_meas_reporting(nr_mac_gnb_t *nr_mac, frame_t frameP, slot_t slotP);
 

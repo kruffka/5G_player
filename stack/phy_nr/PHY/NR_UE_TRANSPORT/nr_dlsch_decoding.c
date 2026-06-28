@@ -315,7 +315,7 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
     }
 
     if (harq_process->decodeResult) {
-      LOG_I(PHY, "[UE %d] DLSCH received ok\n", phy_vars_ue->Mod_id);
+      LOG_I(PHY, "[UE %d][%d.%d] DLSCH received ok\n", phy_vars_ue->Mod_id, proc->frame_rx, proc->nr_slot_rx);
       harq_process->status = SCH_IDLE;
       dlsch->last_iteration_cnt = dlsch->max_ldpc_iterations - 1;
     } else {

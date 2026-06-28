@@ -236,12 +236,12 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     schedule_nr_prach(gNB, f, s);
 
     // Schedule CSI-RS transmission
-    // nr_csirs_scheduling(module_idP, frame, slot, &sched_info->DL_req);
+    nr_csirs_scheduling(gNB, frame, slot, &sched_info->DL_req);
 
     // Schedule CSI measurement reporting
-    // nr_csi_meas_reporting(module_idP, frame, slot);
+    nr_csi_meas_reporting(gNB, frame, slot);
 
-    // nr_schedule_srs(module_idP, frame, slot);
+    nr_schedule_srs(gNB, frame, slot);
 
     // This schedules the DCI for Uplink and subsequently PUSCH
     start_meas(&gNB->schedule_ulsch);

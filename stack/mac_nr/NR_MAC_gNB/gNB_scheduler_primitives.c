@@ -1105,7 +1105,7 @@ void nr_configure_pucch(nfapi_nr_pucch_pdu_t *pucch_pdu,
   if (r_pucch < 0 || pucch_Config) {
     LOG_D(NR_MAC, "pucch_acknak: Filling dedicated configuration for PUCCH\n");
 
-    int resource_id = 0;// get_pucch_resourceid(pucch_Config, O_uci, pucch_resource);
+    int resource_id = get_pucch_resourceid(pucch_Config, O_uci, pucch_resource);
 
     AssertFatal(pucch_Config->resourceToAddModList!=NULL,
                 "PUCCH resourceToAddModList is null\n");
@@ -2930,245 +2930,244 @@ int get_pdsch_to_harq_feedback(NR_PUCCH_Config_t *pucch_Config,
   }
 }
 
-void nr_csirs_scheduling(int Mod_idP, frame_t frame, slot_t slot, nfapi_nr_dl_tti_request_t *DL_req)
+void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfapi_nr_dl_tti_request_t *DL_req)
 {
-  // int CC_id = 0;
-  // NR_UEs_t *UE_info = &RC.nrmac[Mod_idP]->UE_info;
-  // nr_mac_gnb_t *gNB_mac = RC.nrmac[Mod_idP];
-  // int n_slots_frame = gNB_mac->frame_structure.numb_slots_frame;
-  // NR_SCHED_ENSURE_LOCKED(&gNB_mac->sched_lock);
+  int CC_id = 0;
+  NR_UEs_t *UE_info = &gNB_mac->UE_info;
+  int n_slots_frame = gNB_mac->frame_structure.numb_slots_frame;
+  NR_SCHED_ENSURE_LOCKED(&gNB_mac->sched_lock);
 
-  // UE_info->sched_csirs = 0;
+  UE_info->sched_csirs = 0;
 
-  // UE_iterator(UE_info->connected_ue_list, UE) {
-  //   NR_UE_DL_BWP_t *dl_bwp = &UE->current_DL_BWP;
+  UE_iterator(UE_info->connected_ue_list, UE) {
+    NR_UE_DL_BWP_t *dl_bwp = &UE->current_DL_BWP;
 
-  //   // CSI-RS is common to all UEs in a given BWP
-  //   // therefore we need to schedule only once per BWP
-  //   // the following condition verifies if CSI-RS
-  //   // has been already scheduled in this BWP
-  //   if (UE_info->sched_csirs & (1 << dl_bwp->bwp_id))
-  //     continue;
-  //   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
-  //   if (nr_timer_is_active(&sched_ctrl->transm_interrupt))
-  //     continue;
+    // CSI-RS is common to all UEs in a given BWP
+    // therefore we need to schedule only once per BWP
+    // the following condition verifies if CSI-RS
+    // has been already scheduled in this BWP
+    if (UE_info->sched_csirs & (1 << dl_bwp->bwp_id))
+      continue;
+    NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
+    if (nr_timer_is_active(&sched_ctrl->transm_interrupt))
+      continue;
 
-  //   if (!UE->sc_info.csi_MeasConfig)
-  //     continue;
+    if (!UE->sc_info.csi_MeasConfig)
+      continue;
 
-  //   NR_CSI_MeasConfig_t *csi_measconfig = UE->sc_info.csi_MeasConfig;
+    NR_CSI_MeasConfig_t *csi_measconfig = UE->sc_info.csi_MeasConfig;
 
-  //   // looking for the correct CSI-RS resource in current BWP
-  //   NR_NZP_CSI_RS_ResourceSetId_t *nzp = NULL;
-  //   for (int csi_list=0; csi_list<csi_measconfig->csi_ResourceConfigToAddModList->list.count; csi_list++) {
-  //     NR_CSI_ResourceConfig_t *csires = csi_measconfig->csi_ResourceConfigToAddModList->list.array[csi_list];
-  //     if(csires->bwp_Id == dl_bwp->bwp_id &&
-  //        csires->csi_RS_ResourceSetList.present == NR_CSI_ResourceConfig__csi_RS_ResourceSetList_PR_nzp_CSI_RS_SSB &&
-  //        csires->csi_RS_ResourceSetList.choice.nzp_CSI_RS_SSB->nzp_CSI_RS_ResourceSetList) {
-  //       nzp = csires->csi_RS_ResourceSetList.choice.nzp_CSI_RS_SSB->nzp_CSI_RS_ResourceSetList->list.array[0];
-  //     }
-  //   }
+    // looking for the correct CSI-RS resource in current BWP
+    NR_NZP_CSI_RS_ResourceSetId_t *nzp = NULL;
+    for (int csi_list=0; csi_list<csi_measconfig->csi_ResourceConfigToAddModList->list.count; csi_list++) {
+      NR_CSI_ResourceConfig_t *csires = csi_measconfig->csi_ResourceConfigToAddModList->list.array[csi_list];
+      if(csires->bwp_Id == dl_bwp->bwp_id &&
+         csires->csi_RS_ResourceSetList.present == NR_CSI_ResourceConfig__csi_RS_ResourceSetList_PR_nzp_CSI_RS_SSB &&
+         csires->csi_RS_ResourceSetList.choice.nzp_CSI_RS_SSB->nzp_CSI_RS_ResourceSetList) {
+        nzp = csires->csi_RS_ResourceSetList.choice.nzp_CSI_RS_SSB->nzp_CSI_RS_ResourceSetList->list.array[0];
+      }
+    }
 
-  //   if (csi_measconfig->nzp_CSI_RS_ResourceToAddModList != NULL && nzp != NULL) {
+    if (csi_measconfig->nzp_CSI_RS_ResourceToAddModList != NULL && nzp != NULL) {
 
-  //     NR_NZP_CSI_RS_Resource_t *nzpcsi;
-  //     int period, offset;
+      NR_NZP_CSI_RS_Resource_t *nzpcsi;
+      int period, offset;
 
-  //     nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;
+      nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;
 
-  //     for (int id = 0; id < csi_measconfig->nzp_CSI_RS_ResourceToAddModList->list.count; id++){
-  //       nzpcsi = csi_measconfig->nzp_CSI_RS_ResourceToAddModList->list.array[id];
-  //       // transmitting CSI-RS only for current BWP
-  //       if (nzpcsi->nzp_CSI_RS_ResourceId != *nzp)
-  //         continue;
+      for (int id = 0; id < csi_measconfig->nzp_CSI_RS_ResourceToAddModList->list.count; id++){
+        nzpcsi = csi_measconfig->nzp_CSI_RS_ResourceToAddModList->list.array[id];
+        // transmitting CSI-RS only for current BWP
+        if (nzpcsi->nzp_CSI_RS_ResourceId != *nzp)
+          continue;
 
-  //       NR_CSI_RS_ResourceMapping_t  resourceMapping = nzpcsi->resourceMapping;
-  //       csi_period_offset(NULL, nzpcsi->periodicityAndOffset, &period, &offset);
+        NR_CSI_RS_ResourceMapping_t  resourceMapping = nzpcsi->resourceMapping;
+        csi_period_offset(NULL, nzpcsi->periodicityAndOffset, &period, &offset);
 
-  //       if((frame * n_slots_frame + slot - offset) % period == 0) {
+        if((frame * n_slots_frame + slot - offset) % period == 0) {
 
-  //         LOG_D(NR_MAC,"Scheduling CSI-RS in frame %d slot %d Resource ID %ld\n", frame, slot, nzpcsi->nzp_CSI_RS_ResourceId);
-  //         NR_beam_alloc_t beam_csi = beam_allocation_procedure(&gNB_mac->beam_info, frame, slot, UE->UE_beam_index, n_slots_frame);
-  //         AssertFatal(beam_csi.idx >= 0, "Cannot allocate CSI-RS in any available beam\n");
-  //         uint16_t *vrb_map = gNB_mac->common_channels[CC_id].vrb_map[beam_csi.idx];
-  //         UE_info->sched_csirs |= (1 << dl_bwp->bwp_id);
+          LOG_I(NR_MAC,"Scheduling CSI-RS in frame %d slot %d Resource ID %ld\n", frame, slot, nzpcsi->nzp_CSI_RS_ResourceId);
+          NR_beam_alloc_t beam_csi = beam_allocation_procedure(&gNB_mac->beam_info, frame, slot, UE->UE_beam_index, n_slots_frame);
+          AssertFatal(beam_csi.idx >= 0, "Cannot allocate CSI-RS in any available beam\n");
+          uint16_t *vrb_map = gNB_mac->common_channels[CC_id].vrb_map[beam_csi.idx];
+          UE_info->sched_csirs |= (1 << dl_bwp->bwp_id);
 
-  //         nfapi_nr_dl_tti_request_pdu_t *dl_tti_csirs_pdu = &dl_req->dl_tti_pdu_list[dl_req->nPDUs];
-  //         memset((void*)dl_tti_csirs_pdu,0,sizeof(nfapi_nr_dl_tti_request_pdu_t));
-  //         dl_tti_csirs_pdu->PDUType = NFAPI_NR_DL_TTI_CSI_RS_PDU_TYPE;
-  //         dl_tti_csirs_pdu->PDUSize = (uint8_t)(2+sizeof(nfapi_nr_dl_tti_csi_rs_pdu));
+          nfapi_nr_dl_tti_request_pdu_t *dl_tti_csirs_pdu = &dl_req->dl_tti_pdu_list[dl_req->nPDUs];
+          memset((void*)dl_tti_csirs_pdu,0,sizeof(nfapi_nr_dl_tti_request_pdu_t));
+          dl_tti_csirs_pdu->PDUType = NFAPI_NR_DL_TTI_CSI_RS_PDU_TYPE;
+          dl_tti_csirs_pdu->PDUSize = (uint8_t)(2+sizeof(nfapi_nr_dl_tti_csi_rs_pdu));
 
-  //         nfapi_nr_dl_tti_csi_rs_pdu_rel15_t *csirs_pdu_rel15 = &dl_tti_csirs_pdu->csi_rs_pdu.csi_rs_pdu_rel15;
-  //         csirs_pdu_rel15->precodingAndBeamforming.num_prgs = 1;
-  //         csirs_pdu_rel15->precodingAndBeamforming.prg_size = resourceMapping.freqBand.nrofRBs; //1 PRG of max size
-  //         csirs_pdu_rel15->precodingAndBeamforming.dig_bf_interfaces = 1;
-  //         csirs_pdu_rel15->precodingAndBeamforming.prgs_list[0].pm_idx = 0;
-  //         csirs_pdu_rel15->precodingAndBeamforming.prgs_list[0].dig_bf_interface_list[0].beam_idx = UE->UE_beam_index;
-  //         csirs_pdu_rel15->bwp_size = dl_bwp->BWPSize;
-  //         csirs_pdu_rel15->bwp_start = dl_bwp->BWPStart;
-  //         csirs_pdu_rel15->subcarrier_spacing = dl_bwp->scs;
-  //         if (dl_bwp->cyclicprefix)
-  //           csirs_pdu_rel15->cyclic_prefix = *dl_bwp->cyclicprefix;
-  //         else
-  //           csirs_pdu_rel15->cyclic_prefix = 0;
+          nfapi_nr_dl_tti_csi_rs_pdu_rel15_t *csirs_pdu_rel15 = &dl_tti_csirs_pdu->csi_rs_pdu.csi_rs_pdu_rel15;
+          csirs_pdu_rel15->precodingAndBeamforming.num_prgs = 1;
+          csirs_pdu_rel15->precodingAndBeamforming.prg_size = resourceMapping.freqBand.nrofRBs; //1 PRG of max size
+          csirs_pdu_rel15->precodingAndBeamforming.dig_bf_interfaces = 1;
+          csirs_pdu_rel15->precodingAndBeamforming.prgs_list[0].pm_idx = 0;
+          csirs_pdu_rel15->precodingAndBeamforming.prgs_list[0].dig_bf_interface_list[0].beam_idx = UE->UE_beam_index;
+          csirs_pdu_rel15->bwp_size = dl_bwp->BWPSize;
+          csirs_pdu_rel15->bwp_start = dl_bwp->BWPStart;
+          csirs_pdu_rel15->subcarrier_spacing = dl_bwp->scs;
+          if (dl_bwp->cyclicprefix)
+            csirs_pdu_rel15->cyclic_prefix = *dl_bwp->cyclicprefix;
+          else
+            csirs_pdu_rel15->cyclic_prefix = 0;
 
-  //         // According to last paragraph of TS 38.214 5.2.2.3.1
-  //         if (resourceMapping.freqBand.startingRB < dl_bwp->BWPStart) {
-  //           csirs_pdu_rel15->start_rb = dl_bwp->BWPStart;
-  //         } else {
-  //           csirs_pdu_rel15->start_rb = resourceMapping.freqBand.startingRB;
-  //         }
-  //         if (resourceMapping.freqBand.nrofRBs > (dl_bwp->BWPStart + dl_bwp->BWPSize - csirs_pdu_rel15->start_rb)) {
-  //           csirs_pdu_rel15->nr_of_rbs = dl_bwp->BWPStart + dl_bwp->BWPSize - csirs_pdu_rel15->start_rb;
-  //         } else {
-  //           csirs_pdu_rel15->nr_of_rbs = resourceMapping.freqBand.nrofRBs;
-  //         }
-  //         AssertFatal(csirs_pdu_rel15->nr_of_rbs >= 24, "CSI-RS has %d RBs, but the minimum is 24\n", csirs_pdu_rel15->nr_of_rbs);
+          // According to last paragraph of TS 38.214 5.2.2.3.1
+          if (resourceMapping.freqBand.startingRB < dl_bwp->BWPStart) {
+            csirs_pdu_rel15->start_rb = dl_bwp->BWPStart;
+          } else {
+            csirs_pdu_rel15->start_rb = resourceMapping.freqBand.startingRB;
+          }
+          if (resourceMapping.freqBand.nrofRBs > (dl_bwp->BWPStart + dl_bwp->BWPSize - csirs_pdu_rel15->start_rb)) {
+            csirs_pdu_rel15->nr_of_rbs = dl_bwp->BWPStart + dl_bwp->BWPSize - csirs_pdu_rel15->start_rb;
+          } else {
+            csirs_pdu_rel15->nr_of_rbs = resourceMapping.freqBand.nrofRBs;
+          }
+          AssertFatal(csirs_pdu_rel15->nr_of_rbs >= 24, "CSI-RS has %d RBs, but the minimum is 24\n", csirs_pdu_rel15->nr_of_rbs);
 
-  //         csirs_pdu_rel15->csi_type = 1; // NZP-CSI-RS
-  //         csirs_pdu_rel15->symb_l0 = resourceMapping.firstOFDMSymbolInTimeDomain;
-  //         if (resourceMapping.firstOFDMSymbolInTimeDomain2)
-  //           csirs_pdu_rel15->symb_l1 = *resourceMapping.firstOFDMSymbolInTimeDomain2;
-  //         csirs_pdu_rel15->cdm_type = resourceMapping.cdm_Type;
-  //         csirs_pdu_rel15->freq_density = resourceMapping.density.present;
-  //         if ((resourceMapping.density.present == NR_CSI_RS_ResourceMapping__density_PR_dot5)
-  //             && (resourceMapping.density.choice.dot5 == NR_CSI_RS_ResourceMapping__density__dot5_evenPRBs))
-  //           csirs_pdu_rel15->freq_density--;
-  //         csirs_pdu_rel15->scramb_id = nzpcsi->scramblingID;
-  //         csirs_pdu_rel15->power_control_offset = nzpcsi->powerControlOffset + 8;
-  //         if (nzpcsi->powerControlOffsetSS)
-  //           csirs_pdu_rel15->power_control_offset_ss = *nzpcsi->powerControlOffsetSS;
-  //         else
-  //           csirs_pdu_rel15->power_control_offset_ss = 1; // 0 dB
-  //         switch(resourceMapping.frequencyDomainAllocation.present){
-  //           case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row1:
-  //             csirs_pdu_rel15->row = 1;
-  //             csirs_pdu_rel15->freq_domain = ((resourceMapping.frequencyDomainAllocation.choice.row1.buf[0])>>4)&0x0f;
-  //             for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //               vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
-  //             break;
-  //           case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row2:
-  //             csirs_pdu_rel15->row = 2;
-  //             csirs_pdu_rel15->freq_domain = (((resourceMapping.frequencyDomainAllocation.choice.row2.buf[1]>>4)&0x0f) |
-  //                                            ((resourceMapping.frequencyDomainAllocation.choice.row2.buf[0]<<4)&0xff0));
-  //             for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //               vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
-  //             break;
-  //           case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row4:
-  //             csirs_pdu_rel15->row = 4;
-  //             csirs_pdu_rel15->freq_domain = ((resourceMapping.frequencyDomainAllocation.choice.row4.buf[0])>>5)&0x07;
-  //             for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //               vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
-  //             break;
-  //           case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_other:
-  //             csirs_pdu_rel15->freq_domain = ((resourceMapping.frequencyDomainAllocation.choice.other.buf[0])>>2)&0x3f;
-  //             // determining the row of table 7.4.1.5.3-1 in 38.211
-  //             switch(resourceMapping.nrofPorts){
-  //               case NR_CSI_RS_ResourceMapping__nrofPorts_p1:
-  //                 AssertFatal(1==0,"Resource with 1 CSI port shouldn't be within other rows\n");
-  //                 break;
-  //               case NR_CSI_RS_ResourceMapping__nrofPorts_p2:
-  //                 csirs_pdu_rel15->row = 3;
-  //                 for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                   vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
-  //                 break;
-  //               case NR_CSI_RS_ResourceMapping__nrofPorts_p4:
-  //                 csirs_pdu_rel15->row = 5;
-  //                 for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                   vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
-  //                 break;
-  //               case NR_CSI_RS_ResourceMapping__nrofPorts_p8:
-  //                 if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
-  //                   csirs_pdu_rel15->row = 8;
-  //                   for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                     vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
-  //                 }
-  //                 else{
-  //                   int num_k = 0;
-  //                   for (int k=0; k<6; k++)
-  //                     num_k+=(((csirs_pdu_rel15->freq_domain)>>k)&0x01);
-  //                   if(num_k==4) {
-  //                     csirs_pdu_rel15->row = 6;
-  //                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                       vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
-  //                   }
-  //                   else {
-  //                     csirs_pdu_rel15->row = 7;
-  //                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                       vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
-  //                   }
-  //                 }
-  //                 break;
-  //               case NR_CSI_RS_ResourceMapping__nrofPorts_p12:
-  //                 if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
-  //                   csirs_pdu_rel15->row = 10;
-  //                   for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                     vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
-  //                 }
-  //                 else {
-  //                   csirs_pdu_rel15->row = 9;
-  //                   for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                     vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
-  //                 }
-  //                 break;
-  //               case NR_CSI_RS_ResourceMapping__nrofPorts_p16:
-  //                 if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2)
-  //                   csirs_pdu_rel15->row = 12;
-  //                 else
-  //                   csirs_pdu_rel15->row = 11;
-  //                 for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                   vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
-  //                 break;
-  //               case NR_CSI_RS_ResourceMapping__nrofPorts_p24:
-  //                 if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
-  //                   csirs_pdu_rel15->row = 14;
-  //                   for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                     vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
-  //                 }
-  //                 else{
-  //                   if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm8_FD2_TD4) {
-  //                     csirs_pdu_rel15->row = 15;
-  //                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                       vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 3);
-  //                   }
-  //                   else {
-  //                     csirs_pdu_rel15->row = 13;
-  //                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                       vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
-  //                   }
-  //                 }
-  //                 break;
-  //               case NR_CSI_RS_ResourceMapping__nrofPorts_p32:
-  //                 if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
-  //                   csirs_pdu_rel15->row = 17;
-  //                   for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                     vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
-  //                 }
-  //                 else{
-  //                   if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm8_FD2_TD4) {
-  //                     csirs_pdu_rel15->row = 18;
-  //                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                       vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 3);
-  //                   }
-  //                   else {
-  //                     csirs_pdu_rel15->row = 16;
-  //                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
-  //                       vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
-  //                   }
-  //                 }
-  //                 break;
-  //             default:
-  //               AssertFatal(1==0,"Invalid number of ports in CSI-RS resource\n");
-  //             }
-  //             break;
-  //         default:
-  //           AssertFatal(1==0,"Invalid freqency domain allocation in CSI-RS resource\n");
-  //         }
-  //         dl_req->nPDUs++;
-  //       }
-  //     }
-  //   }
-  // }
+          csirs_pdu_rel15->csi_type = 1; // NZP-CSI-RS
+          csirs_pdu_rel15->symb_l0 = resourceMapping.firstOFDMSymbolInTimeDomain;
+          if (resourceMapping.firstOFDMSymbolInTimeDomain2)
+            csirs_pdu_rel15->symb_l1 = *resourceMapping.firstOFDMSymbolInTimeDomain2;
+          csirs_pdu_rel15->cdm_type = resourceMapping.cdm_Type;
+          csirs_pdu_rel15->freq_density = resourceMapping.density.present;
+          if ((resourceMapping.density.present == NR_CSI_RS_ResourceMapping__density_PR_dot5)
+              && (resourceMapping.density.choice.dot5 == NR_CSI_RS_ResourceMapping__density__dot5_evenPRBs))
+            csirs_pdu_rel15->freq_density--;
+          csirs_pdu_rel15->scramb_id = nzpcsi->scramblingID;
+          csirs_pdu_rel15->power_control_offset = nzpcsi->powerControlOffset + 8;
+          if (nzpcsi->powerControlOffsetSS)
+            csirs_pdu_rel15->power_control_offset_ss = *nzpcsi->powerControlOffsetSS;
+          else
+            csirs_pdu_rel15->power_control_offset_ss = 1; // 0 dB
+          switch(resourceMapping.frequencyDomainAllocation.present){
+            case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row1:
+              csirs_pdu_rel15->row = 1;
+              csirs_pdu_rel15->freq_domain = ((resourceMapping.frequencyDomainAllocation.choice.row1.buf[0])>>4)&0x0f;
+              for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+              break;
+            case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row2:
+              csirs_pdu_rel15->row = 2;
+              csirs_pdu_rel15->freq_domain = (((resourceMapping.frequencyDomainAllocation.choice.row2.buf[1]>>4)&0x0f) |
+                                             ((resourceMapping.frequencyDomainAllocation.choice.row2.buf[0]<<4)&0xff0));
+              for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+              break;
+            case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row4:
+              csirs_pdu_rel15->row = 4;
+              csirs_pdu_rel15->freq_domain = ((resourceMapping.frequencyDomainAllocation.choice.row4.buf[0])>>5)&0x07;
+              for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+              break;
+            case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_other:
+              csirs_pdu_rel15->freq_domain = ((resourceMapping.frequencyDomainAllocation.choice.other.buf[0])>>2)&0x3f;
+              // determining the row of table 7.4.1.5.3-1 in 38.211
+              switch(resourceMapping.nrofPorts){
+                case NR_CSI_RS_ResourceMapping__nrofPorts_p1:
+                  AssertFatal(1==0,"Resource with 1 CSI port shouldn't be within other rows\n");
+                  break;
+                case NR_CSI_RS_ResourceMapping__nrofPorts_p2:
+                  csirs_pdu_rel15->row = 3;
+                  for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                    vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+                  break;
+                case NR_CSI_RS_ResourceMapping__nrofPorts_p4:
+                  csirs_pdu_rel15->row = 5;
+                  for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                    vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                  break;
+                case NR_CSI_RS_ResourceMapping__nrofPorts_p8:
+                  if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
+                    csirs_pdu_rel15->row = 8;
+                    for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                      vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                  }
+                  else{
+                    int num_k = 0;
+                    for (int k=0; k<6; k++)
+                      num_k+=(((csirs_pdu_rel15->freq_domain)>>k)&0x01);
+                    if(num_k==4) {
+                      csirs_pdu_rel15->row = 6;
+                      for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                        vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+                    }
+                    else {
+                      csirs_pdu_rel15->row = 7;
+                      for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                        vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                    }
+                  }
+                  break;
+                case NR_CSI_RS_ResourceMapping__nrofPorts_p12:
+                  if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
+                    csirs_pdu_rel15->row = 10;
+                    for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                      vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                  }
+                  else {
+                    csirs_pdu_rel15->row = 9;
+                    for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                      vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+                  }
+                  break;
+                case NR_CSI_RS_ResourceMapping__nrofPorts_p16:
+                  if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2)
+                    csirs_pdu_rel15->row = 12;
+                  else
+                    csirs_pdu_rel15->row = 11;
+                  for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                    vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                  break;
+                case NR_CSI_RS_ResourceMapping__nrofPorts_p24:
+                  if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
+                    csirs_pdu_rel15->row = 14;
+                    for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                      vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
+                  }
+                  else{
+                    if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm8_FD2_TD4) {
+                      csirs_pdu_rel15->row = 15;
+                      for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                        vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 3);
+                    }
+                    else {
+                      csirs_pdu_rel15->row = 13;
+                      for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                        vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
+                    }
+                  }
+                  break;
+                case NR_CSI_RS_ResourceMapping__nrofPorts_p32:
+                  if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
+                    csirs_pdu_rel15->row = 17;
+                    for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                      vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
+                  }
+                  else{
+                    if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm8_FD2_TD4) {
+                      csirs_pdu_rel15->row = 18;
+                      for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                        vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 3);
+                    }
+                    else {
+                      csirs_pdu_rel15->row = 16;
+                      for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
+                        vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
+                    }
+                  }
+                  break;
+              default:
+                AssertFatal(1==0,"Invalid number of ports in CSI-RS resource\n");
+              }
+              break;
+          default:
+            AssertFatal(1==0,"Invalid freqency domain allocation in CSI-RS resource\n");
+          }
+          dl_req->nPDUs++;
+        }
+      }
+    }
+  }
 }
 
 void nr_measgap_scheduling(nr_mac_gnb_t *nr_mac, frame_t frame, sub_frame_t slot)
@@ -3480,7 +3479,7 @@ bool prepare_initial_ul_rrc_message(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
   NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
   /* activate SRB0 */
-  if (!nr_rlc_activate_srb0(UE->rlc_inst, UE, send_initial_ul_rrc_message))
+  if (!nr_rlc_activate_srb0(UE->rlc_inst, UE->uid, send_initial_ul_rrc_message))
     return false;
 
   if (UE->uid >= MAX_MOBILES_PER_GNB) {

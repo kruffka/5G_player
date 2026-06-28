@@ -27,13 +27,13 @@
 
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
-#include "common/ran_context.h"
 #include "nfapi/oai_integration/vendor_ext.h"
 #include "nr_common.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include "PHY/sse_intrin.h"
+#include "stack/phy_nr/PHY/TOOLS/tools_defs.h"
 
 // #define SRS_DEBUG
 const uint16_t m_SRS[64] = { 4, 8, 12, 16, 16, 20, 24, 24, 28, 32, 36, 40, 48, 48, 52, 56, 60, 64, 72, 72, 76, 80, 88,
@@ -149,12 +149,13 @@ void matrix_rank_128bits(int row, int col, simde__m128i mat[4])
   }
 }
 
-void nr_srs_ri_computation(const nfapi_nr_srs_normalized_channel_iq_matrix_t *nr_srs_normalized_channel_iq_matrix,
+void nr_srs_ri_computation(nr_mac_gnb_t *mac,
+                           const nfapi_nr_srs_normalized_channel_iq_matrix_t *nr_srs_normalized_channel_iq_matrix,
                            const NR_UE_UL_BWP_t *current_BWP,
                            uint8_t *ul_ri)
 {
   /* already mutex protected: held in handle_nr_srs_measurements() */
-  NR_SCHED_ENSURE_LOCKED(&RC.nrmac[0]->sched_lock);
+  NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
 #ifdef SRS_DEBUG
   LOG_I(NR_MAC, "num_gnb_antenna_elements = %i\n", nr_srs_normalized_channel_iq_matrix->num_gnb_antenna_elements);
@@ -509,10 +510,9 @@ static void nr_fill_nfapi_srs(gNB_MAC_INST *nrmac,
 *                Only for periodic scheduling yet.
 *
 *********************************************************************/
-void nr_schedule_srs(int module_id, frame_t frame, int slot)
+void nr_schedule_srs(nr_mac_gnb_t *nrmac, frame_t frame, int slot)
  {
   const int CC_id = 0;
-  gNB_MAC_INST *nrmac = RC.nrmac[module_id];
   const NR_ServingCellConfigCommon_t *scc = nrmac->common_channels[CC_id].ServingCellConfigCommon;
 
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
@@ -531,7 +531,7 @@ void nr_schedule_srs(int module_id, frame_t frame, int slot)
       sched_ctrl->sched_srs.srs_scheduled = false;
     }
 
-    if ((sched_ctrl->ul_failure && !get_softmodem_params()->phy_test) || nr_timer_is_active(&sched_ctrl->transm_interrupt)) {
+    if ((sched_ctrl->ul_failure) || nr_timer_is_active(&sched_ctrl->transm_interrupt)) {
       continue;
     }
 

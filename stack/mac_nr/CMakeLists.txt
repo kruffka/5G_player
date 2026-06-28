@@ -47,7 +47,7 @@ set(MAC_NR_SRC_GNB
   ${NR_GNB_MAC_DIR}/gNB_scheduler_primitives.c
   # ${NR_GNB_MAC_DIR}/gNB_scheduler_phytest.c
   ${NR_GNB_MAC_DIR}/gNB_scheduler_uci.c
-  # ${NR_GNB_MAC_DIR}/gNB_scheduler_srs.c
+  ${NR_GNB_MAC_DIR}/gNB_scheduler_srs.c
   ${NR_GNB_MAC_DIR}/gNB_scheduler_RA.c
   # ${NR_GNB_MAC_DIR}/mac_rrc_dl_handler.c
   # ${NR_GNB_MAC_DIR}/mac_rrc_ul_direct.c
@@ -57,6 +57,7 @@ set(MAC_NR_SRC_GNB
 
 add_library(MAC_UE_GNB ${MAC_NR_SRC_GNB})
 add_library(nr_mac STATIC nr_mac_api.c)
+target_link_libraries(MAC_UE_GNB NFAPI_LIB z)
 
 target_link_libraries(nr_mac MAC_UE_GNB MAC_UE_NR MAC_NR_COMMON SCHED_NR_UE ASN1_LIB)
 

@@ -997,35 +997,35 @@ static uint32_t calc_power_complex(const int16_t *x, const int16_t *y, const uin
   return power_re+power_im;
 }
 
-// static c16_t nr_h_times_w(c16_t h, char w)
-// {
-//   c16_t output;
-//     switch (w) {
-//       case '0': // 0
-//         output.r = 0;
-//         output.i = 0;
-//         break;
-//       case '1': // 1
-//         output.r = h.r;
-//         output.i = h.i;
-//         break;
-//       case 'n': // -1
-//         output.r = -h.r;
-//         output.i = -h.i;
-//         break;
-//       case 'j': // j
-//         output.r = -h.i;
-//         output.i = h.r;
-//         break;
-//       case 'o': // -j
-//         output.r = h.i;
-//         output.i = -h.r;
-//         break;
-//       default:
-//         AssertFatal(1==0,"Invalid precoder value %c\n", w);
-//     }
-//   return output;
-// }
+static c16_t nr_h_times_w(c16_t h, char w)
+{
+  c16_t output;
+    switch (w) {
+      case '0': // 0
+        output.r = 0;
+        output.i = 0;
+        break;
+      case '1': // 1
+        output.r = h.r;
+        output.i = h.i;
+        break;
+      case 'n': // -1
+        output.r = -h.r;
+        output.i = -h.i;
+        break;
+      case 'j': // j
+        output.r = -h.i;
+        output.i = h.r;
+        break;
+      case 'o': // -j
+        output.r = h.i;
+        output.i = -h.r;
+        break;
+      default:
+        AssertFatal(1==0,"Invalid precoder value %c\n", w);
+    }
+  return output;
+}
 
 static uint8_t get_max_tpmi(const NR_PUSCH_Config_t *pusch_Config,
                             const uint16_t num_ue_srs_ports,
@@ -1336,78 +1336,78 @@ static int nr_srs_tpmi_estimation(const NR_PUSCH_Config_t *pusch_Config,
                                   const uint16_t num_prgs,
                                   const uint8_t ul_ri)
 {
-//   if (ul_ri > 1) {
-//     LOG_D(NR_MAC, "TPMI computation for ul_ri %i is not implemented yet!\n", ul_ri);
-//     return 0;
-//   }
+  if (ul_ri > 1) {
+    LOG_D(NR_MAC, "TPMI computation for ul_ri %i is not implemented yet!\n", ul_ri);
+    return 0;
+  }
 
-//   uint8_t tpmi_sel = 0;
-//   const uint8_t nrOfLayers = ul_ri + 1;
-//   int16_t precoded_channel_matrix_re[num_prgs * num_gnb_antenna_elements];
-//   int16_t precoded_channel_matrix_im[num_prgs * num_gnb_antenna_elements];
-//   c16_t *channel_matrix16 = (c16_t *)channel_matrix;
-//   uint32_t max_precoded_signal_power = 0;
-//   int additional_max_tpmi = -1;
-//   char w;
+  uint8_t tpmi_sel = 0;
+  const uint8_t nrOfLayers = ul_ri + 1;
+  int16_t precoded_channel_matrix_re[num_prgs * num_gnb_antenna_elements];
+  int16_t precoded_channel_matrix_im[num_prgs * num_gnb_antenna_elements];
+  c16_t *channel_matrix16 = (c16_t *)channel_matrix;
+  uint32_t max_precoded_signal_power = 0;
+  int additional_max_tpmi = -1;
+  char w;
 
-//   uint8_t max_tpmi = get_max_tpmi(pusch_Config, num_ue_srs_ports, &nrOfLayers, &additional_max_tpmi);
-//   uint8_t end_tpmi_loop = additional_max_tpmi > max_tpmi ? additional_max_tpmi : max_tpmi;
+  uint8_t max_tpmi = get_max_tpmi(pusch_Config, num_ue_srs_ports, &nrOfLayers, &additional_max_tpmi);
+  uint8_t end_tpmi_loop = additional_max_tpmi > max_tpmi ? additional_max_tpmi : max_tpmi;
 
-//   //                      channel_matrix                          x   precoder_matrix
-//   // [ (gI=0,uI=0) (gI=0,uI=1) ... (gI=0,uI=num_ue_srs_ports-1) ] x   [uI=0]
-//   // [ (gI=1,uI=0) (gI=1,uI=1) ... (gI=1,uI=num_ue_srs_ports-1) ]     [uI=1]
-//   // [ (gI=2,uI=0) (gI=2,uI=1) ... (gI=2,uI=num_ue_srs_ports-1) ]     [uI=2]
-//   //                           ...                                     ...
+  //                      channel_matrix                          x   precoder_matrix
+  // [ (gI=0,uI=0) (gI=0,uI=1) ... (gI=0,uI=num_ue_srs_ports-1) ] x   [uI=0]
+  // [ (gI=1,uI=0) (gI=1,uI=1) ... (gI=1,uI=num_ue_srs_ports-1) ]     [uI=1]
+  // [ (gI=2,uI=0) (gI=2,uI=1) ... (gI=2,uI=num_ue_srs_ports-1) ]     [uI=2]
+  //                           ...                                     ...
 
-//   for (uint8_t tpmi = 0; tpmi <= end_tpmi_loop && end_tpmi_loop > 0; tpmi++) {
-//     if (tpmi > max_tpmi) {
-//       tpmi = end_tpmi_loop;
-//     }
+  for (uint8_t tpmi = 0; tpmi <= end_tpmi_loop && end_tpmi_loop > 0; tpmi++) {
+    if (tpmi > max_tpmi) {
+      tpmi = end_tpmi_loop;
+    }
 
-//     for (int pI = 0; pI < num_prgs; pI++) {
-//       for (int gI = 0; gI < num_gnb_antenna_elements; gI++) {
-//         uint16_t index_gI_pI = gI * num_prgs + pI;
-//         precoded_channel_matrix_re[index_gI_pI] = 0;
-//         precoded_channel_matrix_im[index_gI_pI] = 0;
+    for (int pI = 0; pI < num_prgs; pI++) {
+      for (int gI = 0; gI < num_gnb_antenna_elements; gI++) {
+        uint16_t index_gI_pI = gI * num_prgs + pI;
+        precoded_channel_matrix_re[index_gI_pI] = 0;
+        precoded_channel_matrix_im[index_gI_pI] = 0;
 
-//         for (int uI = 0; uI < num_ue_srs_ports; uI++) {
-//           for (int layer_idx = 0; layer_idx < nrOfLayers; layer_idx++) {
-//             uint16_t index = uI * num_gnb_antenna_elements * num_prgs + index_gI_pI;
-//             get_precoder_matrix_coef(&w, ul_ri, num_ue_srs_ports, transform_precoding, tpmi, uI, layer_idx);
-//             c16_t h_times_w = nr_h_times_w(channel_matrix16[index], w);
+        for (int uI = 0; uI < num_ue_srs_ports; uI++) {
+          for (int layer_idx = 0; layer_idx < nrOfLayers; layer_idx++) {
+            uint16_t index = uI * num_gnb_antenna_elements * num_prgs + index_gI_pI;
+            get_precoder_matrix_coef(&w, ul_ri, num_ue_srs_ports, transform_precoding, tpmi, uI, layer_idx);
+            c16_t h_times_w = nr_h_times_w(channel_matrix16[index], w);
 
-//             precoded_channel_matrix_re[index_gI_pI] += h_times_w.r;
-//             precoded_channel_matrix_im[index_gI_pI] += h_times_w.i;
+            precoded_channel_matrix_re[index_gI_pI] += h_times_w.r;
+            precoded_channel_matrix_im[index_gI_pI] += h_times_w.i;
 
-// #ifdef SRS_IND_DEBUG
-//             LOG_I(NR_MAC, "(pI %i, gI %i,  uI %i, layer_idx %i) w = %c, channel_matrix --> real %i, imag %i\n",
-//                   pI, gI, uI, layer_idx, w, channel_matrix16[index].r, channel_matrix16[index].i);
-// #endif
-//           }
-//         }
+#ifdef SRS_IND_DEBUG
+            LOG_I(NR_MAC, "(pI %i, gI %i,  uI %i, layer_idx %i) w = %c, channel_matrix --> real %i, imag %i\n",
+                  pI, gI, uI, layer_idx, w, channel_matrix16[index].r, channel_matrix16[index].i);
+#endif
+          }
+        }
 
-// #ifdef SRS_IND_DEBUG
-//         LOG_I(NR_MAC, "(pI %i, gI %i) precoded_channel_coef --> real %i, imag %i\n",
-//               pI, gI, precoded_channel_matrix_re[index_gI_pI], precoded_channel_matrix_im[index_gI_pI]);
-// #endif
-//       }
-//     }
+#ifdef SRS_IND_DEBUG
+        LOG_I(NR_MAC, "(pI %i, gI %i) precoded_channel_coef --> real %i, imag %i\n",
+              pI, gI, precoded_channel_matrix_re[index_gI_pI], precoded_channel_matrix_im[index_gI_pI]);
+#endif
+      }
+    }
 
-//     uint32_t precoded_signal_power = calc_power_complex(precoded_channel_matrix_re,
-//                                                         precoded_channel_matrix_im,
-//                                                         num_prgs * num_gnb_antenna_elements);
+    uint32_t precoded_signal_power = calc_power_complex(precoded_channel_matrix_re,
+                                                        precoded_channel_matrix_im,
+                                                        num_prgs * num_gnb_antenna_elements);
 
-// #ifdef SRS_IND_DEBUG
-//     LOG_I(NR_MAC, "(tpmi %i) precoded_signal_power = %i\n", tpmi, precoded_signal_power);
-// #endif
+#ifdef SRS_IND_DEBUG
+    LOG_I(NR_MAC, "(tpmi %i) precoded_signal_power = %i\n", tpmi, precoded_signal_power);
+#endif
 
-//     if (precoded_signal_power > max_precoded_signal_power) {
-//       max_precoded_signal_power = precoded_signal_power;
-//       tpmi_sel = tpmi;
-//     }
-//   }
+    if (precoded_signal_power > max_precoded_signal_power) {
+      max_precoded_signal_power = precoded_signal_power;
+      tpmi_sel = tpmi;
+    }
+  }
 
-  // return tpmi_sel;
+  return tpmi_sel;
 }
 
 void handle_nr_srs_measurements(const nr_mac_gnb_t *nr_mac,
@@ -1449,10 +1449,10 @@ void handle_nr_srs_measurements(const nr_mac_gnb_t *nr_mac,
   switch (srs_ind->srs_usage) {
     case NR_SRS_ResourceSet__usage_beamManagement: {
       nfapi_nr_srs_beamforming_report_t nr_srs_bf_report;
-      // unpack_nr_srs_beamforming_report(report_tlv->value,
-      //                                  report_tlv->length,
-      //                                  &nr_srs_bf_report,
-      //                                  sizeof(nfapi_nr_srs_beamforming_report_t));
+      unpack_nr_srs_beamforming_report(report_tlv->value,
+                                       report_tlv->length,
+                                       &nr_srs_bf_report,
+                                       sizeof(nfapi_nr_srs_beamforming_report_t));
 
       if (nr_srs_bf_report.wide_band_snr == 0xFF) {
         LOG_W(NR_MAC, "Invalid wide_band_snr for RNTI %04x\n", srs_ind->rnti);
@@ -1478,29 +1478,28 @@ void handle_nr_srs_measurements(const nr_mac_gnb_t *nr_mac,
 #endif
 
       sprintf(stats->srs_stats, "UL-SNR %i dB", wide_band_snr_dB);
-abort();
-      // const int ul_prbblack_SNR_threshold = nr_mac->ul_prbblack_SNR_threshold;
-      // uint16_t *ulprbbl = nr_mac->ulprbbl;
+      const int ul_prbblack_SNR_threshold = nr_mac->ul_prbblack_SNR_threshold;
+      uint16_t *ulprbbl = nr_mac->ulprbbl;
 
-      // uint16_t num_rbs = nr_srs_bf_report.prg_size * nr_srs_bf_report.reported_symbol_list[0].num_prgs;
-      // memset(ulprbbl, 0, num_rbs * sizeof(uint16_t));
-      // for (int rb = 0; rb < num_rbs; rb++) {
-      //   int snr = (nr_srs_bf_report.reported_symbol_list[0].prg_list[rb / nr_srs_bf_report.prg_size].rb_snr >> 1) - 64;
-      //   if (snr < wide_band_snr_dB - ul_prbblack_SNR_threshold) {
-      //     ulprbbl[rb] = 0x3FFF; // all symbols taken
-      //   }
-      //   LOG_D(NR_MAC, "ulprbbl[%3i] = 0x%x\n", rb, ulprbbl[rb]);
-      // }
+      uint16_t num_rbs = nr_srs_bf_report.prg_size * nr_srs_bf_report.reported_symbol_list[0].num_prgs;
+      memset(ulprbbl, 0, num_rbs * sizeof(uint16_t));
+      for (int rb = 0; rb < num_rbs; rb++) {
+        int snr = (nr_srs_bf_report.reported_symbol_list[0].prg_list[rb / nr_srs_bf_report.prg_size].rb_snr >> 1) - 64;
+        if (snr < wide_band_snr_dB - ul_prbblack_SNR_threshold) {
+          ulprbbl[rb] = 0x3FFF; // all symbols taken
+        }
+        LOG_D(NR_MAC, "ulprbbl[%3i] = 0x%x\n", rb, ulprbbl[rb]);
+      }
 
       break;
     }
 
     case NR_SRS_ResourceSet__usage_codebook: {
       nfapi_nr_srs_normalized_channel_iq_matrix_t nr_srs_channel_iq_matrix;
-      // unpack_nr_srs_normalized_channel_iq_matrix(report_tlv->value,
-      //                                            report_tlv->length,
-      //                                            &nr_srs_channel_iq_matrix,
-      //                                            sizeof(nfapi_nr_srs_normalized_channel_iq_matrix_t));
+      unpack_nr_srs_normalized_channel_iq_matrix(report_tlv->value,
+                                                 report_tlv->length,
+                                                 &nr_srs_channel_iq_matrix,
+                                                 sizeof(nfapi_nr_srs_normalized_channel_iq_matrix_t));
 
 #ifdef SRS_IND_DEBUG
       LOG_I(NR_MAC, "nr_srs_channel_iq_matrix.normalized_iq_representation = %i\n", nr_srs_channel_iq_matrix.normalized_iq_representation);
@@ -1530,11 +1529,11 @@ abort();
       NR_UE_UL_BWP_t *current_BWP = &UE->current_UL_BWP;
       sched_ctrl->srs_feedback.sri = NR_SRS_SRI_0;
 
-      // start_meas(&nr_mac->nr_srs_ri_computation_timer);
-      // nr_srs_ri_computation(&nr_srs_channel_iq_matrix, current_BWP, &sched_ctrl->srs_feedback.ul_ri);
-      // stop_meas(&nr_mac->nr_srs_ri_computation_timer);
+      start_meas(&nr_mac->nr_srs_ri_computation_timer);
+      nr_srs_ri_computation(nr_mac, &nr_srs_channel_iq_matrix, current_BWP, &sched_ctrl->srs_feedback.ul_ri);
+      stop_meas(&nr_mac->nr_srs_ri_computation_timer);
 
-      // start_meas(&nr_mac->nr_srs_tpmi_computation_timer);
+      start_meas(&nr_mac->nr_srs_tpmi_computation_timer);
       sched_ctrl->srs_feedback.tpmi = nr_srs_tpmi_estimation(current_BWP->pusch_Config,
                                                              current_BWP->transform_precoding,
                                                              nr_srs_channel_iq_matrix.channel_matrix,
@@ -1544,7 +1543,7 @@ abort();
                                                              nr_srs_channel_iq_matrix.prg_size,
                                                              nr_srs_channel_iq_matrix.num_prgs,
                                                              sched_ctrl->srs_feedback.ul_ri);
-      // stop_meas(&nr_mac->nr_srs_tpmi_computation_timer);
+      stop_meas(&nr_mac->nr_srs_tpmi_computation_timer);
 
       sprintf(stats->srs_stats, "UL-RI %d, TPMI %d", sched_ctrl->srs_feedback.ul_ri + 1, sched_ctrl->srs_feedback.tpmi);
 
