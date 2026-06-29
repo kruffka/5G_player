@@ -131,7 +131,18 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, gnb_mac_config_t *mac_
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[4] = 0;
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.buf[5] = 0;
   pdcchCCSetup->commonControlResourceSet->frequencyDomainResources.size = 6;
-  pdcchCCSetup->commonControlResourceSet->duration = 2;
+  int bwp_size = NRRIV2BW(scc->downlinkConfigCommon->initialDownlinkBWP->genericParameters.locationAndBandwidth, MAX_BWP_SIZE);
+  int bwp_start = NRRIV2PRBOFFSET(scc->downlinkConfigCommon->initialDownlinkBWP->genericParameters.locationAndBandwidth, MAX_BWP_SIZE);
+  // frequency domain resources depending on BWP size
+  int additional_offset = (bwp_start + 5) / 6 * 6 - bwp_start;
+  int cset_shift = 0;
+  int cset_offset = 0;
+  if (cset_offset > additional_offset) {
+    cset_shift = cset_offset / 6 + (cset_offset % 6 > 0);
+    additional_offset += cset_shift * 6;
+  }
+  int eff_bwp_size = bwp_size - additional_offset;
+  pdcchCCSetup->commonControlResourceSet->duration = (eff_bwp_size < 48) ? 2 : 1;
   pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.present = NR_ControlResourceSet__cce_REG_MappingType_PR_interleaved;
   pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved = calloc_or_fail(1, sizeof(*pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved));
   pdcchCCSetup->commonControlResourceSet->cce_REG_MappingType.choice.interleaved->interleaverSize = NR_ControlResourceSet__cce_REG_MappingType__interleaved__interleaverSize_n2;
@@ -1369,6 +1380,16 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
 
       }
     }
+  }
+  for (int i = 0; i < sched_info->UL_dci_req.numPdus; i++) {
+    nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_info->UL_dci_req.ul_dci_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
+    LOG_I(MAC_UE, "[%d.%d] Send PDCCH (UL grant): rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
+                    sched_info->UL_dci_req.SFN, sched_info->UL_dci_req.Slot, 
+                    pdcch_pdu->dci_pdu->RNTI,
+                    pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
+                    pdcch_pdu->dci_pdu->CceIndex, pdcch_pdu->dci_pdu->AggregationLevel,
+                    pdcch_pdu->dci_pdu->PayloadSizeBits,
+                    *(unsigned long long *)pdcch_pdu->dci_pdu->Payload);
   }
 
   if ((gNB->tx_frame % 10) == 0 && gNB->tx_slot == 0) {

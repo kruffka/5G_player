@@ -602,12 +602,14 @@ void nr_dci_decoding_procedure(PHY_VARS_NR_UE *ue,
       // same rnti and size at a different aggregation level
       int dci_length = rel15->dci_length_options[k];
       int ind;
-      for (ind = 0; ind < dci_ind->number_of_dcis; ind++) {
-        if (!is_SI && rel15->rnti == dci_ind->dci_list[ind].rnti && dci_length == dci_ind->dci_list[ind].payloadSize) {
-          break;
-        }
-      }
-      if (ind < dci_ind->number_of_dcis)
+      // for (ind = 0; ind < dci_ind->number_of_dcis; ind++) {
+      //   if (!is_SI && rel15->rnti == dci_ind->dci_list[ind].rnti && dci_length == dci_ind->dci_list[ind].payloadSize) {
+      //     break;
+      //   }
+      // }
+      // 
+      // Ограничимся максимум 2 DCI (1 DL 1_x, 1 UL 0_x)
+      if (dci_ind->number_of_dcis >= 2)
         continue;
 
       uint64_t dci_estimation[2] = {0};
