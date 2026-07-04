@@ -868,7 +868,7 @@ static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *
                                                     .CC_id = dl_info->cc_id,
                                                     .phy_data = dl_info->phy_data};
       nr_ue_if_module_inst[dl_info->module_id]->scheduled_response(mac->stack_p->phy, &scheduled_response);
-      memset(def_dci_pdu_rel15, 0, sizeof(*def_dci_pdu_rel15));
+      // memset(def_dci_pdu_rel15, 0, sizeof(*def_dci_pdu_rel15));
     }
     dl_info->dci_ind = NULL;
   }
@@ -948,12 +948,13 @@ int nr_ue_dl_indication(void *ue, nr_downlink_indication_t *dl_info)
   nr_mac_ue_t *mac = ((PHY_VARS_NR_UE *)ue)->stack_p->mac;
   int ret = pthread_mutex_lock(&mac->dl_if);
   AssertFatal(!ret, "mutex failed %d\n", ret);
-  if (!dl_info->dci_ind && !dl_info->rx_ind)
+  if (!dl_info->dci_ind && !dl_info->rx_ind) {
     // DL indication to process DCI reception
     nr_ue_dl_scheduler(mac, dl_info);
-  else
+  } else {
     // DL indication to process data channels
     ret2 = nr_ue_dl_processing(mac, dl_info);
+  }
   ret = pthread_mutex_unlock(&mac->dl_if);
   AssertFatal(!ret, "mutex failed %d\n", ret);
   return ret2;
