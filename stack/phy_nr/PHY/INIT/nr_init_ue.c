@@ -269,8 +269,9 @@ int init_nr_ue_signal(PHY_VARS_NR_UE *ue, int nb_connected_gNB)
   }
 
   ue->init_averaging = 1;
+  fp->dl_CarrierFreq = 19051680000;
   fp->ul_CarrierFreq = 28547580000;
-  LOG_W(PHY, ">>>> ue ul_CarrierFreq %llu\n", fp->ul_CarrierFreq);
+  LOG_W(PHY, ">>>> ue DL/UL CarrierFreq %llu/%llu\n", fp->dl_CarrierFreq, fp->ul_CarrierFreq);
   init_symbol_rotation(fp);
   init_timeshift_rotation(fp);
 

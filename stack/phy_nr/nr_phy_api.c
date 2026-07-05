@@ -98,6 +98,7 @@ PHY_VARS_NR_UE *new_nr_ue_phy_entity(phy_config_t *phy_cfg) {
                             phy_cfg->uplink_frequency,
                             phy_cfg->numerology,
                             phy_cfg->nr_band);
+  nr_dump_frame_parms(&UE->frame_parms);
 
   init_nr_ue_vars(UE);
   UE->curMsg = calloc(1, sizeof(*UE->curMsg));
@@ -220,11 +221,18 @@ void RCconfig_NR_L1(PHY_VARS_gNB *gNB)
       gNB->L1_rx_thread_core = -1; // todo config
       gNB->L1_tx_thread_core = -1; // todo config
       // LOG_I(NR_PHY, "L1_RX_THREAD_CORE %d (%d)\n", *(L1_ParamList.paramarray[j][L1_RX_THREAD_CORE].iptr), L1_RX_THREAD_CORE);
-      gNB->TX_AMP = AMP; // min(32767.0 / pow(10.0, .05 * 3), INT16_MAX);
+      int tx_amp_backoff_dB = 36; // todo config
+      if (tx_amp_backoff_dB == 0) {
+          gNB->TX_AMP = INT16_MAX; // Если 0 дБ, отдаем максимум (32767)
+      } else {
+          // Формула перевода: Max_Amplitude / (10 ^ (db / 20))
+          double calculated_amp = 32767.0 / pow(10.0, 0.05 * tx_amp_backoff_dB);
+          gNB->TX_AMP = (calculated_amp > INT16_MAX) ? INT16_MAX : (int)calculated_amp;
+      }
       gNB->phase_comp = 1; // todo config
       gNB->dmrs_num_antennas_per_thread = 1; // todo config
       gNB->enable_analog_das = 0; // todo config
-      // LOG_I(NR_PHY, "TX_AMP = %d (-%d dBFS)\n", gNB->TX_AMP, *L1_ParamList.paramarray[j][L1_TX_AMP_BACKOFF_dB].uptr);
+      LOG_I(NR_PHY, "TX_AMP = %d (-%d dBFS)\n", gNB->TX_AMP, tx_amp_backoff_dB);
       AssertFatal(gNB->TX_AMP > 300, "TX_AMP is too small, must be larger than 300 (is %d)\n", gNB->TX_AMP);
       // Midhaul configuration
       // if (strcmp(*(L1_ParamList.paramarray[j][L1_TRANSPORT_N_PREFERENCE_IDX].strptr), "local_mac") == 0) {

@@ -37,7 +37,7 @@
             }
         },
         "mac_config": {
-            "dl_CarrierFreq": 27500460000,
+            "dl_CarrierFreq": 19051680000,
             "N_RB_DL": 66,
             "numerology": 3
         },

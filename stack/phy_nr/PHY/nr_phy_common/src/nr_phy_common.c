@@ -434,13 +434,10 @@ void nr_fo_compensation(double fo_Hz, int samples_per_ms, int sample_offset, con
 #define CHUNK 128
   c16_t rot[CHUNK] __attribute__((aligned(32)));
   for (int i = 0; i < CHUNK; i++) {
-    // rot[i] = get_sin_cos(phase);
-      abort();
-
+    rot[i] = get_sin_cos(phase);
     phase += phase_inc;
   }
-  const c16_t rot_vec = {};//get_sin_cos(CHUNK * phase_inc);
-  abort();
+  const c16_t rot_vec = get_sin_cos(CHUNK * phase_inc);
   while (size > CHUNK) {
     mult_complex_vectors(rxdata_in, rot, rxdata_out, CHUNK, 14);
     rotate_cpx_vector(rot, &rot_vec, rot, CHUNK, 14);
@@ -460,3 +457,4 @@ void nr_fo_compensation(double fo_Hz, int samples_per_ms, int sample_offset, con
   mult_complex_vectors(rxdata_in, rot, rxdata_out, size, 14);
 #endif
 }
+
