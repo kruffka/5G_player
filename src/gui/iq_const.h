@@ -58,10 +58,8 @@ private:
     void drawFooter();
     void drawSourceSelector();
     
-    bool extractSymbolData(int symbol_index, 
-                           std::vector<float>& i_data,
-                           std::vector<float>& q_data,
-                           const std::vector<c16_t>& data) const;
+    bool extractSymbolData(int symbol_index, std::vector<float>& i_data,
+                          std::vector<float>& q_data) const;
     void updateSourceLabel();
     ImU32 getPointColor() const;
     const char* getSourceString() const;
@@ -75,31 +73,48 @@ private:
                             float& mean_i, float& mean_q,
                             float& std_i, float& std_q) const;
     
-    // Два отдельных буфера для TX и RX
+    // Структура данных для сигнала
     struct SignalData {
         std::vector<c16_t> data;
         int samples;
         int beam;
         int antenna;
         int offset;
+        int ofdm_symbol_size;
+        int symbols_per_tti;
         bool valid;
         
-        SignalData() : samples(0), beam(0), antenna(0), offset(0), valid(false) {}
+        SignalData() : samples(0), beam(0), antenna(0), offset(0), 
+                       ofdm_symbol_size(2048), symbols_per_tti(14), 
+                       valid(false) {}
+        
+        void clear() {
+            data.clear();
+            data.shrink_to_fit();
+            samples = 0;
+            beam = 0;
+            antenna = 0;
+            offset = 0;
+            ofdm_symbol_size = 2048;
+            symbols_per_tti = 14;
+            valid = false;
+        }
     };
     
+    // Два буфера
     SignalData tx_data_;
     SignalData rx_data_;
     
-    // Текущие данные для отображения (указатель на один из буферов)
+    // Текущие данные для отображения
     const SignalData* current_data_;
     
-    // Параметры сигнала (общие для обоих источников)
-    int ofdm_symbol_size_;
-    int symbols_per_tti_;
-    
-    // Информация о текущем отображении
+    // Параметры отображения
+    int current_ofdm_symbol_size_;
+    int current_symbols_per_tti_;
     int current_beam_;
     int current_antenna_;
+    int current_offset_;
+    
     SignalSource active_source_;
     std::string source_label_;
     
@@ -107,7 +122,6 @@ private:
     DisplayMode display_mode_;
     bool highlight_selected_symbol_;
     bool show_source_info_;
-    int selected_antenna_rx_;
     int selected_symbol_;
     
     // Настройки визуализации
@@ -121,6 +135,8 @@ private:
     ImVec4 grid_color_;
     ImVec4 axis_color_;
     ImVec2 plot_size_;
+    int ofdm_symbol_size_;
+    int ofdm_nof_symbols_;
     
     static const ImVec4 TX_COLOR;
     static const ImVec4 RX_COLOR;

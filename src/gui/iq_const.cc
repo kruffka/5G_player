@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <cstring>
+#include <cstdio>
 #include "iq_const.h"
 
 // Константы
@@ -18,23 +19,23 @@ static constexpr float MIN_SCALE = 0.01f;
 static constexpr float MAX_SCALE = 10.0f;
 
 // Цвета для TX и RX
-const ImVec4 NRConstellationDisplay::TX_COLOR = ImVec4(0.0f, 0.8f, 1.0f, 1.0f);  // Голубой
-const ImVec4 NRConstellationDisplay::RX_COLOR = ImVec4(0.0f, 1.0f, 0.3f, 1.0f);  // Зеленый
+const ImVec4 NRConstellationDisplay::TX_COLOR = ImVec4(0.0f, 0.8f, 1.0f, 1.0f);
+const ImVec4 NRConstellationDisplay::RX_COLOR = ImVec4(0.0f, 1.0f, 0.3f, 1.0f);
 
 NRConstellationDisplay::NRConstellationDisplay() 
     : tx_data_()
     , rx_data_()
     , current_data_(nullptr)
-    , ofdm_symbol_size_(2048)
-    , symbols_per_tti_(14)
+    , current_ofdm_symbol_size_(2048)
+    , current_symbols_per_tti_(14)
     , current_beam_(0)
     , current_antenna_(0)
+    , current_offset_(0)
     , active_source_(SOURCE_TX)
     , source_label_("No Signal")
     , display_mode_(DISPLAY_ALL_SYMBOLS)
     , highlight_selected_symbol_(true)
     , show_source_info_(true)
-    , selected_antenna_rx_(0)
     , selected_symbol_(0)
     , auto_scale_(true)
     , show_grid_(true)
@@ -46,6 +47,8 @@ NRConstellationDisplay::NRConstellationDisplay()
     , grid_color_(0.3f, 0.3f, 0.3f, 0.5f)
     , axis_color_(1.0f, 1.0f, 1.0f, 0.7f)
     , plot_size_(1200.0f, 400.0f)
+    , ofdm_symbol_size_(1024)
+    , ofdm_nof_symbols_(14)
 {
 }
 
@@ -64,22 +67,42 @@ void NRConstellationDisplay::setSignalSource(SignalSource source) {
         point_color_ = (active_source_ == SOURCE_TX) ? TX_COLOR : RX_COLOR;
         
         // Выбираем данные для отображения
-        if (active_source_ == SOURCE_TX && tx_data_.valid) {
+        if (active_source_ == SOURCE_TX && tx_data_.valid && !tx_data_.data.empty()) {
             current_data_ = &tx_data_;
             current_beam_ = tx_data_.beam;
             current_antenna_ = tx_data_.antenna;
-        } else if (active_source_ == SOURCE_RX && rx_data_.valid) {
+            current_offset_ = tx_data_.offset;
+            current_ofdm_symbol_size_ = tx_data_.ofdm_symbol_size;
+            current_symbols_per_tti_ = tx_data_.symbols_per_tti;
+        } else if (active_source_ == SOURCE_RX && rx_data_.valid && !rx_data_.data.empty()) {
             current_data_ = &rx_data_;
             current_beam_ = rx_data_.beam;
             current_antenna_ = rx_data_.antenna;
+            current_offset_ = rx_data_.offset;
+            current_ofdm_symbol_size_ = rx_data_.ofdm_symbol_size;
+            current_symbols_per_tti_ = rx_data_.symbols_per_tti;
         } else {
             current_data_ = nullptr;
         }
+        
+        // Ограничиваем выбранный символ
+        if (current_data_ && current_symbols_per_tti_ > 0) {
+            if (selected_symbol_ >= current_symbols_per_tti_) {
+                selected_symbol_ = current_symbols_per_tti_ - 1;
+            }
+            if (selected_symbol_ < 0) {
+                selected_symbol_ = 0;
+            }
+        }
     }
 }
-
 void NRConstellationDisplay::UpdateData(c16_t* data, int samples, int prod, int beam, int ant, int offset) {
     if (!data || samples <= 0) {
+        return;
+    }
+    
+    // Защита от слишком больших данных
+    if (samples > 10000000) {
         return;
     }
     
@@ -91,13 +114,17 @@ void NRConstellationDisplay::UpdateData(c16_t* data, int samples, int prod, int 
         tx_data_.beam = beam;
         tx_data_.antenna = ant;
         tx_data_.offset = offset;
+        tx_data_.ofdm_symbol_size = ofdm_symbol_size_;
+        tx_data_.symbols_per_tti = ofdm_nof_symbols_;
         tx_data_.valid = true;
         
-        // Если активный источник - TX, обновляем текущие данные
         if (active_source_ == SOURCE_TX) {
             current_data_ = &tx_data_;
             current_beam_ = beam;
             current_antenna_ = ant;
+            current_offset_ = offset;
+            current_ofdm_symbol_size_ = ofdm_symbol_size_;
+            current_symbols_per_tti_ = ofdm_nof_symbols_;
         }
     } else if (prod == 1) {  // RX
         rx_data_.data.resize(samples);
@@ -106,34 +133,28 @@ void NRConstellationDisplay::UpdateData(c16_t* data, int samples, int prod, int 
         rx_data_.beam = beam;
         rx_data_.antenna = ant;
         rx_data_.offset = offset;
+        rx_data_.ofdm_symbol_size = ofdm_symbol_size_;
+        rx_data_.symbols_per_tti = ofdm_nof_symbols_;
         rx_data_.valid = true;
         
-        // Если активный источник - RX, обновляем текущие данные
         if (active_source_ == SOURCE_RX) {
             current_data_ = &rx_data_;
             current_beam_ = beam;
             current_antenna_ = ant;
-        }
-    }
-    
-    // Обновляем параметры сигнала (используем последние полученные)
-    if (samples > 0) {
-        ofdm_symbol_size_ = samples / symbols_per_tti_;
-        if (ofdm_symbol_size_ * symbols_per_tti_ != samples) {
-            symbols_per_tti_ = samples / ofdm_symbol_size_;
-            if (symbols_per_tti_ == 0) {
-                symbols_per_tti_ = 1;
-                ofdm_symbol_size_ = samples;
-            }
+            current_offset_ = offset;
+            current_ofdm_symbol_size_ = ofdm_symbol_size_;
+            current_symbols_per_tti_ = ofdm_nof_symbols_;
         }
     }
     
     // Ограничиваем выбранный символ
-    if (selected_symbol_ >= symbols_per_tti_) {
-        selected_symbol_ = symbols_per_tti_ - 1;
-    }
-    if (selected_symbol_ < 0) {
-        selected_symbol_ = 0;
+    if (current_symbols_per_tti_ > 0) {
+        if (selected_symbol_ >= current_symbols_per_tti_) {
+            selected_symbol_ = current_symbols_per_tti_ - 1;
+        }
+        if (selected_symbol_ < 0) {
+            selected_symbol_ = 0;
+        }
     }
 }
 
@@ -141,20 +162,11 @@ void NRConstellationDisplay::Draw() {
     ImGui::BeginChild("ConstellationDisplay", ImVec2(0, 0), true);
     
     // Проверяем наличие данных
-    if (!current_data_ || current_data_->data.empty()) {
+    if (!current_data_ || current_data_->data.empty() || !current_data_->valid) {
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), 
                           "No data for %s", getSourceString());
         ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1.0f), 
                           "Waiting for signal...");
-        
-        // Показываем статус буферов
-        ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1.0f), 
-                          "TX: %s (%zu samples), RX: %s (%zu samples)", 
-                          tx_data_.valid ? "valid" : "invalid",
-                          tx_data_.data.size(),
-                          rx_data_.valid ? "valid" : "invalid",
-                          rx_data_.data.size());
-        
         ImGui::EndChild();
         return;
     }
@@ -168,8 +180,10 @@ void NRConstellationDisplay::Draw() {
         ImGui::TextColored(color, "%s", source_label_.c_str());
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1.0f), 
-                          " | Beam: %d, Antenna: %d, Samples: %zu", 
-                          current_beam_, current_antenna_, current_data_->data.size());
+                          " | Beam: %d, Antenna: %d, Offset: %d, OFDM: %d, Symbols: %d", 
+                          current_beam_, current_antenna_, current_offset_,
+                          current_ofdm_symbol_size_,
+                          current_symbols_per_tti_);
     }
     
     ImGui::Separator();
@@ -237,15 +251,15 @@ void NRConstellationDisplay::drawSourceSelector() {
     }
     ImGui::PopStyleColor(3);
     
-    // Индикатор наличия данных для каждого источника
+    // Индикаторы наличия данных
     ImGui::SameLine();
-    if (tx_data_.valid) {
+    if (tx_data_.valid && !tx_data_.data.empty()) {
         ImGui::TextColored(ImVec4(TX_COLOR.x, TX_COLOR.y, TX_COLOR.z, 1.0f), "●");
     } else {
         ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 0.5f), "○");
     }
     ImGui::SameLine();
-    if (rx_data_.valid) {
+    if (rx_data_.valid && !rx_data_.data.empty()) {
         ImGui::TextColored(ImVec4(RX_COLOR.x, RX_COLOR.y, RX_COLOR.z, 1.0f), "●");
     } else {
         ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 0.5f), "○");
@@ -271,9 +285,30 @@ void NRConstellationDisplay::drawControls() {
         
         ImGui::Separator();
         
-        // Выбор символа
-        ImGui::SliderInt("Symbol Index", &selected_symbol_, 
-                         0, symbols_per_tti_ - 1);
+        // Выбор символа - показываем реальное количество
+        int total_symbols = current_symbols_per_tti_;
+        int display_max = std::min(total_symbols, MAX_SYMBOLS_TO_DISPLAY);
+        if (display_max <= 0) display_max = 1;
+        
+        if (selected_symbol_ >= display_max) {
+            selected_symbol_ = display_max - 1;
+        }
+        if (selected_symbol_ < 0) {
+            selected_symbol_ = 0;
+        }
+        
+        ImGui::SliderInt("Symbol Index", &selected_symbol_, 0, display_max - 1);
+        
+        // Показываем информацию о количестве символов
+        if (total_symbols > MAX_SYMBOLS_TO_DISPLAY) {
+            ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), 
+                              "Showing %d of %d symbols (limited by display)", 
+                              display_max, total_symbols);
+        } else {
+            ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1.0f), 
+                              "Total symbols: %d", total_symbols);
+        }
+        
         ImGui::Checkbox("Highlight Selected", &highlight_selected_symbol_);
         
         ImGui::Separator();
@@ -305,13 +340,31 @@ void NRConstellationDisplay::drawControls() {
     }
 }
 
+
 void NRConstellationDisplay::drawAllSymbols(ImDrawList* draw_list, const ImVec2& position) {
     if (!current_data_ || current_data_->data.empty()) return;
     
     const auto& data = current_data_->data;
-    int total_symbols = symbols_per_tti_;
-    int symbols_per_row = std::min(7, total_symbols);
-    int rows = (total_symbols + symbols_per_row - 1) / symbols_per_row;
+    int total_symbols = current_symbols_per_tti_;
+    int ofdm_size = current_ofdm_symbol_size_;
+    
+    if (total_symbols <= 0 || ofdm_size <= 0) return;
+    if ((int)data.size() < total_symbols * ofdm_size) return;
+    
+    // Ограничиваем количество отображаемых символов
+    int display_symbols = std::min(total_symbols, MAX_SYMBOLS_TO_DISPLAY);
+    
+    // Вычисляем количество символов в ряду
+    int symbols_per_row;
+    if (display_symbols <= 7) {
+        symbols_per_row = display_symbols;
+    } else if (display_symbols <= 14) {
+        symbols_per_row = 7;
+    } else {
+        symbols_per_row = 7;
+    }
+    
+    int rows = (display_symbols + symbols_per_row - 1) / symbols_per_row;
     
     float plot_spacing = 10.0f;
     float mini_plot_width = (plot_size_.x - (symbols_per_row - 1) * plot_spacing) / symbols_per_row;
@@ -320,7 +373,7 @@ void NRConstellationDisplay::drawAllSymbols(ImDrawList* draw_list, const ImVec2&
     mini_plot_width = std::max(mini_plot_width, 50.0f);
     mini_plot_height = std::max(mini_plot_height, 50.0f);
     
-    for (int sym = 0; sym < total_symbols; sym++) {
+    for (int sym = 0; sym < display_symbols; sym++) {
         int row = sym / symbols_per_row;
         int col = sym % symbols_per_row;
         
@@ -330,18 +383,30 @@ void NRConstellationDisplay::drawAllSymbols(ImDrawList* draw_list, const ImVec2&
         );
         
         std::vector<float> i_data, q_data;
-        if (extractSymbolData(sym, i_data, q_data, data)) {
+        if (extractSymbolData(sym, i_data, q_data)) {
             drawMiniPlot(draw_list, plot_pos, mini_plot_width, mini_plot_height, 
                         i_data, q_data, sym);
         }
     }
+    
+    // Если символов больше чем отображается, показываем индикатор
+    if (total_symbols > MAX_SYMBOLS_TO_DISPLAY) {
+        char msg[64];
+        snprintf(msg, sizeof(msg), "... and %d more symbols", total_symbols - MAX_SYMBOLS_TO_DISPLAY);
+        ImVec2 text_pos = ImVec2(position.x + plot_size_.x / 2 - 80, 
+                                position.y + plot_size_.y * rows + 10);
+        draw_list->AddText(text_pos, IM_COL32(150, 150, 150, 200), msg);
+    }
 }
+
 
 void NRConstellationDisplay::drawMiniPlot(ImDrawList* draw_list, const ImVec2& position,
                                          float width, float height,
                                          const std::vector<float>& i_data,
                                          const std::vector<float>& q_data,
                                          int symbol_index) {
+    if (i_data.empty() || q_data.empty()) return;
+    
     // Фон
     ImVec2 end_pos = ImVec2(position.x + width, position.y + height);
     draw_list->AddRectFilled(position, end_pos, IM_COL32(15, 15, 25, 255));
@@ -393,6 +458,7 @@ void NRConstellationDisplay::drawMiniPlot(ImDrawList* draw_list, const ImVec2& p
             max_amp = std::max(max_amp, std::abs(i_data[i]));
             max_amp = std::max(max_amp, std::abs(q_data[i]));
         }
+        if (max_amp < 0.001f) max_amp = 1.0f;
         scale = (std::min(width, height) / 2.0f) / max_amp;
     } else {
         scale = (std::min(width, height) / 2.0f) * this->scale_;
@@ -406,7 +472,11 @@ void NRConstellationDisplay::drawMiniPlot(ImDrawList* draw_list, const ImVec2& p
     }
     
     float point_size = is_selected ? point_size_ * 1.5f : point_size_;
-    for (size_t i = 0; i < i_data.size(); i++) {
+    
+    // Ограничиваем количество рисуемых точек
+    size_t step = std::max(1ul, i_data.size() / 2000);
+    
+    for (size_t i = 0; i < i_data.size(); i += step) {
         float screen_x = center.x + i_data[i] * scale;
         float screen_y = center.y - q_data[i] * scale;
         
@@ -441,9 +511,8 @@ void NRConstellationDisplay::drawSingleSymbol(ImDrawList* draw_list, const ImVec
         return;
     }
     
-    const auto& data = current_data_->data;
     std::vector<float> i_data, q_data;
-    if (!extractSymbolData(selected_symbol_, i_data, q_data, data)) {
+    if (!extractSymbolData(selected_symbol_, i_data, q_data)) {
         ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), 
                           "Error: Cannot extract data for symbol %d", selected_symbol_);
         return;
@@ -468,34 +537,38 @@ void NRConstellationDisplay::drawSingleSymbol(ImDrawList* draw_list, const ImVec
 
 bool NRConstellationDisplay::extractSymbolData(int symbol_index, 
                                                std::vector<float>& i_data,
-                                               std::vector<float>& q_data,
-                                               const std::vector<c16_t>& data) const {
-    if (data.empty()) return false;
+                                               std::vector<float>& q_data) const {
+    if (!current_data_ || current_data_->data.empty()) return false;
     
-    if (symbol_index < 0 || symbol_index >= symbols_per_tti_) {
-        return false;
-    }
+    const auto& data = current_data_->data;
+    int ofdm_size = current_ofdm_symbol_size_;
+    int symbols = current_symbols_per_tti_;
     
-    int symbol_offset = symbol_index * ofdm_symbol_size_;
-    int total_samples = symbols_per_tti_ * ofdm_symbol_size_;
+    if (ofdm_size <= 0 || symbols <= 0) return false;
+    if (symbol_index < 0 || symbol_index >= symbols) return false;
     
-    if (symbol_offset + ofdm_symbol_size_ > total_samples || 
+    int symbol_offset = symbol_index * ofdm_size;
+    int total_samples = symbols * ofdm_size;
+    
+    if (symbol_offset + ofdm_size > total_samples || 
         total_samples > (int)data.size()) {
         return false;
     }
     
     i_data.clear();
     q_data.clear();
-    i_data.reserve(ofdm_symbol_size_);
-    q_data.reserve(ofdm_symbol_size_);
+    i_data.reserve(ofdm_size);
+    q_data.reserve(ofdm_size);
     
-    for (int i = 0; i < ofdm_symbol_size_; i++) {
+    for (int i = 0; i < ofdm_size; i++) {
         int data_idx = symbol_offset + i;
-        i_data.push_back(data[data_idx].r);
-        q_data.push_back(data[data_idx].i);
+        if (data_idx < (int)data.size()) {
+            i_data.push_back(data[data_idx].r);
+            q_data.push_back(data[data_idx].i);
+        }
     }
     
-    return true;
+    return !i_data.empty();
 }
 
 void NRConstellationDisplay::drawBackground(ImDrawList* draw_list, const ImVec2& position) const {
@@ -566,6 +639,7 @@ void NRConstellationDisplay::drawPoints(ImDrawList* draw_list, const ImVec2& cen
             max_amplitude = std::max(max_amplitude, std::abs(i_data[i]));
             max_amplitude = std::max(max_amplitude, std::abs(q_data[i]));
         }
+        if (max_amplitude < 0.001f) max_amplitude = 1.0f;
     } else {
         max_amplitude = 32768.0f;
     }
@@ -617,21 +691,19 @@ void NRConstellationDisplay::drawStatistics(ImDrawList* draw_list, const ImVec2&
     
     char stats_text[1024];
     snprintf(stats_text, sizeof(stats_text),
-             "Statistics:\n"
              "EVM: %.2f%%\n"
              "Power: %.2f dB\n"
              "Mean I/Q: %.2f / %.2f\n"
              "Std I/Q: %.2f / %.2f\n"
-             "Active points: %zu\n"
-             "Zero points: %d (%.1f%%)",
+             "Active: %zu / %zu (%.1f%%)",
              evm, power, mean_i, mean_q, std_i, std_q, 
-             i_data.size() - zero_count, zero_count, zero_percent);
+             i_data.size() - zero_count, i_data.size(), zero_percent);
     
     ImVec2 text_pos = ImVec2(position.x + 10.0f, 
-                            position.y + plot_size_.y - 150.0f);
+                            position.y + plot_size_.y - 130.0f);
     draw_list->AddRectFilled(
         ImVec2(text_pos.x - 5.0f, text_pos.y - 5.0f),
-        ImVec2(text_pos.x + 280.0f, text_pos.y + 130.0f),
+        ImVec2(text_pos.x + 280.0f, text_pos.y + 115.0f),
         IM_COL32(0, 0, 0, 180)
     );
     draw_list->AddText(text_pos, IM_COL32(200, 200, 255, 255), stats_text);
@@ -640,10 +712,15 @@ void NRConstellationDisplay::drawStatistics(ImDrawList* draw_list, const ImVec2&
 void NRConstellationDisplay::drawFooter() {
     ImGui::Separator();
     
+    int total_symbols = current_symbols_per_tti_;
+    int display_symbols = std::min(total_symbols, MAX_SYMBOLS_TO_DISPLAY);
+    
     ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), 
-                      "Source: %s | Symbols: %d | OFDM size: %d | Samples: %zu",
-                      getSourceString(), symbols_per_tti_, ofdm_symbol_size_, 
-                      current_data_ ? current_data_->data.size() : 0);
+                      "Source: %s | Symbols: %d/%d | OFDM: %d | Samples: %zu | Offset: %d",
+                      getSourceString(), display_symbols, total_symbols,
+                      current_ofdm_symbol_size_,
+                      current_data_ ? current_data_->data.size() : 0,
+                      current_offset_);
     
     if (ImGui::Button("Reset View")) {
         scale_ = 1.0f;
@@ -652,7 +729,6 @@ void NRConstellationDisplay::drawFooter() {
         selected_symbol_ = 0;
     }
     ImGui::SameLine();
-    
     ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1.0f), 
                       "FPS: %.1f", ImGui::GetIO().Framerate);
 }
@@ -660,14 +736,14 @@ void NRConstellationDisplay::drawFooter() {
 void NRConstellationDisplay::updateSourceLabel() {
     switch(active_source_) {
         case SOURCE_TX:
-            source_label_ = "📡 TX - Transmitted (gNB)";
+            source_label_ = "TX (gNB)";
             break;
         case SOURCE_RX:
-            source_label_ = "📡 RX - Received (UE)";
+            source_label_ = "RX (UE)";
             break;
         case SOURCE_UNKNOWN:
         default:
-            source_label_ = "❌ Unknown";
+            source_label_ = "Unknown";
             break;
     }
 }
