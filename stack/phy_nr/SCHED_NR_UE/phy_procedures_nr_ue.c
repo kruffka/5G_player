@@ -980,7 +980,7 @@ int pbch_pdcch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_
   // memset(rxdataF, 0, ue->frame_parms.nb_antennas_rx * rxdataF_sz * sizeof(c16_t));
 
   // checking if current frame is compatible with SSB periodicity
-
+  bool got_ssb = false;
   const int default_ssb_period = 2;
   const int ssb_period = ue->received_config_request ? ue->nrUE_config.ssb_table.ssb_period : default_ssb_period;
   if (ssb_period == 0 || !(frame_rx % (1 << (ssb_period - 1)))) {
@@ -994,6 +994,7 @@ int pbch_pdcch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_
         int ssb_slot_2 = (ssb_period == 0) ? ssb_slot + (fp->slots_per_frame >> 1) : -1;
 
         if (ssb_slot == nr_slot_rx || ssb_slot_2 == nr_slot_rx) {
+          got_ssb = true;
           // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(// VCD_SIGNAL_DUMPER_FUNCTIONS_UE_SLOT_FEP_PBCH, VCD_FUNCTION_IN);
           LOG_D(PHY," ------  PBCH ChannelComp/LLR: frame.slot %d.%d ------  \n", frame_rx%1024, nr_slot_rx);
 
@@ -1132,9 +1133,15 @@ int pbch_pdcch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_
 #if ENABLE_GUI   
   if (ue->updateDataF) {
     int offset = nr_slot_rx * ue->frame_parms.samples_per_slot_wCP;
-    for (int aa = 0; aa < ue->frame_parms.nb_antennas_rx; aa++) {
-      ue->updateDataF(&rxdataF[aa][0], 
-        rxdataF_sz, 1, 0, aa, offset);
+    int nb_symb_pbch_pdcch = nb_symb_pdcch;
+    if (got_ssb) {
+      nb_symb_pbch_pdcch = ue->frame_parms.symbols_per_slot;
+    }
+    if (nb_symb_pbch_pdcch) {
+      for (int aa = 0; aa < ue->frame_parms.nb_antennas_rx; aa++) {
+        ue->updateDataF(&rxdataF[aa][0], 
+          nb_symb_pbch_pdcch * ue->frame_parms.ofdm_symbol_size, 1, 0, aa, offset);
+      }
     }
   }
 #endif // ENABLE_GUI
@@ -1268,6 +1275,16 @@ void pdsch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_phy_
              sizeof(int32_t) * nb_symb_sch * ue->frame_parms.ofdm_symbol_size);
     if (ue->phy_sim_pdsch_llr)
       memcpy(ue->phy_sim_pdsch_llr, llr[0], sizeof(int16_t) * rx_llr_buf_sz);
+
+#if ENABLE_GUI   
+  if (ue->updateDataF) {
+    int offset = nr_slot_rx * ue->frame_parms.samples_per_slot_wCP;
+    for (int aa = 0; aa < ue->frame_parms.nb_antennas_rx; aa++) {
+      ue->updateDataF(&rxdataF[aa][0], 
+        ue->frame_parms.symbols_per_slot * ue->frame_parms.ofdm_symbol_size, 1, 0, aa, offset);
+    }
+  }
+#endif // ENABLE_GUI
 
     // VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(// VCD_SIGNAL_DUMPER_FUNCTIONS_PDSCH_PROC, VCD_FUNCTION_OUT);
     for (int i=0; i<nb_codewords; i++)
