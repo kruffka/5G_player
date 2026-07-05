@@ -1,83 +1,129 @@
-// Заголовочный файл constellation_manager.h
-#ifndef _IQ_CONFG_H_
-#define _IQ_CONFG_H_
+#ifndef IQ_CONST_H
+#define IQ_CONST_H
 
-#include "stack/phy_nr/PHY/TOOLS/tools_defs.h"
 #include <vector>
-#ifdef __cplusplus
-extern "C" {
-#endif
+#include <string>
+#include "imgui.h"
+#include "stack/phy_nr/PHY/TOOLS/tools_defs.h"
+
+enum SignalSource {
+    SOURCE_TX = 0,
+    SOURCE_RX = 1,
+    SOURCE_UNKNOWN = -1
+};
 
 class NRConstellationDisplay {
-private:
-    
-    // Данные для отображения
-    c16_t* rxdataF_ = nullptr;
-    int current_symbol_index_ = 0;
-    int selected_antenna_rx_ = 0;
-    int selected_symbol_ = 0;
-    int ofdm_symbol_size_ = 0;
-    int symbols_per_tti_ = 0;
-    int nb_antennas_rx_ = 0;
-    
-    // Состояние отображения
-    float scale_ = 1.0f;
-    float point_size_ = 3.0f;
-    ImVec4 point_color_ = ImVec4(1.0f, 0.5f, 0.2f, 1.0f);
-    ImVec4 grid_color_ = ImVec4(0.3f, 0.3f, 0.3f, 1.0f);
-    ImVec4 axis_color_ = ImVec4(0.5f, 0.5f, 0.5f, 1.0f);
-    
-    // Размер графика
-    ImVec2 plot_size_ = ImVec2(300.0f, 300.0f);
-    
-    bool show_grid_ = true;
-    bool show_axes_ = true;
-    bool show_labels_ = true;
-    bool auto_scale_ = true;
-    
 public:
-    // Singleton pattern
-    static NRConstellationDisplay& getInstance() {
-        static NRConstellationDisplay instance;
-        return instance;
-    }
+    enum DisplayMode {
+        DISPLAY_ALL_SYMBOLS = 0,
+        DISPLAY_SINGLE_SYMBOL = 1
+    };
     
-    // Основной метод отрисовки
+    static NRConstellationDisplay& getInstance();
+    
+    void UpdateData(c16_t* data, int samples, int prod, int beam, int ant, int offset);
     void Draw();
     
-    // Обновление данных
-    void UpdateData(c16_t* data, int samples, int beam, int ant, int offset);
+    void setDisplayMode(DisplayMode mode) { display_mode_ = mode; }
+    DisplayMode getDisplayMode() const { return display_mode_; }
+    
+    void setSignalSource(SignalSource source);
+    SignalSource getSignalSource() const { return active_source_; }
+    
+    int getCurrentBeam() const { return current_beam_; }
+    int getCurrentAntenna() const { return current_antenna_; }
     
 private:
-    NRConstellationDisplay() = default;
-    ~NRConstellationDisplay() = default;
+    NRConstellationDisplay();
+    ~NRConstellationDisplay();
     
-    // Запрет копирования
     NRConstellationDisplay(const NRConstellationDisplay&) = delete;
     NRConstellationDisplay& operator=(const NRConstellationDisplay&) = delete;
     
-    // Вспомогательные методы
+    void drawControls();
+    void drawAllSymbols(ImDrawList* draw_list, const ImVec2& position);
+    void drawMiniPlot(ImDrawList* draw_list, const ImVec2& position, 
+                     float width, float height,
+                     const std::vector<float>& i_data,
+                     const std::vector<float>& q_data,
+                     int symbol_index);
+    void drawSingleSymbol(ImDrawList* draw_list, const ImVec2& position);
     void drawBackground(ImDrawList* draw_list, const ImVec2& position) const;
-    void drawPoints(ImDrawList* draw_list, const ImVec2& center, 
-                    const std::vector<float>& i_data, 
-                    const std::vector<float>& q_data) const;
+    void drawPoints(ImDrawList* draw_list, const ImVec2& center,
+                   const std::vector<float>& i_data,
+                   const std::vector<float>& q_data) const;
     void drawStatistics(ImDrawList* draw_list, const ImVec2& position,
                        const std::vector<float>& i_data,
                        const std::vector<float>& q_data) const;
+    void drawFooter();
+    void drawSourceSelector();
     
-    // Рассчет статистики
-    float calculateEVM(const std::vector<float>& i_data, 
+    bool extractSymbolData(int symbol_index, 
+                           std::vector<float>& i_data,
+                           std::vector<float>& q_data,
+                           const std::vector<c16_t>& data) const;
+    void updateSourceLabel();
+    ImU32 getPointColor() const;
+    const char* getSourceString() const;
+    
+    float calculateEVM(const std::vector<float>& i_data,
                       const std::vector<float>& q_data) const;
-    float calculatePower(const std::vector<float>& i_data, 
+    float calculatePower(const std::vector<float>& i_data,
                         const std::vector<float>& q_data) const;
     void calculateStatistics(const std::vector<float>& i_data,
                             const std::vector<float>& q_data,
                             float& mean_i, float& mean_q,
                             float& std_i, float& std_q) const;
+    
+    // Два отдельных буфера для TX и RX
+    struct SignalData {
+        std::vector<c16_t> data;
+        int samples;
+        int beam;
+        int antenna;
+        int offset;
+        bool valid;
+        
+        SignalData() : samples(0), beam(0), antenna(0), offset(0), valid(false) {}
+    };
+    
+    SignalData tx_data_;
+    SignalData rx_data_;
+    
+    // Текущие данные для отображения (указатель на один из буферов)
+    const SignalData* current_data_;
+    
+    // Параметры сигнала (общие для обоих источников)
+    int ofdm_symbol_size_;
+    int symbols_per_tti_;
+    
+    // Информация о текущем отображении
+    int current_beam_;
+    int current_antenna_;
+    SignalSource active_source_;
+    std::string source_label_;
+    
+    // Настройки отображения
+    DisplayMode display_mode_;
+    bool highlight_selected_symbol_;
+    bool show_source_info_;
+    int selected_antenna_rx_;
+    int selected_symbol_;
+    
+    // Настройки визуализации
+    bool auto_scale_;
+    bool show_grid_;
+    bool show_axes_;
+    bool show_labels_;
+    float scale_;
+    float point_size_;
+    ImVec4 point_color_;
+    ImVec4 grid_color_;
+    ImVec4 axis_color_;
+    ImVec2 plot_size_;
+    
+    static const ImVec4 TX_COLOR;
+    static const ImVec4 RX_COLOR;
 };
 
-#ifdef __cplusplus
-}
-#endif
-
-#endif // _IQ_CONFG_H_
+#endif // IQ_CONST_H

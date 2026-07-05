@@ -60,9 +60,9 @@ void init_nr_ue_vars(PHY_VARS_NR_UE *ue)
   ue->dci_thres   = 0;
   ue->target_Nid_cell = -1;
 #if ENABLE_GUI 
-  ue->updateWaterfall = nr_waterfall_update;
+  ue->updateDataF = updateDataF_display;
 #else
-  ue->updateWaterfall = NULL;
+  ue->updateDataF = NULL;
 #endif
 
   ue->ntn_config_message = calloc(1, sizeof(*ue->ntn_config_message));
@@ -146,9 +146,9 @@ void init_gNB(PHY_VARS_gNB *gNB, int inst)
   gNB->msgDataTx = msgDataTx;
  
 #if ENABLE_GUI 
-  gNB->updateWaterfall = nr_waterfall_update;
+  gNB->updateDataF = updateDataF_display;
 #else
-  gNB->updateWaterfall = NULL;
+  gNB->updateDataF = NULL;
 #endif
 
 
@@ -465,12 +465,12 @@ void phy_gnb_tx_tick(PHY_VARS_gNB *gNB, void *data_out, int frame, int slot) {
     stop_meas(&info->gNB->phy_proc_tx);
   }
 #if ENABLE_GUI   
-  int offset = slot_tx * gNB->frame_parms.samples_per_slot_wCP;
-  for (int i = 0; i < gNB->common_vars.num_beams_period; i++) {
-    for (int aa = 0; aa < cfg->carrier_config.num_tx_ant.value; aa++) {
-      if (gNB->updateWaterfall) {
-        gNB->updateWaterfall(&gNB->common_vars.txdataF[i][aa][offset], 
-          gNB->frame_parms.samples_per_slot_wCP, 0, i, aa, offset);
+  if (gNB->updateDataF) {
+    int offset = slot_tx * gNB->frame_parms.samples_per_slot_wCP;
+    for (int i = 0; i < gNB->common_vars.num_beams_period; i++) {
+      for (int aa = 0; aa < cfg->carrier_config.num_tx_ant.value; aa++) {
+          gNB->updateDataF(&gNB->common_vars.txdataF[i][aa][offset], 
+            gNB->frame_parms.samples_per_slot_wCP, 0, i, aa, offset);
       }
     }
   }

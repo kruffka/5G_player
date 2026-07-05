@@ -562,7 +562,7 @@ typedef struct PHY_VARS_NR_UE_s {
   openair0_config_t openair0_cfg[MAX_CARDS];
   struct nr_rxtx_thread_data_s *curMsg;
 
-  void (*updateWaterfall)(c16_t* txdataF, int samples_per_slot_wCP, int prod, int beam, int antenna, int offset);
+  void (*updateDataF)(c16_t* txdataF, int samples_per_slot_wCP, int prod, int beam, int antenna, int offset);
   position_t ue_pos;
   int ntn_koffset;
   bool ntn_targetcell;

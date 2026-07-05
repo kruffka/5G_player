@@ -40,23 +40,18 @@ void nr_waterfall_setup(int sym_size, int antennas_tx, int symbols_per_tti, int 
     }
 }
 
-void nr_constellation_update(c16_t* txdataF, int samples_per_slot_wCP, int beam, int antenna, int offset) {
-    NRConstellationDisplay* constellation = &NRConstellationDisplay ::getInstance();
-    if (!constellation || !txdataF) {
-        return;
-    }
-    constellation->UpdateData(txdataF, samples_per_slot_wCP, beam, antenna, offset);
-}
-
-void nr_waterfall_update(c16_t* txdataF, int samples_per_slot_wCP, int prod, int beam, int antenna, int offset) {
+void updateDataF_display(c16_t* txdataF, int samples_per_slot_wCP, int prod, int beam, int antenna, int offset) {
     NRWaterfallVisualizer* waterfall = &NRWaterfallVisualizer ::getInstance();
     if (!waterfall || !txdataF) {
         return;
     }
     waterfall->SetTRxData(txdataF, samples_per_slot_wCP, prod, beam, antenna, offset);
     
-    nr_constellation_update(txdataF, samples_per_slot_wCP, beam, antenna, offset);
-}
+    NRConstellationDisplay* constellation = &NRConstellationDisplay ::getInstance();
+    if (!constellation || !txdataF) {
+        return;
+    }
+    constellation->UpdateData(txdataF, samples_per_slot_wCP, prod, beam, antenna, offset);}
 
 #ifdef __cplusplus
 }
