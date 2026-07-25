@@ -718,6 +718,9 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
 
   RCconfig_nr_macrlc(mac, mac_cfg);
 
+  mac->tag = calloc(1,sizeof(NR_TAG_t));
+  mac->tag->tag_Id = 0;
+  mac->tag->timeAlignmentTimer = NR_TimeAlignmentTimer_infinity;
   mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
   mac->common_channels[0].mib = get_new_MIB_NR(mac->common_channels[0].ServingCellConfigCommon);
 
