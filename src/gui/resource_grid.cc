@@ -24,14 +24,14 @@ void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_s
     grid_dl_.resize(num_rbs_, std::vector<ResourceBlock>(dl_frame_symbols_));
     for (int i = 0; i < num_rbs_; ++i) {
         for (int j = 0; j < dl_frame_symbols_; ++j) {
-            grid_dl_[i][j] = {i * dl_frame_symbols_ + j, false, -1, 0};
+            grid_dl_[i][j] = {i * dl_frame_symbols_ + j, false, -1, 0, 0};
         }
     }
     
     grid_ul_.resize(num_rbs_, std::vector<ResourceBlock>(ul_frame_symbols_));
     for (int i = 0; i < num_rbs_; ++i) {
         for (int j = 0; j < ul_frame_symbols_; ++j) {
-            grid_ul_[i][j] = {i * ul_frame_symbols_ + j, false, -1, 0};
+            grid_ul_[i][j] = {i * ul_frame_symbols_ + j, false, -1, 0, 0};
         }
     }
     
@@ -55,7 +55,7 @@ void NRResourceGrid::ConfigureNTN(int koffset_ul_slots, int koffset_dl_slots) {
     
     for (int i = 0; i < num_rbs_; ++i) {
         for (int j = 0; j < total_ul_symbols; ++j) {
-            grid_ul_[i][j] = {i * total_ul_symbols + j, false, -1, 0};
+            grid_ul_[i][j] = {i * total_ul_symbols + j, false, -1, 0, 0};
         }
     }
     
@@ -77,8 +77,22 @@ void NRResourceGrid::ClearSlot(int dl_slot, int ul_slot) {
     int ul_max_symbols = grid_ul_[0].size();
     int ul_end_sym = std::min(end_sym, ul_max_symbols);
     ClearAllocation(0, num_rbs_, start_sym, ul_end_sym, grid_ul_);
-    
 }
+
+inline uint32_t get_color(uint32_t base, uint16_t rnti) {
+    uint32_t h = (uint32_t)rnti * 137;
+    
+    uint32_t r = (((base >> 16) & 0xFF) + (h & 0x7F)) % 256;
+    uint32_t g = (((base >> 8)  & 0xFF) + ((h >> 4) & 0x7F)) % 256;
+    uint32_t b = ((base         & 0xFF) + ((h >> 8) & 0x7F)) % 256;
+
+    switch (rnti % 3) {
+        case 1:  return 0xFF000000 | (g << 16) | (b << 8) | r;
+        case 2:  return 0xFF000000 | (b << 16) | (r << 8) | g;
+        default: return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+}
+
 void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance) {
     current_frame_num_ = frame;
     current_slot_num_ = slot;
@@ -90,34 +104,41 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
     int slot_symbol_end = slot_symbol_start + nof_symbols_per_slot;
 
     for (int rb = 0; rb < MAX_BWP_SIZE; ++rb) {
-    uint32_t entry = vrb_map_dl[rb];
-    if (entry == 0) continue;
-    
-    uint16_t symbol_mask = entry & 0x3FFF;
-    uint16_t rnti = entry >> 16;
-    uint16_t type = entry & (0x3 << 14);
-    
-    uint32_t color = 0;
-    if (type == VRB_MAP_SSB_TAG) color = PSS_COLOR;
-    else if (type == VRB_MAP_PDCCH_TAG) color = PDCCH_COLOR;
-    else if (type == VRB_MAP_PDSCH_TAG) color = PDSCH_COLOR;
-    
-    if (color == 0) continue;
-    
-    // Отрисовываем каждый символ отдельно
-    for (int sym = 0; sym < 14; sym++) {
-        if ((symbol_mask >> sym) & 1) {
-            int abs_sym = sym + dl_symbols_before;
-            SetAllocation(rb, rb + 1, abs_sym, abs_sym, rnti, color, grid_dl_);
+        uint32_t entry = vrb_map_dl[rb];
+        if (entry == 0) continue;
+        
+        uint16_t symbol_mask = entry & 0x3FFF;
+        uint16_t rnti = entry >> 16;
+        uint16_t type = entry & (0x3 << 14);
+        
+        uint32_t color = 0;
+        uint32_t channel_type = 0;
+        if (type == VRB_MAP_SSB_TAG) {
+            color = PSS_COLOR;
+            channel_type = NR_GRID_PSS_TYPE;
+        } else if (type == VRB_MAP_PDCCH_TAG) {
+            color = get_color(PDCCH_COLOR, rnti);
+            channel_type = NR_GRID_PDCCH_TYPE;
+        } else if (type == VRB_MAP_PDSCH_TAG) {
+            color = get_color(PDSCH_COLOR, rnti);
+            channel_type = NR_GRID_PDSCH_TYPE;
+        }
+        
+        if (color == 0) continue;
+        
+        for (int sym = 0; sym < 14; sym++) {
+            if ((symbol_mask >> sym) & 1) {
+                int abs_sym = sym + dl_symbols_before;
+                SetAllocation(rb, rb + 1, abs_sym, abs_sym, rnti, color, channel_type, grid_dl_);
+            }
         }
     }
-}
 
     int ul_symbols_before = ul_future_slot * nof_symbols_per_slot;
     
     // printf("UL Update: logical_slot=%d, physical_slot=%d, offset=%d, before=%d, max_symbols=%d\n",
     //        slot, ul_future_slot, ntn_koffset_ul_slots_, ul_symbols_before, ul_frame_symbols_);
-    
+
     for (int rb = 0; rb < MAX_BWP_SIZE; ++rb) {
         uint32_t entry = vrb_map_ul[rb];
         if (entry == 0) continue;
@@ -145,14 +166,24 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
         }
         
         uint32_t color = 0;
+        uint32_t channel_type = 0;
         switch (type) {
-            case VRB_MAP_PRACH_TAG: color = PRACH_COLOR; break;
-            case VRB_MAP_PUSCH_TAG: color = PUSCH_COLOR; break;
-            case VRB_MAP_PUCCH_TAG: color = PUCCH_COLOR; break;
+            case VRB_MAP_PRACH_TAG: 
+                color = PRACH_COLOR; 
+                channel_type = NR_GRID_PRACH_TYPE;
+                break;
+            case VRB_MAP_PUSCH_TAG: 
+                color = get_color(PUSCH_COLOR, rnti); 
+                channel_type = NR_GRID_PUSCH_TYPE;
+                break;
+            case VRB_MAP_PUCCH_TAG: 
+                color = get_color(PUCCH_COLOR, rnti); 
+                channel_type = NR_GRID_PUCCH_TYPE;
+                break;
         }
         
         if (color) {
-            SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, color, grid_ul_);
+            SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, color, channel_type, grid_ul_);
         }
         rb = rb_end;
     }
@@ -174,16 +205,36 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
     for (int i = 0; i < data->allocation_count; ++i) {
         const NRAllocation *alloc = &data->allocations[i];
         
-        // Автоматически определяем локальный цвет на основе типа канала
         uint32_t color = 0;
+        uint32_t channel_type = 0;
         switch (alloc->type) {
-            case CHANNEL_SSB:   AllocateSSB(alloc->start_rb, alloc->start_sym); continue;
-            case CHANNEL_PDCCH: color = PDCCH_COLOR; break; // Зеленый / Управление
-            case CHANNEL_PDSCH: color = PDSCH_COLOR; break; // Синий / Данные DL
-            case CHANNEL_PRACH: color = PRACH_COLOR; break; // Красный / Служебный UL
-            case CHANNEL_PUSCH: color = PUSCH_COLOR; break; // Фиолетовый / Данные UL
-            case CHANNEL_PUCCH: color = PUCCH_COLOR; break; // Коричневый / Управление UL
-            default:            color = 0x7F7F7F;    break; // Серый для неизвестных типов
+            case CHANNEL_SSB:   
+                AllocateSSB(alloc->start_rb, alloc->start_sym); 
+                continue;
+            case CHANNEL_PDCCH: 
+                color = get_color(PDCCH_COLOR, alloc->rnti);
+                channel_type = NR_GRID_PDCCH_TYPE;
+                break;
+            case CHANNEL_PDSCH: 
+                color = get_color(PDSCH_COLOR, alloc->rnti);
+                channel_type = NR_GRID_PDSCH_TYPE;
+                break;
+            case CHANNEL_PRACH: 
+                color = PRACH_COLOR;
+                channel_type = NR_GRID_PRACH_TYPE;
+                break;
+            case CHANNEL_PUSCH: 
+                color = get_color(PUSCH_COLOR, alloc->rnti);
+                channel_type = NR_GRID_PUSCH_TYPE;
+                break;
+            case CHANNEL_PUCCH: 
+                color = get_color(PUCCH_COLOR, alloc->rnti);
+                channel_type = NR_GRID_PUCCH_TYPE;
+                break;
+            default:            
+                color = 0x7F7F7F;
+                channel_type = 0;
+                break;
         }
 
         // Вычисляем конечные координаты прямоугольника для вызова SetAllocation
@@ -194,9 +245,9 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
         if (alloc->direction) {
             // Downlink (DL)
             int sym_start = dl_symbols_before_slot + alloc->start_sym;
-            int sym_end   = dl_symbols_before_slot + alloc->start_sym + alloc->num_sym - 1; // Включающий индекс конца по оси X
+            int sym_end   = dl_symbols_before_slot + alloc->start_sym + alloc->num_sym - 1;
 
-            SetAllocation(rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, grid_dl_);
+            SetAllocation(rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_dl_);
         } else {
             // Uplink (UL) с учетом сдвига Timing Advance (если он применяется к координате символа)
             // int ta_sym_start = sym_start + current_timing_advance;
@@ -209,7 +260,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
                 sym_end = ul_frame_symbols_ - 1;
             }
 
-            SetAllocation(rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, grid_ul_);
+            SetAllocation(rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_ul_);
         }
     }
 }
@@ -217,12 +268,12 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
 void NRResourceGrid::AllocateSSB(int start_rb, int abs_sym) {
     if (start_rb + 20 > num_rbs_) return;
     
-    SetAllocation(start_rb + 5, start_rb + 15, abs_sym, abs_sym, SSB_ID, PSS_COLOR, grid_dl_);
-    SetAllocation(start_rb, start_rb + 20, abs_sym + 1, abs_sym + 1, SSB_ID, PBCH_COLOR, grid_dl_);
-    SetAllocation(start_rb, start_rb + 3, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, grid_dl_);
-    SetAllocation(start_rb + 5, start_rb + 15, abs_sym + 2, abs_sym + 2, SSB_ID, SSS_COLOR, grid_dl_);
-    SetAllocation(start_rb + 17, start_rb + 20, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, grid_dl_);
-    SetAllocation(start_rb, start_rb + 20, abs_sym + 3, abs_sym + 3, SSB_ID, PBCH_COLOR, grid_dl_);
+    SetAllocation(start_rb + 5, start_rb + 15, abs_sym, abs_sym, SSB_ID, PSS_COLOR, NR_GRID_PSS_TYPE, grid_dl_);
+    SetAllocation(start_rb, start_rb + 20, abs_sym + 1, abs_sym + 1, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
+    SetAllocation(start_rb, start_rb + 3, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
+    SetAllocation(start_rb + 5, start_rb + 15, abs_sym + 2, abs_sym + 2, SSB_ID, SSS_COLOR, NR_GRID_SSS_TYPE, grid_dl_);
+    SetAllocation(start_rb + 17, start_rb + 20, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
+    SetAllocation(start_rb, start_rb + 20, abs_sym + 3, abs_sym + 3, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
 }
 
 void NRResourceGrid::Update() {
@@ -264,12 +315,12 @@ void NRResourceGrid::DrawGrid() {
 }
 
 void NRResourceGrid::SetAllocation(int start_rb, int end_rb, int start_sym, int end_sym, 
-                                   int user_id, uint32_t color, 
+                                   int user_id, uint32_t color, uint32_t type,
                                    std::vector<std::vector<ResourceBlock>>& grid) {  
     int max_sym = grid[0].size();
     for (int i = start_rb; i <= end_rb && i < num_rbs_; ++i) {
         for (int j = start_sym; j <= end_sym && j < max_sym; ++j) {
-            grid[i][j] = {i * max_sym + j, true, user_id, color};
+            grid[i][j] = {i * max_sym + j, true, user_id, color, type};
         }
     }
 }
@@ -279,7 +330,7 @@ void NRResourceGrid::ClearAllocation(int start_rb, int end_rb, int start_sym, in
     int max_sym = grid[0].size();
     for (int i = start_rb; i <= end_rb && i < num_rbs_; ++i) {
         for (int j = start_sym; j <= end_sym && j < max_sym; ++j) {
-            grid[i][j] = {i * max_sym + j, false, -1, 0};
+            grid[i][j] = {i * max_sym + j, false, -1, 0, 0};
         }
     }
 }
@@ -289,10 +340,12 @@ void NRResourceGrid::ResetAllocations() {
         for (int j = 0; j < dl_frame_symbols_; ++j) {
             grid_dl_[i][j].allocated = false;
             grid_dl_[i][j].user_id = -1;
+            grid_dl_[i][j].type = 0;
         }
         for (int j = 0; j < ul_frame_symbols_; ++j) {
             grid_ul_[i][j].allocated = false;
             grid_ul_[i][j].user_id = -1;
+            grid_ul_[i][j].type = 0;
         }
     }
 }
@@ -383,6 +436,7 @@ void NRResourceGrid::DrawZoomControls() {
         target_zoom_level = std::clamp(target_zoom_level, min_zoom, max_zoom);
     }
 }
+
 #define COLOR_TO_IMVEC4(color) ImVec4((color & 0xFF) / 255.0f, ((color >> 8) & 0xFF) / 255.0f, ((color >> 16) & 0xFF) / 255.0f, 1.0f)
 
 void NRResourceGrid::DrawLegend() {
@@ -404,22 +458,14 @@ void NRResourceGrid::DrawLegend() {
     ImGui::SameLine(); ImGui::Text("PBCH");
     ImGui::SameLine();
     
-    ImGui::ColorButton("##PDCCH", COLOR_TO_IMVEC4(PDCCH_COLOR));
-    ImGui::SameLine(); ImGui::Text("PDCCH");
+    ImGui::ColorButton("##PDCCH", COLOR_TO_IMVEC4(get_color(PDCCH_COLOR, 0xffff)));
+    ImGui::SameLine(); ImGui::Text("PDCCH (SI)");
     ImGui::SameLine();
 
-    ImGui::ColorButton("##PDSCH", COLOR_TO_IMVEC4(PDSCH_COLOR));
-    ImGui::SameLine(); ImGui::Text("PDSCH");
+    ImGui::ColorButton("##PDSCH", COLOR_TO_IMVEC4(get_color(PDSCH_COLOR, 0xffff)));
+    ImGui::SameLine(); ImGui::Text("PDSCH (SI)");
     ImGui::SameLine();
-    
-    ImGui::ColorButton("##PUSCH", COLOR_TO_IMVEC4(PUSCH_COLOR));
-    ImGui::SameLine(); ImGui::Text("PUSCH");
-    ImGui::SameLine();
-    
-    ImGui::ColorButton("##PUCCH", COLOR_TO_IMVEC4(PUCCH_COLOR));
-    ImGui::SameLine(); ImGui::Text("PUCCH");
-    ImGui::SameLine();
-    
+        
     ImGui::ColorButton("##PRACH", COLOR_TO_IMVEC4(PRACH_COLOR));
     ImGui::SameLine(); ImGui::Text("PRACH");
 }
@@ -624,7 +670,6 @@ void NRResourceGrid::DrawAxisLabels(ImDrawList* draw_list, ImVec2 canvas_pos, fl
             draw_list->AddLine(line_start, line_end, IM_COL32(255, 255, 0, 150), 2.0f * zoom_level);
         }
     }
-    
 }
 
 void NRResourceGrid::HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImVec2 rect_max, 
@@ -644,15 +689,7 @@ void NRResourceGrid::HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImV
             ImGui::Text("Slot: %d, Symbol in slot: %d", slot, sym_in_slot);
             
             if (rb.allocated) {
-                const char* type_name = "Unknown";
-                if (rb.color == PSS_COLOR) type_name = "PSS (Primary Sync)";
-                else if (rb.color == SSS_COLOR) type_name = "SSS (Secondary Sync)";
-                else if (rb.color == PBCH_COLOR) type_name = "PBCH";
-                else if (rb.color == PDCCH_COLOR) type_name = "PDCCH";
-                else if (rb.color == PDSCH_COLOR) type_name = "PDSCH";
-                else if (rb.color == PUSCH_COLOR) type_name = "PUSCH";
-                else if (rb.color == PUCCH_COLOR) type_name = "PUCCH";
-                else if (rb.color == PRACH_COLOR) type_name = "PRACH";
+                const char* type_name = get_rb_type_name(rb.type);
                 
                 ImGui::TextColored(ImVec4(0, 1, 0, 1), "Status: Allocated");
                 ImGui::Text("Type: %s", type_name);

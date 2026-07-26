@@ -11,6 +11,31 @@
 #define SI_RNTI_ID (0xffff)
 #define SSB_ID (0x10000)
 
+#define SIGNAL_TYPES_LIST \
+    X(NR_GRID_PSS_TYPE,   0, "PSS (Primary Sync)") \
+    X(NR_GRID_SSS_TYPE,   1, "SSS (Secondary Sync)") \
+    X(NR_GRID_PBCH_TYPE,  2, "PBCH") \
+    X(NR_GRID_PDCCH_TYPE, 3, "PDCCH") \
+    X(NR_GRID_PDSCH_TYPE, 4, "PDSCH") \
+    X(NR_GRID_PUSCH_TYPE, 5, "PUSCH") \
+    X(NR_GRID_PUCCH_TYPE, 6, "PUCCH") \
+    X(NR_GRID_PRACH_TYPE, 7, "PRACH")
+
+enum SignalColors {
+#define X(name, value, text) name = value,
+    SIGNAL_TYPES_LIST
+#undef X
+};
+
+static inline const char* get_rb_type_name(int type) {
+    switch (type) {
+#define X(name, value, text) case name: return text;
+        SIGNAL_TYPES_LIST
+#undef X
+        default: return "Unknown";
+    }
+}
+
 #define PSS_COLOR (0xffc24100)
 #define SSS_COLOR (0xff69ba2a)
 #define PBCH_COLOR (0xff21deff)
@@ -26,15 +51,15 @@ struct ResourceBlock {
     bool allocated;
     int user_id;
     uint32_t color;
+    uint32_t type;
     
-    ResourceBlock() : id(0), allocated(false), user_id(-1), color(0) {}
-    ResourceBlock(int _id, bool _allocated, int _user_id, uint32_t _color = 0) 
-        : id(_id), allocated(_allocated), user_id(_user_id), color(_color) {}
+    ResourceBlock() : id(0), allocated(false), user_id(-1), color(0), type(0) {}
+    ResourceBlock(int _id, bool _allocated, int _user_id, uint32_t _color = 0, uint32_t _type = 0) 
+        : id(_id), allocated(_allocated), user_id(_user_id), color(_color), type(_type) {}
 };
 
 class NRResourceGrid {
 private:
-
     std::vector<std::vector<ResourceBlock>> grid_dl_;
     std::vector<std::vector<ResourceBlock>> grid_ul_;
 
@@ -45,7 +70,7 @@ private:
     int nof_symbols_per_slot = 14;
     
     // Zoom и Scroll состояния
-    float zoom_level = .1f;
+    float zoom_level = 0.1f;
     float target_zoom_level = 0.1f; // Для плавного перехода
     ImVec2 scroll_pos = ImVec2(0.0f, 0.0f);
     float min_zoom = 0.1f;
@@ -86,7 +111,6 @@ private:
                               std::vector<std::vector<ResourceBlock>>& grid, bool is_uplink);
 
 public:
-
     static NRResourceGrid& getInstance() {
         static NRResourceGrid instance;
         return instance;
@@ -111,7 +135,7 @@ public:
     // Управление аллокациями
     void SetAllocation(int start_rb, int end_rb, 
                        int start_sym, int end_sym, 
-                       int user_id, uint32_t color, 
+                       int user_id, uint32_t color, uint32_t type,
                        std::vector<std::vector<ResourceBlock>>& grid);
     void ClearAllocation(int start_rb, int end_rb, int start_sym, int end_sym, 
                         std::vector<std::vector<ResourceBlock>>& grid);
