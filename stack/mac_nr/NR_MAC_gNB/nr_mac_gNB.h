@@ -566,6 +566,7 @@ typedef struct {
   NR_sched_pdsch_t sched_pdsch;
   /// UE-estimated maximum MCS (from CSI-RS)
   uint8_t dl_max_mcs;
+  uint8_t dl_min_mcs;
 
   /// For UL synchronization: store last UL scheduling grant
   frame_t last_ul_frame;
