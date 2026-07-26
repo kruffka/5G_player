@@ -319,11 +319,11 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
     }
 
     if (harq_process->decodeResult) {
-      LOG_I(PHY, "[UE %d][%d.%d] DLSCH received ok\n", phy_vars_ue->Mod_id, proc->frame_rx, proc->nr_slot_rx);
+      LOG_D(PHY, "[UE %d][%d.%d] DLSCH received ok\n", phy_vars_ue->Mod_id, proc->frame_rx, proc->nr_slot_rx);
       harq_process->status = SCH_IDLE;
       dlsch->last_iteration_cnt = dlsch->max_ldpc_iterations - 1;
     } else {
-      LOG_W(PHY, "[UE %d] DLSCH received nok\n", phy_vars_ue->Mod_id);
+      LOG_D(PHY, "[UE %d] DLSCH received nok\n", phy_vars_ue->Mod_id);
       kpiStructure.nb_nack++;
       dlsch->last_iteration_cnt = dlsch->max_ldpc_iterations;
       UEdumpScopeData(phy_vars_ue, proc->nr_slot_rx, proc->frame_rx, "DLSCH_NACK");
@@ -339,13 +339,14 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
       nb_re_dmrs = 4 * dlsch_config->n_dmrs_cdm_groups;
     uint16_t dmrs_length = get_num_dmrs(dlsch_config->dlDmrsSymbPos);
     float Coderate = (float)dlsch->dlsch_config.targetCodeRate / 10240.0f;
-    LOG_I(PHY,
-          "[UE %d] %d.%d DLSCH Decoded, harq_pid %d, round %d, result: %d TBS %d (%d) G %d nb_re_dmrs %d length dmrs %d mcs %d Nl %d "
+    LOG_D(PHY,
+          "[UE %d] %d.%d DLSCH Decoded %s, harq_pid %d, round %d, result: %d TBS %d (%d) G %d nb_re_dmrs %d length dmrs %d mcs %d Nl %d "
           "nb_symb_sch %d "
           "nb_rb %d Qm %d Coderate %f\n",
           phy_vars_ue->Mod_id,
           proc->frame_rx,
           proc->nr_slot_rx,
+          harq_process->decodeResult ? "\033[32mOK\033[0m" : "\033[31mNOK\033[0m",
           harq_pid,
           harq_process->DLround,
           harq_process->decodeResult,

@@ -917,8 +917,8 @@ static void nr_ue_dlsch_procedures(PHY_VARS_NR_UE *ue,
   for (int i = 0; i < len; i++) {
     printf("0x%02x, ", payload[i]);
   }
-#endif
   printf("\n");
+#endif
   LOG_D(PHY, "DL PDU length in bits: %d, in bytes: %d \n", dlsch[0].dlsch_config.TBS, dlsch[0].dlsch_config.TBS / 8);
   if (cpumeas(CPUMEAS_GETSTATE)) {
     LOG_D(PHY,

@@ -1357,7 +1357,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
     for (int i = 0; i < sched_info->DL_req.dl_tti_request_body.nPDUs; i++) {
       if (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType == NFAPI_NR_DL_TTI_PDCCH_PDU_TYPE) {
         nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
-        LOG_I(MAC_UE, "[%d.%d] Send PDCCH: rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
+        LOG_D(MAC_UE, "[%d.%d] Send PDCCH: rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
                         sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
                         pdcch_pdu->dci_pdu->RNTI,
                         pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
@@ -1366,7 +1366,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
                         *(unsigned long long *)pdcch_pdu->dci_pdu->Payload);
       } else if (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType == NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE) {
         nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdsch_pdu.pdsch_pdu_rel15;
-        LOG_I(MAC_UE, "[%d.%d] Send PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
+        LOG_D(MAC_UE, "[%d.%d] Send PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
                         sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
                         pdsch_pdu->rnti,
                         pdsch_pdu->rbStart, pdsch_pdu->rbSize,
@@ -1386,7 +1386,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   }
   for (int i = 0; i < sched_info->UL_dci_req.numPdus; i++) {
     nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_info->UL_dci_req.ul_dci_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
-    LOG_I(MAC_UE, "[%d.%d] Send PDCCH (UL grant): rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
+    LOG_D(MAC_UE, "[%d.%d] Send PDCCH (UL grant): rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
                     sched_info->UL_dci_req.SFN, sched_info->UL_dci_req.Slot, 
                     pdcch_pdu->dci_pdu->RNTI,
                     pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,

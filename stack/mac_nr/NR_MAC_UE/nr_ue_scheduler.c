@@ -1278,7 +1278,7 @@ static void nr_update_rlc_buffers_status(nr_mac_ue_t *mac, frame_t frameP, slot_
     NR_LC_SCHEDULING_INFO *lc_sched_info = get_scheduling_info_from_lcid(mac, lcid);
     mac_rlc_status_resp_t rlc_status = nr_mac_rlc_status_ind(mac->stack_p->rlc, frameP, lcid);
     if (rlc_status.bytes_in_buffer > 0) {
-      LOG_I(NR_MAC,
+      LOG_D(NR_MAC,
             "[UE %d] LCID %d has %d bytes to transmit at sfn %d.%d\n",
             mac->id,
             lcid,
@@ -1600,7 +1600,7 @@ int nr_ue_pusch_scheduler(const nr_mac_ue_t *mac,
     get_pusch_frame_slot(current_frame, current_slot, k2, 0, slots_per_frame, frame_tx, slot_tx);
   }
 
-  LOG_I(NR_MAC, "[%04d.%02d] UL transmission in [%04d.%02d] (k2 %ld delta %d)\n", current_frame, current_slot, *frame_tx, *slot_tx, k2, delta);
+  LOG_D(NR_MAC, "[UE %d] [%04d.%02d] UL transmission in [%04d.%02d] (k2 %ld delta %d)\n",  mac->id, current_frame, current_slot, *frame_tx, *slot_tx, k2, delta);
   return 0;
 }
 
@@ -2584,7 +2584,7 @@ static void nr_ue_get_sdu_mac_ce_post(nr_mac_ue_t *mac,
 
   /* Actions when a BSR is sent */
   if (mac_ce_p->bsr.type_bsr != b_none) {
-    LOG_I(NR_MAC,
+    LOG_D(NR_MAC,
           "[UE %d] MAC BSR Sent! buff_len %ld triggering LCID %ld\n",
           mac->id,
           mac_ce_p->pdu_end - mac_ce_p->cur_ptr,
@@ -2613,7 +2613,7 @@ static void nr_ue_get_sdu_mac_ce_post(nr_mac_ue_t *mac,
 
   int size =
       nr_write_ce_ulsch_pdu(mac_ce_p->cur_ptr, mac, mac_ce_p->phr_len ? &mac_ce_p->phr : NULL, &mac_ce_p->bsr, mac_ce_p->pdu_end);
-  LOG_I(NR_MAC, "Added %d bytes of BSR\n", size);
+  LOG_D(NR_MAC, "Added %d bytes of BSR\n", size);
   mac_ce_p->cur_ptr += size;
 }
 

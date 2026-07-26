@@ -322,7 +322,7 @@ static void nr_ue_scheduled_response_ul(PHY_VARS_NR_UE *phy, fapi_nr_ul_config_r
         bool found = false;
         for (int j = 0; j < 2; j++) {
           if (phy_data->pucch_vars.active[j] == false) {
-            LOG_I(PHY, "Copying pucch pdu to UE PHY %d\n", j);
+            LOG_D(PHY, "Copying pucch pdu to UE PHY %d\n", j);
             phy_data->pucch_vars.pucch_pdu[j] = pdu->pucch_config_pdu;
             phy_data->pucch_vars.active[j] = true;
             found = true;
