@@ -219,6 +219,10 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
                                        TB_parameters->Qm,
                                        TB_parameters->nb_layers,
                                        r);
+
+  //   for (int i = 0; i < segment_parameters->E; i++) {
+  //   printf("llr rx[%d] = %d\n", i, dlsch_llr[0][i]);
+  // }
       segment_parameters->R = nr_get_R_ldpc_decoder(TB_parameters->rv_index,
                                                    segment_parameters->E,
                                                    TB_parameters->BG,
@@ -323,6 +327,8 @@ void nr_dlsch_decoding(PHY_VARS_NR_UE *phy_vars_ue,
       kpiStructure.nb_nack++;
       dlsch->last_iteration_cnt = dlsch->max_ldpc_iterations;
       UEdumpScopeData(phy_vars_ue, proc->nr_slot_rx, proc->frame_rx, "DLSCH_NACK");
+    //   fflush(stdout);
+    //  sleep(2000);
     }
 
     uint8_t dmrs_Type = dlsch_config->dmrsConfigType;

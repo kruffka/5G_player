@@ -207,15 +207,7 @@ static void nr_dlsch_channel_level(uint32_t rx_size_symbol,
                                    int32_t avg[MAX_ANT][MAX_ANT],
                                    uint32_t len);
 
-void nr_dlsch_scale_channel(uint32_t rx_size_symbol,
-                            int32_t dl_ch_estimates_ext[][rx_size_symbol],
-                            NR_DL_FRAME_PARMS *frame_parms,
-                            uint8_t n_tx,
-                            uint8_t n_rx,
-                            uint8_t symbol,
-                            uint8_t pilots,
-                            uint32_t len,
-                            unsigned short nb_rb);
+
 static void nr_dlsch_detection_mrc(uint32_t rx_size_symbol,
                                    short n_tx,
                                    short n_rx,
@@ -521,7 +513,7 @@ int nr_rx_pdsch(PHY_VARS_NR_UE *ue,
     //--------------------- Channel Scaling --------------------
     //----------------------------------------------------------
     start_meas_nr_ue_phy(ue, DLSCH_CHANNEL_SCALE_STATS);
-    nr_dlsch_scale_channel(rx_size_symbol, dl_ch_estimates_ext, frame_parms, nl, n_rx, symbol, pilots, nb_re_pdsch, nb_rb_pdsch);
+    nr_scale_channel(rx_size_symbol, dl_ch_estimates_ext, 0, nb_re_pdsch, nl, n_rx, 0);
     stop_meas_nr_ue_phy(ue, DLSCH_CHANNEL_SCALE_STATS);
     if (meas_enabled) {
       LOG_D(PHY,
@@ -614,6 +606,8 @@ int nr_rx_pdsch(PHY_VARS_NR_UE *ue,
     }
     // Please keep it: useful for debugging
 #ifdef DEBUG_PDSCH_RX
+  if (proc->frame_rx == 8 && proc->nr_slot_rx == 76) {
+
     char filename[50];
 
     snprintf(filename, 50, "rxdataF0_symb_%d_nr_slot_rx_%d.m", symbol, nr_slot_rx);
@@ -630,6 +624,7 @@ int nr_rx_pdsch(PHY_VARS_NR_UE *ue,
 
     snprintf(filename, 50, "rxdataF_comp00_symb_%d_nr_slot_rx_%d.m", symbol, nr_slot_rx);
     write_output(filename, "rxdataF_comp00", &rxdataF_comp[0][0][symbol * rx_size_symbol], rx_size_symbol, 1, 1);
+  }
 #endif
   }
 
@@ -722,7 +717,16 @@ int nr_rx_pdsch(PHY_VARS_NR_UE *ue,
 //     fclose(file); 
 //   } while(0);
 //  }
-
+  //   printf("PDSCH Modulation: nbRx %d symb (%d)\n", nbRx, symbol);
+  //   if (symbol == 3) {
+  //   for (int s = 0; s < rx_size_symbol * 14; s++) {
+  //     if (((int16_t*)rxdataF_comp[0][0])[2*s] != 0 || ((int16_t*)rxdataF_comp[0][0])[2*s + 1] != 0) {
+  //       printf("rxdataF_comp [%d] => %hd + j*(%hd)\n", s, ((int16_t*)rxdataF_comp[0][0])[2*s], ((int16_t*)rxdataF_comp[0][0])[2*s + 1]);
+  //     }
+  //   }
+  //   printf("\n");
+  // }
+  // }
   start_meas_nr_ue_phy(ue, DLSCH_LLR_STATS);
   nr_dlsch_llr(rx_size_symbol,
                nbRx,
@@ -738,6 +742,7 @@ int nr_rx_pdsch(PHY_VARS_NR_UE *ue,
                dl_valid_re[symbol],
                dlsch,
                llr_offset[symbol]);
+               
   if (symbol < startSymbIdx + nbSymb - 1) // up to the penultimate symbol
     llr_offset[symbol + 1] = dl_valid_re[symbol] * dlsch_config->qamModOrder + llr_offset[symbol];
   stop_meas_nr_ue_phy(ue, DLSCH_LLR_STATS);
@@ -746,6 +751,10 @@ int nr_rx_pdsch(PHY_VARS_NR_UE *ue,
     start_meas_nr_ue_phy(ue, DLSCH_LAYER_DEMAPPING);
     nr_dlsch_layer_demapping(llr, dlsch[0].Nl, dlsch_config->qamModOrder, G, codeword_TB0, codeword_TB1, layer_llr_size, layer_llr);
     stop_meas_nr_ue_phy(ue, DLSCH_LAYER_DEMAPPING);
+
+    // for (int i = 0; i < G; i++) {
+    //   printf("nr_dlsch_llr rx[%d] = %d (%d)\n", i, llr[0][i], layer_llr[0][i]);
+    // }
   /*
     for (int i=0; i < 2; i++){
       snprintf(filename, 50,  "llr%d_symb_%d_nr_slot_rx_%d.m", i, symbol, nr_slot_rx);
@@ -998,51 +1007,20 @@ static void nr_dlsch_channel_compensation(uint32_t rx_size_symbol,
   }
 }
 
-void nr_dlsch_scale_channel(uint32_t rx_size_symbol,
-                            int32_t dl_ch_estimates_ext[][rx_size_symbol],
-                            NR_DL_FRAME_PARMS *frame_parms,
-                            uint8_t n_tx,
-                            uint8_t n_rx,
-                            uint8_t symbol,
-                            uint8_t pilots,
-                            uint32_t len,
-                            unsigned short nb_rb)
-
+void nr_scale_channel(int size, int ch_estimates_ext[][size], int symb, uint32_t len, int nrOfLayers, int nb_rx, int shift_ch_ext)
 {
-
-
-  short rb, ch_amp;
-  unsigned char aatx,aarx;
-  simde__m128i *dl_ch128, ch_amp128;
-
-  uint32_t nb_rb_0 = len/12 + ((len%12)?1:0);
-
-  // Determine scaling amplitude based the symbol
-
-  ch_amp = 1024*8; //((pilots) ? (dlsch_ue[0]->sqrt_rho_b) : (dlsch_ue[0]->sqrt_rho_a));
-
-  LOG_D(PHY,"Scaling PDSCH Chest in OFDM symbol %d by %d, pilots %d nb_rb %d NCP %d symbol %d\n",symbol,ch_amp,pilots,nb_rb,frame_parms->Ncp,symbol);
-  // printf("Scaling PDSCH Chest in OFDM symbol %d by %d\n",symbol_mod,ch_amp);
-
-  ch_amp128 = simde_mm_set1_epi16(ch_amp); // Q3.13
-
-  for (aatx=0; aatx<n_tx; aatx++) {
-    for (aarx=0; aarx<n_rx; aarx++) {
-
-      dl_ch128=(simde__m128i *)dl_ch_estimates_ext[(aatx*n_rx)+aarx];
-
-      for (rb=0;rb<nb_rb_0;rb++) {
-
-        dl_ch128[0] = simde_mm_mulhi_epi16(dl_ch128[0], ch_amp128);
-        dl_ch128[0] = simde_mm_slli_epi16(dl_ch128[0], 3);
-
-        dl_ch128[1] = simde_mm_mulhi_epi16(dl_ch128[1], ch_amp128);
-        dl_ch128[1] = simde_mm_slli_epi16(dl_ch128[1], 3);
-
-        dl_ch128[2] = simde_mm_mulhi_epi16(dl_ch128[2], ch_amp128);
-        dl_ch128[2] = simde_mm_slli_epi16(dl_ch128[2], 3);
-        dl_ch128+=3;
-
+  for (int l = 0; l < nrOfLayers; l++) {
+    for (int aarx = 0; aarx < nb_rx; aarx++) {
+      simde__m128i *ul_ch128 = (simde__m128i *)&ch_estimates_ext[l * nb_rx + aarx][symb * len];
+      int loop_end = len >> 2;
+      for (int i = 0; i < loop_end; i++) {
+        ul_ch128[i] = simde_mm_srai_epi16(ul_ch128[i], shift_ch_ext);
+      }
+      // loop for the remaining elements
+      int start_index = loop_end * 4;
+      for (int j = start_index; j < len; j++) {
+        c16_t *temp = ((c16_t *)ul_ch128) + j;
+        *temp = c16Shift(*temp, shift_ch_ext);
       }
     }
   }

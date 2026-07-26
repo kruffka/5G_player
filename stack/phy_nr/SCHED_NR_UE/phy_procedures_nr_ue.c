@@ -733,14 +733,16 @@ static int nr_ue_pdsch_procedures(PHY_VARS_NR_UE *ue,
       UEunlockScopeData(ue, pdschRxdataF);
     }
 
-    if (proc->nr_slot_rx == 0) {
-      // char filename[100];
-      // snprintf(filename, 100, "/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_dlsch_comp%d.m", 0);
-      // char arrname[100];
-      // snprintf(arrname, 100, "rxdataF_comp%d", 0);
-      // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_dlsch0.m", "rxdataF", 1, ue->frame_parms.samples_per_slot_wCP, rxdataF);
-      // LOG_MATLAB(filename, arrname, 1, rx_size_symbol, ((c16_t ***)rxdataF_comp)[0]);
-    }
+  // if (proc->frame_rx == 48 && proc->nr_slot_rx == 6) {
+  //     char filename[100];
+  //     snprintf(filename, 100, "/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_dlsch_comp%d.m", 0);
+  //     char arrname[100];
+  //     snprintf(arrname, 100, "rxdataF_comp%d", 0);
+  //     LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_dlsch0.m", "rxdataF", 1, ue->frame_parms.samples_per_slot_wCP, rxdataF);
+  //     LOG_MATLAB(filename, arrname, 1, rx_size_symbol, ((c16_t ***)rxdataF_comp)[0]);
+  //     sleep(1);
+  //     exit(1);
+  //   }
 
     free(toFree);
     free(toFree2);
@@ -869,13 +871,20 @@ static void nr_ue_dlsch_procedures(PHY_VARS_NR_UE *ue,
     unav_res += compute_csi_rm_unav_res(dlsch_config);
     G[DLSCH_id] = nr_get_G(dlsch_config->number_rbs, nb_symb_sch, nb_re_dmrs, dmrs_len, unav_res, dlsch_config->qamModOrder, dlsch[DLSCH_id].Nl);
 
+    // for (int i = 0; i < G[DLSCH_id]; i++) {
+    //   printf("before unscrambling rx[%d] = %d\n", i, llr[DLSCH_id][i]);
+    // }
     start_meas_nr_ue_phy(ue, DLSCH_UNSCRAMBLING_STATS);
     nr_dlsch_unscrambling(llr[DLSCH_id], G[DLSCH_id], 0, dlsch[DLSCH_id].dlsch_config.dlDataScramblingId, dlsch[DLSCH_id].rnti);
     stop_meas_nr_ue_phy(ue, DLSCH_UNSCRAMBLING_STATS);
 
+    // for (int i = 0; i < G[DLSCH_id]; i++) {
+    //   printf("after unscrambling rx[%d] = %d\n", i, llr[DLSCH_id][i]);
+    // }
+
     p_b[DLSCH_id] = dl_harq->b;
   }
-
+  
   start_meas_nr_ue_phy(ue, DLSCH_DECODING_STATS);
   nr_dlsch_decoding(ue, proc, dlsch, llr, p_b, G, nb_dlsch, DLSCH_ids);
   stop_meas_nr_ue_phy(ue, DLSCH_DECODING_STATS);
@@ -1098,7 +1107,7 @@ int pbch_pdcch_processing(PHY_VARS_NR_UE *ue, const UE_nr_rxtx_proc_t *proc, nr_
   for (int l = first_symb_pdcch; l < last_symb_pdcch; l++) {
     nr_slot_fep(ue, fp, proc->nr_slot_rx, l, rxdataF, link_type_dl, 0, ue->common_vars.rxdata);
   }
-  // if (proc->nr_slot_rx == 72) {
+  // if (proc->frame_rx == 48 && proc->nr_slot_rx == 6) {
   //   LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_dci0.m", "rxdataF", 1, ue->frame_parms.ofdm_symbol_size, rxdataF);
   //   printf("logged matlab dci rxdataF\n");
   // }

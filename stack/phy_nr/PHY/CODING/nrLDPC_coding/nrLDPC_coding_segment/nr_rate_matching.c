@@ -594,6 +594,13 @@ int nr_rate_matching_ldpc(uint32_t Tbslbrm,
     ind = F + Foffset;
 
   uint32_t k = 0;
+//     for (; (ind < Foffset) && (k < E); ind++) {
+// #ifdef RM_DEBUG
+//       printf("RM_TX k%u Ind %u(before filler): %d (%d)=>", k, ind, d[ind], e[k]);
+//       printf("%d\n", d[ind]);
+// #endif
+//   }
+
   if (ind < Foffset) { // case where we have some bits before the filler and the rest after
     memcpy((void *)e, (void *)(d + ind), Foffset - ind);
 
@@ -614,6 +621,7 @@ int nr_rate_matching_ldpc(uint32_t Tbslbrm,
     }
   }
 
+
   while (k < E) { // case where we do repetitions (low mcs)
     for (ind = 0; (ind < Ncb) && (k < E); ind++) {
 #ifdef RM_DEBUG
@@ -627,7 +635,12 @@ int nr_rate_matching_ldpc(uint32_t Tbslbrm,
 
     }
   }
-
+//   for (int ind = 0, k = 0; (ind < Ncb) && (k < E); ind++, k++) {
+// #ifdef RM_DEBUG
+//     printf("RM_TX k%u Ind %u (rm_tx test) %d (%d)=>", k, ind, d[ind], e[k]);
+//     printf("%d\n", d[ind]);
+// #endif
+//   }
   return 0;
 }
 
@@ -678,6 +691,14 @@ int nr_rate_matching_ldpc_rx(uint32_t Tbslbrm,
          rvidx,
          Tbslbrm);
 #endif
+
+
+//   for (int ind = 0, k = 0; (ind < Ncb) && (k < E); ind++, k++) {
+// #ifdef RM_DEBUG
+//     printf("RM_RX k%u Ind %u (rm_rx test) %d (%d)=>", k, ind, d[ind], soft_input[k]);
+//     printf("%d\n", d[ind]);
+// #endif
+//   }
 
   if (clear == 1)
     memset(d, 0, Ncb * sizeof(int16_t));

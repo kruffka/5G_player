@@ -238,7 +238,7 @@ int nr_dlsch_encoding(PHY_VARS_gNB *gNB,
 
 #ifdef DEBUG_DLSCH_CODING
     for (int r = 0; r < TB_parameters->C; r++) {
-      LOG_D(PHY, "Encoder: B %d F %d \n", harq->B, TB_parameters->F);
+      LOG_D(PHY, "Encoder: B %d F %d \n",TB_parameters->BG, TB_parameters->F);
       LOG_D(PHY, "start ldpc encoder segment %d/%d\n", r, TB_parameters->C);
       LOG_D(PHY, "input %d %d %d %d %d \n", harq->c[r][0], harq->c[r][1], harq->c[r][2], harq->c[r][3], harq->c[r][4]);
       for (int cnt = 0; cnt < 22 * (TB_parameters->Z) / 8; cnt++) {
@@ -286,8 +286,13 @@ int nr_dlsch_encoding(PHY_VARS_gNB *gNB,
      */
     const size_t dlsch_size = rel15->rbSize * NR_SYMBOLS_PER_SLOT * NR_NB_SC_PER_RB * rel15->qamModOrder[0] * rel15->nrOfLayers;
     dlsch_offset += ceil_mod(dlsch_size, 8 * 64);
+    
+     LOG_D(PHY,"params: pid=%u rb=%hu Qm=%hhu mcs=%hhu layers=%hhu BG=%hhu rv=%hhu "
+           "G=%u tbslbrm=%u A=%u Kb=%u K=%u Z=%u F=%u C=%u\n",
+           TB_parameters->harq_unique_pid, TB_parameters->nb_rb, TB_parameters->Qm, TB_parameters->mcs, TB_parameters->nb_layers,
+           TB_parameters->BG, TB_parameters->rv_index, TB_parameters->G, TB_parameters->tbslbrm, TB_parameters->A, TB_parameters->Kb, TB_parameters->K,
+           TB_parameters->Z, TB_parameters->F, TB_parameters->C);
   }
-
   nrLDPC_coding_encoder(&slot_parameters);
 
   for (int dlsch_id = 0; dlsch_id < msgTx->num_pdsch_slot; dlsch_id++) {

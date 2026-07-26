@@ -81,7 +81,8 @@ typedef struct nr_mac_gnb_s {
 
     void (*updateGrid)(struct nr_mac_gnb_s *gNB, int frame, int slot);
 
-
+  /// timing advance group
+  NR_TAG_t                        *tag;
     struct {
         // =========================== COMMON ===========================
         uint64_t nof_ues_connected;

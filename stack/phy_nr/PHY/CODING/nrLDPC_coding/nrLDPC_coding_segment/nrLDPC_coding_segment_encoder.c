@@ -355,6 +355,10 @@ static void ldpc8blocks(void *p)
                          mod_order,
                          e,
                          f2);
+    // printf(">>> Eshift %d\n", Eshift);
+    // for (int i = 0; i < E; i++) {
+    //   printf("llr tx[%d] = %d\n", i,f[i]);
+    // }
   stop_meas(&nrLDPC_TB_encoding_parameters->segments[macro_segment].ts_interleave);
 
   completed_task_ans(impp->ans);

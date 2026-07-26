@@ -592,7 +592,7 @@ static int do_one_dlsch(unsigned char *input_ptr, PHY_VARS_gNB *gNB, NR_gNB_DLSC
 
 #ifdef DEBUG_DLSCH
   printf("PDSCH encoding:\nPayload:\n");
-  for (int i = 0; i < (harq->B >> 3); i += 16) {
+  for (int i = 0; i < (harq->pdsch_pdu.pdsch_pdu_rel15.TBSize[0] >> 3); i += 16) {
     for (int j = 0; j < 16; j++)
       printf("0x%02x\t", harq->pdu[i + j]);
     printf("\n");
@@ -755,6 +755,9 @@ static int do_one_dlsch(unsigned char *input_ptr, PHY_VARS_gNB *gNB, NR_gNB_DLSC
                              dmrs_Type,
                              mod_dmrs + dmrs_idx);
     } // layer loop
+
+
+
     re_beginning_of_symbol += layer_sz;
     stop_meas(&gNB->dlsch_resource_mapping_stats);
 
@@ -762,6 +765,9 @@ static int do_one_dlsch(unsigned char *input_ptr, PHY_VARS_gNB *gNB, NR_gNB_DLSC
       const size_t txdataF_offset_per_symbol = l_symbol * symbol_sz + txdataF_offset;
       do_txdataF(txdataF, symbol_sz, txdataF_precoding, gNB, rel15, ant, start_sc, txdataF_offset_per_symbol);
     }
+    // for (int i = 0; i < symbol_sz; i++) {
+    //     printf("%d %d\n", txdataF_precoding[0][i].r, txdataF_precoding[0][i].i);
+    // }
   }
 
   stop_meas(&gNB->dlsch_precoding_stats);
