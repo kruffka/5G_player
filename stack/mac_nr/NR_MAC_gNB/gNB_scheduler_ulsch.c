@@ -1808,7 +1808,7 @@ static bool allocate_ul_retransmission(nr_mac_gnb_t *nr_mac,
   }
 
   sched_ctrl->cce_index = CCEIndex;
-  fill_pdcch_vrb_map(nr_mac, 0, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam_idx, UE->rnti);
+  fill_pdcch_vrb_map(nr_mac, 0, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam_idx, UE->rnti, slot);
   int slots_frame = nr_mac->frame_structure.numb_slots_frame;
   retInfo->frame = (frame + (slot + tda_info.k2 + get_NTN_Koffset(scc)) / slots_frame) % MAX_FRAME_NUMBER;
   retInfo->slot = (slot + tda_info.k2 + get_NTN_Koffset(scc)) % slots_frame;
@@ -1833,7 +1833,7 @@ static bool allocate_ul_retransmission(nr_mac_gnb_t *nr_mac,
   n_rb_sched -= sched_pusch->rbSize;
   for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
     rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
-  fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
+  fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols, sched_pusch->slot);
   nr_mac->counters.nof_pusch_scheduled++;
   return true;
 }
@@ -2031,7 +2031,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       }
 
       sched_ctrl->cce_index = CCEIndex;
-      fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx, UE->rnti);
+      fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx, UE->rnti, slot);
 
       NR_sched_pusch_t *sched_pusch = &sched_ctrl->sched_pusch;
       update_ul_ue_R_Qm(sched_pusch->mcs, current_BWP->mcs_table, current_BWP->pusch_Config, &sched_pusch->R, &sched_pusch->Qm);
@@ -2071,7 +2071,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       n_rb_sched[beam.idx] -= sched_pusch->rbSize;
       for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
         rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
-      fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
+      fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols, sched_pusch->slot);
       nr_mac->counters.nof_pusch_scheduled++;
 
       remainUEs[beam.idx]--;
@@ -2251,12 +2251,12 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     /* Mark the corresponding RBs as used */
 
     sched_ctrl->cce_index = CCEIndex;
-    fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx, iterator->UE->rnti);
+    fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam.idx, iterator->UE->rnti, slot);
 
     n_rb_sched[beam.idx] -= sched_pusch->rbSize;
     for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
       rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (iterator->UE->rnti << 16);
-    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, iterator->UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
+    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, iterator->UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols, sched_pusch->slot);
     nr_mac->counters.nof_pusch_scheduled++;
     /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
     remainUEs[beam.idx]--;

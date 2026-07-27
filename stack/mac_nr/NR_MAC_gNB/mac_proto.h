@@ -260,7 +260,8 @@ void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
                         int first_cce,
                         int aggregation,
                         int beam,
-                        int16_t rnti);
+                        int16_t rnti,
+                        int slot);
 
 void fill_dci_pdu_rel15(const NR_UE_ServingCell_Info_t *servingCellInfo,
                         const NR_UE_DL_BWP_t *current_DL_BWP,

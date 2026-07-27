@@ -588,7 +588,8 @@ void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
                         int first_cce,
                         int aggregation,
                         int beam,
-                        int16_t rnti)
+                        int16_t rnti,
+                        int slot)
 {
   uint32_t *vrb_map = mac->common_channels[CC_id].vrb_map[beam];
 
@@ -606,7 +607,7 @@ void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
       int f = cce_to_reg_interleaving(R, k, n_shift, C, L, N_regs);
       for(int rb=0; rb<B_rb; rb++) // loop over the RBs of the bundle
         vrb_map[pdcch->BWPStart + f*B_rb + rb] |= SL_to_bitmap(pdcch->StartSymbolIndex, N_symb) | VRB_MAP_PDCCH_TAG | (rnti << 16);
-      fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDCCH, rnti, pdcch->BWPStart + f*B_rb, B_rb, pdcch->StartSymbolIndex, N_symb);
+      fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDCCH, rnti, pdcch->BWPStart + f*B_rb, B_rb, pdcch->StartSymbolIndex, N_symb, slot);
     }
 
   }

@@ -176,7 +176,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 const int prb_offset = offset_pointa >> scs;
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
-                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol, 4);
+                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol, 4, slotP);
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
                                                         mib,
@@ -208,7 +208,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 const int prb_offset = offset_pointa >> scs;
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
-                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol, 4);
+                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol, 4, slotP);
 
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
@@ -241,7 +241,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 const int prb_offset = offset_pointa >> (scs-2); // reference 60kHz
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset >> (scs - 2), ssb_start_symbol, CC_id, beam.idx);
-                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol, 4);
+                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol, 4, slotP);
 
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
@@ -345,7 +345,8 @@ static uint32_t schedule_control_sib1(nr_mac_gnb_t *gNB_mac,
                                       NR_tda_info_t *tda_info,
                                       uint8_t candidate_idx,
                                       int beam,
-                                      uint16_t num_total_bytes)
+                                      uint16_t num_total_bytes,
+                                      int slotP)
 {
   AssertFatal(gNB_mac->sched_ctrlCommon, "sched_ctrlCommon is NULL\n");
   NR_COMMON_channels_t *cc = &gNB_mac->common_channels[CC_id];
@@ -392,11 +393,12 @@ static uint32_t schedule_control_sib1(nr_mac_gnb_t *gNB_mac,
                      gNB_mac->sched_ctrlCommon->cce_index,
                      gNB_mac->sched_ctrlCommon->aggregation_level,
                      beam,
-                     0xffff);
+                     0xffff,
+                    slotP);
   for (int rb = 0; rb < pdsch->rbSize; rb++) {
     vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info->startSymbolIndex, tda_info->nrOfSymbols); //  | VRB_MAP_PDSCH_TAG | (0xffff << 16)
   }
-  fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_PDSCH, 0xffff, type0_PDCCH_CSS_config->cset_start_rb, pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols);
+  fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_PDSCH, 0xffff, type0_PDCCH_CSS_config->cset_start_rb, pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols, slotP);
   return TBS;
 }
 
@@ -583,7 +585,8 @@ void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
                                            &tda_info,
                                            candidate_idx,
                                            beam.idx,
-                                           cc->sib1_bcch_length);
+                                           cc->sib1_bcch_length,
+                                           slotP);
 
       gNB_mac->sched_ctrlCommon->sched_pdsch.tb_size = TBS;
       nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;
@@ -705,7 +708,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   AssertFatal(cce_index >= 0, "Could not find CCE for otherSIB DCI\n");
 
   // Mark the corresponding RBs as used
-  fill_pdcch_vrb_map(gNB_mac, 0, gNB_mac->sched_pdcch_otherSI, cce_index, aggregation_level, beam.idx, 0xffff);
+  fill_pdcch_vrb_map(gNB_mac, 0, gNB_mac->sched_pdcch_otherSI, cce_index, aggregation_level, beam.idx, 0xffff, slot);
 
   NR_sched_pdsch_t sched_pdsch_otherSI = {0};
   sched_pdsch_otherSI.time_domain_allocation = time_domain_allocation;
@@ -726,7 +729,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   for (int rb = 0; rb < sched_pdsch_otherSI.rbSize; rb++) {
     vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols);// | VRB_MAP_PDSCH_TAG | (0xffff << 16);
   }
-  fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_PDSCH, 0xffff, type0_PDCCH_CSS_config->cset_start_rb, sched_pdsch_otherSI.rbSize, tda_info.startSymbolIndex, tda_info.nrOfSymbols);
+  fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_PDSCH, 0xffff, type0_PDCCH_CSS_config->cset_start_rb, sched_pdsch_otherSI.rbSize, tda_info.startSymbolIndex, tda_info.nrOfSymbols, slot);
 
   int pdu_index = gNB_mac->pdu_index[0]++;
   nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;

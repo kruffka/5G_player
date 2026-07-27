@@ -29,7 +29,6 @@ void nr_grid_update(nr_mac_gnb_t *gNB, int frame, int slot) {
     NRResourceGridData *data = &gNB->resourceGridData;
     NR_COMMON_channels_t *cc = &gNB->common_channels[0];
     const int ul_future_slot = (frame * gNB->frame_structure.numb_slots_frame + slot) % gNB->vrb_map_UL_size;
-    const int index = ul_future_slot * MAX_BWP_SIZE;
     resource_grid->UpdateGrid(frame, slot, ul_future_slot, 0, data);
 }
 #endif // NR_RESOURCE_GRID_USE_VRB

@@ -49,13 +49,14 @@ static inline const char* get_rb_type_name(int type) {
 struct ResourceBlock {
     int id;
     bool allocated;
+    int frame;
     int user_id;
     uint32_t color;
     uint32_t type;
     
-    ResourceBlock() : id(0), allocated(false), user_id(-1), color(0), type(0) {}
-    ResourceBlock(int _id, bool _allocated, int _user_id, uint32_t _color = 0, uint32_t _type = 0) 
-        : id(_id), allocated(_allocated), user_id(_user_id), color(_color), type(_type) {}
+    ResourceBlock() : id(0), allocated(false), frame(-1), user_id(-1), color(0), type(0) {}
+    ResourceBlock(int _id, bool _allocated, int _frame, int _user_id, uint32_t _color = 0, uint32_t _type = 0) 
+        : id(_id), allocated(_allocated), frame(_frame), user_id(_user_id), color(_color), type(_type) {}
 };
 
 class NRResourceGrid {
@@ -121,23 +122,21 @@ public:
     
     // Основные методы
     void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul = 0);
-    void ClearSlot(int dl_slot, int ul_slot);
+    void ClearSlot(int frame, int dl_slot, bool is_dl);
     void UpdateSlot(int slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul);
     void UpdateGrid(int frame, int slot, int ul_future_slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance);
     void UpdateGrid(int frame, int slot, int ul_future_slot, int current_timing_advance, const NRResourceGridData *data);
-    void AllocateSSB(int start_rb, int abs_sym_start);
-    void AllocatePDCCH(int ue_id, int slot, int start_rb, int start_sym, int end_sym);
-    void AllocatePDSCH(int ue_id, int slot, int start_rb, int end_rb, int start_sym, int end_sym);
+    void AllocateSSB(int frame, int start_rb, int abs_sym_start);
     void Update();
     void DrawGrid();
     void ConfigureNTN(int koffset_ul_slots, int koffset_dl_slots = 0);
 
     // Управление аллокациями
-    void SetAllocation(int start_rb, int end_rb, 
+    void SetAllocation(int frame, int start_rb, int end_rb, 
                        int start_sym, int end_sym, 
                        int user_id, uint32_t color, uint32_t type,
                        std::vector<std::vector<ResourceBlock>>& grid);
-    void ClearAllocation(int start_rb, int end_rb, int start_sym, int end_sym, 
+    void ClearAllocation(int frame, int start_rb, int end_rb, int start_sym, int end_sym, 
                         std::vector<std::vector<ResourceBlock>>& grid);
     void ResetAllocations();
     

@@ -24,14 +24,14 @@ void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_s
     grid_dl_.resize(num_rbs_, std::vector<ResourceBlock>(dl_frame_symbols_));
     for (int i = 0; i < num_rbs_; ++i) {
         for (int j = 0; j < dl_frame_symbols_; ++j) {
-            grid_dl_[i][j] = {i * dl_frame_symbols_ + j, false, -1, 0, 0};
+            grid_dl_[i][j] = {i * dl_frame_symbols_ + j, false, -1, -1, 0, 0};
         }
     }
     
     grid_ul_.resize(num_rbs_, std::vector<ResourceBlock>(ul_frame_symbols_));
     for (int i = 0; i < num_rbs_; ++i) {
         for (int j = 0; j < ul_frame_symbols_; ++j) {
-            grid_ul_[i][j] = {i * ul_frame_symbols_ + j, false, -1, 0, 0};
+            grid_ul_[i][j] = {i * ul_frame_symbols_ + j, false, -1, -1, 0, 0};
         }
     }
     
@@ -62,23 +62,21 @@ void NRResourceGrid::ConfigureNTN(int koffset_ul_slots, int koffset_dl_slots) {
     ul_frame_symbols_ = total_ul_symbols;
 }
 
-void NRResourceGrid::ClearSlot(int dl_slot, int ul_slot) {
+void NRResourceGrid::ClearSlot(int frame, int slot, bool is_dl) {
     int symbols_per_slot = nof_symbols_per_slot;
-    int start_sym = dl_slot * symbols_per_slot;
+    int start_sym = slot * symbols_per_slot;
     int end_sym = start_sym + symbols_per_slot;
-    
-    int dl_max_symbols = grid_dl_[0].size();
-    int dl_end_sym = std::min(end_sym, dl_max_symbols);
-    ClearAllocation(0, num_rbs_, start_sym, dl_end_sym, grid_dl_);
 
-    start_sym = ul_slot * symbols_per_slot;
-    end_sym = start_sym + symbols_per_slot;
-    
-    int ul_max_symbols = grid_ul_[0].size();
-    int ul_end_sym = std::min(end_sym, ul_max_symbols);
-    ClearAllocation(0, num_rbs_, start_sym, ul_end_sym, grid_ul_);
+    if (is_dl) {
+        int dl_max_symbols = grid_dl_[0].size();
+        int dl_end_sym = std::min(end_sym, dl_max_symbols);
+        ClearAllocation(frame, 0, num_rbs_, start_sym, dl_end_sym, grid_dl_);
+    } else {        
+        int ul_max_symbols = grid_ul_[0].size();
+        int ul_end_sym = std::min(end_sym, ul_max_symbols);
+        ClearAllocation(frame, 0, num_rbs_, start_sym, ul_end_sym, grid_ul_);
+    }
 }
-
 inline uint32_t get_color(uint32_t base, uint16_t rnti) {
     uint32_t h = (uint32_t)rnti * 137;
     
@@ -98,7 +96,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
     current_slot_num_ = slot;
     
     ntn_current_ta_ = current_timing_advance;
-    ClearSlot(slot, ul_future_slot);
+    ClearSlot(frame, slot, 1);
     int dl_symbols_before = slot * nof_symbols_per_slot;
     int slot_symbol_start = slot * nof_symbols_per_slot;
     int slot_symbol_end = slot_symbol_start + nof_symbols_per_slot;
@@ -129,7 +127,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
         for (int sym = 0; sym < 14; sym++) {
             if ((symbol_mask >> sym) & 1) {
                 int abs_sym = sym + dl_symbols_before;
-                SetAllocation(rb, rb + 1, abs_sym, abs_sym, rnti, color, channel_type, grid_dl_);
+                SetAllocation(frame, rb, rb + 1, abs_sym, abs_sym, rnti, color, channel_type, grid_dl_);
             }
         }
     }
@@ -183,7 +181,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
         }
         
         if (color) {
-            SetAllocation(rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, color, channel_type, grid_ul_);
+            SetAllocation(frame, rb, rb_end + 1, abs_sym_start, abs_sym_end, rnti, color, channel_type, grid_ul_);
         }
         rb = rb_end;
     }
@@ -194,14 +192,12 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
     current_slot_num_ = slot;
     ntn_current_ta_ = current_timing_advance;
     
-    ClearSlot(slot, ul_future_slot);
-    int dl_symbols_before_slot = slot * nof_symbols_per_slot;
-    int ul_symbols_before_slot = ul_future_slot * nof_symbols_per_slot;
+    ClearSlot(frame, slot, 1);
 
     if (data == NULL) {
         return;
     }
-
+    int slot_cleared = false;
     for (int i = 0; i < data->allocation_count; ++i) {
         const NRAllocation *alloc = &data->allocations[i];
         
@@ -209,7 +205,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
         uint32_t channel_type = 0;
         switch (alloc->type) {
             case CHANNEL_SSB:   
-                AllocateSSB(alloc->start_rb, alloc->start_sym); 
+                AllocateSSB(frame, alloc->start_rb, alloc->start_sym + alloc->slot * nof_symbols_per_slot); 
                 continue;
             case CHANNEL_PDCCH: 
                 color = get_color(PDCCH_COLOR, alloc->rnti);
@@ -244,36 +240,41 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
         // Разделяем отрисовку на DL и UL сетки на основе 1-битного поля direction
         if (alloc->direction) {
             // Downlink (DL)
-            int sym_start = dl_symbols_before_slot + alloc->start_sym;
-            int sym_end   = dl_symbols_before_slot + alloc->start_sym + alloc->num_sym - 1;
+            int sym_start =  alloc->slot * nof_symbols_per_slot + alloc->start_sym;
+            int sym_end   = alloc->slot * nof_symbols_per_slot + alloc->start_sym + alloc->num_sym - 1;
 
-            SetAllocation(rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_dl_);
+            SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_dl_);
         } else {
+            slot_cleared = true;
+            ClearSlot(frame, alloc->slot, 0);
             // Uplink (UL) с учетом сдвига Timing Advance (если он применяется к координате символа)
             // int ta_sym_start = sym_start + current_timing_advance;
             // int ta_sym_end   = sym_end + current_timing_advance;
-            int sym_start = ul_symbols_before_slot + alloc->start_sym;
-            int sym_end   = ul_symbols_before_slot + alloc->start_sym + alloc->num_sym - 1; // Включающий индекс конца по оси X
-
+            int sym_start = alloc->slot * nof_symbols_per_slot + alloc->start_sym;
+            int sym_end   = alloc->slot * nof_symbols_per_slot + alloc->start_sym + alloc->num_sym - 1; // Включающий индекс конца по оси X
+            // printf("[slot %d] sched slot %d (type %d)\n", slot, alloc->slot, alloc->type);
             if (sym_start >= ul_frame_symbols_) continue;
             if (sym_end >= ul_frame_symbols_) {
                 sym_end = ul_frame_symbols_ - 1;
             }
 
-            SetAllocation(rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_ul_);
+            SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_ul_);
         }
+    }
+    if (!slot_cleared) {
+        ClearSlot(frame, ul_future_slot, 0);
     }
 }
 
-void NRResourceGrid::AllocateSSB(int start_rb, int abs_sym) {
+void NRResourceGrid::AllocateSSB(int frame, int start_rb, int abs_sym) {
     if (start_rb + 20 > num_rbs_) return;
     
-    SetAllocation(start_rb + 5, start_rb + 15, abs_sym, abs_sym, SSB_ID, PSS_COLOR, NR_GRID_PSS_TYPE, grid_dl_);
-    SetAllocation(start_rb, start_rb + 20, abs_sym + 1, abs_sym + 1, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
-    SetAllocation(start_rb, start_rb + 3, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
-    SetAllocation(start_rb + 5, start_rb + 15, abs_sym + 2, abs_sym + 2, SSB_ID, SSS_COLOR, NR_GRID_SSS_TYPE, grid_dl_);
-    SetAllocation(start_rb + 17, start_rb + 20, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
-    SetAllocation(start_rb, start_rb + 20, abs_sym + 3, abs_sym + 3, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
+    SetAllocation(frame, start_rb + 5, start_rb + 15, abs_sym, abs_sym, SSB_ID, PSS_COLOR, NR_GRID_PSS_TYPE, grid_dl_);
+    SetAllocation(frame, start_rb, start_rb + 20, abs_sym + 1, abs_sym + 1, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
+    SetAllocation(frame, start_rb, start_rb + 3, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
+    SetAllocation(frame, start_rb + 5, start_rb + 15, abs_sym + 2, abs_sym + 2, SSB_ID, SSS_COLOR, NR_GRID_SSS_TYPE, grid_dl_);
+    SetAllocation(frame, start_rb + 17, start_rb + 20, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
+    SetAllocation(frame, start_rb, start_rb + 20, abs_sym + 3, abs_sym + 3, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
 }
 
 void NRResourceGrid::Update() {
@@ -307,30 +308,30 @@ void NRResourceGrid::DrawGrid() {
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
     }
     
-    ImGui::BeginChild("BottomPane", ImVec2(0, 0), true);
     NRResourceGrid::DrawScrollableGrid();
     NRResourceGrid::DrawStatistics();
     ImGui::EndChild();
-    ImGui::EndChild();
 }
 
-void NRResourceGrid::SetAllocation(int start_rb, int end_rb, int start_sym, int end_sym, 
+void NRResourceGrid::SetAllocation(int frame, int start_rb, int end_rb, int start_sym, int end_sym, 
                                    int user_id, uint32_t color, uint32_t type,
                                    std::vector<std::vector<ResourceBlock>>& grid) {  
     int max_sym = grid[0].size();
     for (int i = start_rb; i <= end_rb && i < num_rbs_; ++i) {
         for (int j = start_sym; j <= end_sym && j < max_sym; ++j) {
-            grid[i][j] = {i * max_sym + j, true, user_id, color, type};
+            grid[i][j] = {i * max_sym + j, true, frame, user_id, color, type};
         }
     }
 }
 
-void NRResourceGrid::ClearAllocation(int start_rb, int end_rb, int start_sym, int end_sym, 
+void NRResourceGrid::ClearAllocation(int frame, int start_rb, int end_rb, int start_sym, int end_sym, 
                                      std::vector<std::vector<ResourceBlock>>& grid) {    
     int max_sym = grid[0].size();
     for (int i = start_rb; i <= end_rb && i < num_rbs_; ++i) {
         for (int j = start_sym; j <= end_sym && j < max_sym; ++j) {
-            grid[i][j] = {i * max_sym + j, false, -1, 0, 0};
+            if (grid[i][j].frame != frame) {
+                grid[i][j] = {i * max_sym + j, false, -1, -1, 0, 0};
+            }
         }
     }
 }
@@ -341,11 +342,13 @@ void NRResourceGrid::ResetAllocations() {
             grid_dl_[i][j].allocated = false;
             grid_dl_[i][j].user_id = -1;
             grid_dl_[i][j].type = 0;
+            grid_dl_[i][j].frame = -1;
         }
         for (int j = 0; j < ul_frame_symbols_; ++j) {
             grid_ul_[i][j].allocated = false;
             grid_ul_[i][j].user_id = -1;
             grid_ul_[i][j].type = 0;
+            grid_ul_[i][j].frame = -1;
         }
     }
 }
@@ -459,11 +462,11 @@ void NRResourceGrid::DrawLegend() {
     ImGui::SameLine();
     
     ImGui::ColorButton("##PDCCH", COLOR_TO_IMVEC4(get_color(PDCCH_COLOR, 0xffff)));
-    ImGui::SameLine(); ImGui::Text("PDCCH (SI)");
+    ImGui::SameLine(); ImGui::Text("PDCCH(SI)");
     ImGui::SameLine();
 
     ImGui::ColorButton("##PDSCH", COLOR_TO_IMVEC4(get_color(PDSCH_COLOR, 0xffff)));
-    ImGui::SameLine(); ImGui::Text("PDSCH (SI)");
+    ImGui::SameLine(); ImGui::Text("PDSCH(SI)");
     ImGui::SameLine();
         
     ImGui::ColorButton("##PRACH", COLOR_TO_IMVEC4(PRACH_COLOR));
@@ -704,7 +707,6 @@ void NRResourceGrid::HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImV
 
 void NRResourceGrid::DrawStatistics() {
     ImGui::Separator();
-    ImGui::Text("Grid Statistics:");
     
     int total_blocks_dl = num_rbs_ * dl_frame_symbols_;
     int allocated_dl = GetAllocatedBlocksCount(grid_dl_);
@@ -715,12 +717,17 @@ void NRResourceGrid::DrawStatistics() {
     float utilization_ul = total_blocks_ul > 0 ? 100.0f * allocated_ul / total_blocks_ul : 0.0f;
     
     ImGui::TextColored(ImVec4(0.4f, 0.6f, 1.0f, 1.0f), "Downlink (DL):");
-    ImGui::Text("  Allocated: %d/%d blocks (%.1f %%)", allocated_dl, total_blocks_dl, utilization_dl);
+    ImGui::SameLine();
+    ImGui::Text("%d/%d (%.1f%%)", allocated_dl, total_blocks_dl, utilization_dl);
+    
     ImGui::ProgressBar(utilization_dl / 100.0f, ImVec2(-1, 0));
     
     ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "Uplink (UL):");
-    ImGui::Text("  Allocated: %d/%d blocks (%.1f %%)", allocated_ul, total_blocks_ul, utilization_ul);
+    ImGui::SameLine();
+    ImGui::Text("%d/%d (%.1f%%)", allocated_ul, total_blocks_ul, utilization_ul);\
     ImGui::ProgressBar(utilization_ul / 100.0f, ImVec2(-1, 0));
+    
+    ImGui::Separator();
     
     if (is_ntn_mode_) {
         ImGui::Separator();

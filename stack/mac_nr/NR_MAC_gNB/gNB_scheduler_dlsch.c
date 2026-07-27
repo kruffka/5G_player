@@ -571,7 +571,7 @@ static bool allocate_dl_retransmission(nr_mac_gnb_t *nr_mac,
   }
 
   sched_ctrl->cce_index = CCEIndex;
-  fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, beam_idx, UE->rnti);
+  fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, beam_idx, UE->rnti, slot);
   /* just reuse from previous scheduling opportunity, set new start RB */
   sched_ctrl->sched_pdsch = *retInfo;
   sched_ctrl->sched_pdsch.rbStart = rbStart - bwp_info.bwpStart;
@@ -582,7 +582,7 @@ static bool allocate_dl_retransmission(nr_mac_gnb_t *nr_mac,
 
   for (int rb = rbStart; rb < sched_ctrl->sched_pdsch.rbSize; rb++)
     rballoc_mask[rb] |= SL_to_bitmap(retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
-  fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, rbStart, sched_ctrl->sched_pdsch.rbSize, retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols);
+  fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, rbStart, sched_ctrl->sched_pdsch.rbSize, retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols, slot);
 
   return true;
 }
@@ -831,7 +831,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
     }
 
     sched_ctrl->cce_index = CCEIndex;
-    fill_pdcch_vrb_map(mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, beam.idx, iterator->UE->rnti);
+    fill_pdcch_vrb_map(mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, beam.idx, iterator->UE->rnti, slot);
 
     sched_pdsch->dmrs_parms = get_dl_dmrs_params(scc, dl_bwp, tda_info, sched_pdsch->nrOfLayers);
     sched_pdsch->Qm = nr_get_Qm_dl(sched_pdsch->mcs, dl_bwp->mcsTableIdx);
@@ -864,7 +864,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
 
     for (int rb = bwp_start; rb < sched_pdsch->rbSize; rb++)
       rballoc_mask[rb + sched_pdsch->rbStart] |= slbitmap | VRB_MAP_PDSCH_TAG | (iterator->UE->rnti << 16);
-    fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDSCH, iterator->UE->rnti, sched_pdsch->rbStart, sched_pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols);
+    fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDSCH, iterator->UE->rnti, sched_pdsch->rbStart, sched_pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols, slot);
 
     remainUEs[beam.idx]--;
     iterator++;

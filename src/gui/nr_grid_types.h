@@ -26,6 +26,7 @@ typedef struct {
     int num_rb;             // Количество выделенных RB
     int start_sym;          // Абсолютный начальный OFDM-символ
     int num_sym;            // Количество символов длительности
+    int slot;
 } NRAllocation;
 
 // Контейнер данных для текущего обновления планировщика
@@ -41,7 +42,7 @@ typedef struct {
 
 inline static
 bool fill_resourceGridData(NRResourceGridData *data, uint8_t is_dl, NRChannelType type, 
-                           uint16_t rnti, int start_rb, int num_rb, int start_sym, int num_sym) 
+                           uint16_t rnti, int start_rb, int num_rb, int start_sym, int num_sym, int slot) 
 {
     if (data == NULL || data->allocation_count >= MAX_ALLOCATIONS_PER_SLOT) {
         return false;
@@ -56,7 +57,7 @@ bool fill_resourceGridData(NRResourceGridData *data, uint8_t is_dl, NRChannelTyp
     alloc->num_rb = num_rb;
     alloc->start_sym = start_sym;
     alloc->num_sym = num_sym;
-    
+    alloc->slot = slot;
     return true;
 }
 

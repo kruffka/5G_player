@@ -546,8 +546,8 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, frame_t frameP, slot_t slotP)
                  start_symb,
                  N_t_slot * N_dur,
                  cc);
+        fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PRACH, 0x0, bwp_start + rach_ConfigGeneric->msg1_FrequencyStart, n_ra_rb * fdm, start_symb, N_t_slot * N_dur, slotP + i);
       }
-      fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PRACH, 0x0, bwp_start + rach_ConfigGeneric->msg1_FrequencyStart, n_ra_rb * fdm, start_symb, N_t_slot * N_dur);
       mac->counters.nof_prach_scheduled++;
     }
   }
@@ -964,12 +964,12 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
                        &UE->UE_sched_ctrl.sched_pdcch,
                        CCEIndex,
                        aggregation_level,
-                       beam_dci.idx, UE->rnti);
+                       beam_dci.idx, UE->rnti, slot);
 
     for (int rb = 0; rb < ra->msg3_nb_rb; rb++) {
       vrb_map_UL[rbStart + sched_pusch.bwp_info.bwpStart + rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
     }
-    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, rbStart + sched_pusch.bwp_info.bwpStart, ra->msg3_nb_rb, tda_info.startSymbolIndex,  tda_info.nrOfSymbols);
+    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, rbStart + sched_pusch.bwp_info.bwpStart, ra->msg3_nb_rb, tda_info.startSymbolIndex,  tda_info.nrOfSymbols, sched_slot);
     nr_mac->counters.nof_pusch_scheduled++;
 
     // Restart RA contention resolution timer in Msg3 retransmission slot (current slot + K2)
@@ -1134,7 +1134,7 @@ static void nr_add_msg3(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slo
                 ra->Msg3_slot);
     vrb_map_UL[i + ra->msg3_first_rb + ra->msg3_bwp_start] |= mask;
   }
-  fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, ra->msg3_first_rb + ra->msg3_bwp_start, ra->msg3_nb_rb, ra->msg3_startsymb, ra->msg3_nbSymb);
+  fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, ra->msg3_first_rb + ra->msg3_bwp_start, ra->msg3_nb_rb, ra->msg3_startsymb, ra->msg3_nbSymb, ra->Msg3_slot);
   mac->counters.nof_pusch_scheduled++;
 
   LOG_D(NR_MAC, "UE %04x: %d.%d RA is active, Msg3 in (%d,%d)\n", UE->rnti, frameP, slotP, ra->Msg3_frame, ra->Msg3_slot);
@@ -1650,11 +1650,11 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   //   T_BUFFER(&tx_req->TLVs[0].value.direct[0], tx_req->TLVs[0].length));
 
   // Mark the corresponding symbols RBs as used
-  fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, aggregation_level, beam.idx, UE->rnti);
+  fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, aggregation_level, beam.idx, UE->rnti, slotP);
   for (int rb = 0; rb < rbSize; rb++) {
     vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
   }
-  fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, bwp_info.bwpStart + rbStart, rbSize, tda_info.startSymbolIndex, tda_info.nrOfSymbols);
+  fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, bwp_info.bwpStart + rbStart, rbSize, tda_info.startSymbolIndex, tda_info.nrOfSymbols, slotP);
 
   ra->ra_state = nrRA_WAIT_Msg3;
 }
@@ -1944,11 +1944,11 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
                        &sched_ctrl->sched_pdcch,
                        CCEIndex,
                        aggregation_level,
-                       beam.idx, UE->rnti);
+                       beam.idx, UE->rnti, slotP);
     for (int rb = 0; rb < rbSize; rb++) {
       vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
     }
-    fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, bwp_info.bwpStart + rbStart, rbSize, msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols);
+    fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, bwp_info.bwpStart + rbStart, rbSize, msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols, slotP);
 
     ra->ra_state = nrRA_WAIT_Msg4_MsgB_ACK;
     LOG_I(NR_MAC,
