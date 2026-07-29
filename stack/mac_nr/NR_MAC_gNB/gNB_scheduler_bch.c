@@ -176,7 +176,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 const int prb_offset = offset_pointa >> scs;
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
-                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol, 4, slotP);
+                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
                                                         mib,
@@ -208,7 +208,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 const int prb_offset = offset_pointa >> scs;
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
-                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol, 4, slotP);
+                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
 
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
@@ -241,7 +241,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 const int prb_offset = offset_pointa >> (scs-2); // reference 60kHz
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset >> (scs - 2), ssb_start_symbol, CC_id, beam.idx);
-                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol, 4, slotP);
+                fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
 
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,

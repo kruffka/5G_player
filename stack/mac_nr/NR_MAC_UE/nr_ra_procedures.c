@@ -450,10 +450,10 @@ static void select_prach_occasion(RA_config_t *ra,
   unsigned int seed;
   // if (IS_SOFTMODEM_IQPLAYER || IS_SOFTMODEM_IQRECORDER) {
     // Overwrite seed with non-random seed for IQ player/recorder
-    seed = 1;
+    // seed = 1;
   // } else {
     // & to truncate the int64_t and keep only the LSB bits, up to sizeof(int)
-    // seed = (unsigned int)(rdtsc_oai() & ~0);
+    seed = (unsigned int)(rdtsc_oai() & ~0);
   // }
 
   int num_ros_per_ssb = 0;

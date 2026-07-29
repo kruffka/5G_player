@@ -196,7 +196,12 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, gnb_mac_config_t *mac_
   rachCCSetup->prach_RootSequenceIndex.present = NR_RACH_ConfigCommon__prach_RootSequenceIndex_PR_l139;
   rachCCSetup->prach_RootSequenceIndex.choice.l139 = 1;
   rachCCSetup->rach_ConfigGeneric.ra_ResponseWindow = config->ra_ResponseWindow;
-  rach_ConfigCommon->choice.setup->rach_ConfigGeneric.prach_ConfigurationIndex = config->prach_ConfigurationIndex;
+  rachCCSetup->rach_ConfigGeneric.prach_ConfigurationIndex = config->prach_ConfigurationIndex;
+  rachCCSetup->rach_ConfigGeneric.msg1_FDM = config->prach_msg1_FDM;
+  rachCCSetup->rach_ConfigGeneric.msg1_FrequencyStart = config->prach_msg1_FrequencyStart;
+  rachCCSetup->rach_ConfigGeneric.powerRampingStep = config->powerRampingStep;
+  rachCCSetup->rach_ConfigGeneric.preambleTransMax = config->preambleTransMax;
+  
 
   rachCCSetup->rsrp_ThresholdSSB = calloc_or_fail(1, sizeof(*rachCCSetup->rsrp_ThresholdSSB));
   *rachCCSetup->rsrp_ThresholdSSB = config->rsrp_ThresholdSSB;
@@ -437,10 +442,10 @@ void fix_scc(NR_ServingCellConfigCommon_t *scc, uint64_t ssbmap)
   frequency_range_t freq_range = get_freq_range_from_arfcn(dlcc->frequencyInfoDL->absoluteFrequencyPointA);
   frame_type_t frame_type = get_frame_type((int)*dlcc->frequencyInfoDL->frequencyBandList.list.array[0], *scc->ssbSubcarrierSpacing);
   nr_prach_info_t prach_info =  get_nr_prach_occasion_info_from_index(config_index, freq_range, frame_type);
-  AssertFatal(prach_info.start_symbol + prach_info.N_t_slot * prach_info.N_dur < 14,
-              "PRACH with configuration index %ld goes to the last symbol of the slot, for optimal performance pick another index. "
-              "See Tables 6.3.3.2-2 to 6.3.3.2-4 in 38.211\n",
-              config_index);
+  // AssertFatal(prach_info.start_symbol + prach_info.N_t_slot * prach_info.N_dur < 14,
+  //             "PRACH with configuration index %ld goes to the last symbol of the slot, for optimal performance pick another index. "
+  //             "See Tables 6.3.3.2-2 to 6.3.3.2-4 in 38.211\n",
+  //             config_index);
   // default value for msg3 precoder is NULL (0 means enabled)
   if (*rach_ConfigCommon->msg3_transformPrecoder != 0) {
     free(rach_ConfigCommon->msg3_transformPrecoder);
@@ -1355,38 +1360,83 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   int pdu = 0;
   if (sched_info->TX_req.Number_of_PDUs > 0 && sched_info->TX_req.pdu_list[0].num_TLV > 0) {
     for (int i = 0; i < sched_info->DL_req.dl_tti_request_body.nPDUs; i++) {
-      if (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType == NFAPI_NR_DL_TTI_PDCCH_PDU_TYPE) {
-        nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
-        LOG_D(MAC_UE, "[%d.%d] Send PDCCH: rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
-                        sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
-                        pdcch_pdu->dci_pdu->RNTI,
-                        pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
-                        pdcch_pdu->dci_pdu->CceIndex, pdcch_pdu->dci_pdu->AggregationLevel,
-                        pdcch_pdu->dci_pdu->PayloadSizeBits,
-                        *(unsigned long long *)pdcch_pdu->dci_pdu->Payload);
-      } else if (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType == NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE) {
-        nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdsch_pdu.pdsch_pdu_rel15;
-        LOG_D(MAC_UE, "[%d.%d] Send PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
-                        sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
-                        pdsch_pdu->rnti,
-                        pdsch_pdu->rbStart, pdsch_pdu->rbSize,
-                        pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
-                        pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
-#if 0
-        printf("gnb tx tick, len %d\n", sched_info->TX_req.pdu_list[pdu].TLVs[0].length);
-        for (int i = 0; i < sched_info->TX_req.pdu_list[pdu].TLVs[0].length; i++) {
-          printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[pdu].TLVs[0].value.direct)[i]);
+      switch (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType) {
+        case NFAPI_NR_DL_TTI_SSB_PDU_TYPE: {
+          nfapi_nr_dl_tti_ssb_pdu_rel15_t *ssb_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].ssb_pdu.ssb_pdu_rel15;
+          LOG_D(MAC, "[%d.%d] Send SSB: PhysCellId=%u, BetaPss=%u, SsbBlockIndex=%u, SsbSubcarrierOffset=%u, "
+                      "ssbOffsetPointA=%u, bchPayloadFlag=%u, bchPayload=0x%08X, ssbRsrp=%u\n",
+                      sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
+                      ssb_pdu->PhysCellId,
+                      ssb_pdu->BetaPss,
+                      ssb_pdu->SsbBlockIndex,
+                      ssb_pdu->SsbSubcarrierOffset,
+                      ssb_pdu->ssbOffsetPointA,
+                      ssb_pdu->bchPayloadFlag,
+                      ssb_pdu->bchPayload,
+                      ssb_pdu->ssbRsrp);
+          break;
         }
-        printf("\n");
+        case NFAPI_NR_DL_TTI_PDCCH_PDU_TYPE: {
+          nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
+          LOG_D(MAC, "[%d.%d] Send PDCCH: rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
+                          sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
+                          pdcch_pdu->dci_pdu->RNTI,
+                          pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
+                          pdcch_pdu->dci_pdu->CceIndex, pdcch_pdu->dci_pdu->AggregationLevel,
+                          pdcch_pdu->dci_pdu->PayloadSizeBits,
+                          *(unsigned long long *)pdcch_pdu->dci_pdu->Payload);
+          break;
+        }
+        case NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE: {
+          nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdsch_pdu.pdsch_pdu_rel15;
+          LOG_D(MAC, "[%d.%d] Send PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
+                          sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
+                          pdsch_pdu->rnti,
+                          pdsch_pdu->rbStart, pdsch_pdu->rbSize,
+                          pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
+                          pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
+#if 0
+          printf("gnb tx tick, len %d\n", sched_info->TX_req.pdu_list[pdu].TLVs[0].length);
+          for (int i = 0; i < sched_info->TX_req.pdu_list[pdu].TLVs[0].length; i++) {
+            printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[pdu].TLVs[0].value.direct)[i]);
+          }
+          printf("\n");
 #endif
-        pdu++;
-
+          pdu++;
+          break;
+        }
+        case NFAPI_NR_DL_TTI_CSI_RS_PDU_TYPE: {
+          nfapi_nr_dl_tti_csi_rs_pdu_rel15_t *csirs_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].csi_rs_pdu.csi_rs_pdu_rel15;
+          LOG_D(MAC, "[%d.%d] Send CSI-RS: bwp_size=%u, bwp_start=%u, subcarrier_spacing=%u, cyclic_prefix=%u, "
+                      "start_rb=%u, nr_of_rbs=%u, csi_type=%u, row=%u, freq_domain=0x%03X, "
+                      "symb_l0=%u, symb_l1=%u, cdm_type=%u, freq_density=%u, scramb_id=%u, "
+                      "power_control_offset=%u, power_control_offset_ss=%u\n",
+                      sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
+                      csirs_pdu->bwp_size,
+                      csirs_pdu->bwp_start,
+                      csirs_pdu->subcarrier_spacing,
+                      csirs_pdu->cyclic_prefix,
+                      csirs_pdu->start_rb,
+                      csirs_pdu->nr_of_rbs,
+                      csirs_pdu->csi_type,
+                      csirs_pdu->row,
+                      csirs_pdu->freq_domain,
+                      csirs_pdu->symb_l0,
+                      csirs_pdu->symb_l1,
+                      csirs_pdu->cdm_type,
+                      csirs_pdu->freq_density,
+                      csirs_pdu->scramb_id,
+                      csirs_pdu->power_control_offset,
+                      csirs_pdu->power_control_offset_ss);
+          break;
+        }
       }
     }
   }
+
   for (int i = 0; i < sched_info->UL_dci_req.numPdus; i++) {
     nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_info->UL_dci_req.ul_dci_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
-    LOG_D(MAC_UE, "[%d.%d] Send PDCCH (UL grant): rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
+    LOG_D(MAC, "[%d.%d] Send PDCCH (UL grant): rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
                     sched_info->UL_dci_req.SFN, sched_info->UL_dci_req.Slot, 
                     pdcch_pdu->dci_pdu->RNTI,
                     pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,

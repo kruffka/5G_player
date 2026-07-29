@@ -397,7 +397,6 @@ static void config_common(nr_mac_gnb_t *nrmac,
 {
   nfapi_nr_config_request_scf_t *cfg = &nrmac->config[0];
   nrmac->common_channels[0].ServingCellConfigCommon = scc;
-
   // Carrier configuration
   struct NR_FrequencyInfoDL *frequencyInfoDL = scc->downlinkConfigCommon->frequencyInfoDL;
   frequency_range_t frequency_range = get_freq_range_from_band(*frequencyInfoDL->frequencyBandList.list.array[0]);
@@ -519,7 +518,7 @@ static void config_common(nr_mac_gnb_t *nrmac,
   cfg->prach_config.restricted_set_config.value = rach_ConfigCommon->restrictedSetConfig;
   cfg->prach_config.restricted_set_config.tl.tag = NFAPI_NR_CONFIG_RESTRICTED_SET_CONFIG_TAG;
   cfg->num_tlv++;
-
+  
   switch (rach_ConfigCommon->rach_ConfigGeneric.msg1_FDM) {
     case 0:
       cfg->prach_config.num_prach_fd_occasions.value = 1;
