@@ -89,7 +89,6 @@ NR_SIB19_r17_t *get_SIB19_NR(const NR_ServingCellConfigCommon_t *scc);
 
 NR_CellGroupConfig_t *get_initial_cellGroupConfig(nr_mac_gnb_t *mac, int uid,
                                                   const NR_ServingCellConfigCommon_t *scc,
-                                                  const NR_ServingCellConfig_t *servingcellconfigdedicated,
                                                   const gnb_mac_config_t *configuration,
                                                   const nr_rlc_configuration_t *default_rlc_config);
 void update_cellGroupConfig(nr_mac_gnb_t *mac, NR_CellGroupConfig_t *cellGroupConfig,

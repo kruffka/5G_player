@@ -3523,9 +3523,8 @@ bool prepare_initial_ul_rrc_message(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
   int CC_id = 0;
   int srb_id = 1;
   const NR_ServingCellConfigCommon_t *scc = mac->common_channels[CC_id].ServingCellConfigCommon;
-  const NR_ServingCellConfig_t *sccd = UE->is_redcap ? NULL : mac->common_channels[CC_id].pre_ServingCellConfig;
   nr_rlc_configuration_t rlc_config = {.srb = {.max_retx_threshold = 8,.poll_byte =-1,.poll_pdu = -1,.sn_field_length = 12,.t_poll_retransmit = 45,.t_reassembly = 35,.t_status_prohibit = 0}};
-  NR_CellGroupConfig_t *cellGroupConfig = get_initial_cellGroupConfig(mac, UE->uid, scc, sccd, mac->mac_config, &rlc_config); // &mac->rlc_config);
+  NR_CellGroupConfig_t *cellGroupConfig = get_initial_cellGroupConfig(mac, UE->uid, scc, mac->mac_config, &rlc_config); // &mac->rlc_config);
   ASN_STRUCT_FREE(asn_DEF_NR_CellGroupConfig, UE->CellGroup);
   UE->CellGroup = cellGroupConfig;
 

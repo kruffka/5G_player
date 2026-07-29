@@ -1986,7 +1986,7 @@ bool nr_check_Msg4_MsgB_Ack(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, NR
         nr_mac->counters.nof_ues_connected++;
         // we configure the UE using common search space with DCIX0 while waiting for a reconfiguration
         // сразу в ue specific, т.к. реконфигов не будет - считаем UE зареганным
-        configure_UE_BWP(nr_mac, scc, UE, false, NR_SearchSpace__searchSpaceType_PR_common, -1, -1);
+        configure_UE_BWP(nr_mac, scc, UE, false, NR_SearchSpace__searchSpaceType_PR_ue_Specific, 1, 1);
         transition_ra_connected_nr_ue(nr_mac, UE);
       } else {  // in case of  UE reject
         nr_release_ra_UE(nr_mac, UE->rnti);

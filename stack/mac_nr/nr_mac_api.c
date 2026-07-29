@@ -583,9 +583,9 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
   asn1cSeqAdd(&pcc->commonSearchSpaceList->list, ss3);
 
   asn1cCallocOne(pcc->searchSpaceSIB1,  0);
-  asn1cCallocOne(pcc->ra_SearchSpace, 1);
-  asn1cCallocOne(pcc->pagingSearchSpace, 2);
-  asn1cCallocOne(pcc->searchSpaceOtherSystemInformation, 3);
+  asn1cCallocOne(pcc->searchSpaceOtherSystemInformation, 1);
+  asn1cCallocOne(pcc->ra_SearchSpace, 2);
+  asn1cCallocOne(pcc->pagingSearchSpace, 3);
 
   return scc;
 }

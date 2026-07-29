@@ -135,6 +135,12 @@ int ul_ReOffset_0;
 int ul_MaxPorts_0;
 int ul_Power_0;
 } nr_ptrs_config_t;
+
+typedef enum {
+  SSB_RSRP,
+  CRI_RSRP,
+  SSB_SINR,
+} nr_config_report_type_t;
 typedef struct mac_config_s {
     uint32_t id;
     int numerology; // scs
@@ -158,12 +164,18 @@ typedef struct mac_config_s {
     /// beamforming weight matrix size
     int nb_bfw[2];
     int32_t *bw_list;
+    // BWP information
+    int num_additional_bwps;
+    int first_active_bwp;
+    nr_bwp_config_t bwp_config[4];
     int num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS];
     nr_redcap_config_t *redcap;
     bool do_SINR;
     int cellSpecificKoffset_r17;
     int static_delay_slots;
     uint64_t ssb_bitmap;
+    nr_config_report_type_t report_type;
+    int max_num_rsrp;
 
 } gnb_mac_config_t;
 

@@ -335,9 +335,16 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->cellSpecificKoffset_r17 = cJSON_GetObjectItem(mac_config, "cellSpecificKoffset_r17")->valueint;
     mac->static_delay_slots = cJSON_GetObjectItem(mac_config, "static_delay_slots")->valueint;
     mac->ssb_bitmap = strtoull(cJSON_GetObjectItem(mac_config, "ssb_bitmap")->valuestring, NULL, 16);
+    mac->report_type = SSB_RSRP;
+    mac->max_num_rsrp = 0;
 
     // Парсинг вложенных структур
     parse_serving_cell_config(cJSON_GetObjectItem(mac_config, "scc"), &mac->scc);
+    mac->num_additional_bwps = 1;
+    mac->first_active_bwp = 1;
+    mac->bwp_config[0] = (nr_bwp_config_t){.id = 1, .location_and_bw = PRBalloc_to_locationandbandwidth(mac->scc.dl_carrierBandwidth, 0), .scs = mac->numerology};
+    
+
     parse_pdsch_antenna_ports(cJSON_GetObjectItem(mac_config, "pdsch_AntennaPorts"), &mac->pdsch_AntennaPorts);
     parse_mac_timers(cJSON_GetObjectItem(mac_config, "timer_config"), &mac->timer_config);
 
