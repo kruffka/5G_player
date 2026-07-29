@@ -11,9 +11,11 @@ typedef enum {
     CHANNEL_SSB,
     CHANNEL_PDCCH,
     CHANNEL_PDSCH,
+    CHANNEL_CSIRS,
     CHANNEL_PRACH,
     CHANNEL_PUSCH,
-    CHANNEL_PUCCH
+    CHANNEL_PUCCH,
+    CHANNEL_SRS
 } NRChannelType;
 
 typedef struct {

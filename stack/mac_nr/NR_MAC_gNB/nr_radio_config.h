@@ -92,7 +92,7 @@ NR_CellGroupConfig_t *get_initial_cellGroupConfig(nr_mac_gnb_t *mac, int uid,
                                                   const NR_ServingCellConfig_t *servingcellconfigdedicated,
                                                   const gnb_mac_config_t *configuration,
                                                   const nr_rlc_configuration_t *default_rlc_config);
-void update_cellGroupConfig(NR_CellGroupConfig_t *cellGroupConfig,
+void update_cellGroupConfig(nr_mac_gnb_t *mac, NR_CellGroupConfig_t *cellGroupConfig,
                             const int uid,
                             const NR_UE_NR_Capability_t *uecap,
                             const gnb_mac_config_t *configuration,

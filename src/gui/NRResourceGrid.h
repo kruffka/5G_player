@@ -12,14 +12,17 @@
 #define SSB_ID (0x10000)
 
 #define SIGNAL_TYPES_LIST \
+    X(NR_GRID_UNKNOWN_TYPE,   -1, "Unknown") \
     X(NR_GRID_PSS_TYPE,   0, "PSS (Primary Sync)") \
     X(NR_GRID_SSS_TYPE,   1, "SSS (Secondary Sync)") \
     X(NR_GRID_PBCH_TYPE,  2, "PBCH") \
     X(NR_GRID_PDCCH_TYPE, 3, "PDCCH") \
     X(NR_GRID_PDSCH_TYPE, 4, "PDSCH") \
-    X(NR_GRID_PUSCH_TYPE, 5, "PUSCH") \
-    X(NR_GRID_PUCCH_TYPE, 6, "PUCCH") \
-    X(NR_GRID_PRACH_TYPE, 7, "PRACH")
+    X(NR_GRID_CSIRS_TYPE, 5, "CSIRS") \
+    X(NR_GRID_PUSCH_TYPE, 6, "PUSCH") \
+    X(NR_GRID_PUCCH_TYPE, 7, "PUCCH") \
+    X(NR_GRID_PRACH_TYPE, 8, "PRACH") \
+    X(NR_GRID_SRS_TYPE, 9, "SRS")
 
 enum SignalColors {
 #define X(name, value, text) name = value,
@@ -41,10 +44,12 @@ static inline const char* get_rb_type_name(int type) {
 #define PBCH_COLOR (0xff21deff)
 #define PDCCH_COLOR (0xff71f210)
 #define PDSCH_COLOR (0xffed9564)
+#define CSIRS_COLOR (0xff00d7ff) // Насыщенный золотой (Gold)
 
 #define PRACH_COLOR (0xff3232ed)  // Красный
-#define PUCCH_COLOR (0xffed32ed)  // Фиолетовый
+#define PUCCH_COLOR (0xff21deff)
 #define PUSCH_COLOR (0xffed9532)  // Синий
+#define SRS_COLOR (0xff00d7ff)  // Синий
 
 struct ResourceBlock {
     int id;

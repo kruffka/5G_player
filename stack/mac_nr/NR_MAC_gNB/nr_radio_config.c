@@ -677,14 +677,14 @@ long rrc_get_max_nr_csrs(const int max_rbs, const long b_SRS) {
   return c_srs;
 }
 
-static struct NR_SRS_Resource__resourceType__periodic *configure_periodic_srs(const NR_ServingCellConfigCommon_t *scc,
+static struct NR_SRS_Resource__resourceType__periodic *configure_periodic_srs(nr_mac_gnb_t *nrmac, const NR_ServingCellConfigCommon_t *scc,
                                                                               const int uid)
 {
-  frame_structure_t *fs = NULL; abort(); //&RC.nrmac[0]->frame_structure;
+  frame_structure_t *fs = &nrmac->frame_structure;
   int offset = get_ul_slot_offset(fs, uid, false); // only full UL slots for SRS
   // checked for validity in verify_radio_configuration
   AssertFatal(offset < 2560, "Cannot allocate SRS configuration for uid %d, not enough resources\n", uid);
-  const int ideal_period = 0; abort(); //set_ideal_period(false);
+  const int ideal_period = set_ideal_period(nrmac, false);
 
   struct NR_SRS_Resource__resourceType__periodic *periodic_srs = calloc(1,sizeof(*periodic_srs));
   if (check_periodicity(4, ideal_period, fs)) {
@@ -786,7 +786,8 @@ static NR_SRS_ResourceSet_t *get_srs_resourceset(const int resset_id,
   return srs_resset;
 }
 
-static NR_SRS_Resource_t *get_srs_resource(const NR_ServingCellConfigCommon_t *scc,
+static NR_SRS_Resource_t *get_srs_resource(nr_mac_gnb_t *nrmac,
+                                           const NR_ServingCellConfigCommon_t *scc,
                                            const NR_UE_NR_Capability_t *uecap,
                                            const int curr_bwp,
                                            const int uid,
@@ -854,7 +855,7 @@ static NR_SRS_Resource_t *get_srs_resource(const NR_ServingCellConfigCommon_t *s
       AssertFatal(1 == 0, "Invalid transmission comb %d\n", tx_comb);
   }
   srs_res->resourceMapping.startPosition = 1;
-  srs_res->resourceMapping.nrofSymbols = NR_SRS_Resource__resourceMapping__nrofSymbols_n1;
+  srs_res->resourceMapping.nrofSymbols = 1 << NR_SRS_Resource__resourceMapping__nrofSymbols_n1;
   srs_res->resourceMapping.repetitionFactor = NR_SRS_Resource__resourceMapping__repetitionFactor_n1;
   srs_res->freqDomainPosition = 0;
   srs_res->freqDomainShift = 0;
@@ -864,7 +865,7 @@ static NR_SRS_Resource_t *get_srs_resource(const NR_ServingCellConfigCommon_t *s
   srs_res->groupOrSequenceHopping = NR_SRS_Resource__groupOrSequenceHopping_neither;
   if (do_srs) {
     srs_res->resourceType.present = NR_SRS_Resource__resourceType_PR_periodic;
-    srs_res->resourceType.choice.periodic = configure_periodic_srs(scc, uid);
+    srs_res->resourceType.choice.periodic = configure_periodic_srs(nrmac, scc, uid);
   } else {
     srs_res->resourceType.present = NR_SRS_Resource__resourceType_PR_aperiodic;
     srs_res->resourceType.choice.aperiodic = calloc_or_fail(1, sizeof(*srs_res->resourceType.choice.aperiodic));
@@ -878,7 +879,8 @@ static NR_SRS_Resource_t *get_srs_resource(const NR_ServingCellConfigCommon_t *s
   return srs_res;
 }
 
-static NR_SetupRelease_SRS_Config_t *get_config_srs(const NR_ServingCellConfigCommon_t *scc,
+static NR_SetupRelease_SRS_Config_t *get_config_srs(nr_mac_gnb_t *nrmac,
+                                                    const NR_ServingCellConfigCommon_t *scc,
                                                     const NR_UE_NR_Capability_t *uecap,
                                                     const int curr_bwp,
                                                     const int uid,
@@ -894,7 +896,7 @@ static NR_SetupRelease_SRS_Config_t *get_config_srs(const NR_ServingCellConfigCo
 
   srs_Config->srs_ResourceToAddModList = calloc_or_fail(1, sizeof(*srs_Config->srs_ResourceToAddModList));
   NR_SRS_Resource_t *srs_res0 =
-      get_srs_resource(scc, uecap, curr_bwp, uid, res_id, maxMIMO_Layers, NR_SRS_Resource__transmissionComb_PR_n2, do_srs);
+      get_srs_resource(nrmac, scc, uecap, curr_bwp, uid, res_id, maxMIMO_Layers, NR_SRS_Resource__transmissionComb_PR_n2, do_srs);
   asn1cSeqAdd(&srs_Config->srs_ResourceToAddModList->list, srs_res0);
 
   srs_Config->srs_ResourceSetToAddModList = calloc_or_fail(1, sizeof(*srs_Config->srs_ResourceSetToAddModList));
@@ -1802,7 +1804,8 @@ static void config_uplinkBWP(nr_mac_gnb_t *mac, NR_BWP_Uplink_t *ubwp,
                                 && servingcellconfigdedicated->uplinkConfig->pusch_ServingCellConfig->choice.setup->ext1->maxMIMO_Layers ?
                             *servingcellconfigdedicated->uplinkConfig->pusch_ServingCellConfig->choice.setup->ext1->maxMIMO_Layers : 1;
 
-  ubwp->bwp_Dedicated->srs_Config = get_config_srs(scc,
+  ubwp->bwp_Dedicated->srs_Config = get_config_srs(mac,
+                                                   scc,
                                                    NULL,
                                                    curr_bwp,
                                                    uid,
@@ -3232,7 +3235,7 @@ static NR_SpCellConfig_t *get_initial_SpCellConfig(nr_mac_gnb_t *mac, int uid,
                             : 1;
 
   // We are using do_srs = 0 here because the periodic SRS will only be enabled in update_cellGroupConfig() if do_srs == 1
-  initialUplinkBWP->srs_Config = get_config_srs(scc, NULL, curr_bwp, uid, 0, maxMIMO_Layers, configuration->minRXTXTIME, 0);
+  initialUplinkBWP->srs_Config = get_config_srs(mac, scc, NULL, curr_bwp, uid, 0, maxMIMO_Layers, configuration->minRXTXTIME, configuration->do_SRS);
 
   scheduling_request_config(mac, scc, pucch_Config, scc->uplinkConfigCommon->initialUplinkBWP->genericParameters.subcarrierSpacing);
 
@@ -3672,7 +3675,8 @@ NR_CellGroupConfig_t *get_initial_cellGroupConfig(nr_mac_gnb_t *mac, int uid,
   return cellGroupConfig;
 }
 
-void update_cellGroupConfig(NR_CellGroupConfig_t *cellGroupConfig,
+void update_cellGroupConfig(nr_mac_gnb_t *mac,
+                            NR_CellGroupConfig_t *cellGroupConfig,
                             const int uid,
                             const NR_UE_NR_Capability_t *uecap,
                             const gnb_mac_config_t *configuration,
@@ -3743,7 +3747,8 @@ void update_cellGroupConfig(NR_CellGroupConfig_t *cellGroupConfig,
   // UL and SRS configuration
   if (configuration->do_SRS && uplinkConfig && uplinkConfig->initialUplinkBWP) {
     ASN_STRUCT_FREE(asn_DEF_NR_SetupRelease_SRS_Config, uplinkConfig->initialUplinkBWP->srs_Config);
-    uplinkConfig->initialUplinkBWP->srs_Config = get_config_srs(scc,
+    uplinkConfig->initialUplinkBWP->srs_Config = get_config_srs(mac,
+                                                                scc,
                                                                 uecap,
                                                                 curr_bwp,
                                                                 uid,
@@ -3787,7 +3792,8 @@ void update_cellGroupConfig(NR_CellGroupConfig_t *cellGroupConfig,
       }
 
       ASN_STRUCT_FREE(asn_DEF_NR_SetupRelease_SRS_Config, ul_bwp->bwp_Dedicated->srs_Config);
-      ul_bwp->bwp_Dedicated->srs_Config = get_config_srs(scc,
+      ul_bwp->bwp_Dedicated->srs_Config = get_config_srs(mac,
+                                                         scc,
                                                          uecap,
                                                          bwp_size,
                                                          uid,
@@ -3924,7 +3930,8 @@ NR_CellGroupConfig_t *get_default_secondaryCellGroup(nr_mac_gnb_t *mac, const NR
 
   int curr_bwp = NRRIV2BW(servingcellconfigcommon->downlinkConfigCommon->initialDownlinkBWP->genericParameters.locationAndBandwidth,
                           MAX_BWP_SIZE);
-  initialUplinkBWP->srs_Config = get_config_srs(servingcellconfigcommon,
+  initialUplinkBWP->srs_Config = get_config_srs(mac,
+                                                servingcellconfigcommon,
                                                 NULL,
                                                 curr_bwp,
                                                 uid,

@@ -187,6 +187,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, uint32_
     }
 }
 
+// Этот updategrid лучший, т.к. вмещает в себя кучу инфы
 void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int current_timing_advance, const NRResourceGridData *data) {
     current_frame_num_ = frame;
     current_slot_num_ = slot;
@@ -215,6 +216,10 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
                 color = get_color(PDSCH_COLOR, alloc->rnti);
                 channel_type = NR_GRID_PDSCH_TYPE;
                 break;
+            case CHANNEL_CSIRS: 
+                color = CSIRS_COLOR;
+                channel_type = NR_GRID_CSIRS_TYPE;
+                break;
             case CHANNEL_PRACH: 
                 color = PRACH_COLOR;
                 channel_type = NR_GRID_PRACH_TYPE;
@@ -227,9 +232,13 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
                 color = get_color(PUCCH_COLOR, alloc->rnti);
                 channel_type = NR_GRID_PUCCH_TYPE;
                 break;
+            case CHANNEL_SRS:
+                color = get_color(SRS_COLOR, alloc->rnti);
+                channel_type = NR_GRID_SRS_TYPE;
+                break;
             default:            
                 color = 0x7F7F7F;
-                channel_type = 0;
+                channel_type = NR_GRID_UNKNOWN_TYPE;
                 break;
         }
 

@@ -3030,7 +3030,7 @@ static void nr_ue_fill_phr(nr_mac_ue_t *mac,
     phr->PH = min(0x3f, 55 + (headroom - POWER_HEADROOM_55) / 2);
   }
 
-  LOG_I(NR_MAC,
+  LOG_D(NR_MAC,
         "PHR Reporting sfn.slot %d.%d reason = %d, P_CMAX = %d (%5.2f dBm), headrom = %d (%d dB) tx_power = %5.2f dBm\n",
         frame,
         slot,

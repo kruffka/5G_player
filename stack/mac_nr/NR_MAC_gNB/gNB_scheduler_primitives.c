@@ -2989,7 +2989,7 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
 
         if((frame * n_slots_frame + slot - offset) % period == 0) {
 
-          LOG_I(NR_MAC,"Scheduling CSI-RS in frame %d slot %d Resource ID %ld\n", frame, slot, nzpcsi->nzp_CSI_RS_ResourceId);
+          LOG_D(NR_MAC,"Scheduling CSI-RS in frame %d slot %d Resource ID %ld\n", frame, slot, nzpcsi->nzp_CSI_RS_ResourceId);
           NR_beam_alloc_t beam_csi = beam_allocation_procedure(&gNB_mac->beam_info, frame, slot, UE->UE_beam_index, n_slots_frame);
           AssertFatal(beam_csi.idx >= 0, "Cannot allocate CSI-RS in any available beam\n");
           uint16_t *vrb_map = gNB_mac->common_channels[CC_id].vrb_map[beam_csi.idx];
@@ -3048,6 +3048,7 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
               csirs_pdu_rel15->freq_domain = ((resourceMapping.frequencyDomainAllocation.choice.row1.buf[0])>>4)&0x0f;
               for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                 vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+              fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 1, slot);
               break;
             case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row2:
               csirs_pdu_rel15->row = 2;
@@ -3055,12 +3056,14 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
                                              ((resourceMapping.frequencyDomainAllocation.choice.row2.buf[0]<<4)&0xff0));
               for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                 vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+              fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 1, slot);
               break;
             case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_row4:
               csirs_pdu_rel15->row = 4;
               csirs_pdu_rel15->freq_domain = ((resourceMapping.frequencyDomainAllocation.choice.row4.buf[0])>>5)&0x07;
               for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                 vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+              fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 1, slot);
               break;
             case NR_CSI_RS_ResourceMapping__frequencyDomainAllocation_PR_other:
               csirs_pdu_rel15->freq_domain = ((resourceMapping.frequencyDomainAllocation.choice.other.buf[0])>>2)&0x3f;
@@ -3073,17 +3076,20 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
                   csirs_pdu_rel15->row = 3;
                   for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                     vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+                  fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 1, slot);
                   break;
                 case NR_CSI_RS_ResourceMapping__nrofPorts_p4:
                   csirs_pdu_rel15->row = 5;
                   for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                     vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                  fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 2, slot);
                   break;
                 case NR_CSI_RS_ResourceMapping__nrofPorts_p8:
                   if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
                     csirs_pdu_rel15->row = 8;
                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                       vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                    fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 2, slot);
                   }
                   else{
                     int num_k = 0;
@@ -3093,11 +3099,13 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
                       csirs_pdu_rel15->row = 6;
                       for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                         vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 1, slot);
                     }
                     else {
                       csirs_pdu_rel15->row = 7;
                       for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                         vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 2, slot);
                     }
                   }
                   break;
@@ -3106,11 +3114,13 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
                     csirs_pdu_rel15->row = 10;
                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                       vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                    fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 2, slot);
                   }
                   else {
                     csirs_pdu_rel15->row = 9;
                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                       vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 1);
+                    fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 1, slot);
                   }
                   break;
                 case NR_CSI_RS_ResourceMapping__nrofPorts_p16:
@@ -3120,23 +3130,29 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
                     csirs_pdu_rel15->row = 11;
                   for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                     vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2);
+                    fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 2, slot);
                   break;
                 case NR_CSI_RS_ResourceMapping__nrofPorts_p24:
                   if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm4_FD2_TD2) {
                     csirs_pdu_rel15->row = 14;
                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                       vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
+                    fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 2, slot);
+                    fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l1, 2, slot);
                   }
                   else{
                     if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm8_FD2_TD4) {
                       csirs_pdu_rel15->row = 15;
                       for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                         vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 3);
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 3, slot);
                     }
                     else {
                       csirs_pdu_rel15->row = 13;
                       for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                         vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 2, slot);
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l1, 2, slot);
                     }
                   }
                   break;
@@ -3145,17 +3161,22 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
                     csirs_pdu_rel15->row = 17;
                     for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                       vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 2, slot);
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l1, 2, slot);
                   }
                   else{
                     if (resourceMapping.cdm_Type == NR_CSI_RS_ResourceMapping__cdm_Type_cdm8_FD2_TD4) {
                       csirs_pdu_rel15->row = 18;
                       for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                         vrb_map[rb] |= SL_to_bitmap(csirs_pdu_rel15->symb_l0, 3);
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 3, slot);
                     }
                     else {
                       csirs_pdu_rel15->row = 16;
                       for (int rb = csirs_pdu_rel15->start_rb; rb < (csirs_pdu_rel15->start_rb + csirs_pdu_rel15->nr_of_rbs); rb++)
                         vrb_map[rb] |= (SL_to_bitmap(csirs_pdu_rel15->symb_l0, 2) | SL_to_bitmap(csirs_pdu_rel15->symb_l1, 2));
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l0, 2, slot);
+                      fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_CSIRS, 0xffff, csirs_pdu_rel15->start_rb, csirs_pdu_rel15->nr_of_rbs, csirs_pdu_rel15->symb_l1, 2, slot);
                     }
                   }
                   break;

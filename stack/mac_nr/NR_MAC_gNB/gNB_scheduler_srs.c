@@ -406,7 +406,7 @@ void nr_srs_ri_computation(nr_mac_gnb_t *mac,
   }
 }
 
-static void nr_configure_srs(gNB_MAC_INST *nrmac,
+static void nr_configure_srs(nr_mac_gnb_t *nrmac,
                              nfapi_nr_srs_pdu_t *srs_pdu,
                              int frame,
                              int slot,
@@ -474,9 +474,10 @@ static void nr_configure_srs(gNB_MAC_INST *nrmac,
   uint64_t mask = SL_to_bitmap(srs_pdu->time_start_position, srs_pdu->num_symbols);
   for (int i = 0; i < srs_pdu->bwp_size; ++i)
     vrb_map_UL[i + srs_pdu->bwp_start] |= mask;
+  fill_resourceGridData(&nrmac->resourceGridData, 0, CHANNEL_SRS, UE->rnti, srs_pdu->bwp_start, srs_pdu->bwp_size, srs_pdu->time_start_position, srs_pdu->num_symbols, slot);
 }
 
-static void nr_fill_nfapi_srs(gNB_MAC_INST *nrmac,
+static void nr_fill_nfapi_srs(nr_mac_gnb_t *nrmac,
                               int CC_id,
                               NR_UE_info_t *UE,
                               int frame,
@@ -587,7 +588,7 @@ void nr_schedule_srs(nr_mac_gnb_t *nrmac, frame_t frame, int slot)
 
       // Check if UE will transmit the SRS in this frame
       if ((sched_frame * n_slots_frame + sched_slot - offset) % period == 0) {
-        LOG_D(NR_MAC," %d.%d Scheduling SRS reception for %d.%d\n", frame, slot, sched_frame, sched_slot);
+        LOG_W(NR_MAC," %d.%d Scheduling SRS reception for %d.%d\n", frame, slot, sched_frame, sched_slot);
         nr_fill_nfapi_srs(nrmac, CC_id, UE, sched_frame, sched_slot, srs_resource_set, srs_resource);
         sched_ctrl->sched_srs.frame = sched_frame;
         sched_ctrl->sched_srs.slot = sched_slot;
