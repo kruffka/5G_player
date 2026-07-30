@@ -144,7 +144,7 @@ void gNB_dlsch_ulsch_scheduler(module_id_t module_idP, frame_t frame, slot_t slo
     const int size = gNB->vrb_map_UL_size;
     const int prev_slot = frame * slots_frame + slot + size - 1;
     for (int i = 0; i < num_beams; i++) {
-      uint32_t *vrb_map_UL = cc[CC_id].vrb_map_UL[i];
+      uint16_t *vrb_map_UL = cc[CC_id].vrb_map_UL[i];
       memcpy(&vrb_map_UL[prev_slot % size * MAX_BWP_SIZE], &gNB->ulprbbl, sizeof(uint32_t) * MAX_BWP_SIZE);
     }
     clear_nr_nfapi_information(gNB, CC_id, frame, slot, &sched_info->DL_req, &sched_info->TX_req, &sched_info->UL_dci_req);

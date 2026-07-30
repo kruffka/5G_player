@@ -112,7 +112,7 @@ int rx_pdsch(PHY_VARS_UE *ue,
   int avgs = 0, rb;
   LTE_DL_UE_HARQ_t *dlsch0_harq,*dlsch1_harq = 0;
   uint8_t beamforming_mode;
-  uint32_t *rballoc;
+  uint16_t *rballoc;
   int32_t **rxdataF_comp_ptr;
   int32_t **dl_ch_mag_ptr;
   int32_t codeword_TB0 = -1;

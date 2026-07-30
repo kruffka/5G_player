@@ -291,7 +291,7 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
       NR_beam_alloc_t beam = beam_allocation_procedure(&nrmac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, n_slots_frame);
       AssertFatal(beam.idx >= 0, "Cannot allocate CSI measurements on PUCCH in any available beam\n");
       const int index = ul_buffer_index(sched_frame, sched_slot, n_slots_frame, nrmac->vrb_map_UL_size);
-      uint32_t *vrb_map_UL = &nrmac->common_channels[0].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+      uint16_t *vrb_map_UL = &nrmac->common_channels[0].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
       const int m = pucch_Config->resourceToAddModList->list.count;
       for (int j = 0; j < m; j++) {
         NR_PUCCH_Resource_t *pucchres = pucch_Config->resourceToAddModList->list.array[j];
@@ -340,12 +340,12 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
             pucch_sched = false;
           }
           else 
-            vrb_map_UL[i+bwp_start] |= mask | VRB_MAP_PUCCH_TAG | (UE->rnti << 16);
+            vrb_map_UL[i+bwp_start] |= mask;
         }
         if (pucch_sched) {
           int pucch_start_sym = 0;
           int pucch_num_syms = 0;
-          SL_to_bitmap(pucch_start_sym, pucch_num_syms);
+          bitmap_to_SL(mask, &pucch_start_sym, &pucch_num_syms);
           fill_resourceGridData(&nrmac->resourceGridData, 0, CHANNEL_PUCCH, UE->rnti, bwp_start + start, len, pucch_start_sym, pucch_num_syms, sched_slot);
         }
 
@@ -1028,7 +1028,7 @@ static void set_pucch_allocation(const NR_UE_UL_BWP_t *ul_bwp, const int r_pucch
   }
 }
 
-static bool test_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint32_t *vrb_map_UL, const int bwp_start, const int bwp_size)
+static bool test_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint16_t *vrb_map_UL, const int bwp_start, const int bwp_size)
 {
   // We assume initial cyclic shift is always 0 so different pucch resources can't overlap
 
@@ -1048,7 +1048,7 @@ static bool test_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint32_t *
   return true;
 }
 
-static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_t *pucch, uint32_t *vrb_map_UL, const int bwp_start, int16_t rnti)
+static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_t *pucch, uint16_t *vrb_map_UL, const int bwp_start, int16_t rnti)
 {
   for (int l=0; l<pucch->nr_of_symb; l++) {
     uint16_t symb = SL_to_bitmap(pucch->start_symb+l, 1);
@@ -1057,7 +1057,7 @@ static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_
       prb = pucch->second_hop_prb;
     else
       prb = pucch->prb_start;
-    vrb_map_UL[bwp_start+prb] |= symb | VRB_MAP_PUCCH_TAG | (rnti << 16);
+    vrb_map_UL[bwp_start+prb] |= symb;
   }
   // Количество RB для PUCCH Format 0 по спецификации всегда равно 1 PRB
   const int pucch_num_rb = 1; 
@@ -1248,7 +1248,7 @@ int nr_acknack_scheduling(nr_mac_gnb_t *mac,
         continue;
       }
       const int index = ul_buffer_index(pucch_frame, pucch_slot, n_slots_frame, mac->vrb_map_UL_size);
-      uint32_t *vrb_map_UL = &mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+      uint16_t *vrb_map_UL = &mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
       bool ret = test_pucch0_vrb_occupation(curr_pucch, vrb_map_UL, bwp_start, bwp_size);
       if(!ret) {
         LOG_D(NR_MAC,
@@ -1346,7 +1346,7 @@ void nr_sr_reporting(nr_mac_gnb_t *nrmac, frame_t SFN, slot_t slot)
         NR_beam_alloc_t beam = beam_allocation_procedure(&nrmac->beam_info, SFN, slot, UE->UE_beam_index, n_slots_frame);
         AssertFatal(beam.idx >= 0, "Cannot allocate SR in any available beam\n");
         const int index = ul_buffer_index(SFN, slot, n_slots_frame, nrmac->vrb_map_UL_size);
-        uint32_t *vrb_map_UL = &nrmac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+        uint16_t *vrb_map_UL = &nrmac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
         const int bwp_start = ul_bwp->BWPStart;
         const int bwp_size = ul_bwp->BWPSize;
         set_pucch_allocation(ul_bwp, -1, bwp_size, curr_pucch);

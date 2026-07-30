@@ -468,7 +468,7 @@ static bool allocate_dl_retransmission(nr_mac_gnb_t *nr_mac,
         reuse_old_tda ? "reuse" : "do not reuse",
         layers == retInfo->nrOfLayers ? "same" : "different");
 
-  uint32_t *rballoc_mask = nr_mac->common_channels[CC_id].vrb_map[beam_idx];
+  uint16_t *rballoc_mask = nr_mac->common_channels[CC_id].vrb_map[beam_idx];
 
   bwp_info_t bwp_info = get_pdsch_bwp_start_size(nr_mac, UE);
   int rbStart = bwp_info.bwpStart;
@@ -581,7 +581,7 @@ static bool allocate_dl_retransmission(nr_mac_gnb_t *nr_mac,
   *n_rb_sched -= sched_ctrl->sched_pdsch.rbSize;
 
   for (int rb = rbStart; rb < sched_ctrl->sched_pdsch.rbSize; rb++)
-    rballoc_mask[rb] |= SL_to_bitmap(retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols) | VRB_MAP_PDSCH_TAG | (UE->rnti << 16);
+    rballoc_mask[rb] |= SL_to_bitmap(retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols);
   fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, rbStart, sched_ctrl->sched_pdsch.rbSize, retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols, slot);
 
   return true;
@@ -770,7 +770,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
 
     const uint16_t slbitmap = SL_to_bitmap(tda_info->startSymbolIndex, tda_info->nrOfSymbols);
 
-    uint32_t *rballoc_mask = mac->common_channels[CC_id].vrb_map[beam.idx];
+    uint16_t *rballoc_mask = mac->common_channels[CC_id].vrb_map[beam.idx];
     sched_pdsch->bwp_info = get_pdsch_bwp_start_size(mac, iterator->UE);
     int rbStart = 0; // WRT BWP start
     int rbStop = sched_pdsch->bwp_info.bwpSize - 1;
@@ -863,7 +863,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
     n_rb_sched[beam.idx] -= sched_pdsch->rbSize;
 
     for (int rb = bwp_start; rb < sched_pdsch->rbSize; rb++)
-      rballoc_mask[rb + sched_pdsch->rbStart] |= slbitmap | VRB_MAP_PDSCH_TAG | (iterator->UE->rnti << 16);
+      rballoc_mask[rb + sched_pdsch->rbStart] |= slbitmap;
     fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDSCH, iterator->UE->rnti, sched_pdsch->rbStart, sched_pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols, slot);
 
     remainUEs[beam.idx]--;

@@ -113,7 +113,7 @@ private:
                         int i, int j, std::vector<std::vector<ResourceBlock>>& grid);
     void DrawStatistics();
     ImU32 GetCellColor(std::vector<std::vector<ResourceBlock>>& grid, int i, int j) const;
-    void ApplyNTNTimingOffset(uint32_t *vrb_map, int num_rbs, int slot, int koffset_slots, 
+    void ApplyNTNTimingOffset(uint16_t *vrb_map, int num_rbs, int slot, int koffset_slots, 
                               std::vector<std::vector<ResourceBlock>>& grid, bool is_uplink);
 
 public:
@@ -128,8 +128,8 @@ public:
     // Основные методы
     void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul = 0);
     void ClearSlot(int frame, int dl_slot, bool is_dl);
-    void UpdateSlot(int slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul);
-    void UpdateGrid(int frame, int slot, int ul_future_slot, uint32_t *vrb_map_dl, uint32_t *vrb_map_ul, int current_timing_advance);
+    void UpdateSlot(int slot, uint16_t *vrb_map_dl, uint16_t *vrb_map_ul);
+    void UpdateGrid(int frame, int slot, int ul_future_slot, uint16_t *vrb_map_dl, uint16_t *vrb_map_ul, int current_timing_advance);
     void UpdateGrid(int frame, int slot, int ul_future_slot, int current_timing_advance, const NRResourceGridData *data);
     void AllocateSSB(int frame, int start_rb, int abs_sym_start);
     void Update();

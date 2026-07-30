@@ -1705,7 +1705,7 @@ static void nr_ue_max_mcs_min_rb(int mu,
 static bool allocate_ul_retransmission(nr_mac_gnb_t *nr_mac,
 				       frame_t frame,
 				       slot_t slot,
-				       uint32_t *rballoc_mask,
+				       uint16_t *rballoc_mask,
 				       int *n_rb_sched,
 				       int dci_beam_idx,
 				       NR_UE_info_t* UE,
@@ -1832,7 +1832,7 @@ static bool allocate_ul_retransmission(nr_mac_gnb_t *nr_mac,
   /* Mark the corresponding RBs as used */
   n_rb_sched -= sched_pusch->rbSize;
   for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
-    rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
+    rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
   fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols, sched_pusch->slot);
   nr_mac->counters.nof_pusch_scheduled++;
   return true;
@@ -1906,7 +1906,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       continue;
     }
     const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
-    uint32_t *rballoc_mask = &nr_mac->common_channels[0].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+    uint16_t *rballoc_mask = &nr_mac->common_channels[0].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
     /* Check if retransmission is necessary */
     sched_pusch->ul_harq_pid = sched_ctrl->retrans_ul_harq.head;
@@ -2070,7 +2070,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       /* Mark the corresponding RBs as used */
       n_rb_sched[beam.idx] -= sched_pusch->rbSize;
       for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
-        rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (UE->rnti << 16);
+        rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap;
       fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols, sched_pusch->slot);
       nr_mac->counters.nof_pusch_scheduled++;
 
@@ -2158,10 +2158,10 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     sched_pusch->dmrs_info = get_ul_dmrs_params(scc, current_BWP, &sched_pusch->tda_info, sched_pusch->nrOfLayers);
 
     const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
-    uint32_t *rballoc_mask = &nr_mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+    uint16_t *rballoc_mask = &nr_mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
     int rbStart = 0;
-    const uint32_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols) | VRB_MAP_PUSCH_TAG | (iterator->UE->rnti << 16);
+    const uint32_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
     bwp_info_t bwp_info = get_pusch_bwp_start_size(iterator->UE);
     const uint32_t bwpStart = bwp_info.bwpStart;
     const uint32_t bwpSize = bwp_info.bwpSize;
@@ -2255,7 +2255,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
 
     n_rb_sched[beam.idx] -= sched_pusch->rbSize;
     for (int rb = bwpStart; rb < sched_ctrl->sched_pusch.rbSize; rb++)
-      rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap | VRB_MAP_PUSCH_TAG | (iterator->UE->rnti << 16);
+      rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart] |= slbitmap;
     fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, iterator->UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols, sched_pusch->slot);
     nr_mac->counters.nof_pusch_scheduled++;
     /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
