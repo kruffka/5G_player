@@ -104,7 +104,7 @@
             "num_ulharq": 8,
             "nb_bfw": [2, 2],
             "bw_list": [10, 20, 40],
-            "num_agg_level_candidates": [0, 6, 6, 2, 2],
+            "num_agg_level_candidates": [0, 0, 5, 2, 1],
             "redcap": {
             "cellBarredRedCap1Rx_r17": 0,
             "cellBarredRedCap2Rx_r17": 0,

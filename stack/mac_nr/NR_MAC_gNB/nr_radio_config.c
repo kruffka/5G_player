@@ -300,13 +300,14 @@ static NR_ControlResourceSet_t *get_coreset_config(int bwp_id,
   AssertFatal(eff_bwp_size >= 24, "CORESET effective BWP size %d is less than 24 PRB, can't allocate\n", eff_bwp_size);
   coreset->frequencyDomainResources.buf = calloc(1,6);
   uint64_t buf = 0;
-  if (eff_bwp_size < 48)
-    buf = 0xf;
-  else {
-    for (int i = 0; i < eff_bwp_size / 48; i++) {
-      buf <<= 8;
-      buf += 0xff;
-    }
+  int num_groups = eff_bwp_size / 6;
+  if (num_groups > 45) {
+      num_groups = 45; // Ограничение 3GPP: размер карты строго 45 бит
+  }
+
+  // 2. Заполняем переменную buf нужным количеством единиц подряд
+  for (int i = 0; i < num_groups; i++) {
+      buf = (buf << 1) | 1;
   }
   buf <<= cset_shift;
   for (int b = 0; b < 6; b++) {
@@ -315,7 +316,8 @@ static NR_ControlResourceSet_t *get_coreset_config(int bwp_id,
   }
   coreset->frequencyDomainResources.size = 6;
   coreset->frequencyDomainResources.bits_unused = 3;
-  coreset->duration = (eff_bwp_size < 48) ? 2 : 1;
+  // coreset->duration = (eff_bwp_size < 48) ? 2 : 1;
+  coreset->duration = 2; // TODO CORESET DURATION HARDCODE
   coreset->cce_REG_MappingType.present = NR_ControlResourceSet__cce_REG_MappingType_PR_nonInterleaved;
   coreset->precoderGranularity = NR_ControlResourceSet__precoderGranularity_sameAsREG_bundle;
 
@@ -1030,9 +1032,9 @@ void nr_rrc_config_dl_tda(struct NR_PDSCH_TimeDomainResourceAllocationList *pdsc
                           int curr_bwp) {
 
   // coreset duration setting to be improved in the framework of RRC harmonization, potentially using a common function
-  int len_coreset = 1;
-  if (curr_bwp < 48)
-    len_coreset = 2;
+  // int len_coreset = 1;
+  // if (curr_bwp < 48)
+  int len_coreset = 2; // TODO CORESET DURATION HARDCODE
   // setting default TDA for DL with TDA index 0
   struct NR_PDSCH_TimeDomainResourceAllocation *timedomainresourceallocation = CALLOC(1,sizeof(NR_PDSCH_TimeDomainResourceAllocation_t));
   // k0: Slot offset between DCI and its scheduled PDSCH (see TS 38.214 clause 5.1.2.1) When the field is absent the UE applies the value 0.
@@ -1754,7 +1756,7 @@ static NR_BWP_Downlink_t *config_downlinkBWP(const NR_ServingCellConfigCommon_t 
   } else {
     agg_level_candidates[PDCCH_AGG_LEVEL1] = NR_SearchSpace__nrofCandidates__aggregationLevel1_n0;
     agg_level_candidates[PDCCH_AGG_LEVEL2] = NR_SearchSpace__nrofCandidates__aggregationLevel2_n0;
-    agg_level_candidates[PDCCH_AGG_LEVEL4] = NR_SearchSpace__nrofCandidates__aggregationLevel4_n4;
+    agg_level_candidates[PDCCH_AGG_LEVEL4] = NR_SearchSpace__nrofCandidates__aggregationLevel4_n2;
     agg_level_candidates[PDCCH_AGG_LEVEL8] = NR_SearchSpace__nrofCandidates__aggregationLevel8_n0;
     agg_level_candidates[PDCCH_AGG_LEVEL16] = NR_SearchSpace__nrofCandidates__aggregationLevel16_n0;
     ss = rrc_searchspace_config(false, searchspaceid, coreset->controlResourceSetId, agg_level_candidates);
@@ -1797,7 +1799,7 @@ static NR_BWP_Downlink_t *config_downlinkBWP(const NR_ServingCellConfigCommon_t 
   verify_agg_levels(num_cces, configuration->num_agg_level_candidates, coreset2->controlResourceSetId, rrc_num_agg_level_candidates);
 
   searchspaceid = 10 + bwp->bwp_Id;
-  NR_SearchSpace_t *ss2 = rrc_searchspace_config(false, searchspaceid, coreset2->controlResourceSetId, agg_level_candidates);
+  NR_SearchSpace_t *ss2 = rrc_searchspace_config(false, searchspaceid, coreset2->controlResourceSetId, rrc_num_agg_level_candidates);
   asn1cSeqAdd(&bwp->bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList->list, ss2);
 
   // searchspaceid = 20 + bwp->bwp_Id;
