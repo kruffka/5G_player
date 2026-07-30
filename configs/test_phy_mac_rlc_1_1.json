@@ -148,8 +148,8 @@
             "XP": 1
             },
             "pusch_AntennaPorts": 1,
-            "do_CSIRS": 1,
-            "do_SRS": 1,
+            "do_CSIRS": 0,
+            "do_SRS": 0,
             "force_256qam_off": false,
             "force_UL256qam_off": false,
             "use_deltaMCS": true,
