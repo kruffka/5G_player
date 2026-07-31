@@ -38,7 +38,6 @@ enum class MapMode {
     FLAT_2D = 0,
     GLOBE_3D = 1
 };
-
 struct UserEquipment {
     int id;
     double latitude, longitude;
@@ -164,6 +163,8 @@ private:
     void drawSatelliteBody(const ImVec2& center, float size);
     void drawAntenna(const ImVec2& center, float angle, float size);
 
+    static constexpr double NOVOSIBIRSK_LAT = 55.0;
+    static constexpr double NOVOSIBIRSK_LON = 82.9;
     std::vector<Satellite_gNB> satellites_;
     std::vector<UserEquipment> ues_;
     std::vector<H3CellInfo> h3_cells_;
@@ -178,11 +179,11 @@ private:
     double target_zoom_ = 1.0;
     ImVec2 target_pan_ = ImVec2(0, 0);
     
-    double globe_rotation_x_ = 0.0;
-    double globe_rotation_y_ = 0.0;
+    double globe_rotation_x_ = NOVOSIBIRSK_LON;
+    double globe_rotation_y_ = NOVOSIBIRSK_LAT;
     double globe_zoom_ = 1.0;
-    double target_globe_rot_x_ = 0.0;
-    double target_globe_rot_y_ = 0.0;
+    double target_globe_rot_x_ = globe_rotation_x_;
+    double target_globe_rot_y_ = globe_rotation_y_;
     double target_globe_zoom_ = 1.0;
     
     bool is_grid_enabled_ = true;
@@ -250,5 +251,3 @@ namespace Colors {
         return IM_COL32(r, g, b, 200);
     }
 }
-
-void show_map_window();

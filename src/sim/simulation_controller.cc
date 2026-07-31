@@ -42,14 +42,23 @@ bool SimulationController::initialize(const std::string& config_path) {
                 sat.id = gnb_cfg->gNB_id;
                 // TODO из конфига
                 sat.altitude_km = 600.0;
+                sat.latitude = 56.5302;       
+                sat.longitude = 82.9204;   
                 sat.inclination = DEG2RAD(53.0);
                 sat.raan = DEG2RAD(45.0);
                 sat.mean_anomaly_0 = 0.0;
                 sat.arg_periapsis = 0.0;
                 double sma = EARTH_RADIUS_KM + sat.altitude_km;
                 sat.mean_motion = std::sqrt(GRAVITATIONAL_CONSTANT / (sma * sma * sma));
-                            int num_cells = 3; // или из конфига
-
+                sat.h3_cells = {
+                    0x832b48fffffffff,  // Центральная сота: Новосибирск, Бердск, Искитим, Обь, Колывань
+                    0x832b41fffffffff,  // Северная сота: Мошково, Болотное, граница с Томской областью
+                    0x832b4cfffffffff,  // Северо-западная сота: Чулым, Каргат, Коченево
+                    0x832b4efffffffff,  // Юго-западная сота: Ордынское, Обское море (вдхр), Краснозерское direction
+                    0x832b5bfffffffff,  // Южная сота: Черепаново, Сузун, граница с Алтайским краем
+                    0x832b5afffffffff,  // Юго-восточная сота: Тогучин, Маслянино, Салаирский кряж
+                    0x832b49fffffffff   // Северо-восточная сота: Горный, Болотнинский р-н восточнее
+                };
                 gnbs.push_back(sat);
             }
         }

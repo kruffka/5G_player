@@ -8,7 +8,7 @@ void NTN_MapVisualizer::handleGlobeRotation() {
     
     if(io.MouseWheel!=0){
         target_globe_zoom_*=(io.MouseWheel>0)?1.12:0.88;
-        target_globe_zoom_=std::max(0.3,std::min(5.0,target_globe_zoom_));
+        target_globe_zoom_=std::max(0.3,std::min(100.0,target_globe_zoom_));
     }
     if(ImGui::IsMouseDragging(ImGuiMouseButton_Right)){
         ImVec2 d=ImGui::GetMouseDragDelta(ImGuiMouseButton_Right);
@@ -30,7 +30,7 @@ void NTN_MapVisualizer::handleScrollZoom() {
         double cx=wp.x+ws.x*0.5, cy=wp.y+ws.y*0.5;
         double oz=target_zoom_;
         target_zoom_*=(io.MouseWheel>0)?1.12:0.88;
-        target_zoom_=std::max(0.05,std::min(30.0,target_zoom_));
+        target_zoom_=std::max(0.05,std::min(100.0,target_zoom_));
         double r=target_zoom_/oz;
         target_pan_.x=m.x-r*(m.x-cx-target_pan_.x)-cx;
         target_pan_.y=m.y-r*(m.y-cy-target_pan_.y)-cy;
