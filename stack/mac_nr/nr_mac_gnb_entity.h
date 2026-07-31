@@ -3,7 +3,7 @@
 
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "threadPool/notified_fifo.h"
-#include "src/gui/nr_grid_types.h"
+#include "src/gui/grid/nr_grid_types.h"
 
 typedef struct nr_mac_gnb_s {
     int id;

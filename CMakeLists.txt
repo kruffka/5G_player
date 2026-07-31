@@ -184,6 +184,7 @@ if (${ENABLE_GUI})
   find_package(glfw3 REQUIRED)
   find_package(OpenGL REQUIRED)
   message(STATUS "Using imgui 1.92.9 and h3 v4.5.0")
+  set(FETCHCONTENT_QUIET OFF)
 
   FetchContent_Declare(
       imgui
@@ -198,13 +199,14 @@ if (${ENABLE_GUI})
     GIT_TAG        v4.5.0
   )
   FetchContent_MakeAvailable(h3)
-
+  include_directories(${h3_BINARY_DIR}/src/h3lib/include/)
   message(STATUS "GUI is enabled")
   add_definitions(-DENABLE_GUI=1)
   include_directories(${imgui_SOURCE_DIR}/)
   include_directories(${imgui_SOURCE_DIR}/backends)
 
   add_subdirectory(${APP_DIR}/src/gui)
+  include_directories(${APP_DIR}/src/gui)
 endif(${ENABLE_GUI})
 
 set(SCHED_NR_UE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/stack/phy_nr/SCHED_NR_UE)

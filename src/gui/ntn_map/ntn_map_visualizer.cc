@@ -616,17 +616,7 @@ void NTN_MapVisualizer::initialize() {
     Cell c3; c3.id=3; c3.center_lat=-1; c3.center_lon=-0.5; c3.satellite_id=1; c3.load=0.2;
     sat1.cells = {c1, c2, c3};
     
-    Satellite_gNB sat2;
-    sat2.id = 2; sat2.altitude_km = LEO_ALTITUDE_KM;
-    sat2.inclination = DEG2RAD(97.4); sat2.raan = DEG2RAD(120.0);
-    sat2.mean_anomaly_0 = DEG2RAD(180.0); sat2.mean_motion = sat1.mean_motion;
-    sat2.latitude = 2; sat2.longitude = 8;
-    
-    Cell c4; c4.id=4; c4.center_lat=2; c4.center_lon=8; c4.satellite_id=2; c4.load=0.4;
-    Cell c5; c5.id=5; c5.center_lat=0.5; c5.center_lon=7; c5.satellite_id=2; c5.load=0.6;
-    sat2.cells = {c4, c5};
-    
-    satellites_ = {sat1, sat2};
+    satellites_ = {sat1};
     
     std::mt19937 rng(42);
     for (int i = 0; i < 15; ++i) {

@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <iostream>
 #include <cmath>
-#include "NRResourceGrid.h"
+#include "resource_grid.h"
 #include "nr_grid_types.h"
 
 void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul) {

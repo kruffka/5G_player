@@ -7,18 +7,18 @@
 #include <string.h>
 #include <vector>
 #include <string>
-#include "NRResourceGrid.h"
+#include "grid/resource_grid.h"
 #include "sim/simulation_controller.h"
-#include "waterfall.h"
-#include "iq_const.h"
-#include "statistics.h"
-#include "ntn_map_visualizer.h"
+#include "waterfall/waterfall.h"
+#include "iq_const/iq_const.h"
+#include "stats/statistics.h"
+#include "ntn_map/ntn_map_visualizer.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-#include "config.h"
-#include "gui_stack.h"
+#include "core/config/config.h"
+#include "config/gui_config.h"
 
 nr_model_config_t *model_cfg = NULL;
 

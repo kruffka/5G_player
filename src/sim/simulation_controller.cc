@@ -1,5 +1,5 @@
 #include "simulation_controller.h"
-#include "gui/NRResourceGrid.h"
+#include "grid/resource_grid.h"
 #include "log.h"
 #include <thread>
 

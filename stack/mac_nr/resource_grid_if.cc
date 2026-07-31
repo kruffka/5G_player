@@ -1,7 +1,7 @@
 #include "resource_grid_if.h"
-#include "src/gui/NRResourceGrid.h"
-#include "src/gui/waterfall.h"
-#include "src/gui/iq_const.h"
+#include "src/gui/grid/resource_grid.h"
+#include "src/gui/waterfall/waterfall.h"
+#include "src/gui/iq_const/iq_const.h"
 
 #ifdef __cplusplus
 extern "C" {

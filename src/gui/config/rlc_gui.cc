@@ -1,4 +1,4 @@
-#include "gui_stack.h"
+#include "gui_config.h"
 
 #ifdef __cplusplus
 extern "C" {
