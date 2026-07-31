@@ -25,6 +25,7 @@
 #include <imgui_internal.h>
 
 #include <h3api.h>
+#include "src/sim/constants.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -51,24 +52,11 @@ struct UserEquipment {
                       rsrp(-140), rsrq(-20), sinr(-10), animation_phase(0) {}
 };
 
-struct Cell {
-    int id;
-    double center_lat, center_lon, radius_km;
-    int satellite_id;
-    std::vector<int> ue_list;
-    double load;
-    float pulse_phase;
-    
-    Cell() : id(0), center_lat(0), center_lon(0), radius_km(150),
-             satellite_id(-1), load(0.0), pulse_phase(0) {}
-};
-
 struct Satellite_gNB {
     int id;
     double latitude, longitude, altitude_km;
     double inclination, mean_motion, raan;
     double mean_anomaly_0, arg_periapsis;
-    std::vector<Cell> cells;
     int total_ue_count;
     float glow_phase;
     
@@ -101,10 +89,15 @@ class NTN_MapVisualizer {
 public:
     static NTN_MapVisualizer& getInstance();
     
-    void initialize();
+    void initialize(const std::vector<Satellite_gNB>& gnbs, const std::vector<UserEquipment>& ues);
+    void DrawNTNMap();
     void render();
-    void updateSimulation(double delta_time);
-    
+    void updateSatellites(const std::vector<Satellite_gNB>& gnbs);
+    void updateUEs(const std::vector<UserEquipment>& ues);    
+    void updateSatellitePosition(int sat_id, double lat, double lon, double alt);
+    void updateUEPosition(int ue_id, double lat, double lon);
+    void updateCellLoad(int sat_id, int cell_id, double load);
+    void tick(double delta_time);
     void setPaused(bool paused) { is_paused_ = paused; }
     void setSpeed(double speed) { sim_speed_ = std::max(0.1, std::min(10.0, speed)); }
     void setH3GridEnabled(bool enabled) { show_h3_grid_ = enabled; }
@@ -145,9 +138,6 @@ private:
     void drawSatellites();
     void drawSatelliteOnGlobe(const Satellite_gNB& sat);
     void drawSatelliteOnMap(const Satellite_gNB& sat);
-    void drawCells();
-    void drawCellOnGlobe(const Cell& cell, const Satellite_gNB& sat);
-    void drawCellOnMap(const Cell& cell);
     void drawUEs();
     void drawUEOnGlobe(const UserEquipment& ue);
     void drawUEOnMap(const UserEquipment& ue);
@@ -177,7 +167,6 @@ private:
     std::vector<Satellite_gNB> satellites_;
     std::vector<UserEquipment> ues_;
     std::vector<H3CellInfo> h3_cells_;
-    
     double sim_time_ = 0.0;
     double sim_speed_ = 1.0;
     bool is_paused_ = false;
@@ -220,10 +209,7 @@ private:
     float mode_transition_ = 0.0f;
     
     mutable std::mutex data_mutex_;
-    
-    static constexpr double EARTH_RADIUS_KM = 6371.0;
-    static constexpr double LEO_ALTITUDE_KM = 600.0;
-    static constexpr double GRAVITATIONAL_CONSTANT = 398600.4418;
+
 };
 
 namespace Colors {

@@ -311,7 +311,10 @@ void main_gui_loop(char *config_file_path) {
             ImGui::SetNextWindowSize(ImGui::GetContentRegionAvail());
 
             if (ImGui::BeginTabItem("5G Player Map")) {
-                show_map_window();
+                NTN_MapVisualizer* ntn_map = &NTN_MapVisualizer::getInstance();
+                if (ntn_map) {
+                    ntn_map->DrawNTNMap();
+                }
                 ImGui::EndTabItem();
             }
 
