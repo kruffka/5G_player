@@ -183,13 +183,21 @@ if (${ENABLE_GUI})
   # Дополнительные зависимости (GLFW и OpenGL)
   find_package(glfw3 REQUIRED)
   find_package(OpenGL REQUIRED)
+  message(STATUS "Using imgui 1.92.9 and h3 v4.5.0")
 
   FetchContent_Declare(
       imgui
       GIT_REPOSITORY https://github.com/ocornut/imgui.git
-      GIT_TAG        docking  # Ветка "docking" для продвинутых возможностей (опционально)
+      GIT_TAG        v1.92.9
   )
   FetchContent_MakeAvailable(imgui)
+
+  FetchContent_Declare(
+    h3
+    GIT_REPOSITORY https://github.com/uber/h3.git
+    GIT_TAG        v4.5.0
+  )
+  FetchContent_MakeAvailable(h3)
 
   message(STATUS "GUI is enabled")
   add_definitions(-DENABLE_GUI=1)

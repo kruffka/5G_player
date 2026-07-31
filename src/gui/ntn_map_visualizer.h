@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <algorithm>
+#include <unordered_map>
 
 #ifdef __APPLE__
     #include <OpenGL/gl.h>
@@ -15,6 +16,8 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+
+#include <h3api.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -62,10 +65,29 @@ struct Satellite_gNB {
     int total_ue_count;
     float glow_phase;
     
+    std::vector<H3Index> h3_cells;
+    std::vector<double> h3_loads;
+    
     Satellite_gNB() : id(0), latitude(0), longitude(0), altitude_km(600),
                       inclination(0), mean_motion(0.001), raan(0),
                       mean_anomaly_0(0), arg_periapsis(0), total_ue_count(0),
                       glow_phase(0) {}
+};
+
+struct H3CellInfo {
+    H3Index index;
+    double center_lat;
+    double center_lon;
+    std::vector<std::pair<double, double>> vertices;
+    int resolution;
+    bool is_active;
+    float load;
+    int satellite_id;
+    std::vector<int> ue_ids;
+    CellBoundary boundary;
+    
+    H3CellInfo() : index(0), center_lat(0), center_lon(0), resolution(4),
+                   is_active(false), load(0.0f), satellite_id(-1) {}
 };
 
 class NTN_MapVisualizer {
@@ -78,6 +100,16 @@ public:
     
     void setPaused(bool paused) { is_paused_ = paused; }
     void setSpeed(double speed) { sim_speed_ = std::max(0.1, std::min(10.0, speed)); }
+    void setH3GridEnabled(bool enabled) { show_h3_grid_ = enabled; }
+    void setGroundTrackEnabled(bool enabled) { show_ground_track_ = enabled; }
+    void setH3Resolution(int resolution) { 
+        h3_resolution_ = std::max(0, std::min(15, resolution));
+        need_h3_update_ = true;
+    }
+    
+    bool isH3GridEnabled() const { return show_h3_grid_; }
+    bool isGroundTrackEnabled() const { return show_ground_track_; }
+    int getH3Resolution() const { return h3_resolution_; }
     
 private:
     NTN_MapVisualizer() = default;
@@ -85,16 +117,23 @@ private:
     NTN_MapVisualizer(const NTN_MapVisualizer&) = delete;
     NTN_MapVisualizer& operator=(const NTN_MapVisualizer&) = delete;
     
-    // 2D режим
     void drawFlatMap();
     ImVec2 geoToScreen2D(double lat, double lon) const;
     
-    // 3D режим (глобус)
     void drawGlobe();
     ImVec2 geoToScreen3D(double lat, double lon) const;
     bool isOnVisibleSide(double lat, double lon) const;
     
-    // Общие
+    void drawGroundTrack(const Satellite_gNB& sat);
+    void drawH3Grid();
+    void drawH3Cell(const H3CellInfo& cell);
+    void drawH3CellOnGlobe(const H3CellInfo& cell);
+    void drawH3CellOnMap(const H3CellInfo& cell);
+    void updateH3Grid();
+    void generateH3CellsForSatellite(Satellite_gNB& sat);
+    ImU32 getH3CellColor(float load) const;
+    void getH3CellVertices(H3Index index, std::vector<std::pair<double, double>>& vertices);
+    
     void drawSpaceBackground();
     void drawSatellites();
     void drawSatelliteOnGlobe(const Satellite_gNB& sat);
@@ -108,6 +147,7 @@ private:
     void drawHUD();
     void drawStatusBar();
     void drawModeSwitch();
+    void drawControls();
     
     void handleScrollZoom();
     void handleGlobeRotation();
@@ -129,6 +169,7 @@ private:
 
     std::vector<Satellite_gNB> satellites_;
     std::vector<UserEquipment> ues_;
+    std::vector<H3CellInfo> h3_cells_;
     
     double sim_time_ = 0.0;
     double sim_speed_ = 1.0;
@@ -136,22 +177,32 @@ private:
     
     MapMode map_mode_ = MapMode::GLOBE_3D;
     
-    // 2D камера
     double zoom_level_ = 1.0;
     ImVec2 pan_offset_ = ImVec2(0, 0);
     double target_zoom_ = 1.0;
     ImVec2 target_pan_ = ImVec2(0, 0);
     
-    // 3D камера
-    double globe_rotation_x_ = 0.0;  // Долгота центра
-    double globe_rotation_y_ = 0.0;  // Широта центра
+    double globe_rotation_x_ = 0.0;
+    double globe_rotation_y_ = 0.0;
     double globe_zoom_ = 1.0;
     double target_globe_rot_x_ = 0.0;
     double target_globe_rot_y_ = 0.0;
     double target_globe_zoom_ = 1.0;
-    bool is_grid_enabled_ = true;      // Сетка меридианов/параллелей
-    bool is_tropics_enabled_ = true;   // Тропики и полярные круги
-    bool is_labels_enabled_ = true;    // Подписи координат    
+    
+    bool is_grid_enabled_ = true;
+    bool is_tropics_enabled_ = true;
+    bool is_labels_enabled_ = true;
+    bool show_h3_grid_ = false;
+    bool show_ground_track_ = true;
+    int h3_resolution_ = 4;
+    double h3_update_timer_ = 0.0;
+    const double H3_UPDATE_INTERVAL = 0.5;
+    bool need_h3_update_ = true;
+    
+    std::unordered_map<int, std::vector<ImVec2>> track_cache_2d_;
+    std::unordered_map<int, std::vector<ImVec2>> track_cache_3d_;
+    double last_cache_update_ = -1.0;
+    mutable std::mutex cache_mutex_;
     
     unsigned int earth_texture_id_ = 0;
     unsigned int glow_texture_id_ = 0;
@@ -159,7 +210,7 @@ private:
     int texture_height_ = 0;
     bool texture_loaded_ = false;
     
-    float mode_transition_ = 0.0f;  // 0=flat, 1=globe
+    float mode_transition_ = 0.0f;
     
     mutable std::mutex data_mutex_;
     
@@ -183,6 +234,10 @@ namespace Colors {
     constexpr ImU32 HUDTitle      = IM_COL32(120, 200, 255, 255);
     constexpr ImU32 HUDBg         = IM_COL32(12, 16, 28, 230);
     constexpr ImU32 HUDBorder     = IM_COL32(40, 55, 85, 150);
+    constexpr ImU32 TrackColor    = IM_COL32(0, 150, 255, 180);
+    constexpr ImU32 TrackGlow     = IM_COL32(0, 100, 200, 60);
+    constexpr ImU32 H3Fill        = IM_COL32(100, 80, 40, 180);
+    constexpr ImU32 H3Border      = IM_COL32(200, 160, 80, 200);
     
     inline ImU32 UEColor(int id) {
         constexpr ImU32 cols[] = {
@@ -194,5 +249,13 @@ namespace Colors {
         };
         return cols[id % 5];
     }
+    
+    inline ImU32 H3LoadColor(float load) {
+        int r = (int)(100 + 155 * load);
+        int g = (int)(200 - 150 * load);
+        int b = (int)(100 - 80 * load);
+        return IM_COL32(r, g, b, 200);
+    }
 }
+
 void show_map_window();
