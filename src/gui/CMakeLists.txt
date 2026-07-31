@@ -8,8 +8,10 @@ add_library(imgui OBJECT
 )
 set(GUI_NTN_MAP_SRC 
     ntn_map/ntn_map_visualizer.cc
+    ntn_map/ntn_map_visualizer_h3.cc
+    ntn_map/ntn_map_visualizer_draw.cc
+    ntn_map/ntn_map_visualizer_io.cc
 )
-
 set(GUI_CONFIG_SRC config/mac_gui.cc config/rlc_gui.cc)
 set(GUI_GRID_SRC grid/resource_grid.cc)
 set(GUI_WATERFALL_SRC waterfall/waterfall.cc)

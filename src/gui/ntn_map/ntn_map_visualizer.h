@@ -8,6 +8,13 @@
 #include <algorithm>
 #include <unordered_map>
 
+#include <iomanip>
+#include <sstream>
+#include <fstream>
+#include <cstdlib>
+#include <cstdio>
+#include <random>
+
 #ifdef __APPLE__
     #include <OpenGL/gl.h>
 #else
