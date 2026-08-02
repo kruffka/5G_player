@@ -62,6 +62,8 @@ bool SimulationController::initialize(const std::string& config_path) {
                 gnbs.push_back(sat);
             }
         }
+        ntn_map->setH3GridEnabled(true);
+        ntn_map->setH3Resolution(3);
         if (model_->cfg && model_->cfg->UEs) {
             
         }

@@ -59,8 +59,15 @@ struct Satellite_gNB {
     int total_ue_count;
     float glow_phase;
     
-    std::vector<H3Index> h3_cells;
-    std::vector<double> h3_loads;
+    // H3 ячейки для этого спутника
+    std::vector<H3Index> h3_cells;           // Все ячейки в зоне покрытия
+    std::vector<H3Index> served_h3_cells;    // Только обслуживаемые ячейки
+    std::vector<double> h3_loads;            // Нагрузка на каждую ячейку
+    
+    // Параметры покрытия
+    double coverage_radius_deg = 40.0;        // Радиус покрытия в градусах
+    double beam_width_deg = 10.0;             // Ширина луча в градусах
+    int max_served_cells = 7;                 // Максимум обслуживаемых ячеек
     
     Satellite_gNB() : id(0), latitude(0), longitude(0), altitude_km(600),
                       inclination(0), mean_motion(0.001), raan(0),
@@ -125,9 +132,10 @@ private:
     
     void drawGroundTrack(const Satellite_gNB& sat);
     void drawH3Grid();
-    void drawH3Cell(const H3CellInfo& cell);
-    void drawH3CellOnGlobe(const H3CellInfo& cell);
-    void drawH3CellOnMap(const H3CellInfo& cell);
+    void drawH3Cell(const H3CellInfo& cell, bool is_served);
+    void drawH3CellOnGlobe(const H3CellInfo& cell, bool is_served);
+    void setServedCells(int sat_id, const std::vector<H3Index>& cells);
+    void drawH3CellOnMap(const H3CellInfo& cell, bool is_served);
     void updateH3Grid();
     void generateH3CellsForSatellite(Satellite_gNB& sat);
     ImU32 getH3CellColor(float load) const;
@@ -215,6 +223,26 @@ private:
     
     mutable std::mutex data_mutex_;
 
+    struct H3TooltipInfo {
+        bool is_hovered = false;
+        H3Index index = 0;
+        double center_lat = 0;
+        double center_lon = 0;
+        float load = 0.0f;
+        int satellite_id = -1;
+        bool is_served = false;
+        int resolution = 4;
+        std::vector<std::pair<double, double>> vertices;
+        ImVec2 screen_pos = ImVec2(0, 0);
+    };
+    private:
+        H3TooltipInfo hovered_h3_cell_;
+        double hover_check_timer_ = 0.0;
+
+    bool isPointInH3Cell(const ImVec2& point, const H3CellInfo& cell);
+    void drawH3CellHighlighted(const H3CellInfo& cell, bool is_served);
+    void drawH3Tooltip();
+    std::string formatH3Index(H3Index index);
 };
 
 namespace Colors {
