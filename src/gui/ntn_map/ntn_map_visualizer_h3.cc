@@ -58,27 +58,24 @@ void NTN_MapVisualizer::generateH3CellsForSatellite(Satellite_gNB& sat) {
     if (!show_h3_grid_) return;
     
     sat.h3_cells.clear();
-    sat.served_h3_cells.clear();
     sat.h3_loads.clear();
     
-    // Радиус покрытия спутника (в градусах)
-    double coverage_radius = 40.0; // ~4000 км
+    // НЕ ОЧИЩАЕМ served_h3_cells, чтобы сохранить ручные настройки!
+    // sat.served_h3_cells.clear();  // <-- ЗАКОММЕНТИРОВАТЬ!
     
-    // Конвертируем координаты спутника в радианы
+    double coverage_radius = 40.0;
+    
     LatLng center;
     center.lat = DEG2RAD(sat.latitude);
     center.lng = DEG2RAD(sat.longitude);
     
-    // Получаем центральную H3 ячейку
     H3Index center_cell;
     if (H3_EXPORT(latLngToCell)(&center, h3_resolution_, &center_cell) != 0) {
         return;
     }
     
-    // Вычисляем радиус в H3 ячейках
     int k = (int)(coverage_radius / 8.0) + 2;
     
-    // Получаем максимальное количество ячеек в радиусе
     int64_t max_cells = 0;
     if (H3_EXPORT(maxGridDiskSize)(k, &max_cells) != 0) {
         return;
@@ -86,11 +83,9 @@ void NTN_MapVisualizer::generateH3CellsForSatellite(Satellite_gNB& sat) {
     
     if (max_cells <= 0) return;
     
-    // Получаем все ячейки в радиусе
     std::vector<H3Index> cells(max_cells);
     H3_EXPORT(gridDisk)(center_cell, k, cells.data());
     
-    // Фильтруем ячейки по расстоянию от спутника и определяем обслуживаемые
     for (int i = 0; i < max_cells; i++) {
         if (cells[i] == 0) continue;
         
@@ -99,7 +94,6 @@ void NTN_MapVisualizer::generateH3CellsForSatellite(Satellite_gNB& sat) {
             double lat_deg = RAD2DEG(cell_center.lat);
             double lon_deg = RAD2DEG(cell_center.lng);
             
-            // Вычисляем расстояние по сфере
             double dlat = cell_center.lat - center.lat;
             double dlng = cell_center.lng - center.lng;
             double a = sin(dlat/2) * sin(dlat/2) +
@@ -108,11 +102,9 @@ void NTN_MapVisualizer::generateH3CellsForSatellite(Satellite_gNB& sat) {
             double c = 2 * atan2(sqrt(a), sqrt(1-a));
             double dist_deg = RAD2DEG(c);
             
-            // Проверяем, находится ли ячейка в зоне покрытия
             if (dist_deg <= coverage_radius) {
                 sat.h3_cells.push_back(cells[i]);
                 
-                // Определяем нагрузку для ячейки (для всех ячеек в зоне)
                 double dist_factor = 1.0 - dist_deg / coverage_radius;
                 float load = 0.2f + 0.8f * dist_factor * 
                             (0.5f + 0.5f * std::sin(lat_deg * 0.1 + lon_deg * 0.05 + sim_time_));
@@ -120,38 +112,7 @@ void NTN_MapVisualizer::generateH3CellsForSatellite(Satellite_gNB& sat) {
             }
         }
     }
-    
-    // Определяем обслуживаемые ячейки (те, которые ближе всего к спутнику)
-    // Сортируем ячейки по расстоянию до спутника
-    struct CellDist {
-        H3Index index;
-        double distance;
-        double load;
-    };
-    
-    std::vector<CellDist> sorted_cells;
-    for (size_t i = 0; i < sat.h3_cells.size(); i++) {
-        LatLng cell_center;
-        if (H3_EXPORT(cellToLatLng)(sat.h3_cells[i], &cell_center) == 0) {
-            double dist = haversineDistance(center.lat, center.lng, 
-                                           cell_center.lat, cell_center.lng);
-            sorted_cells.push_back({sat.h3_cells[i], dist, sat.h3_loads[i]});
-        }
-    }
-    
-    // Сортируем по расстоянию
-    std::sort(sorted_cells.begin(), sorted_cells.end(),
-              [](const CellDist& a, const CellDist& b) {
-                  return a.distance < b.distance;
-              });
-    
-    // Берем первые max_served_cells ячеек как обслуживаемые
-    int num_served = std::min((int)sorted_cells.size(), sat.max_served_cells);
-    for (int i = 0; i < num_served; i++) {
-        sat.served_h3_cells.push_back(sorted_cells[i].index);
-    }
 }
-
 void NTN_MapVisualizer::updateH3Grid() {
     if (!show_h3_grid_) return;
     

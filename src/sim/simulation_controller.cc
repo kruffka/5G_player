@@ -42,8 +42,8 @@ bool SimulationController::initialize(const std::string& config_path) {
                 sat.id = gnb_cfg->gNB_id;
                 // TODO из конфига
                 sat.altitude_km = 600.0;
-                sat.latitude = 56.5302;       
-                sat.longitude = 82.9204;   
+                sat.latitude = 40.5302;       
+                sat.longitude = 40.9204;   
                 sat.inclination = DEG2RAD(53.0);
                 sat.raan = DEG2RAD(45.0);
                 sat.mean_anomaly_0 = 0.0;
@@ -66,7 +66,15 @@ bool SimulationController::initialize(const std::string& config_path) {
         ntn_map->setGroundTrackEnabled(false);
         ntn_map->setH3Resolution(3);
         if (model_->cfg && model_->cfg->UEs) {
-            
+            for (int i = 0; i < model_->cfg->num_UEs; i++) {
+                nr_ue_config_t *ue_cfg = &model_->cfg->UEs[i];
+                UserEquipment ue = {};
+                ue.id = ue_cfg->ue_id;
+                ue.is_connected = false;
+                ue.latitude = 56.5402;
+                ue.longitude = 82.9304;
+                ues.push_back(ue);
+            }
         }
         ntn_map->initialize(gnbs, ues);
     }

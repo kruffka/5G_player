@@ -775,38 +775,115 @@ void NTN_MapVisualizer::drawSatelliteOnGlobe(const Satellite_gNB& sat) {
         dl->AddText(ImVec2(pos.x + size + 5, pos.y + size + 2), alt_color, alt);
     }
 }
-
 void NTN_MapVisualizer::drawUEs() {
-    for(auto& ue:ues_){
-        if(!ue.is_connected) continue;
-        ue.animation_phase+=0.05f;
-        if(map_mode_==MapMode::GLOBE_3D) drawUEOnGlobe(ue);
-        else drawUEOnMap(ue);
+    for (auto& ue : ues_) {
+        ue.animation_phase += 0.05f;
+        
+        float zoom = (map_mode_ == MapMode::GLOBE_3D) ? globe_zoom_ : zoom_level_;
+        if (zoom < 0.1f) continue;
+        
+        if (map_mode_ == MapMode::GLOBE_3D && !isOnVisibleSide(ue.latitude, ue.longitude)) {
+            continue;
+        }
+        
+        if (map_mode_ == MapMode::GLOBE_3D) {
+            drawUEOnGlobe(ue);
+        } else {
+            drawUEOnMap(ue);
+        }
     }
 }
 
 void NTN_MapVisualizer::drawUEOnMap(const UserEquipment& ue) {
-    ImDrawList* dl=ImGui::GetWindowDrawList();
-    ImVec2 pos=geoToScreen2D(ue.latitude, ue.longitude);
-    ImU32 col=Colors::UEColor(ue.id);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 pos = geoToScreen2D(ue.latitude, ue.longitude);
     
-    float g=0.6f+0.4f*std::sin(ue.animation_phase);
-    dl->AddImage((ImTextureID)(intptr_t)glow_texture_id_,
-        ImVec2(pos.x-5*g,pos.y-5*g),ImVec2(pos.x+5*g,pos.y+5*g),
-        ImVec2(0,0),ImVec2(1,1),IM_COL32(255,255,255,(int)(30*g)));
-    dl->AddCircleFilled(pos,2.5f,col);
-    dl->AddCircle(pos,2.5f,IM_COL32(255,255,255,100),0,1.0f);
+    float size = 3.0f + zoom_level_ * 0.3f;
+    size = std::min(size, 6.0f);
+    
+    float pulse = 0.8f + 0.2f * std::sin(ue.animation_phase);
+    float final_size = size * (0.9f + 0.1f * pulse);
+    
+    ImU32 color;
+    if (ue.is_connected) {
+        color = Colors::UEColor(ue.id);
+        dl->AddCircleFilled(pos, final_size * 4.0f, IM_COL32(100, 200, 255, 20));
+        dl->AddCircleFilled(pos, final_size * 2.0f, IM_COL32(100, 200, 255, 40));
+    } else {
+        color = IM_COL32(120, 120, 120, 150);
+    }
+    
+    dl->AddCircleFilled(pos, final_size, color);
+    dl->AddCircle(pos, final_size, IM_COL32(255, 255, 255, 120), 0, 1.0f);
+    
+    // Подпись для всех
+    if (zoom_level_ > 0.3f) {
+        char label[32];
+        snprintf(label, sizeof(label), "UE-%d", ue.id);
+        
+        ImVec2 text_size = ImGui::CalcTextSize(label);
+        float padding = 4.0f;
+        float text_x = pos.x - text_size.x / 2;
+        float text_y = pos.y - final_size - text_size.y - padding - 2;
+        
+        dl->AddRectFilled(
+            ImVec2(text_x - padding, text_y - padding),
+            ImVec2(text_x + text_size.x + padding, text_y + text_size.y + padding),
+            IM_COL32(0, 0, 0, 180), 3.0f
+        );
+        
+        ImU32 text_color = ue.is_connected ? 
+            IM_COL32(200, 230, 255, 255) : 
+            IM_COL32(150, 150, 150, 200);
+        
+        dl->AddText(ImVec2(text_x, text_y), text_color, label);
+    }
 }
 
 void NTN_MapVisualizer::drawUEOnGlobe(const UserEquipment& ue) {
-    if(!isOnVisibleSide(ue.latitude, ue.longitude)) return;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 pos = geoToScreen3D(ue.latitude, ue.longitude);
     
-    ImDrawList* dl=ImGui::GetWindowDrawList();
-    ImVec2 pos=geoToScreen3D(ue.latitude, ue.longitude);
-    ImU32 col=Colors::UEColor(ue.id);
+    float size = 3.0f + globe_zoom_ * 0.3f;
+    size = std::min(size, 6.0f);
     
-    dl->AddCircleFilled(pos,2.5f,col);
-    dl->AddCircle(pos,2.5f,IM_COL32(255,255,255,100),0,1.0f);
+    float pulse = 0.8f + 0.2f * std::sin(ue.animation_phase);
+    float final_size = size * (0.9f + 0.1f * pulse);
+    
+    ImU32 color;
+    if (ue.is_connected) {
+        color = Colors::UEColor(ue.id);
+        dl->AddCircleFilled(pos, final_size * 4.0f, IM_COL32(100, 200, 255, 20));
+        dl->AddCircleFilled(pos, final_size * 2.0f, IM_COL32(100, 200, 255, 40));
+    } else {
+        color = IM_COL32(120, 120, 120, 150);
+    }
+    
+    dl->AddCircleFilled(pos, final_size, color);
+    dl->AddCircle(pos, final_size, IM_COL32(255, 255, 255, 120), 0, 1.0f);
+    
+    // Подпись для всех
+    if (globe_zoom_ > 0.3f) {
+        char label[32];
+        snprintf(label, sizeof(label), "UE-%d", ue.id);
+        
+        ImVec2 text_size = ImGui::CalcTextSize(label);
+        float padding = 4.0f;
+        float text_x = pos.x - text_size.x / 2;
+        float text_y = pos.y - final_size - text_size.y - padding - 2;
+        
+        dl->AddRectFilled(
+            ImVec2(text_x - padding, text_y - padding),
+            ImVec2(text_x + text_size.x + padding, text_y + text_size.y + padding),
+            IM_COL32(0, 0, 0, 180), 3.0f
+        );
+        
+        ImU32 text_color = ue.is_connected ? 
+            IM_COL32(200, 230, 255, 255) : 
+            IM_COL32(150, 150, 150, 200);
+        
+        dl->AddText(ImVec2(text_x, text_y), text_color, label);
+    }
 }
 void NTN_MapVisualizer::drawHUD() {
     ImDrawList* dl = ImGui::GetWindowDrawList();

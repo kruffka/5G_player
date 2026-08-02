@@ -146,8 +146,9 @@ private:
     void drawSatelliteOnGlobe(const Satellite_gNB& sat);
     void drawSatelliteOnMap(const Satellite_gNB& sat);
     void drawUEs();
-    void drawUEOnGlobe(const UserEquipment& ue);
     void drawUEOnMap(const UserEquipment& ue);
+    void drawUEOnGlobe(const UserEquipment& ue);
+    void drawUEConnection(const UserEquipment& ue, const ImVec2& pos, ImDrawList* dl);
     void drawHUD();
     void drawStatusBar();
     void drawModeSwitch();
