@@ -234,56 +234,89 @@ void show_config_window(char *config_file_path) {
         show_ue_config_editor(model_cfg->UEs);
         ImGui::PopID();
     }
-
-
-
-
 }
 
-void renderCompactControls() {
+void renderControls() {
     auto& simulator = SimulationController::getInstance();
-
-    ImGui::Begin("5G Player", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
     
-    // Статус бар
-    ImGui::Text("Ticks: %lu | Paused: %s | Speed: %dx", 
-                simulator.getTicksCompleted(),
-                simulator.isPaused() ? "Yes" : "No",
-                simulator.getSpeed());
+    ImGui::Begin("5G Player Controls", nullptr, 
+                 ImGuiWindowFlags_NoMove | 
+                 ImGuiWindowFlags_NoResize | 
+                 ImGuiWindowFlags_NoCollapse);
+    
+    const char* status = simulator.isPaused() ? "PAUSED" : "RUNNING";
+    ImVec4 status_color = simulator.isPaused() ? 
+        ImVec4(1.0f, 0.8f, 0.2f, 1.0f) : 
+        ImVec4(0.2f, 1.0f, 0.4f, 1.0f);
+    ImGui::TextColored(status_color, "%s", status);
+    
+    ImGui::SameLine(0, 20);
+
+    int sim_h, sim_m, sim_s;
+    simulator.getSimulationTimeFormatted(sim_h, sim_m, sim_s);
+    
+    int real_h, real_m, real_s;
+    simulator.getRealTimeFormatted(real_h, real_m, real_s);
+
+    ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), 
+                       "Real: %02d:%02d:%02d", real_h, real_m, real_s);
+    
+    ImGui::SameLine(0, 20);
+
+    ImGui::TextColored(ImVec4(0.6f, 0.9f, 1.0f, 1.0f), 
+                       "Sim: %02d:%02d:%02d", sim_h, sim_m, sim_s);
+
+    ImGui::SameLine(0, 20);
+    
+    ImGui::Text("Ticks: %lu", simulator.getTicksCompleted());
     
     ImGui::Separator();
     
-    // Основные кнопки в одну строку
-    if (ImGui::Button(simulator.isPaused() ? "Resume (r)" : "Pause (p)")) {
+    float button_width = ImGui::GetContentRegionAvail().x / 6.0f - 5.0f;
+    
+    if (ImGui::Button(simulator.isPaused() ? "Resume (R)" : "Pause (P)", 
+                      ImVec2(button_width, 0))) {
         simulator.togglePause();
     }
-    
     ImGui::SameLine();
     
-    if (ImGui::Button("Step (s)")) {
+    if (ImGui::Button("Step (S)", ImVec2(button_width, 0))) {
         simulator.step();
     }
-    
     ImGui::SameLine();
     
-    // Выбор скорости
-    const char* speed_items[] = { "1x", "0.5x", "0.25x" };
-    static int current_speed = 0;
-
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.1f);
-    if (ImGui::Combo("Speed", &current_speed, speed_items, IM_ARRAYSIZE(speed_items))) {
-        simulator.setSpeed(current_speed + 1);
+    if (ImGui::Button("Reset", ImVec2(button_width, 0))) {
+        simulator.reset();
+    }
+    ImGui::SameLine();
+    
+    ImGui::SetNextItemWidth(70.0f);
+    static const char* speeds[] = {"0.001x", "0.01x", "0.1x", "0.25x", "0.5x", "1x"};
+    static int idx = 5;
+    if (ImGui::Combo("##speed", &idx, speeds, IM_ARRAYSIZE(speeds))) {
+        float vals[] = {0.001f, 0.01f, 0.1f, 0.25f, 0.5f, 1.0f};
+        simulator.setSpeed(vals[idx]);
     }
 
     ImGui::SameLine();
     
+    ImGui::Text("Stop:");
+    ImGui::SameLine(0, 3);
+    ImGui::SetNextItemWidth(80.0f);
     static uint64_t target_tick = 0;
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.2f);
-    if (ImGui::InputScalar("Target Tick", ImGuiDataType_U64, &target_tick)) {
+    static char tick_buf[32] = "0";
+    if (ImGui::InputText("##target_tick", tick_buf, sizeof(tick_buf), 
+                         ImGuiInputTextFlags_CharsDecimal)) {
+        target_tick = strtoull(tick_buf, NULL, 10);
         simulator.setTargetTick(target_tick);
     }
-
-
+    ImGui::SameLine(0, 3);
+    if (ImGui::Button("Clear", ImVec2(45.0f, 0))) {
+        target_tick = 0;
+        snprintf(tick_buf, sizeof(tick_buf), "0");
+        simulator.setTargetTick(0);
+    }
+    
     ImGui::End();
 }
 
@@ -361,7 +394,7 @@ void main_gui_loop(char *config_file_path) {
     // Кнопочки плеера (продолжит/пауза и т.д.)
     ImGui::SetNextWindowPos(ImVec2(0, main_content_height));
     ImGui::SetNextWindowSize(ImVec2(viewport_size.x, control_panel_height));
-    renderCompactControls();
+    renderControls();
 }
 
 

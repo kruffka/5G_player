@@ -19,6 +19,8 @@ bool SimulationController::initialize(const std::string& config_path) {
     }
     // nr_model_prepare(model_);
 
+    time_of_tick_s_ = model_->time_of_tick_s;
+
     NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
     if (resource_grid && model_->cfg && model_->cfg->gNBs) {
         for (int i = 0; i < model_->cfg->num_gNBs; i++) {
@@ -37,24 +39,24 @@ bool SimulationController::initialize(const std::string& config_path) {
         
         if (model_->cfg && model_->cfg->gNBs) {
             for (int i = 0; i < model_->cfg->num_gNBs; i++) {
-                    nr_gNB_config_t *gnb_cfg = &model_->cfg->gNBs[i];
-                    nr_gnb_t* gnb = model_->gNBs[i];                    
-                    orbital_elements_t* orb = &gnb->orbit;
+                nr_gNB_config_t *gnb_cfg = &model_->cfg->gNBs[i];
+                nr_gnb_t* gnb = model_->gNBs[i];                    
+                orbital_elements_t* orb = &gnb->orbit;
 
-                    gnb->altitude_km = gnb_cfg->altitude_km;
-                    gnb->latitude = gnb_cfg->initial_latitude;
-                    gnb->longitude = gnb_cfg->initial_longitude;
+                gnb->altitude_km = gnb_cfg->altitude_km;
+                gnb->latitude = gnb_cfg->initial_latitude;
+                gnb->longitude = gnb_cfg->initial_longitude;
 
-                    Satellite_gNB sat;
-                    sat.id = gnb_cfg->gNB_id;
-                    sat.altitude_km = gnb->altitude_km ;
-                    sat.latitude = gnb->latitude;
-                    sat.longitude = gnb->longitude; 
-                    sat.inclination = orb->inclination;
-                    sat.raan = orb->raan;
-                    sat.mean_anomaly_0 = orb->mean_anomaly;
-                    sat.arg_periapsis = orb->arg_perigee;
-                    sat.mean_motion = orb->mean_motion;
+                Satellite_gNB sat;
+                sat.id = gnb_cfg->gNB_id;
+                sat.altitude_km = gnb->altitude_km ;
+                sat.latitude = gnb->latitude;
+                sat.longitude = gnb->longitude; 
+                sat.inclination = orb->inclination;
+                sat.raan = orb->raan;
+                sat.mean_anomaly_0 = orb->mean_anomaly;
+                sat.arg_periapsis = orb->arg_perigee;
+                sat.mean_motion = orb->mean_motion;
                 // sat.h3_cells = {
                 //     0x832b48fffffffff,  // Центральная сота: Новосибирск, Бердск, Искитим, Обь, Колывань
                 //     0x832b41fffffffff,  // Северная сота: Мошково, Болотное, граница с Томской областью
@@ -146,8 +148,13 @@ void SimulationController::step() {
     }
 }
 
-void SimulationController::setSpeed(int multiplier) {
-    speed_multiplier_ = std::max(1, multiplier);
+void SimulationController::reset() {
+    paused_ = true;
+    LOG_I(SIM, "Reset TODO\n");
+} 
+
+void SimulationController::setSpeed(double multiplier) {
+    speed_multiplier_ = std::min(1.0, multiplier);
 }
 
 void SimulationController::setTargetTick(uint64_t target) {
@@ -158,8 +165,7 @@ void SimulationController::simulationThread() {
     LOG_I(SIM, "Simulation thread started\n");
     NTN_MapVisualizer* ntn_map = &NTN_MapVisualizer::getInstance();
     
-    // Для контроля реального времени
-    const double SLOT_DURATION = 0.000125; // 125 мкс
+    const double SLOT_DURATION = time_of_tick_s_;
     
     while (running_) {
         if (!paused_ || step_mode_) {
@@ -168,6 +174,7 @@ void SimulationController::simulationThread() {
             if (model_) {
                 nr_model_tick(model_);
                 ticks_completed_++;
+                sim_time_ += time_of_tick_s_;
                 
                 if (ntn_map) {
                     for (int i = 0; i < model_->cfg->num_gNBs; i++) {
@@ -196,7 +203,7 @@ void SimulationController::simulationThread() {
                     //     }
                     // }
                                 
-                // 3. Пошаговый режим
+                // Пошаговый режим
                 if (step_mode_ || target_tick_ == ticks_completed_) {
                     step_mode_ = false;
                     paused_ = true;
@@ -204,19 +211,12 @@ void SimulationController::simulationThread() {
             }
         }
         
-        // 4. Управление скоростью (вне мьютекса)
+        // Управление скоростью (вне мьютекса)
         if (!paused_ || step_mode_) {
-            if (speed_multiplier_ > 0) {
-                // Рассчитываем задержку для нужной скорости
-                // speed_multiplier_ = 1.0 -> реальное время (125 мкс на слот)
-                // speed_multiplier_ = 2.0 -> в 2 раза быстрее
+            if (speed_multiplier_ < 1) {
                 int sleep_us = (int)(SLOT_DURATION * 1000000.0 / speed_multiplier_);
                 sleep_us = std::max(1, sleep_us); // Минимум 1 мкс
-                
-                // Если скорость > 1, не спим, чтобы не тормозить
-                if (speed_multiplier_ <= 1.0) {
-                    std::this_thread::sleep_for(std::chrono::microseconds(sleep_us));
-                }
+                std::this_thread::sleep_for(std::chrono::microseconds(sleep_us));
             }
         } else {
             // На паузе - спим 10 мс

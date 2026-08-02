@@ -27,15 +27,54 @@ public:
     void resume();
     void togglePause();
     void step();
-    void setSpeed(int multiplier);
+    void reset();
+    void setSpeed(double multiplier);
     void setTargetTick(uint64_t target);
     
     // Состояние симуляции
     bool isRunning() const { return running_; }
     bool isPaused() const { return paused_; }
     uint64_t getTicksCompleted() const { return ticks_completed_; }
-    int getSpeed() const { return speed_multiplier_; }
+    double getSpeed() const { return speed_multiplier_; }
     int getTargetTick() const { return target_tick_; }
+
+    // Получить время симуляции [секунды]
+    double getSimulationTime() const {
+        return sim_time_;
+    }
+    
+    // Получить реальное время работы [секунды]
+    double getRealTime() const {
+        auto now = std::chrono::steady_clock::now();
+        return std::chrono::duration<double>(now - start_time_).count();
+    }
+    
+    // Обновить время симуляции (вызывать после каждого тика)
+    void updateSimulationTime() {
+        sim_time_ += time_of_tick_s_;
+    }
+    
+    // Сбросить время симуляции
+    void resetSimulationTime() {
+        sim_time_ = 0.0;
+        start_time_ = std::chrono::steady_clock::now();
+    }
+    
+    // Получить время симуляции в формате
+    void getSimulationTimeFormatted(int& hours, int& minutes, int& seconds) const {
+        double t = sim_time_;
+        hours = (int)(t / 3600);
+        minutes = (int)((t - hours * 3600) / 60);
+        seconds = (int)(t - hours * 3600 - minutes * 60);
+    }
+    
+    // Получить реальное время в формате
+    void getRealTimeFormatted(int& hours, int& minutes, int& seconds) const {
+        double t = getRealTime();
+        hours = (int)(t / 3600);
+        minutes = (int)((t - hours * 3600) / 60);
+        seconds = (int)(t - hours * 3600 - minutes * 60);
+    }
 
 private:
     SimulationController() = default;
@@ -49,9 +88,12 @@ private:
     std::atomic_bool running_{false};
     std::atomic_bool paused_{true};
     std::atomic_bool step_mode_{false};
-    std::atomic_int speed_multiplier_{0};
+    double speed_multiplier_{1};
     std::atomic_uint64_t ticks_completed_{0};
     std::atomic_uint64_t target_tick_{0};
+    double time_of_tick_s_ = 1;
+    double sim_time_ = 0.0;
+    std::chrono::steady_clock::time_point start_time_ = std::chrono::steady_clock::now();
 
     std::thread simulation_thread_;
     mutable std::mutex mutex_;
