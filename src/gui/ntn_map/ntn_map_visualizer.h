@@ -158,9 +158,8 @@ private:
     void drawTropicLines();
     void drawGridLabels();
 
-    void draw3DSatellite(const Satellite_gNB& sat);
-    void drawSolarPanels(const ImVec2& center, float angle, float size);
-    void drawSatelliteBody(const ImVec2& center, float size);
+    void drawSatelliteBody(const ImVec2& center, float size, int alpha = 255);
+    void drawSolarPanels(const ImVec2& center, float angle, float size, int alpha = 255);
     void drawAntenna(const ImVec2& center, float angle, float size);
 
     static constexpr double NOVOSIBIRSK_LAT = 55.0;
@@ -185,7 +184,12 @@ private:
     double target_globe_rot_x_ = globe_rotation_x_;
     double target_globe_rot_y_ = globe_rotation_y_;
     double target_globe_zoom_ = 1.0;
+    double target_max_zoom_ = 1000.0;
     
+    float max_satellite_zoom_3d_ = 25.0f;   // Максимальный зум для отображения 3D спутников
+    float fade_zoom_start_ = 1.2f;         // Начало исчезновения
+    float min_satellite_size_ = 2.0f;      // Минимальный размер для отображения
+
     bool is_grid_enabled_ = true;
     bool is_tropics_enabled_ = true;
     bool is_labels_enabled_ = true;

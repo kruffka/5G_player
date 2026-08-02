@@ -603,45 +603,36 @@ void NTN_MapVisualizer::drawGlobe() {
         }
     }
 }
-void NTN_MapVisualizer::draw3DSatellite(const Satellite_gNB& sat) {
-    if (!isOnVisibleSide(sat.latitude, sat.longitude)) return;
-    
+// Обновленные методы с поддержкой прозрачности
+void NTN_MapVisualizer::drawSatelliteBody(const ImVec2& center, float size, int alpha) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 pos = geoToScreen3D(sat.latitude, sat.longitude);
     
-    float size = 12.0f * globe_zoom_;
-    float orbit_angle = sim_time_ * 0.5f + sat.id * 1.5f;
+    // Основной корпус (шестиугольник) с прозрачностью
+    ImVec2 hex[6];
+    for (int i = 0; i < 6; i++) {
+        float a = i * 60.0f * M_PI / 180.0f;
+        hex[i] = ImVec2(center.x + size * 0.7f * std::cos(a),
+                        center.y + size * 0.7f * std::sin(a));
+    }
+    dl->AddConvexPolyFilled(hex, 6, IM_COL32(180, 180, 200, alpha));
+    dl->AddPolyline(hex, 6, IM_COL32(220, 220, 240, alpha), ImDrawFlags_Closed, 1.5f);
     
-    // Солнечные панели
-    drawSolarPanels(pos, orbit_angle, size);
+    // Центральный модуль
+    dl->AddCircleFilled(center, size * 0.4f, IM_COL32(200, 200, 220, alpha));
+    dl->AddCircle(center, size * 0.4f, IM_COL32(240, 240, 255, alpha), 0, 1.5f);
     
-    // Корпус спутника
-    drawSatelliteBody(pos, size);
-    
-    // Свечение двигателей
-    float engine_glow = 0.5f + 0.5f * std::sin(sim_time_ * 3.0f + sat.id);
-    dl->AddCircleFilled(pos, size * 0.8f, IM_COL32(100, 200, 255, (int)(30 * engine_glow)));
-    
-    // Подпись
-    char label[32];
-    snprintf(label, sizeof(label), "gNB-%d", sat.id);
-    dl->AddText(ImVec2(pos.x + size + 5, pos.y - size - 10), Colors::HUDTitle, label);
-    
-    // Высота орбиты
-    char alt[16];
-    snprintf(alt, sizeof(alt), "%.0f km", sat.altitude_km);
-    dl->AddText(ImVec2(pos.x + size + 5, pos.y + size + 2), Colors::HUDDim, alt);
+    // Иллюминатор
+    dl->AddCircleFilled(center, size * 0.15f, IM_COL32(100, 200, 255, alpha));
 }
-void NTN_MapVisualizer::drawSolarPanels(const ImVec2& center, float angle, float size) {
+
+void NTN_MapVisualizer::drawSolarPanels(const ImVec2& center, float angle, float size, int alpha) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     
-    // Две панели по бокам
     for (int side = -1; side <= 1; side += 2) {
         float panel_angle = angle + side * 0.3f;
         float cos_a = std::cos(panel_angle);
         float sin_a = std::sin(panel_angle);
         
-        // Прямоугольник панели
         ImVec2 p1(center.x + side * size * 0.8f - size * 0.4f * cos_a,
                   center.y - size * 1.5f - size * 0.4f * sin_a);
         ImVec2 p2(center.x + side * size * 0.8f + size * 0.4f * cos_a,
@@ -651,42 +642,18 @@ void NTN_MapVisualizer::drawSolarPanels(const ImVec2& center, float angle, float
         ImVec2 p4(center.x + side * size * 0.8f - size * 0.4f * cos_a,
                   center.y + size * 1.5f - size * 0.4f * sin_a);
         
-        // Панель (тёмно-синяя с голубым отливом)
-        dl->AddQuadFilled(p1, p2, p3, p4, IM_COL32(20, 40, 80, 200));
-        dl->AddQuad(p1, p2, p3, p4, IM_COL32(100, 180, 255, 150), 1.0f);
+        dl->AddQuadFilled(p1, p2, p3, p4, IM_COL32(20, 40, 80, alpha));
+        dl->AddQuad(p1, p2, p3, p4, IM_COL32(100, 180, 255, alpha), 1.0f);
         
-        // Линии на панелях (ячейки)
+        // Линии на панелях
         for (float t = -1.0f; t <= 1.0f; t += 0.5f) {
             ImVec2 l1(center.x + side * size * 0.8f - size * 0.4f * cos_a,
                       center.y + t * size * 1.5f - size * 0.4f * sin_a);
             ImVec2 l2(center.x + side * size * 0.8f + size * 0.4f * cos_a,
                       center.y + t * size * 1.5f + size * 0.4f * sin_a);
-            dl->AddLine(l1, l2, IM_COL32(150, 200, 255, 80), 0.5f);
+            dl->AddLine(l1, l2, IM_COL32(150, 200, 255, alpha), 0.5f);
         }
     }
-}
-
-void NTN_MapVisualizer::drawSatelliteBody(const ImVec2& center, float size) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    
-    // Основной корпус (шестиугольник)
-    ImVec2 hex[6];
-    for (int i = 0; i < 6; i++) {
-        float a = i * 60.0f * M_PI / 180.0f;
-        hex[i] = ImVec2(center.x + size * 0.7f * std::cos(a),
-                        center.y + size * 0.7f * std::sin(a));
-    }
-    dl->AddConvexPolyFilled(hex, 6, IM_COL32(180, 180, 200, 220));
-    
-    // Исправлено: AddPolyline(точки, количество, цвет, флаги, толщина)
-    dl->AddPolyline(hex, 6, IM_COL32(220, 220, 240, 200), ImDrawFlags_Closed, 1.5f);
-    
-    // Центральный модуль (круг)
-    dl->AddCircleFilled(center, size * 0.4f, IM_COL32(200, 200, 220, 230));
-    dl->AddCircle(center, size * 0.4f, IM_COL32(240, 240, 255, 200), 0, 1.5f);
-    
-    // Иллюминатор или датчик
-    dl->AddCircleFilled(center, size * 0.15f, IM_COL32(100, 200, 255, 200));
 }
 
 void NTN_MapVisualizer::drawAntenna(const ImVec2& center, float angle, float size) {
@@ -728,8 +695,12 @@ void NTN_MapVisualizer::drawAntenna(const ImVec2& center, float angle, float siz
 
 void NTN_MapVisualizer::drawSatellites() {
     for(auto& sat:satellites_){
-        if(map_mode_==MapMode::GLOBE_3D) drawSatelliteOnGlobe(sat);
-        else drawSatelliteOnMap(sat);
+        if(map_mode_==MapMode::GLOBE_3D) {
+            if (globe_zoom_ > max_satellite_zoom_3d_) return;
+            drawSatelliteOnGlobe(sat); 
+        } else {
+            drawSatelliteOnMap(sat);
+        }
     }
 }
 
@@ -761,7 +732,48 @@ void NTN_MapVisualizer::drawSatelliteOnMap(const Satellite_gNB& sat) {
 }
 
 void NTN_MapVisualizer::drawSatelliteOnGlobe(const Satellite_gNB& sat) {
-    draw3DSatellite(sat);
+    if (!isOnVisibleSide(sat.latitude, sat.longitude)) return;
+    
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 pos = geoToScreen3D(sat.latitude, sat.longitude);
+    
+    float size = 12.0f * globe_zoom_;
+    
+    // Плавное исчезновение при приближении
+    float alpha = 1.0f;
+    if (globe_zoom_ > fade_zoom_start_) {
+        alpha = 1.0f - (globe_zoom_ - fade_zoom_start_) / (max_satellite_zoom_3d_ - fade_zoom_start_);
+        alpha = std::clamp(alpha, 0.0f, 1.0f);
+    }
+    
+    if (alpha < 0.01f || size < min_satellite_size_) return;
+    
+    // Применяем альфу ко всем элементам спутника
+    int alpha_byte = (int)(255 * alpha);
+    
+    // Солнечные панели с прозрачностью
+    drawSolarPanels(pos, sim_time_ * 0.5f + sat.id * 1.5f, size, alpha_byte);
+    
+    // Корпус спутника с прозрачностью
+    drawSatelliteBody(pos, size, alpha_byte);
+    
+    // Свечение двигателей
+    float engine_glow = 0.5f + 0.5f * std::sin(sim_time_ * 3.0f + sat.id);
+    dl->AddCircleFilled(pos, size * 0.8f, 
+                       IM_COL32(100, 200, 255, (int)(30 * engine_glow * alpha)));
+    
+    // Подпись тоже с прозрачностью (если размер позволяет)
+    if (size > 8.0f && alpha > 0.3f) {
+        char label[32];
+        snprintf(label, sizeof(label), "gNB-%d", sat.id);
+        ImU32 text_color = IM_COL32(200, 220, 255, alpha_byte);
+        dl->AddText(ImVec2(pos.x + size + 5, pos.y - size - 10), text_color, label);
+        
+        char alt[16];
+        snprintf(alt, sizeof(alt), "%.0f km", sat.altitude_km);
+        ImU32 alt_color = IM_COL32(150, 180, 210, alpha_byte);
+        dl->AddText(ImVec2(pos.x + size + 5, pos.y + size + 2), alt_color, alt);
+    }
 }
 
 void NTN_MapVisualizer::drawUEs() {

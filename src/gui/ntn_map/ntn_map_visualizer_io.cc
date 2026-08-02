@@ -8,17 +8,28 @@ void NTN_MapVisualizer::handleGlobeRotation() {
     
     if(io.MouseWheel!=0){
         target_globe_zoom_*=(io.MouseWheel>0)?1.12:0.88;
-        target_globe_zoom_=std::max(0.3,std::min(100.0,target_globe_zoom_));
+        target_globe_zoom_=std::max(0.3,std::min(target_max_zoom_, target_globe_zoom_));
     }
+    
     if(ImGui::IsMouseDragging(ImGuiMouseButton_Right)){
         ImVec2 d=ImGui::GetMouseDragDelta(ImGuiMouseButton_Right);
-        target_globe_rot_x_-=d.x*0.3;
-        target_globe_rot_y_+=d.y*0.3;
-        target_globe_rot_y_=std::max(-85.0,std::min(85.0,target_globe_rot_y_));
+        
+        // Экспоненциальное замедление вращения при приближении
+        float rotation_speed = std::exp(-target_globe_zoom_ * 0.1f);
+        rotation_speed = std::clamp(rotation_speed, 0.05f, 2.0f);
+        
+        // При очень сильном приближении вращение почти останавливается
+        if (target_globe_zoom_ > 10.0f) {
+            rotation_speed *= (10.0f / target_globe_zoom_);
+        }
+        
+        target_globe_rot_x_ -= d.x * 0.3f * rotation_speed;
+        target_globe_rot_y_ += d.y * 0.3f * rotation_speed;
+        target_globe_rot_y_ = std::max(-85.0, std::min(85.0, target_globe_rot_y_));
+        
         ImGui::ResetMouseDragDelta(ImGuiMouseButton_Right);
     }
 }
-
 
 void NTN_MapVisualizer::handleScrollZoom() {
     if(!ImGui::IsWindowHovered()) return;
@@ -35,9 +46,22 @@ void NTN_MapVisualizer::handleScrollZoom() {
         target_pan_.x=m.x-r*(m.x-cx-target_pan_.x)-cx;
         target_pan_.y=m.y-r*(m.y-cy-target_pan_.y)-cy;
     }
+    
     if(ImGui::IsMouseDragging(ImGuiMouseButton_Right)){
         ImVec2 d=ImGui::GetMouseDragDelta(ImGuiMouseButton_Right);
-        target_pan_.x+=d.x; target_pan_.y+=d.y;
+        
+        // Экспоненциальное замедление при приближении
+        float pan_speed = std::exp(-target_zoom_ * 0.15f);
+        pan_speed = std::clamp(pan_speed, 0.05f, 2.0f);
+        
+        // Дополнительно: если зум очень маленький, ограничиваем скорость
+        if (target_zoom_ < 0.3f) {
+            pan_speed = std::min(pan_speed, 1.5f);
+        }
+        
+        target_pan_.x += d.x * pan_speed;
+        target_pan_.y += d.y * pan_speed;
+        
         ImGui::ResetMouseDragDelta(ImGuiMouseButton_Right);
     }
 }
