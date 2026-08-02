@@ -164,7 +164,6 @@ void nr_mac_rlc_data_ind(nr_rlc_t *rlc,
     rb->recv_pdu(rb, buffer_pP, tb_sizeP);
   } else {
     LOG_E(RLC, "Fatal: no RB found (channel ID %d)\n", channel_idP);
-    abort();
   }
   // mutex?
 }

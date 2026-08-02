@@ -194,6 +194,7 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
             config->UEs[i].phy->id = config->UEs[i].ue_id;
         }
     }
+    return 0;
 }
 
 static void parse_serving_cell_config(cJSON* scc_json, NRconfig_servingCellConfigCommon_t* scc) {
@@ -421,6 +422,7 @@ static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
             }
         }
     }
+    return 0;
 }
 
 void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
