@@ -979,7 +979,7 @@ static void deliver_sdu(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, 
 // Приём только MSG4 на UE от gNB
 static void deliver_sdu_srb1(void *deliver_sdu_data, struct nr_rlc_entity_t *entity, char *buf, int size) {
 
-  LOG_W(RLC, "SRB1: Got packet from RLC with size %d\n", size);
+  LOG_D(RLC, "SRB1: Got packet from RLC with size %d\n", size);
   // LOG_BUF(RLC, buf, size);
 }
 

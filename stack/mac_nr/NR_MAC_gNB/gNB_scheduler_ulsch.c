@@ -142,7 +142,7 @@ static int estimate_ul_buffer_short_bsr(const NR_BSR_SHORT *bsr)
 
 static int estimate_ul_buffer_long_bsr(const NR_BSR_LONG *bsr)
 {
-  LOG_I(NR_MAC,
+  LOG_D(NR_MAC,
         "LONG BSR, LCG ID(7-0) %d/%d/%d/%d/%d/%d/%d/%d\n",
         bsr->LcgID7,
         bsr->LcgID6,

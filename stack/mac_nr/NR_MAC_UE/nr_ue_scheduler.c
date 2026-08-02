@@ -2550,7 +2550,7 @@ static void nr_ue_get_sdu_mac_ce_post(nr_mac_ue_t *mac,
     for (int lcg_id = 0; lcg_id < 8; lcg_id++) {
       tmp[lcg_id] = nr_locate_BsrIndexByBufferSize(NR_LONG_BSR_TABLE_SIZE, LCG_bytes[lcg_id]);
     }
-    LOG_I(NR_MAC,
+    LOG_D(NR_MAC,
           "[UE %d] sfn %d.%d BSR Trig=0x%x report LONG BSR (level LCGID %d %d %d %d %d %d %d %d)\n",
           mac->id,
           frame,
