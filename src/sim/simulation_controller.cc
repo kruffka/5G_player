@@ -3,19 +3,18 @@
 #include "ntn_map/ntn_map_visualizer.h"
 #include "log.h"
 #include <thread>
-#include "src/sim/constants.h"
 
 bool SimulationController::initialize(const std::string& config_path) {
     std::lock_guard<std::mutex> lock(mutex_);
     
     if (model_) {
-        LOG_E(TEST_MAC, "Simulation already initialized\n");
+        LOG_E(SIM, "Simulation already initialized\n");
         return false;
     }
     
     model_ = nr_model_init(config_path.c_str());
     if (model_ == nullptr) {
-        LOG_E(TEST_MAC, "Error initializing NR model\n");
+        LOG_E(SIM, "Error initializing NR model\n");
         return false;
     }
     // nr_model_prepare(model_);
@@ -35,36 +34,40 @@ bool SimulationController::initialize(const std::string& config_path) {
     if (ntn_map) {
         std::vector<Satellite_gNB> gnbs;
         std::vector<UserEquipment> ues;
+        
         if (model_->cfg && model_->cfg->gNBs) {
             for (int i = 0; i < model_->cfg->num_gNBs; i++) {
-                nr_gNB_config_t *gnb_cfg = &model_->cfg->gNBs[i];
-                Satellite_gNB sat;
-                sat.id = gnb_cfg->gNB_id;
-                // TODO из конфига
-                sat.altitude_km = 600.0;
-                sat.latitude = 40.5302;       
-                sat.longitude = 40.9204;   
-                sat.inclination = DEG2RAD(53.0);
-                sat.raan = DEG2RAD(45.0);
-                sat.mean_anomaly_0 = 0.0;
-                sat.arg_periapsis = 0.0;
-                double sma = EARTH_RADIUS_KM + sat.altitude_km;
-                sat.mean_motion = std::sqrt(GRAVITATIONAL_CONSTANT / (sma * sma * sma));
-                sat.h3_cells = {
-                    0x832b48fffffffff,  // Центральная сота: Новосибирск, Бердск, Искитим, Обь, Колывань
-                    0x832b41fffffffff,  // Северная сота: Мошково, Болотное, граница с Томской областью
-                    0x832b4cfffffffff,  // Северо-западная сота: Чулым, Каргат, Коченево
-                    0x832b4efffffffff,  // Юго-западная сота: Ордынское, Обское море (вдхр), Краснозерское direction
-                    0x832b5bfffffffff,  // Южная сота: Черепаново, Сузун, граница с Алтайским краем
-                    0x832b5afffffffff,  // Юго-восточная сота: Тогучин, Маслянино, Салаирский кряж
-                    0x832b49fffffffff   // Северо-восточная сота: Горный, Болотнинский р-н восточнее
-                };
+                    nr_gNB_config_t *gnb_cfg = &model_->cfg->gNBs[i];
+                    nr_gnb_t* gnb = model_->gNBs[i];                    
+                    orbital_elements_t* orb = &gnb->orbit;
+
+                    gnb->altitude_km = gnb_cfg->altitude_km;
+                    gnb->latitude = gnb_cfg->initial_latitude;
+                    gnb->longitude = gnb_cfg->initial_longitude;
+
+                    Satellite_gNB sat;
+                    sat.id = gnb_cfg->gNB_id;
+                    sat.altitude_km = gnb->altitude_km ;
+                    sat.latitude = gnb->latitude;
+                    sat.longitude = gnb->longitude; 
+                    sat.inclination = orb->inclination;
+                    sat.raan = orb->raan;
+                    sat.mean_anomaly_0 = orb->mean_anomaly;
+                    sat.arg_periapsis = orb->arg_perigee;
+                    sat.mean_motion = orb->mean_motion;
+                // sat.h3_cells = {
+                //     0x832b48fffffffff,  // Центральная сота: Новосибирск, Бердск, Искитим, Обь, Колывань
+                //     0x832b41fffffffff,  // Северная сота: Мошково, Болотное, граница с Томской областью
+                //     0x832b4cfffffffff,  // Северо-западная сота: Чулым, Каргат, Коченево
+                //     0x832b4efffffffff,  // Юго-западная сота: Ордынское, Обское море (вдхр), Краснозерское direction
+                //     0x832b5bfffffffff,  // Южная сота: Черепаново, Сузун, граница с Алтайским краем
+                //     0x832b5afffffffff,  // Юго-восточная сота: Тогучин, Маслянино, Салаирский кряж
+                //     0x832b49fffffffff   // Северо-восточная сота: Горный, Болотнинский р-н восточнее
+                // };
                 gnbs.push_back(sat);
             }
         }
-        ntn_map->setH3GridEnabled(true);
-        ntn_map->setGroundTrackEnabled(false);
-        ntn_map->setH3Resolution(3);
+        
         if (model_->cfg && model_->cfg->UEs) {
             for (int i = 0; i < model_->cfg->num_UEs; i++) {
                 nr_ue_config_t *ue_cfg = &model_->cfg->UEs[i];
@@ -77,9 +80,12 @@ bool SimulationController::initialize(const std::string& config_path) {
             }
         }
         ntn_map->initialize(gnbs, ues);
+        ntn_map->setH3GridEnabled(true);
+        ntn_map->setGroundTrackEnabled(false);
+        ntn_map->setH3Resolution(3);
     }
 
-    LOG_I(TEST_MAC, "Simulation initialized successfully\n");
+    LOG_I(SIM, "Simulation initialized successfully\n");
     return true;
 }
 
@@ -99,7 +105,7 @@ void SimulationController::start() {
     
     running_ = true;
     simulation_thread_ = std::thread(&SimulationController::simulationThread, this);
-    LOG_I(TEST_MAC, "Simulation started\n");
+    LOG_I(SIM, "Simulation started\n");
 }
 
 void SimulationController::stop() {
@@ -109,19 +115,19 @@ void SimulationController::stop() {
     if (simulation_thread_.joinable()) {
         simulation_thread_.join();
     }
-    LOG_I(TEST_MAC, "Simulation stopped\n");
+    LOG_I(SIM, "Simulation stopped\n");
 }
 
 void SimulationController::pause() {
     paused_ = true;
     step_mode_ = false;
-    LOG_I(TEST_MAC, "Simulation paused\n");
+    LOG_I(SIM, "Simulation paused\n");
 }
 
 void SimulationController::resume() {
     paused_ = false;
     step_mode_ = false;
-    LOG_I(TEST_MAC, "Simulation resumed\n");
+    LOG_I(SIM, "Simulation resumed\n");
 }
 
 void SimulationController::togglePause() {
@@ -136,7 +142,7 @@ void SimulationController::step() {
     if (paused_) {
         step_mode_ = true;
         paused_ = false;
-        LOG_I(TEST_MAC, "Simulation step executed\n");
+        LOG_I(SIM, "Simulation step executed\n");
     }
 }
 
@@ -149,7 +155,11 @@ void SimulationController::setTargetTick(uint64_t target) {
 }
 
 void SimulationController::simulationThread() {
-    LOG_I(TEST_MAC, "Simulation thread started\n");
+    LOG_I(SIM, "Simulation thread started\n");
+    NTN_MapVisualizer* ntn_map = &NTN_MapVisualizer::getInstance();
+    
+    // Для контроля реального времени
+    const double SLOT_DURATION = 0.000125; // 125 мкс
     
     while (running_) {
         if (!paused_ || step_mode_) {
@@ -159,24 +169,60 @@ void SimulationController::simulationThread() {
                 nr_model_tick(model_);
                 ticks_completed_++;
                 
-                // В пошаговом режиме возвращаемся в паузу после одного тика
+                if (ntn_map) {
+                    for (int i = 0; i < model_->cfg->num_gNBs; i++) {
+                        nr_gnb_t* gnb = model_->gNBs[i];
+                        if (gnb) {
+                            LOG_D(SIM, "[gNB %d] lla: %.2lf, %2.lf, %2.lf\n", gnb->gNB_id, gnb->latitude, gnb->longitude, gnb->altitude_km);
+                            ntn_map->updateSatellitePosition(
+                                gnb->gNB_id,
+                                gnb->latitude,
+                                gnb->longitude,
+                                gnb->altitude_km
+                            );
+                        }
+                    }
+                }
+                    
+                    // Обновляем позиции UE
+                    // for (int i = 0; i < model_->cfg->num_UEs; i++) {
+                    //     nr_ue_t* ue = model_->UEs[i];
+                    //     if (ue) {
+                    //         ntn_map->updateUEPosition(
+                    //             ue->ue_id,
+                    //             ue->latitude,
+                    //             ue->longitude
+                    //         );
+                    //     }
+                    // }
+                                
+                // 3. Пошаговый режим
                 if (step_mode_ || target_tick_ == ticks_completed_) {
                     step_mode_ = false;
                     paused_ = true;
                 }
             }
-            
-            // Контроль скорости симуляции
-            if (speed_multiplier_ != 1) {
-                std::this_thread::sleep_for(
-                    std::chrono::milliseconds(speed_multiplier_ * 10)
-                );
+        }
+        
+        // 4. Управление скоростью (вне мьютекса)
+        if (!paused_ || step_mode_) {
+            if (speed_multiplier_ > 0) {
+                // Рассчитываем задержку для нужной скорости
+                // speed_multiplier_ = 1.0 -> реальное время (125 мкс на слот)
+                // speed_multiplier_ = 2.0 -> в 2 раза быстрее
+                int sleep_us = (int)(SLOT_DURATION * 1000000.0 / speed_multiplier_);
+                sleep_us = std::max(1, sleep_us); // Минимум 1 мкс
+                
+                // Если скорость > 1, не спим, чтобы не тормозить
+                if (speed_multiplier_ <= 1.0) {
+                    std::this_thread::sleep_for(std::chrono::microseconds(sleep_us));
+                }
             }
         } else {
-            // Короткая пауза когда симуляция на паузе
+            // На паузе - спим 10 мс
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
     }
     
-    LOG_I(TEST_MAC, "Simulation thread finished\n");
+    LOG_I(SIM, "Simulation thread finished\n");
 }

@@ -7,6 +7,7 @@
 #include "stack/phy_nr/nr_phy_api.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_mac_gNB.h"
 #include "stack/phy_nr/PHY/defs_gNB.h"
+#include "sim/orbital_math.h"
 
 typedef struct nr_gNB_config_s {
     uint32_t cell_id;
@@ -14,6 +15,15 @@ typedef struct nr_gNB_config_s {
     rlc_config_t *rlc;
     gnb_mac_config_t *mac;
     phy_config_t *phy;
+
+    double altitude_km;          // Высота орбиты [км]
+    double inclination_deg;      // Наклонение [градусы]
+    double raan_deg;             // Долгота восходящего узла [градусы]
+    double arg_perigee_deg;      // Аргумент перигея [градусы]
+    double mean_anomaly_deg;     // Средняя аномалия [градусы]
+    double eccentricity;         // Эксцентриситет (безразмерный)
+    double initial_latitude;
+    double initial_longitude;
 } nr_gNB_config_t;
 
 typedef struct nr_gNB_stack_s {
@@ -31,6 +41,22 @@ typedef struct nr_gNB_s {
     int frame_rx;
     int slot_rx;
     nr_gNB_stack_t stack;
+
+    // Орбитальные параметры
+    orbital_elements_t orbit;
+    
+    double latitude;      // [градусы] - для визуализации
+    double longitude;     // [градусы] - для визуализации
+    double altitude_km;   // [км] - для визуализации
+    
+    // ECEF координаты [км] - для расчетов канала
+    double x_ecef, y_ecef, z_ecef;
+    
+    // ECEF скорость [км/с] - для доплера
+    double vx_ecef, vy_ecef, vz_ecef;
+    
+    // Предыдущие ECEF координаты [км] - для численного дифференцирования
+    double prev_x_ecef, prev_y_ecef, prev_z_ecef;
 } nr_gnb_t;
 
 

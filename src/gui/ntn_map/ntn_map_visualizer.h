@@ -24,15 +24,13 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "sim/orbital_math.h"
 #include <h3api.h>
-#include "src/sim/constants.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
 
-#define DEG2RAD(x) ((x) * M_PI / 180.0)
-#define RAD2DEG(x) ((x) * 180.0 / M_PI)
 
 enum class MapMode {
     FLAT_2D = 0,
@@ -116,6 +114,7 @@ public:
     bool isH3GridEnabled() const { return show_h3_grid_; }
     bool isGroundTrackEnabled() const { return show_ground_track_; }
     int getH3Resolution() const { return h3_resolution_; }
+    void setSimulationTime(double time) { sim_time_ = time; }
     
 private:
     NTN_MapVisualizer() = default;

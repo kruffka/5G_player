@@ -13,10 +13,13 @@ typedef struct model_app_s {
     nr_model_config_t *cfg;
     nr_channel_t **channel; // channel matrix
     memory_pool_t pool;
-    int tick;
+    uint64_t tick; // abs_tti
+    double elapsed_time_s;
+    double time_of_tick_s;
     int slots_per_frame;
     int frame;
     int slot;
+    double step_size;
 } nr_model_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);

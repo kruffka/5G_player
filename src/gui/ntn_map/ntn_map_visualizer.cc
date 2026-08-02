@@ -83,33 +83,27 @@ void NTN_MapVisualizer::updateUEPosition(int ue_id, double lat, double lon) {
     }
 }
 
-void NTN_MapVisualizer::tick(double delta_time) {
-    std::lock_guard<std::mutex> lock(data_mutex_);
-    if (is_paused_) return;
-    sim_time_ += delta_time * sim_speed_;
+// void NTN_MapVisualizer::tick(double dleta_time) {
+//     std::lock_guard<std::mutex> lock(data_mutex_);
+//     if (is_paused_) return;
+//     sim_time_ += delta_time * sim_speed_;
     
-    for (auto& sat : satellites_) {
-        double ma = sat.mean_anomaly_0 + sat.mean_motion * sim_time_;
-        double lat = std::asin(std::sin(sat.inclination) * std::sin(ma));
-        double lon = sat.raan + std::atan2(std::cos(sat.inclination) * std::sin(ma), std::cos(ma));
-        sat.latitude = RAD2DEG(lat);
-        sat.longitude = RAD2DEG(lon);
-        while (sat.longitude > 180) sat.longitude -= 360;
-        while (sat.longitude < -180) sat.longitude += 360;
-    }
+//     for (auto& sat : satellites_) {
+//         double ma = sat.mean_anomaly_0 + sat.mean_motion * sim_time_;
+//         double lat = std::asin(std::sin(sat.inclination) * std::sin(ma));
+//         double lon = sat.raan + std::atan2(std::cos(sat.inclination) * std::sin(ma), std::cos(ma));
+//         sat.latitude = RAD2DEG(lat);
+//         sat.longitude = RAD2DEG(lon);
+//         while (sat.longitude > 180) sat.longitude -= 360;
+//         while (sat.longitude < -180) sat.longitude += 360;
+//     }
 
-    if (need_h3_update_) {
-        updateH3Grid();
-        need_h3_update_ = false;
-    }
-}
+//     if (need_h3_update_) {
+//         updateH3Grid();
+//         need_h3_update_ = false;
+//     }
+// }
 
 void NTN_MapVisualizer::DrawNTNMap() {
-    // static auto last = std::chrono::steady_clock::now();
-    // auto now = std::chrono::steady_clock::now();
-    // double dt = std::chrono::duration<double>(now - last).count();
-    // last = now;
-    // if (dt > 0.1) dt = 0.016;
-    // tick(dt);
     render();
 }

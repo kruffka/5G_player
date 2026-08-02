@@ -4,9 +4,7 @@
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
-
-#define C_LIGHT 299792458.0
-#define TWO_PI  6.283185307179586
+#include "orbital_math.h"
 
 static inline int16_t sat16(long v) {
     if (v >  32767) return  32767;

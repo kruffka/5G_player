@@ -48,8 +48,4 @@ typedef struct {
     ntn_link_t dl;   // gNB -> UE
 } nr_channel_t;
 
-int  ntn_link_init(ntn_link_t *l, const ntn_params_t *p);
-void ntn_link_free(ntn_link_t *l);
-void ntn_link_apply(ntn_link_t *l, int32_t *dst, const int32_t *in, uint32_t nsamp);
-
-#endif // NTN_CHANNEL_H
+#endif

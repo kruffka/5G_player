@@ -93,6 +93,9 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
     }
 
     model->slots_per_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
+    model->time_of_tick_s = 0.001f / (1 << model->gNBs[0]->stack.phy->frame_parms.numerology_index);
+    model->elapsed_time_s = 0;
+    model->step_size = model->time_of_tick_s;
 
     // Инициализация NTN каналов
     double max_delay_samples = 0;
@@ -388,6 +391,72 @@ void nr_model_tick(nr_model_t *model) {
         LOG_E(NR_MODEL, "empty model in tick\n");
         return;
     }
+
+    double time_sec = model->elapsed_time_s;
+    
+    for (int g = 0; g < model->cfg->num_gNBs; g++) {
+        nr_gnb_t *gNB = model->gNBs[g];
+        
+        // Получаем орбитальные параметры
+        orbital_elements_t *orb = &gNB->orbit;
+        
+        // Расчет позиции в ECI
+        double x_eci, y_eci, z_eci;
+        calculate_satellite_position(orb, time_sec, &x_eci, &y_eci, &z_eci);
+
+        // Преобразование ECI -> ECEF (с учетом вращения Земли)
+        double x_ecef, y_ecef, z_ecef;
+        eci_to_ecef(x_eci, y_eci, z_eci, time_sec, &x_ecef, &y_ecef, &z_ecef);
+        
+        // Сохраняем ECEF координаты
+        gNB->x_ecef = x_ecef;
+        gNB->y_ecef = y_ecef;
+        gNB->z_ecef = z_ecef;
+        
+        // Преобразование ECEF -> LLA для визуализации
+        double lat, lon, alt;
+        ecef_to_lla(x_ecef, y_ecef, z_ecef, &lat, &lon, &alt);
+        gNB->latitude = lat;
+        gNB->longitude = lon;
+        gNB->altitude_km = alt;
+        
+        // Расчет скорости (численное дифференцирование для следующего шага)
+        // Сохраняем текущую позицию для расчета скорости в следующем тике
+        gNB->prev_x_ecef = gNB->x_ecef;
+        gNB->prev_y_ecef = gNB->y_ecef;
+        gNB->prev_z_ecef = gNB->z_ecef;
+
+#if 0
+        double r_eci = sqrt(x_eci*x_eci + y_eci*y_eci + z_eci*z_eci);
+
+        LOG_I(NR_MODEL, "ECI: %.2f, %.2f, %.2f  radius: %.2f km\n", 
+              x_eci, y_eci, z_eci, r_eci);
+        double r_ecef = sqrt(x_ecef*x_ecef + y_ecef*y_ecef + z_ecef*z_ecef);
+
+        LOG_I(NR_MODEL, "ECEF: %.2f, %.2f, %.2f  radius: %.2f km\n", 
+              x_ecef, y_ecef, z_ecef, r_ecef);
+        
+        LOG_I(NR_MODEL, "[gNB %d] time=%.2f lat=%.4f lon=%.4f alt=%.2f\n", 
+                  gNB->gNB_id, time_sec, lat, lon, alt);
+#endif
+    }
+    
+    // Расчет скорости (после обновления всех позиций)
+    double dt = model->time_of_tick_s;
+    for (int g = 0; g < model->cfg->num_gNBs; g++) {
+        nr_gnb_t *gNB = model->gNBs[g];
+        
+        // Скорость [км/с]
+        gNB->vx_ecef = (gNB->x_ecef - gNB->prev_x_ecef) / dt;
+        gNB->vy_ecef = (gNB->y_ecef - gNB->prev_y_ecef) / dt;
+        gNB->vz_ecef = (gNB->z_ecef - gNB->prev_z_ecef) / dt;
+    }
+    
+    // ============================================================
+    // 2. ОБНОВЛЕНИЕ ПАРАМЕТРОВ КАНАЛА (расстояние, доплер)
+    // ============================================================
+    // update_channel_parameters(model);
+
     model->slot = model->tick % model->slots_per_frame;
     model->frame = (model->tick / model->slots_per_frame) % 1024;
     nr_model_dl_tick(model);
@@ -399,6 +468,7 @@ void nr_model_tick(nr_model_t *model) {
         if (gNB->slot_tx == 0) {
             gNB->frame_tx = (gNB->frame_tx + 1) % 1024;
         }
+        
     }
 
     for (int u = 0; u < model->cfg->num_UEs; u++) {        
@@ -409,4 +479,5 @@ void nr_model_tick(nr_model_t *model) {
         }
     }
     ++model->tick;
+    model->elapsed_time_s += model->time_of_tick_s;
 }
