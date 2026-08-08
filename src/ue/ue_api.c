@@ -53,6 +53,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         }
         ue->stack.mac->stack_p = &ue->stack;
         ue->stack.rrc->stack_p = &ue->stack;
+        ue->slots_per_frame = (1 << ue_cfg->mac->numerology) * NR_NUMBER_OF_SUBFRAMES_PER_FRAME;
     }
 
     // phy
@@ -76,6 +77,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             goto exit;
         }
         ue->stack.phy->stack_p = &ue->stack;
+        ue->slots_per_frame = ue->stack.phy->frame_parms.slots_per_frame;
     }
     return ue;
 
@@ -94,16 +96,13 @@ void ue_rx_tick(void *arg, void *data_in) {
     // phy
     if (UE->stack.phy) {
         phy_ue_rx_tick(UE->stack.phy, data_in, UE->frame_rx, UE->slot_rx);
-    }
-
-    // mac
-    if (UE->stack.mac) {
-        // mac_ue_rx_tick(UE->stack.mac, (NR_Sched_Rsp_t *)data_in);
+    } else if (UE->stack.mac) {
+        mac_ue_rx_tick(UE->stack.mac, (NR_Sched_Rsp_t *)data_in);
     }
 
     // rlc
 
-    UE->slot_rx = (UE->slot_rx + 1) % UE->stack.phy->frame_parms.slots_per_frame;
+    UE->slot_rx = (UE->slot_rx + 1) % UE->slots_per_frame;
     if (UE->slot_rx == 0) {
         UE->frame_rx = (UE->frame_rx + 1) % 1024;
     }
@@ -118,9 +117,11 @@ void ue_tx_tick(void *arg, void *data_out) {
         rlc_sdu_arrival_tick(UE->stack.rlc);
     }
 
-    // mac
-    // mac_ue_tx_tick(UE->stack.mac, data_out);
-
     // phy
-    phy_ue_tx_tick(UE->stack.phy, data_out, UE->frame_tx, UE->slot_tx);
+    if (UE->stack.phy) {
+        phy_ue_tx_tick(UE->stack.phy, data_out, UE->frame_tx, UE->slot_tx);
+    } else if (UE->stack.mac) {
+        // mac
+        mac_ue_tx_tick(UE->stack.mac, data_out);
+    }
  }

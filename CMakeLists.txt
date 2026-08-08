@@ -12,7 +12,7 @@ add_definitions("-DMAX_NUM_CCs=1")
 add_definitions("-DNB_ANTENNAS_RX=1")
 add_definitions("-DNB_ANTENNAS_TX=1")
 
-option(SANITIZE_ADDRESS "enable the address sanitizer (ASan)" OFF)
+option(SANITIZE_ADDRESS "enable the address sanitizer (ASan)" ON)
 if (SANITIZE_ADDRESS)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -fno-omit-frame-pointer -fno-common")
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address -fno-omit-frame-pointer -fno-common")

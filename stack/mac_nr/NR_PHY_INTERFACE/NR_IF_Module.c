@@ -46,7 +46,8 @@
 
 static NR_IF_Module_t *nr_if_inst[MAX_IF_MODULES];
 
-static void handle_nr_rach(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info) {
+void handle_nr_rach(void *gNB_p, NR_UL_IND_t *UL_info) {
+    nr_mac_gnb_t *gNB = gNB_p;
     LOG_D(MAC_gNB, "Calling initiate_ra_proc RACH:SFN/SLOT:%d/%d\n", UL_info->frame, UL_info->slot);
     for (int i = 0; i < UL_info->rach_ind.number_of_pdus; i++) {
 
@@ -67,8 +68,9 @@ static void handle_nr_rach(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info) {
 }
 
 
-static void handle_nr_uci(nr_mac_gnb_t *gNB, NR_UL_IND_t *UL_info)
+void handle_nr_uci(void *gNB_p, NR_UL_IND_t *UL_info)
 {
+  nr_mac_gnb_t *gNB = gNB_p;
   if(NFAPI_MODE == NFAPI_MODE_PNF) {
     if (UL_info->uci_ind.num_ucis > 0) {
       LOG_D(PHY,"PNF Sending UL_info->num_ucis:%d PDU_type: %d, SFN/SF:%d.%d \n", UL_info->uci_ind.num_ucis, UL_info->uci_ind.uci_list[0].pdu_type ,UL_info->frame, UL_info->slot);
@@ -136,8 +138,9 @@ static bool crc_sfn_slot_matcher(void *wanted, void *candidate)
   return false;
 }
 
-static void handle_nr_ulsch(nr_mac_gnb_t *mac, NR_UL_IND_t *UL_info)
+void handle_nr_ulsch(void *mac_p, NR_UL_IND_t *UL_info)
 {
+  nr_mac_gnb_t *mac = mac_p;
   if(NFAPI_MODE == NFAPI_MODE_PNF) {
     if (UL_info->crc_ind.number_crcs > 0) {
       LOG_D(PHY,"UL_info->UL_info->crc_ind.number_crcs:%d CRC_IND:SFN/Slot:%d.%d\n", UL_info->crc_ind.number_crcs, UL_info->crc_ind.sfn, UL_info->crc_ind.slot);

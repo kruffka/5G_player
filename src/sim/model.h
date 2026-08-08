@@ -7,6 +7,9 @@
 #include "ntn_channel.h"
 #include "mempool/mempool.h"
 
+typedef void (* nr_model_dl_tick)(struct model_app_s *model);
+typedef void (* nr_model_ul_tick)(struct model_app_s *model);
+
 typedef struct model_app_s {
     nr_ue_t **UEs;
     nr_gnb_t **gNBs;
@@ -20,6 +23,8 @@ typedef struct model_app_s {
     int frame;
     int slot;
     double step_size;
+    nr_model_dl_tick dl_tick;
+    nr_model_ul_tick ul_tick;
 } nr_model_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);

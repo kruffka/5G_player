@@ -5,6 +5,11 @@
 #include "stack/mac_nr/resource_grid_if.h"
 #include "ntn_channel.h"
 
+static void nr_model_dl_tick_mac(nr_model_t *model);
+static void nr_model_ul_tick_mac(nr_model_t *model);
+static void nr_model_dl_tick_phy(nr_model_t *model);
+static void nr_model_ul_tick_phy(nr_model_t *model);
+
 // Вспомогательная функция для измерения мощности сигнала
 static void log_signal_power(const char *prefix, void *data, int samples, int frame, int slot) {
     uint32_t pwr = signal_energy_nodc((const c16_t *)data, samples);
@@ -93,66 +98,81 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
     }
 
     model->slots_per_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
-    model->time_of_tick_s = 0.001f / (1 << model->gNBs[0]->stack.phy->frame_parms.numerology_index);
+    model->time_of_tick_s = 0.001f / (1 << model->cfg->gNBs[0].mac->numerology);
     model->elapsed_time_s = 0;
     model->step_size = model->time_of_tick_s;
 
-    // Инициализация NTN каналов
-    double max_delay_samples = 0;
+    if (model->gNBs[0]->stack.phy) {
+        model->dl_tick = nr_model_dl_tick_phy;
+        model->ul_tick = nr_model_ul_tick_phy;
+    } else if (model->gNBs[0]->stack.mac) {
+        model->dl_tick = nr_model_dl_tick_mac;
+        model->ul_tick = nr_model_ul_tick_mac;
+    }
+
     for (int i = 0; i < cfg->num_gNBs; i++) {
-        NR_DL_FRAME_PARMS *fp = &model->gNBs[i]->stack.phy->frame_parms;
+        // Инициализация NTN каналов
+        double max_delay_samples = 0;
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_channel_t *ch = &model->channel[i][j];
             if (model->gNBs[i]->cell_id == model->UEs[j]->cell_id) {
                 int slots_delay = model->gNBs[i]->stack.mac->mac_config->static_delay_slots;
-                model->UEs[j]->stack.phy->static_delay_slots = slots_delay; // временно
-
-                double sample_rate = fp->samples_per_subframe * 1000.0;
-                int target_delay_samples = fp->get_samples_slot_timestamp(slots_delay, fp, 0);  // ровно 1 слот
-                double distance_for_one_slot = (target_delay_samples * SPEED_OF_LIGHT) / sample_rate;
-            
-                ntn_params_t prm_dl = {
-                    .carrier_freq_hz = fp->dl_CarrierFreq,
-                    .sample_rate_hz  = sample_rate,
-                    .distance_m      = distance_for_one_slot,
-                    .velocity_ms     = 0.0,
-                    .tx_power_scale  = 1.0,
-                };
-                ntn_params_t prm_ul = {
-                    .carrier_freq_hz = fp->ul_CarrierFreq,
-                    .sample_rate_hz  = sample_rate,
-                    .distance_m      = distance_for_one_slot,
-                    .velocity_ms     = 0.0,
-                    .tx_power_scale  = 1.0,
-                };
-                model->gNBs[i]->stack.mac->cellSpecificKoffset_slots = model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17 << fp->numerology_index;
-                printf("=== NTN Channel Config ===\n");
-                printf("cellSpecificKoffset_r17 = %d\n", model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17);
-                printf("numerology_index (mu) = %d\n", fp->numerology_index);
-                printf("slots_delay = %d << %d = %d slots\n", 
-                    model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17, 
-                    fp->numerology_index, 
-                    slots_delay);
-                ch->is_active = true;
-                ntn_link_init(&ch->ul, &prm_ul);
-                ntn_link_init(&ch->dl, &prm_dl);
-                if (ch->dl.delay_samples > max_delay_samples) {
-                    max_delay_samples = ch->dl.delay_samples;
+                if (model->UEs[j]->stack.phy) {                
+                    model->UEs[j]->stack.phy->static_delay_slots = slots_delay; // временно
+                    
                 }
+                if (model->gNBs[i]->stack.phy) {
+                    NR_DL_FRAME_PARMS *fp = &model->gNBs[i]->stack.phy->frame_parms;
+
+                    double sample_rate = fp->samples_per_subframe * 1000.0;
+                    int target_delay_samples = fp->get_samples_slot_timestamp(slots_delay, fp, 0);  // ровно 1 слот
+                    double distance_for_one_slot = (target_delay_samples * SPEED_OF_LIGHT) / sample_rate;
+                
+                    ntn_params_t prm_dl = {
+                        .carrier_freq_hz = fp->dl_CarrierFreq,
+                        .sample_rate_hz  = sample_rate,
+                        .distance_m      = distance_for_one_slot,
+                        .velocity_ms     = 0.0,
+                        .tx_power_scale  = 1.0,
+                    };
+                    ntn_params_t prm_ul = {
+                        .carrier_freq_hz = fp->ul_CarrierFreq,
+                        .sample_rate_hz  = sample_rate,
+                        .distance_m      = distance_for_one_slot,
+                        .velocity_ms     = 0.0,
+                        .tx_power_scale  = 1.0,
+                    };
+                    model->gNBs[i]->stack.mac->cellSpecificKoffset_slots = model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17 << fp->numerology_index;
+                    printf("=== NTN Channel Config ===\n");
+                    printf("cellSpecificKoffset_r17 = %d\n", model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17);
+                    printf("numerology_index (mu) = %d\n", fp->numerology_index);
+                    printf("slots_delay = %d << %d = %d slots\n", 
+                        model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17, 
+                        fp->numerology_index, 
+                        slots_delay);
+                    ntn_link_init(&ch->ul, &prm_ul);
+                    ntn_link_init(&ch->dl, &prm_dl);
+                    if (ch->dl.delay_samples > max_delay_samples) {
+                        max_delay_samples = ch->dl.delay_samples;
+                    }
+                }
+                ch->is_active = true;
             } else {
                 ch->is_active = false;
             }
             printf("%d ", ch->is_active);
         }
         printf("\n");
-    }
+        
     
-#if ENABLE_GUI 
-    NR_DL_FRAME_PARMS *fp = &model->gNBs[0]->stack.phy->frame_parms;
-    nr_waterfall_setup(fp->ofdm_symbol_size, fp->nb_antennas_tx, fp->symbols_per_slot, 
-                       fp->samples_per_frame_wCP, fp->slots_per_frame);
+#if ENABLE_GUI
+        if (model->gNBs[0]->stack.phy) {
+            NR_DL_FRAME_PARMS *fp = &model->gNBs[0]->stack.phy->frame_parms;
+            nr_waterfall_setup(fp->ofdm_symbol_size, fp->nb_antennas_tx, fp->symbols_per_slot, 
+                            fp->samples_per_frame_wCP, fp->slots_per_frame);
+        }
 #endif
-
+    }
     // // Прогрев канала
     // if (max_delay_samples > 0) {
     //     int samples_per_slot = model->gNBs[0]->stack.phy->frame_parms.get_samples_per_slot(
@@ -260,7 +280,81 @@ void nr_model_deinit(nr_model_t *model) {
     free(model);
 }
 
-static void nr_model_dl_tick(nr_model_t *model) {
+static void nr_model_dl_tick_mac(nr_model_t *model) {
+    if (!model->channel) return;
+    
+    nr_model_config_t *cfg = model->cfg;
+    int slot = model->slot;
+    int frame = model->frame;
+    
+    // Получаем данные от всех gNB
+    void *gnb_data[cfg->num_gNBs];
+    int samples_per_slot[cfg->num_gNBs];
+    
+    for (int g = 0; g < cfg->num_gNBs; g++) {
+        nr_gnb_t *gNB = model->gNBs[g];
+        gnb_data[g] = memory_pool_alloc(&model->pool);
+        if (!gnb_data[g]) { LOG_E(MODEL, "pool alloc\n"); abort(); }
+        
+        gnb_tx_tick(gNB, gnb_data[g]);
+    
+        // Передаём данные через NTN канал каждому UE
+        for (int u = 0; u < cfg->num_UEs; u++) {
+            nr_ue_t *UE = model->UEs[u];        
+            
+            bool has_active_channel = false;
+            for (int g = 0; g < cfg->num_gNBs; g++) {
+                if (model->channel[g][u].is_active) {
+                    has_active_channel = true;
+                }
+            }
+            
+            if (!has_active_channel) continue;
+
+            // Задержка уже учтена в канале, передаём с оригинальными frame/slot
+            ue_rx_tick((void *)UE, gnb_data[g]);
+        }
+
+        memory_pool_free(&model->pool, gnb_data[g]);
+    }
+}
+
+static void nr_model_ul_tick_mac(nr_model_t *model) {
+    if (!model->channel) return;
+    
+    nr_model_config_t *cfg = model->cfg;
+    int slot = model->slot;
+    int frame = model->frame;
+    
+    ul_model_request_t *ue_data[cfg->num_UEs];
+    
+    for (int u = 0; u < cfg->num_UEs; u++) {
+        ue_data[u] = memory_pool_alloc(&model->pool);
+        if (!ue_data[u]) { LOG_E(MODEL, "pool alloc\n"); abort(); }
+        ue_data[u]->header = NRMODEL_MAGIC;
+
+        nr_ue_t *UE = model->UEs[u];
+        ue_tx_tick((void *)UE, ue_data[u]);
+    
+        for (int g = 0; g < cfg->num_gNBs; g++) {
+            nr_gnb_t *gNB = model->gNBs[g];
+            bool has_active_channel = false;
+            for (int u = 0; u < cfg->num_UEs; u++) {
+                if (model->channel[g][u].is_active) {
+                    has_active_channel = true;
+                    break;
+                }
+            }
+            
+            if (!has_active_channel) continue;
+            gnb_rx_tick(gNB, ue_data[u]);
+        }
+    
+        memory_pool_free(&model->pool, ue_data[u]);
+    }
+}
+
+static void nr_model_dl_tick_phy(nr_model_t *model) {
     if (!model->channel) return;
     
     nr_model_config_t *cfg = model->cfg;
@@ -328,7 +422,7 @@ static void nr_model_dl_tick(nr_model_t *model) {
     }
 }
 
-static void nr_model_ul_tick(nr_model_t *model) {
+static void nr_model_ul_tick_phy(nr_model_t *model) {
     if (!model->channel) return;
     
     nr_model_config_t *cfg = model->cfg;
@@ -459,12 +553,13 @@ void nr_model_tick(nr_model_t *model) {
 
     model->slot = model->tick % model->slots_per_frame;
     model->frame = (model->tick / model->slots_per_frame) % 1024;
-    nr_model_dl_tick(model);
-    nr_model_ul_tick(model);
+    model->dl_tick(model);
+    model->ul_tick(model);
     
+
     for (int g = 0; g < model->cfg->num_gNBs; g++) {        
         nr_gnb_t *gNB = model->gNBs[g];
-        gNB->slot_tx = (gNB->slot_tx + 1) % gNB->stack.mac->frame_structure.numb_slots_frame;
+        gNB->slot_tx = (gNB->slot_tx + 1) % model->slots_per_frame;
         if (gNB->slot_tx == 0) {
             gNB->frame_tx = (gNB->frame_tx + 1) % 1024;
         }
@@ -473,7 +568,7 @@ void nr_model_tick(nr_model_t *model) {
 
     for (int u = 0; u < model->cfg->num_UEs; u++) {        
         nr_ue_t *UE = model->UEs[u];
-        UE->slot_tx = (UE->slot_tx + 1) % UE->stack.phy->frame_parms.slots_per_frame;
+        UE->slot_tx = (UE->slot_tx + 1) % model->slots_per_frame;
         if (UE->slot_tx == 0) {
             UE->frame_tx = (UE->frame_tx + 1) % 1024;
         }

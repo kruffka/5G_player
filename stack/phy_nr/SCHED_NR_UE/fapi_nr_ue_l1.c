@@ -387,7 +387,7 @@ void nr_ue_phy_config_request(void *phy_p, nr_phy_config_t *phy_config)
 {
   PHY_VARS_NR_UE *phy = phy_p;
   fapi_nr_config_request_t *nrUE_config = &phy->nrUE_config;
-  if(phy_config != NULL) {
+  if(phy_p && phy_config != NULL) {
     phy->received_config_request = true;
     memcpy(nrUE_config, &phy_config->config_req, sizeof(fapi_nr_config_request_t));
   }

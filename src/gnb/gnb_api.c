@@ -44,8 +44,10 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
         LOG_I(gNB_APP, "MAC enabled\n");
 
         gnb->stack.mac = calloc(1, sizeof(nr_mac_gnb_t));
-        gnb->stack.phy = calloc(1, sizeof(PHY_VARS_gNB));
-        gnb->stack.mac->phy_p = gnb->stack.phy;
+        if (gnb_cfg->phy) {
+            gnb->stack.phy = calloc(1, sizeof(PHY_VARS_gNB));
+            gnb->stack.mac->phy_p = gnb->stack.phy;
+        }
 
         int rc = new_nr_gnb_mac_entity(gnb->stack.mac, gnb_cfg->mac);
         if (rc < 0) {
@@ -59,7 +61,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
     }
 
     // phy
-    // if (gnb_cfg->phy) {
+    if (gnb_cfg->phy) {
         LOG_I(gNB_APP, "PHY enabled\n");
         phy_config_t phy_cfg = {.id = gnb_cfg->gNB_id};
         int rc = new_nr_gnb_phy_entity(gnb->stack.phy, &phy_cfg);
@@ -68,7 +70,7 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
             goto exit;
         }
         gnb->stack.phy->mac_p = gnb->stack.mac;
-    // }
+    }
 
     gnb_cfg->altitude_km = 600.0;
     gnb_cfg->inclination_deg = 56.0;
@@ -319,19 +321,16 @@ void gnb_tx_tick(nr_gnb_t *gNB, void *data) {
 void gnb_rx_tick(nr_gnb_t *gNB, void *data) {
     // rlc
 
-    // mac
-    // if (gNB->stack.mac) {
-    //     nr_mac_gnb_t *mac = gNB->stack.mac;
-    //     mac->rx_frame = frame;
-    //     mac->rx_slot = slot;
-    //     mac_gnb_rx_tick(gNB->stack.mac, (ul_model_request_t *)data);
-    // }
-
     // phy
     // тут и mac и rlc rx tick
     if (gNB->stack.phy) {        
         PHY_VARS_gNB *phy = gNB->stack.phy;
         phy_gnb_rx_tick(phy, data, gNB->frame_rx, gNB->slot_rx);
+    } else if (gNB->stack.mac) {
+        nr_mac_gnb_t *mac = gNB->stack.mac;
+        mac->rx_frame = gNB->frame_rx;
+        mac->rx_slot = gNB->slot_rx;
+        mac_gnb_rx_tick(gNB->stack.mac, (ul_model_request_t *)data);
     }
     
     gNB->slot_rx = (gNB->slot_rx + 1) % gNB->stack.mac->frame_structure.numb_slots_frame;

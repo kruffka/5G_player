@@ -736,13 +736,12 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
 
   mac->default_dl_tda_idx = 1; 
   LOG_W(MAC, "Set default TDA idx for PDSCH = %d\n", mac->default_dl_tda_idx);
-
   mac->fapi = calloc(1, sizeof(NR_IF_Module_t));
   mac->fapi->CC_mask=0;
   mac->fapi->NR_UL_indication = NR_UL_indication;
+  mac->fapi->NR_slot_indication = NULL; // run_scheduler_monolithic;
   // if (NFAPI_MODE == NFAPI_MONOLITHIC)
     // gnb_*x_tick() вместо slot ind
-    mac->fapi->NR_slot_indication = NULL; // run_scheduler_monolithic;
   // else if (NFAPI_MODE == NFAPI_MODE_PNF)
   //   mac->fapi->NR_slot_indication = pnf_send_slot_ind;
   // else // NFAPI_MODE_VNF
@@ -969,6 +968,9 @@ static int8_t handle_dlsch(nr_mac_ue_t *mac,
 void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
 
   // LOG_D(MAC_UE, "mac rx tick\n");
+
+  nr_ue_slot_indication(mac, false);
+
   nfapi_nr_dl_tti_request_t *dl_req = &sched_resp->DL_req;
 
   // slot ind
@@ -1075,6 +1077,18 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
 
 void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
 
+  nr_ue_slot_indication(mac, true);
+
+  nr_phy_data_tx_t phy_data = {0};
+  nr_uplink_indication_t ul_indication = {.module_id = mac->id,
+                                                .gNB_index = 0,
+                                                .cc_id = 0,
+                                                .frame = mac->frame,
+                                                .slot = mac->slot,
+                                                .phy_data = &phy_data};
+
+  nr_ue_ul_indication(mac, &ul_indication);
+
   // LOG_D(MAC_UE, "mac tx tick\n");
   ul_model_req->header = NRMODEL_MAGIC; // magic
   ul_model_req->nPDUs = 0; // вместо memset пока что так
@@ -1173,66 +1187,6 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
 
 }
 
-static void handle_nr_ulsch(nr_mac_gnb_t *gNB, nfapi_nr_rx_data_pdu_t *rx, int sfn, int slot)
-{
-      LOG_D(NR_MAC, "%4d.%2d Calling rx_sdu\n", sfn, slot);
-
-      /* if CRC passes, pass PDU, otherwise pass NULL as error indication */
-      nr_rx_sdu(gNB,
-                sfn,
-                slot,
-                rx->rnti,
-                rx->pdu ? rx->pdu : NULL,
-                rx->pdu_length,
-                rx->harq_id,
-                rx->timing_advance,
-                rx->ul_cqi,
-                rx->rssi);
-}
-
-
-void handle_nr_uci(nr_mac_gnb_t *mac, nfapi_nr_uci_indication_t *uci_ind, const frame_t frame, const slot_t slot)
-{
-  // if(NFAPI_MODE == NFAPI_MODE_PNF) {
-  //   if (uci_ind->num_ucis > 0) {
-  //     LOG_D(PHY,"PNF Sending UL_info->num_ucis:%d PDU_type: %d, SFN/SF:%d.%d \n", uci_ind->num_ucis, uci_ind->uci_list[0].pdu_type ,UL_info->frame, UL_info->slot);
-  //     oai_nfapi_nr_uci_indication(&UL_info->uci_ind);
-  //     uci_ind->num_ucis = 0;
-  //   }
-  //   return;
-  // }
-
-  int num_ucis = uci_ind->num_ucis;
-  nfapi_nr_uci_t *uci_list = uci_ind->uci_list;
-
-  for (int i = 0; i < num_ucis; i++) {
-    switch (uci_list[i].pdu_type) {
-      case NFAPI_NR_UCI_PUSCH_PDU_TYPE:
-        LOG_E(MAC, "%s(): unhandled NFAPI_NR_UCI_PUSCH_PDU_TYPE\n", __func__);
-        break;
-
-      case NFAPI_NR_UCI_FORMAT_0_1_PDU_TYPE: {
-        const nfapi_nr_uci_pucch_pdu_format_0_1_t *uci_pdu = &uci_list[i].pucch_pdu_format_0_1;
-        LOG_D(NR_MAC, "The received uci has sfn slot %d %d, num_ucis %d and pdu_size %d\n",
-                uci_ind->sfn, uci_ind->slot, num_ucis, uci_list[i].pdu_size);
-        handle_nr_uci_pucch_0_1(mac, frame, slot, uci_pdu);
-        break;
-      }
-
-      case NFAPI_NR_UCI_FORMAT_2_3_4_PDU_TYPE: {
-        const nfapi_nr_uci_pucch_pdu_format_2_3_4_t *uci_pdu = &uci_list[i].pucch_pdu_format_2_3_4;
-        handle_nr_uci_pucch_2_3_4(mac, frame, slot, uci_pdu);
-        break;
-      }
-    }
-    LOG_D(MAC, "UCI handled\n");
-  }
-
-  uci_ind->num_ucis = 0;
-
-}
-
-#if 0
 void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
   // LOG_I(MAC_gNB, "mac rx tick\n");
 
@@ -1253,7 +1207,7 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
       nfapi_nr_prach_indication_pdu_t *prach = &ul_req->ul_req_body[pdu].prach_pdu;
       if (prach->num_preamble > 0) {
         LOG_I(MAC_gNB, "Got prach with preamble idx %d\n", prach->preamble_list[0].preamble_index);
-        handle_nr_rach(gNB, prach, gNB->rx_frame, gNB->rx_slot);
+        handle_nr_rach(gNB, prach);
       }
       break;
     
@@ -1261,13 +1215,13 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
       // TODO check if scheduled..
       nfapi_nr_rx_data_pdu_t *rx_ind = &ul_req->ul_req_body[pdu].rx_ind;
       LOG_I(MAC_gNB, "Got rx indication with crc status %s\n", rx_ind->pdu == NULL ? "NOK" : "OK");
-      handle_nr_ulsch(gNB, rx_ind, gNB->rx_frame, gNB->rx_slot);
+      handle_nr_ulsch(gNB, rx_ind);
       break;
     
     case NR_MODEL_MAC_UCI_IND_PDU:
       nfapi_nr_uci_indication_t *uci_ind = &ul_req->ul_req_body[pdu].uci_ind;
       LOG_I(MAC_gNB, "Got UCI indication list with %d ucis\n", uci_ind->num_ucis);
-      handle_nr_uci(gNB, uci_ind, gNB->rx_frame, gNB->rx_slot);
+      handle_nr_uci(gNB, uci_ind);
 
       free(uci_ind->uci_list);
       break;
@@ -1286,7 +1240,6 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
       gNB->rx_frame = gNB->rx_frame;
   }
 }
-#endif
 
 
 void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
@@ -1447,7 +1400,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
 #ifdef DUMP_FAPI
   dump_dl(sched_info);
 #endif
-  if (gNB->fapi && gNB->fapi->NR_Schedule_response) {
+  if (gNB->fapi && gNB->fapi->NR_Schedule_response && gNB->phy_p) {
     gNB->fapi->NR_Schedule_response(gNB->phy_p, sched_info);
 
     LOG_D(NR_PHY,

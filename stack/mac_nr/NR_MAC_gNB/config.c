@@ -836,7 +836,7 @@ void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config)
   if (NFAPI_MODE == NFAPI_MONOLITHIC) {
     // nothing to be sent in the other cases
     NR_PHY_Config_t phycfg = {.Mod_id = 0, .CC_id = 0, .cfg = &mac->config[0]};
-    if (mac->fapi) {
+    if (mac->fapi && mac->phy_p) {
       DevAssert(mac->fapi->NR_PHY_config_req);
       mac->fapi->NR_PHY_config_req(mac->phy_p, &phycfg);
     }

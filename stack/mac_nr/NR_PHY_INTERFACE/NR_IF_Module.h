@@ -136,7 +136,9 @@ NR_IF_Module_t *NR_IF_Module_init(int Mod_id);
 void NR_IF_Module_kill(int Mod_id);
 
 void NR_UL_indication(void *gNB_p, NR_UL_IND_t *UL_INFO);
-
+void handle_nr_rach(void *gNB_p, NR_UL_IND_t *UL_info);
+void handle_nr_uci(void *gNB_p, NR_UL_IND_t *UL_info);
+void handle_nr_ulsch(void *mac_p, NR_UL_IND_t *UL_info);
 void RCconfig_nr_ue_macrlc(void);
 
 /*Interface for Downlink, transmitting the DLSCH SDU, DCI SDU*/

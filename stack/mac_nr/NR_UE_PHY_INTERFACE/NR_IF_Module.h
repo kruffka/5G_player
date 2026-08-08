@@ -292,7 +292,7 @@ typedef struct nr_ue_if_module_s {
 nr_ue_if_module_t *nr_ue_if_module_init(uint32_t module_id);
 
 void nrue_init_standalone_socket(int tx_port, int rx_port);
-
+void nr_ue_slot_indication(void *argP, bool is_tx);
 void *nrue_standalone_pnf_task(void *context);
 extern sem_t sfn_slot_semaphore;
 

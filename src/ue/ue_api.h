@@ -30,6 +30,7 @@ typedef struct nr_ue_s {
     int slot_rx;
     int frame_tx;
     int slot_tx;
+    int slots_per_frame;
 } nr_ue_t;
 
 void nr_ue_app_deinit(nr_ue_t *ue);
