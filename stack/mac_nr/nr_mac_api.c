@@ -1161,7 +1161,28 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
       nfapi_nr_prach_indication_pdu_t *prach = &ul_req->ul_req_body[pdu].prach_pdu;
       if (prach->num_preamble > 0) {
         LOG_I(MAC_gNB, "Got prach with preamble idx %d\n", prach->preamble_list[0].preamble_index);
-        handle_nr_rach(gNB, prach);
+        NR_UL_IND_t UL_INFO = {.frame = gNB->rx_frame, .slot = gNB->rx_slot, .module_id = gNB->id, .CC_id = 0};
+        UL_INFO.rach_ind.pdu_list = UL_INFO.prach_pdu_indication_list;
+        nfapi_nr_rach_indication_t *rach_ind = &UL_INFO.rach_ind;
+        rach_ind->sfn = gNB->rx_frame;
+        rach_ind->slot = gNB->rx_slot;
+        rach_ind->number_of_pdus = 0;
+
+        nfapi_nr_prach_indication_pdu_t *ind = rach_ind->pdu_list + rach_ind->number_of_pdus;
+        ind->phy_cell_id = prach->phy_cell_id;
+        ind->symbol_index = prach->symbol_index;
+        ind->slot_index = prach->slot_index;
+        ind->freq_index = prach->freq_index;
+        ind->avg_rssi = 0xff;
+        ind->avg_snr = 0xff; // invalid for now
+
+        ind->num_preamble = 1;
+        ind->preamble_list[0].preamble_index = 0xff;
+        ind->preamble_list[0].timing_advance = 0;
+        ind->preamble_list[0].preamble_pwr = 0xffffffff;
+        rach_ind->number_of_pdus++;
+        // rach_ind->slot = prach_start_slot;
+        NR_UL_indication(gNB, &UL_INFO);
       }
       break;
     
