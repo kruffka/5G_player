@@ -643,7 +643,7 @@ static int UE_dl_preprocessing(PHY_VARS_NR_UE *UE,
     if(UE->if_inst != NULL && UE->if_inst->dl_indication != NULL) {
       nr_downlink_indication_t dl_indication;
       nr_fill_dl_indication(&dl_indication, NULL, NULL, proc, UE, phy_data);
-      UE->if_inst->dl_indication(UE, &dl_indication);
+      UE->if_inst->dl_indication(UE->stack_p, &dl_indication);
     }
 
     sampleShift = pbch_pdcch_processing(UE, proc, phy_data);

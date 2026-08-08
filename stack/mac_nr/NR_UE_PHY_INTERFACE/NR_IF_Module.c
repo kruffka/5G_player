@@ -942,10 +942,10 @@ static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *
   return ret_mask;
 }
 
-int nr_ue_dl_indication(void *ue, nr_downlink_indication_t *dl_info)
+int nr_ue_dl_indication(void *stack_p, nr_downlink_indication_t *dl_info)
 {
   uint32_t ret2 = 0;
-  nr_mac_ue_t *mac = ((PHY_VARS_NR_UE *)ue)->stack_p->mac;
+  nr_mac_ue_t *mac = ((nr_ue_stack_t*)stack_p)->mac;
   int ret = pthread_mutex_lock(&mac->dl_if);
   AssertFatal(!ret, "mutex failed %d\n", ret);
   if (!dl_info->dci_ind && !dl_info->rx_ind) {

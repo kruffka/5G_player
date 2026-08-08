@@ -368,12 +368,12 @@ int8_t nr_ue_scheduled_response(void *phy_p, nr_scheduled_response_t *scheduled_
                   || !scheduled_response->sl_tx_config,
               "phy_data parameter will be cast to two different types!\n");
 
-  if (scheduled_response->dl_config)
+  if (scheduled_response->dl_config && phy)
     nr_ue_scheduled_response_dl(scheduled_response->mac,
                                 phy,
                                 scheduled_response->dl_config,
                                 (nr_phy_data_t *)scheduled_response->phy_data);
-  if (scheduled_response->ul_config)
+  if (scheduled_response->ul_config && phy)
     nr_ue_scheduled_response_ul(phy, scheduled_response->ul_config, (nr_phy_data_tx_t *)scheduled_response->phy_data);
 
   // if (scheduled_response->sl_rx_config || scheduled_response->sl_tx_config) {

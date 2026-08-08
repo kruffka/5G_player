@@ -136,7 +136,6 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
     }
 
     uint32_t mib_pdu = (*(uint32_t *)cc->MIB_pdu) & ((1 << 24) - 1);
-
     int8_t ssb_period = *scc->ssb_periodicityServingCell;
     uint8_t ssb_frame_periodicity = 1;  // every how many frames SSB are generated
 
@@ -174,7 +173,14 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 NR_beam_alloc_t beam = beam_allocation_procedure(&gNB->beam_info, frameP, slotP, beam_index, slots_per_frame);
                 AssertFatal(beam.idx >= 0, "Cannot allocate SSB %d in any available beam\n", i_ssb);
                 const int prb_offset = offset_pointa >> scs;
-                schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
+                uint32_t mib_pdu_extra = mib_pdu;
+                if (!gNB->phy_p) {
+                  uint16_t slots_per_hf = slots_per_frame >> 1;
+                  int n_hf = slotP < slots_per_hf ? 0 : 1;
+                  uint32_t extra_byte = nr_pbch_extra_byte_generation(frameP, n_hf, i_ssb, ssbSubcarrierOffset, 4);
+                  mib_pdu_extra |= extra_byte << 24;
+                }
+                schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu_extra);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
@@ -206,7 +212,14 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 NR_beam_alloc_t beam = beam_allocation_procedure(&gNB->beam_info, frameP, slotP, beam_index, slots_per_frame);
                 AssertFatal(beam.idx >= 0, "Cannot allocate SSB %d in any available beam\n", i_ssb);
                 const int prb_offset = offset_pointa >> scs;
-                schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
+                uint32_t mib_pdu_extra = mib_pdu;
+                if (!gNB->phy_p) {
+                  uint16_t slots_per_hf = slots_per_frame >> 1;
+                  int n_hf = slotP < slots_per_hf ? 0 : 1;
+                  uint32_t extra_byte = nr_pbch_extra_byte_generation(frameP, n_hf, i_ssb, ssbSubcarrierOffset, 8);
+                  mib_pdu_extra |= extra_byte << 24;
+                }
+                schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu_extra);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
 
@@ -239,7 +252,14 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 NR_beam_alloc_t beam = beam_allocation_procedure(&gNB->beam_info, frameP, slotP, beam_index, slots_per_frame);
                 AssertFatal(beam.idx >= 0, "Cannot allocate SSB %d in any available beam\n", i_ssb);
                 const int prb_offset = offset_pointa >> (scs-2); // reference 60kHz
-                schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu);
+                uint32_t mib_pdu_extra = mib_pdu;
+                if (!gNB->phy_p) {
+                  uint16_t slots_per_hf = slots_per_frame >> 1;
+                  int n_hf = slotP < slots_per_hf ? 0 : 1;
+                  uint32_t extra_byte = nr_pbch_extra_byte_generation(frameP, n_hf, i_ssb, ssbSubcarrierOffset, 64);
+                  mib_pdu_extra |= extra_byte << 24;
+                }
+                schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu_extra);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset >> (scs - 2), ssb_start_symbol, CC_id, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
 

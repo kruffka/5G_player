@@ -3404,7 +3404,7 @@ static int get_nrb_for_dci(nr_mac_ue_t *mac, nr_dci_format_t dci_format, int ss_
     N_RB = mac->type0_PDCCH_CSS_config.num_rbs;
 
   if (N_RB == 0)
-    LOG_E(NR_MAC_DCI, "DCI configuration error! N_RB = 0\n");
+    LOG_W(NR_MAC_DCI, "DCI configuration error! N_RB = 0\n");
 
   return N_RB;
 }

@@ -1158,10 +1158,8 @@ void nr_ue_dl_scheduler(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info)
                                                 .CC_id = dl_info->cc_id,
                                                 .phy_data = dl_info->phy_data,
                                                 .mac = mac};
-  if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL)
+  if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL && mac->stack_p->phy)
     mac->if_module->scheduled_response(mac->stack_p->phy, &scheduled_response);
-  else
-    LOG_E(NR_MAC, "Internal error, no scheduled_response function\n");
 }
 
 static bool check_pucchres_for_pending_SR(NR_PUCCH_Config_t *pucch_Config, int target_sr_id)
@@ -1406,7 +1404,7 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
   if(mac->state >= UE_PERFORMING_RA && mac->state < UE_DETACHING)
     nr_ue_pucch_scheduler(mac, frame_tx, slot_tx);
 
-  if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL) {
+  if (mac->if_module != NULL && mac->if_module->scheduled_response != NULL && mac->stack_p->phy) {
     int config_idx = (slot_tx + frame_tx * mac->frame_structure.numb_slots_frame) % (mac->frame_structure.numb_slots_frame + mac->ntn_koffset_slots);
     LOG_D(NR_MAC, "3# scheduled_response transmitted,%d, %d config_idx %d\n", frame_tx, slot_tx, config_idx);
     nr_scheduled_response_t scheduled_response = {.ul_config = mac->ul_config_request + config_idx,
@@ -2342,7 +2340,7 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
                                                     .mac = mac,
                                                     .module_id = mac->id,
                                                     .CC_id = 0 /*TBR fix*/};
-      if(mac->if_module != NULL && mac->if_module->scheduled_response != NULL)
+      if(mac->if_module != NULL && mac->if_module->scheduled_response != NULL && mac->stack_p->phy)
         mac->if_module->scheduled_response(mac->stack_p->phy, &scheduled_response);
 
       const int n_slots_frame = mac->frame_structure.numb_slots_frame;
