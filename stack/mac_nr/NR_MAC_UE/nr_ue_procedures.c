@@ -1511,7 +1511,9 @@ int nr_ue_configure_pucch(nr_mac_ue_t *mac,
   const int scs = current_UL_BWP->scs;
   int subframe_number = slot / (mac->frame_structure.numb_slots_frame / 10);
   pucch_pdu->rnti = rnti;
-
+  pucch_pdu->harq_pid = pucch->harq_pid;
+  pucch_pdu->n_harq = pucch->n_harq;
+  pucch_pdu->n_sr = pucch->n_sr;
   LOG_D(NR_MAC, "initial_pucch_id %d, pucch_resource %p\n", pucch->initial_pucch_id, pucch->pucch_resource);
   // configure pucch from Table 9.2.1-1
   // only for ack/nack
@@ -2363,7 +2365,8 @@ bool get_downlink_ack(nr_mac_ue_t *mac, frame_t frame, int slot, PUCCH_sched_t *
             res_ind = temp_ind;
             pucch->n_CCE = current_harq->n_CCE;
             pucch->N_CCE = current_harq->N_CCE;
-            LOG_D(NR_MAC,"%4d.%2d Sent %d ack on harq pid %d\n", frame, slot, current_harq->ack, dl_harq_pid);
+            pucch->harq_pid = dl_harq_pid;
+            LOG_I(NR_MAC,"%4d.%2d Sent %d ack on harq pid %d\n", frame, slot, current_harq->ack, dl_harq_pid);
           }
         }
       }

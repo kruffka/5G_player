@@ -1906,7 +1906,7 @@ void nr_ue_pucch_scheduler(nr_mac_ue_t *mac, frame_t frame, int slot)
 
   for (int j = 0; j < num_res; j++) {
     if (pucch[j].n_harq + pucch[j].n_sr + pucch[j].csi_payload.p1_bits != 0) {
-      LOG_D(NR_MAC,
+      LOG_I(NR_MAC,
             "%d.%d configure pucch, O_ACK %d, O_SR %d, O_CSI %d\n",
             frame,
             slot,

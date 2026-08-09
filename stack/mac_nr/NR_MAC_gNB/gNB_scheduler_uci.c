@@ -191,7 +191,7 @@ static void schedule_pucch_core(nr_mac_gnb_t *nrmac, NR_UE_info_t *UE, frame_t f
   const uint16_t O_ack = curr_pucch->dai_c;
   const uint16_t O_csi = curr_pucch->csi_bits;
   const uint8_t O_sr = curr_pucch->sr_flag;
-  LOG_D(NR_MAC,
+  LOG_I(NR_MAC,
         "Scheduling PUCCH[%d] RX for UE %04x in %4d.%2d O_ack %d, O_sr %d, O_csi %d\n",
         pucch_index,
         UE->rnti,
@@ -1221,7 +1221,7 @@ int nr_acknack_scheduling(nr_mac_gnb_t *mac,
       // no need to check VRB occupation because already done when PUCCH has been activated
       curr_pucch->timing_indicator = f;
       curr_pucch->dai_c++;
-      LOG_D(NR_MAC, "DL %4d.%2d, UL_ACK %4d.%2d Scheduling ACK/NACK in PUCCH %d with timing indicator %d DAI %d CSI %d\n",
+      LOG_W(NR_MAC, "DL %4d.%2d, UL_ACK %4d.%2d Scheduling ACK/NACK in PUCCH %d with timing indicator %d DAI %d CSI %d\n",
             frame,slot,curr_pucch->frame,curr_pucch->ul_slot,pucch_index,f,curr_pucch->dai_c,curr_pucch->csi_bits);
       return pucch_index; // index of current PUCCH structure
     }

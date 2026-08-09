@@ -1458,7 +1458,7 @@ int get_format0(uint8_t index, uint8_t unpaired, frequency_range_t frequency_ran
       format = table_6_3_3_2_2_prachConfig_Index[index].format;
     else {
       format = table_6_3_3_2_2_prachConfig_Index[index].format;
-      LOG_I(MAC, "Using TDD FR2 for paired specturm FR2 prach table\n");
+      LOG_D(MAC, "Using TDD FR2 for paired specturm FR2 prach table\n");
       // AssertFatal(0==1,"no paired spectrum for FR2\n");
     }
   }

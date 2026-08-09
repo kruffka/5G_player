@@ -94,7 +94,9 @@ static void nr_rrc_process_sib1(nr_rrc_ue_t *rrc, NR_UE_RRC_SI_INFO *SI_info, NR
 {
   if (print_asn1)
     xer_fprint(stdout, &asn_DEF_NR_SIB1, (const void *)sib1);
-  LOG_I(NR_RRC, "SIB1 decoded\n");
+  if (rrc->stack_p->mac->get_sib1) {
+    LOG_I(NR_RRC, "SIB1 decoded\n");
+  }
   // nr_timer_start(&SI_info->sib1_timer);
   SI_info->sib1_validity = true;
   // if (rrc->nrRrcState == RRC_STATE_IDLE_NR) {
