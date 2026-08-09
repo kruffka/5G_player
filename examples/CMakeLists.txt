@@ -14,7 +14,7 @@ target_link_libraries(test_mac PRIVATE sim ${FAPI_LIBS} rt sctp z)
 
 # TEST PHY
 ##################################################
-add_executable(test_phy test_phy.c)
+add_executable(test_phy test_phy.cc)
 target_link_libraries(test_phy PRIVATE sim ${FAPI_LIBS})
 
 if (${ENABLE_GUI})
