@@ -893,7 +893,6 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
   // dl preprocessing
   nr_downlink_indication_t dl_preproc_dci = {.rx_ind = NULL, .dci_ind = NULL};
   nr_ue_dl_indication(mac->stack_p, &dl_preproc_dci);
-
   uint32_t ret_mask = 0x0;
   for (int pdu = 0; pdu < dl_req->dl_tti_request_body.nPDUs; pdu++) {
     LOG_D(MAC_UE, "Process pdu %d out of %d\n", pdu + 1, dl_req->dl_tti_request_body.nPDUs);
@@ -906,14 +905,19 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
             .SFN = dl_req->SFN,
             .slot = dl_req->Slot
         };
+        int dci_indications = 0;
         for (int dci = 0; dci < pdcch_pdu->numDlDci; dci++) {
+          fapi_nr_dci_indication_pdu_t *dci_pdu = &dci_ind.dci_list[dci];
+          if (get_rnti_type(mac, dci_pdu->rnti) == TYPE_UNKNOWN_) {
+            continue;
+          }
+          dci_indications++;
           LOG_I(MAC_UE, "[%d.%d] Got PDCCH (%d/%d): rnti 0x%x symb %d:%d payload 0x%lx (%d bits)\n", 
                       dl_req->SFN, dl_req->Slot, dci + 1, pdcch_pdu->numDlDci,
                       pdcch_pdu->dci_pdu[dci].RNTI,
                       pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
                       *((uint64_t *)pdcch_pdu->dci_pdu[dci].Payload), pdcch_pdu->dci_pdu[dci].PayloadSizeBits);
 
-          fapi_nr_dci_indication_pdu_t *dci_pdu = &dci_ind.dci_list[dci];
           dci_pdu->rnti = pdcch_pdu->dci_pdu[dci].RNTI;
           dci_pdu->coreset_type = pdcch_pdu->CoreSetType;
 
@@ -924,16 +928,26 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
           dci_pdu->n_CCE = pdcch_pdu->dci_pdu[dci].CceIndex;
           *((uint64_t *)dci_pdu->payloadBits) = *((uint64_t *)pdcch_pdu->dci_pdu[dci].Payload);
           dci_pdu->payloadSize = pdcch_pdu->dci_pdu[dci].PayloadSizeBits;
-          dci_pdu->ss_type = NR_SearchSpace__searchSpaceType_PR_common;
+          if (dci_pdu->rnti == 0xffff || mac->ra.RA_active) {
+            dci_pdu->ss_type = NR_SearchSpace__searchSpaceType_PR_common;
+          } else {
+            dci_pdu->ss_type = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
+          }
           dci_pdu->dci_format = NR_DL_DCI_FORMAT_1_0;
 
       }
-      nr_downlink_indication_t dl_indication = {.rx_ind = NULL, .dci_ind = &dci_ind};
-      nr_ue_dl_indication(mac->stack_p, &dl_indication);
+      if (dci_indications > 0) {
+        nr_downlink_indication_t dl_indication = {.rx_ind = NULL, .dci_ind = &dci_ind, .frame = mac->frame, .slot = mac->slot};
+        nr_ue_dl_indication(mac->stack_p, &dl_indication);
+      }
       break;
       }
       case NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE: {
         nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].pdsch_pdu.pdsch_pdu_rel15;
+        int rnti_type = get_rnti_type(mac, pdsch_pdu->rnti);
+        if (rnti_type == TYPE_UNKNOWN_) {
+            break;
+        }
         LOG_I(MAC_UE, "[%d.%d] Got PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
                       dl_req->SFN, dl_req->Slot, 
                       pdsch_pdu->rnti,
@@ -941,45 +955,46 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
                       pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
                       pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
         
-          uint8_t *payload = &sched_resp->TX_req.pdu_list[0].TLVs[0].value.direct[0];
-          // for (int i = 0; i < pdsch_pdu->TBSize[0]; i++) {
-          //   printf("0x%02x, ", payload[i]);
-          // }
-          // printf("\n");
+        uint8_t *payload = &sched_resp->TX_req.pdu_list[0].TLVs[0].value.direct[0];
+        // for (int i = 0; i < pdsch_pdu->TBSize[0]; i++) {
+        //   printf("0x%02x, ", payload[i]);
+        // }
+        // printf("\n");
 
-          // int ind_type = -1;
-          // switch (pdsch_pdu->rnti) {
-          //   case TYPE_RA_RNTI_:
-          //     ind_type = FAPI_NR_RX_PDU_TYPE_RAR;
-          //     break;
+        int ind_type = -1;
+        switch (rnti_type) {
+          case TYPE_RA_RNTI_:
+            ind_type = FAPI_NR_RX_PDU_TYPE_RAR;
+            break;
 
-          //   case TYPE_SI_RNTI_:
-          //     ind_type = FAPI_NR_RX_PDU_TYPE_SIB;
-          //     break;
+          case TYPE_SI_RNTI_:
+            ind_type = FAPI_NR_RX_PDU_TYPE_SIB;
+            break;
 
-          //   case TYPE_C_RNTI_:
-          //     ind_type = FAPI_NR_RX_PDU_TYPE_DLSCH;
-          //     break;
+          case TYPE_C_RNTI_:
+          case TYPE_TC_RNTI_:
+            ind_type = FAPI_NR_RX_PDU_TYPE_DLSCH;
+            break;
 
-          //   default:
-          //     AssertFatal(true, "Invalid DLSCH type %d\n", dlsch[0].rnti_type);
-          //     break;
-          // }
+          default:
+            AssertFatal(true, "Invalid DLSCH type %d\n", rnti_type);
+            break;
+        }
         fapi_nr_rx_indication_t rx_ind = {
           .number_pdus = 1,
           .sfn = dl_req->SFN,
           .slot = dl_req->Slot,
           .rx_indication_body[0].pdsch_pdu = {
-            .ack_nack = 1,
-            .harq_pid = 0,
+            .ack_nack = 1, // todo в канале
+            .harq_pid = pdsch_pdu->harq_pid,
             .pdu_length = pdsch_pdu->TBSize[0],
             .pdu = payload,
           },
-          .rx_indication_body[0].pdu_type = FAPI_NR_RX_PDU_TYPE_SIB
+          .rx_indication_body[0].pdu_type = ind_type
         };
         nr_downlink_indication_t dl_indication = {.rx_ind = &rx_ind, .dci_ind = NULL};
         nr_ue_dl_indication(mac->stack_p, &dl_indication);
-      break;
+        break;
       }
 
       case NFAPI_NR_DL_TTI_SSB_PDU_TYPE: {
@@ -1028,11 +1043,20 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
 
 }
 
-
+fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(nr_mac_ue_t *mac, frame_t frame_tx, int slot_tx);
 void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
 
   nr_ue_slot_indication(mac, true);
 
+  // LOG_D(MAC_UE, "mac tx tick\n");
+  ul_model_req->header = NRMODEL_MAGIC; // magic
+  ul_model_req->nPDUs = 0; // вместо memset пока что так
+  ul_model_req->SFN = mac->frame; // rx == tx пока что (не на перед планируем)
+  ul_model_req->Slot = mac->slot;
+
+  if (!mac->ul_config_request) {
+    return;
+  }
   nr_phy_data_tx_t phy_data = {0};
   nr_uplink_indication_t ul_indication = {.module_id = mac->id,
                                                 .gNB_index = 0,
@@ -1042,101 +1066,89 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
                                                 .phy_data = &phy_data};
 
   nr_ue_ul_indication(mac, &ul_indication);
-
-  // LOG_D(MAC_UE, "mac tx tick\n");
-  ul_model_req->header = NRMODEL_MAGIC; // magic
-  ul_model_req->nPDUs = 0; // вместо memset пока что так
-  ul_model_req->SFN = mac->frame; // rx == tx пока что (не на перед планируем)
-  ul_model_req->Slot = mac->slot;
-
-  if (mac->ra.RA_active) {
-    LOG_D(MAC_UE, "[UE %d] RA is active\n", mac->id);
-
-    bool is_prach_in_slot = nr_ue_prach_scheduler(mac, ul_model_req->SFN, ul_model_req->Slot);
-    if (is_prach_in_slot) {
-      fapi_nr_ul_config_request_t *ul_config_req = &mac->ul_config_request[ul_model_req->Slot];
-
-      ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_PRACH_PDU;
-      ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_prach_indication_pdu_t);
-      nfapi_nr_prach_indication_pdu_t *prach_pdu = &ul_model_req->ul_req_body[ul_model_req->nPDUs].prach_pdu;
-      ++ul_model_req->nPDUs;
-
-      fapi_nr_ul_config_prach_pdu *ue_prach_pdu = &ul_config_req->ul_config_list[0].prach_config_pdu;
-
-      prach_pdu->avg_rssi = 0; // todo in channel
-      prach_pdu->avg_snr = 0; // todo in channel
-      prach_pdu->freq_index = 0; //ue_prach_pdu->freq_msg1;
-      prach_pdu->num_preamble = 1;
-      prach_pdu->phy_cell_id = ue_prach_pdu->phys_cell_id;
-      prach_pdu->slot_index = ue_prach_pdu->prach_slot;
-      prach_pdu->symbol_index = ue_prach_pdu->prach_start_symbol;
-      prach_pdu->preamble_list[0].preamble_index = ue_prach_pdu->ra_PreambleIndex;
-      prach_pdu->preamble_list[0].preamble_pwr = 0; // todo in channel
-      prach_pdu->preamble_list[0].timing_advance = 0; // todo in channel
-
-      LOG_I(MAC_UE, "[UE %d] Send prach with preamble %d in slot %d, PhysCellId %d, rnti 0x%x\n", mac->id, ue_prach_pdu->ra_PreambleIndex, ue_prach_pdu->prach_slot, ue_prach_pdu->phys_cell_id, mac->ra.ra_rnti);
-
-    }
+  
+  fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, ul_model_req->SFN, ul_model_req->Slot);
+  if (!ulcfg_pdu) {
+    return;
   }
 
-  if (mac->ul_pdus_to_send > 0) {
-      fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(nr_mac_ue_t *mac, frame_t frame_tx, int slot_tx);
-      fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, mac->frame, mac->slot);
-      while (ulcfg_pdu && ulcfg_pdu->pdu_type != FAPI_NR_END) {
-        switch (ulcfg_pdu->pdu_type)
-        {
-        case FAPI_NR_UL_CONFIG_TYPE_PUCCH: 
-        {
-          fapi_nr_ul_config_pucch_pdu *pdu = &ulcfg_pdu->pucch_config_pdu;
-          LOG_I(MAC_UE, "Send ULCCH with pdu %llu\n", pdu->payload);
-          
-          ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_UCI_IND_PDU;
-          ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_uci_indication_t);
-          nfapi_nr_uci_indication_t *uci_ind = &ul_model_req->ul_req_body[ul_model_req->nPDUs].uci_ind;
-          ++ul_model_req->nPDUs;
+  if (ulcfg_pdu->pdu_type == FAPI_NR_UL_CONFIG_TYPE_PRACH) {
 
-          uci_ind->num_ucis = 1;
-          uci_ind->uci_list = CALLOC(uci_ind->num_ucis, sizeof(nfapi_nr_uci_t)); // free in gNB
-          nfapi_nr_uci_pucch_pdu_format_0_1_t *pucch = &uci_ind->uci_list[0].pucch_pdu_format_0_1;
-          uci_ind->uci_list[0].pdu_type = NFAPI_NR_UCI_FORMAT_0_1_PDU_TYPE;
-          uci_ind->uci_list[0].pdu_size = sizeof(nfapi_nr_uci_pucch_pdu_format_0_1_t);
-          uci_ind->sfn = mac->frame;
-          uci_ind->slot = mac->slot;
-          pucch->harq.num_harq = 1;
-          pucch->harq.harq_list[0].harq_value = 0; // 0 = ack //pdu->harq_pid;
-          pucch->harq.harq_confidence_level = 0;
-          pucch->pucch_format = pdu->format_type;
-          pucch->rnti = mac->crnti;
-          pucch->pduBitmap = 2; // 0b10 -> harq, 0b01 -> SR
+    ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_PRACH_PDU;
+    ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_prach_indication_pdu_t);
+    nfapi_nr_prach_indication_pdu_t *prach_pdu = &ul_model_req->ul_req_body[ul_model_req->nPDUs].prach_pdu;
+    ++ul_model_req->nPDUs;
 
-          release_ul_config(ulcfg_pdu, true);
-          break;
-        }
-        case FAPI_NR_UL_CONFIG_TYPE_PUSCH:
-        {
-          nfapi_nr_ue_pusch_pdu_t *pdu = &ulcfg_pdu->pusch_config_pdu;
-          LOG_I(MAC_UE, "Send ULSCH with pdu len %d\n", pdu->tx_request_body.pdu_length);
-          
-          ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_RX_IND_PDU;
-          ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_rx_data_pdu_t);
-          nfapi_nr_rx_data_pdu_t *rx = &ul_model_req->ul_req_body[ul_model_req->nPDUs].rx_ind;
-          ++ul_model_req->nPDUs;
-  
-          rx->handle = 0; // not used?
-          rx->rnti = pdu->rnti;
-          rx->pdu_length = pdu->tx_request_body.pdu_length;
-          rx->pdu = pdu->tx_request_body.fapiTxPdu;
+    fapi_nr_ul_config_prach_pdu *ue_prach_pdu = &ulcfg_pdu->prach_config_pdu;
 
-          release_ul_config(ulcfg_pdu, true);
-          break;
-        }
-        default:
-          break;
-        }
+    prach_pdu->avg_rssi = 0; // todo in channel
+    prach_pdu->avg_snr = 0; // todo in channel
+    prach_pdu->freq_index = 0; //ue_prach_pdu->freq_msg1;
+    prach_pdu->num_preamble = 1;
+    prach_pdu->phy_cell_id = ue_prach_pdu->phys_cell_id;
+    prach_pdu->slot_index = ue_prach_pdu->prach_slot;
+    prach_pdu->symbol_index = ue_prach_pdu->prach_start_symbol;
+    prach_pdu->preamble_list[0].preamble_index = ue_prach_pdu->ra_PreambleIndex;
+    prach_pdu->preamble_list[0].preamble_pwr = 0; // todo in channel
+    prach_pdu->preamble_list[0].timing_advance = 0; // todo in channel
 
-        ulcfg_pdu++;
-      }
+    LOG_I(MAC_UE, "[UE %d] Send prach with preamble %d in slot %d, PhysCellId %d, rnti 0x%x\n", mac->id, ue_prach_pdu->ra_PreambleIndex, ue_prach_pdu->prach_slot, ue_prach_pdu->phys_cell_id, mac->ra.ra_rnti);
+    release_ul_config(ulcfg_pdu, true);
+  }
 
+  while (ulcfg_pdu && ulcfg_pdu->pdu_type != FAPI_NR_END) {
+    switch (ulcfg_pdu->pdu_type)
+    {
+    case FAPI_NR_UL_CONFIG_TYPE_PUCCH: 
+    {
+      fapi_nr_ul_config_pucch_pdu *pdu = &ulcfg_pdu->pucch_config_pdu;
+      LOG_I(MAC_UE, "Send ULCCH with pdu %llu\n", pdu->payload);
+      
+      ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_UCI_IND_PDU;
+      ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_uci_indication_t);
+      nfapi_nr_uci_indication_t *uci_ind = &ul_model_req->ul_req_body[ul_model_req->nPDUs].uci_ind;
+      ++ul_model_req->nPDUs;
+
+      uci_ind->num_ucis = 1;
+      uci_ind->uci_list = &ul_model_req->uci_list_pdu[0];
+      nfapi_nr_uci_pucch_pdu_format_0_1_t *pucch = &uci_ind->uci_list[0].pucch_pdu_format_0_1;
+      uci_ind->uci_list[0].pdu_type = NFAPI_NR_UCI_FORMAT_0_1_PDU_TYPE;
+      uci_ind->uci_list[0].pdu_size = sizeof(nfapi_nr_uci_pucch_pdu_format_0_1_t);
+      uci_ind->sfn = mac->frame;
+      uci_ind->slot = mac->slot;
+      pucch->harq.num_harq = 1;
+      pucch->harq.harq_list[0].harq_value = 0; // 0 = ack //pdu->harq_pid;
+      pucch->harq.harq_confidence_level = 0;
+      pucch->pucch_format = pdu->format_type;
+      pucch->rnti = mac->crnti;
+      pucch->pduBitmap = 2; // 0b10 -> harq, 0b01 -> SR
+
+      release_ul_config(ulcfg_pdu, true);
+      break;
+    }
+    case FAPI_NR_UL_CONFIG_TYPE_PUSCH:
+    {
+      nfapi_nr_ue_pusch_pdu_t *pdu = &ulcfg_pdu->pusch_config_pdu;
+      LOG_I(MAC_UE, "Send ULSCH with pdu len %d\n", pdu->tx_request_body.pdu_length);
+      
+      ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_RX_IND_PDU;
+      ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_rx_data_pdu_t);
+      nfapi_nr_rx_data_pdu_t *rx = &ul_model_req->ul_req_body[ul_model_req->nPDUs].rx_ind;
+      ++ul_model_req->nPDUs;
+
+      rx->handle = 0; // not used?
+      rx->rnti = pdu->rnti;
+      rx->pdu_length = pdu->tx_request_body.pdu_length;
+      rx->pdu = pdu->tx_request_body.fapiTxPdu;
+
+      release_ul_config(ulcfg_pdu, true);
+      break;
+    }
+    default:
+      break;
+    }
+
+    ulcfg_pdu++;
   }
 
 }
@@ -1177,7 +1189,7 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
         ind->avg_snr = 0xff; // invalid for now
 
         ind->num_preamble = 1;
-        ind->preamble_list[0].preamble_index = 0xff;
+        ind->preamble_list[0].preamble_index = prach->preamble_list[0].preamble_index;
         ind->preamble_list[0].timing_advance = 0;
         ind->preamble_list[0].preamble_pwr = 0xffffffff;
         rach_ind->number_of_pdus++;
@@ -1186,20 +1198,36 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
       }
       break;
     
-    case NR_MODEL_MAC_RX_IND_PDU:
-      // TODO check if scheduled..
-      nfapi_nr_rx_data_pdu_t *rx_ind = &ul_req->ul_req_body[pdu].rx_ind;
-      LOG_I(MAC_gNB, "Got rx indication with crc status %s\n", rx_ind->pdu == NULL ? "NOK" : "OK");
-      handle_nr_ulsch(gNB, rx_ind);
-      break;
-    
-    case NR_MODEL_MAC_UCI_IND_PDU:
-      nfapi_nr_uci_indication_t *uci_ind = &ul_req->ul_req_body[pdu].uci_ind;
-      LOG_I(MAC_gNB, "Got UCI indication list with %d ucis\n", uci_ind->num_ucis);
-      handle_nr_uci(gNB, uci_ind);
+    case NR_MODEL_MAC_RX_IND_PDU: {
+      NR_UL_IND_t UL_INFO = {.frame = gNB->rx_frame, .slot = gNB->rx_slot, .module_id = gNB->id, .CC_id = 0};
 
-      free(uci_ind->uci_list);
+      nfapi_nr_rx_data_pdu_t *rx_ind = &ul_req->ul_req_body[pdu].rx_ind;
+      UL_INFO.rx_ind.number_of_pdus = 1;
+      UL_INFO.rx_ind.pdu_list = UL_INFO.rx_pdu_list;
+      UL_INFO.crc_ind.crc_list = UL_INFO.crc_pdu_list;
+
+      nfapi_nr_rx_data_pdu_t *rx = &UL_INFO.rx_ind.pdu_list[0];
+
+      memcpy(rx, rx_ind, sizeof(*rx));
+
+      UL_INFO.crc_ind.number_crcs = 1;
+      nfapi_nr_crc_t *crc = &UL_INFO.crc_ind.crc_list[0];
+      crc->rnti = rx->rnti;
+      crc->harq_id = rx->harq_id;
+      crc->tb_crc_status = 0; // 0 == ok
+      crc->timing_advance = 0;
+      crc->ul_cqi = 0;
+      crc->rssi = 0xff;
+      NR_UL_indication(gNB, &UL_INFO);
       break;
+    }
+    case NR_MODEL_MAC_UCI_IND_PDU: {
+      NR_UL_IND_t UL_INFO = {.frame = gNB->rx_frame, .slot = gNB->rx_slot, .module_id = gNB->id, .CC_id = 0};
+      nfapi_nr_uci_indication_t *uci_ind = &ul_req->ul_req_body[pdu].uci_ind;
+      memcpy(&UL_INFO.uci_ind, uci_ind, sizeof(UL_INFO.uci_ind));
+      NR_UL_indication(gNB, &UL_INFO);
+      break;
+    }
   
     default:
       LOG_W(MAC_gNB, "Got unknown pdu type %d\n", ul_req->ul_req_body[pdu].PDUType);

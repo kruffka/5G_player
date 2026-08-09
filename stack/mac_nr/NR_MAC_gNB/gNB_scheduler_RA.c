@@ -1650,11 +1650,11 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   //   T_BUFFER(&tx_req->TLVs[0].value.direct[0], tx_req->TLVs[0].length));
 
   // Mark the corresponding symbols RBs as used
-  fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, aggregation_level, beam.idx, UE->rnti, slotP);
+  fill_pdcch_vrb_map(nr_mac, CC_id, &sched_ctrl->sched_pdcch, CCEIndex, aggregation_level, beam.idx, ra->RA_rnti, slotP);
   for (int rb = 0; rb < rbSize; rb++) {
     vrb_map[bwp_info.bwpStart + rb + rbStart] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols);
   }
-  fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, bwp_info.bwpStart + rbStart, rbSize, tda_info.startSymbolIndex, tda_info.nrOfSymbols, slotP);
+  fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, ra->RA_rnti, bwp_info.bwpStart + rbStart, rbSize, tda_info.startSymbolIndex, tda_info.nrOfSymbols, slotP);
 
   ra->ra_state = nrRA_WAIT_Msg3;
 }

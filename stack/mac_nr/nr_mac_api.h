@@ -34,6 +34,8 @@ typedef struct ul_model_request_s {
   uint8_t nPDUs;
   /// List containing PDUs
   ul_request_pdu_t ul_req_body[NRMODEL_NR_MAX_UL_PDUS];
+
+  nfapi_nr_uci_t uci_list_pdu[1];
 } ul_model_request_t;
 
 

@@ -934,6 +934,8 @@ typedef struct {
   /// TB CRC: to be used in the last CB, applicable only if last CB is present
   uint32_t dlTbCrc;
 
+  uint8_t harq_pid;
+
   nfapi_v3_pdsch_maintenance_parameters_t maintenance_parms_v3;
 }nfapi_nr_dl_tti_pdsch_pdu_rel15_t;
 

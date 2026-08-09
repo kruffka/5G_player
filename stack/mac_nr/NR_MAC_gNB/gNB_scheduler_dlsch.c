@@ -966,6 +966,7 @@ nfapi_nr_dl_tti_pdsch_pdu_rel15_t *prepare_pdsch_pdu(nfapi_nr_dl_tti_request_pdu
   pdsch_pdu->nrOfLayers = sched_pdsch->nrOfLayers;
   pdsch_pdu->transmissionScheme = 0;
   pdsch_pdu->refPoint = is_sib1;
+  pdsch_pdu->harq_pid = sched_pdsch->dl_harq_pid;
   // DMRS
   const NR_pdsch_dmrs_t *dmrs_parms = &sched_pdsch->dmrs_parms;
   pdsch_pdu->dlDmrsSymbPos = dmrs_parms->dl_dmrs_symb_pos;

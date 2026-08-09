@@ -195,7 +195,7 @@ int get_rnti_type(const nr_mac_ue_t *mac, const uint16_t rnti)
   } else if (rnti == 0xFFFF) {
     rnti_type = TYPE_SI_RNTI_;
   } else {
-    AssertFatal(1 == 0, "Not identified/handled rnti %d \n", rnti);
+    rnti_type = TYPE_UNKNOWN_;
   }
   LOG_D(MAC, "Returning rnti_type %s \n", rnti_types(rnti_type));
   return rnti_type;

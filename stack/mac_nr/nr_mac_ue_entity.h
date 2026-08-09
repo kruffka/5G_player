@@ -104,7 +104,6 @@ typedef struct nr_mac_ue_s {
     int frame;
     int slot;
     long ntn_koffset_slots;
-    int ul_pdus_to_send;
     pthread_mutex_t dl_if;
     pthread_mutex_t ul_if;
     nr_ue_if_module_t *if_module;

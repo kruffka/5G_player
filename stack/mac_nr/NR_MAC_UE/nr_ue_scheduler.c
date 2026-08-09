@@ -1657,8 +1657,6 @@ void nr_ue_schedule_msg3(nr_mac_ue_t *mac, int frame_tx, int slot_tx) {
   }
   release_ul_config(ulcfg_pdu, false);
   
-  mac->ul_pdus_to_send = number_of_pdus;
-
 }
 
 
