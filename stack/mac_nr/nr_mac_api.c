@@ -1138,7 +1138,7 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
             uci_pdu_format0->pucch_format = pucch_pdu->format_type;
             // first bit of bitmap for sr presence and second bit for acknack presence
             uci_pdu_format0->pduBitmap = 2; // 0b10 -> harq, 0b01 -> SR
-            if (pucch_pdu->n_sr > 0) {
+            if (pucch_pdu->sr_flag > 0) {
               uci_pdu_format0->pduBitmap |= 1;
             }
 
@@ -1147,50 +1147,60 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
             uci->pdu_type = NFAPI_NR_UCI_FORMAT_2_3_4_PDU_TYPE;
             uci->pdu_size = sizeof(nfapi_nr_uci_pucch_pdu_format_2_3_4_t);
             nfapi_nr_uci_pucch_pdu_format_2_3_4_t *uci_pdu_format2 = &uci->pucch_pdu_format_2_3_4;
-            uci_pdu_format2->harq.harq_bit_len = pucch_pdu->n_bit;
-            uci_pdu_format2->pduBitmap = 0;
+            uci_pdu_format2->harq.harq_bit_len = pucch_pdu->n_harq;
             uci_pdu_format2->rnti = pucch_pdu->rnti;
             uci_pdu_format2->handle = 0;
             uci_pdu_format2->ul_cqi = 0xff;
             uci_pdu_format2->timing_advance = 0xffff; // currently not valid
             uci_pdu_format2->rssi = 0xff; // 1280 - (10 * dB_fixed(32767 * 32767) - dB_fixed_times10(signal_energy_nodc(&rxdataF[0][soffset + (l2 * frame_parms->ofdm_symbol_size) + re_offset[0]], 12 * pucch_pdu->prb_size)));
             uci_pdu_format2->pduBitmap = 0;
+            uci_pdu_format2->pucch_format = 0;
 
-            if (pucch_pdu->n_bit > 0) {
+            uint64_t decodedPayload = pucch_pdu->payload;
+            if (pucch_pdu->n_harq > 0) {
+              int harq_bytes = pucch_pdu->n_harq >> 3;
+              if ((pucch_pdu->n_harq & 7) > 0)
+                harq_bytes++;
               uci_pdu_format2->pduBitmap |= 2;
-              uci_pdu_format2->harq.harq_payload = malloc(8); // TODO free
-              uci_pdu_format2->harq.harq_crc = 2;
-              uci_pdu_format2->harq.harq_payload = pucch_pdu->payload & 255;
-
+              uci_pdu_format2->harq.harq_payload = malloc(harq_bytes); // TODO free
+              uci_pdu_format2->harq.harq_crc = 0; // ??
+              int i = 0;
+              for (; i < harq_bytes - 1; i++) {
+                uci_pdu_format2->harq.harq_payload[i] = decodedPayload & 255;
+                LOG_D(PHY, "[DLSCH/PDSCH/PUCCH2] %d.%d HARQ payload (%d) = %d\n", frame, slot, i, uci_pdu->harq.harq_payload[i]);
+                decodedPayload >>= 8;
+              }
+              int bit_left = pucch_pdu->n_harq - ((harq_bytes - 1) << 3);
+              uci_pdu_format2->harq.harq_payload[i] = decodedPayload & ((1 << bit_left) - 1);
+              decodedPayload >>= pucch_pdu->n_harq;
             }
-            if (pucch_pdu->n_sr > 0) {
+            if (pucch_pdu->sr_flag > 0) {
               uci_pdu_format2->pduBitmap |= 1;
               uci_pdu_format2->sr.sr_bit_len = 1;
               uci_pdu_format2->sr.sr_payload = malloc(1);
-              uci_pdu_format2->sr.sr_payload[0] = pucch_pdu->payload&1;
+              uci_pdu_format2->sr.sr_payload[0] = decodedPayload&1;
+              decodedPayload = decodedPayload >> 1;
             }
-
-            // csi
-            // if (pucch_pdu->bit_len_csi_part1 > 0) {
-            //   uci_pdu_format2->pduBitmap |= 4;
-            //   uci_pdu_format2->csi_part1.csi_part1_bit_len=pucch_pdu->bit_len_csi_part1;
-            //   int csi_part1_bytes=pucch_pdu->bit_len_csi_part1>>3;
-            //   if ((pucch_pdu->bit_len_csi_part1&7) > 0) csi_part1_bytes++;
-            //   uci_pdu_format2->csi_part1.csi_part1_payload = (uint8_t*)malloc(csi_part1_bytes);
-            //   uci_pdu_format2->csi_part1.csi_part1_crc = 2;
-            //   int i=0;
-            //   for (;i<csi_part1_bytes-1;i++) {
-            //     uci_pdu_format2->csi_part1.csi_part1_payload[i] = pucch_pdu->payload & 255;
-            //     pucch_pdu->payload>>=8;
-            //   }
-            //   int bit_left = pucch_pdu->bit_len_csi_part1-((csi_part1_bytes-1)<<3);
-            //   uci_pdu_format2->csi_part1.csi_part1_payload[i] = pucch_pdu->payload & ((1 << bit_left) - 1);
-            //   pucch_pdu->payload = pucch_pdu->bit_len_csi_part1 < 64 ? pucch_pdu->payload >> bit_left : 0;
-            // }
-            
-            // if (pucch_pdu->bit_len_csi_part2 > 0) {
-            //   uci_pdu_format2->pduBitmap |= 8;
-            // }
+            if (pucch_pdu->bit_len_csi_part1>0) {
+                uci_pdu_format2->pduBitmap|=4;
+                uci_pdu_format2->csi_part1.csi_part1_bit_len=pucch_pdu->bit_len_csi_part1;
+                int csi_part1_bytes=pucch_pdu->bit_len_csi_part1>>3;
+                if ((pucch_pdu->bit_len_csi_part1&7) > 0) csi_part1_bytes++;
+                uci_pdu_format2->csi_part1.csi_part1_payload = (uint8_t*)malloc(csi_part1_bytes);
+                uci_pdu_format2->csi_part1.csi_part1_crc = 0; // ???
+                int i=0;
+                for (;i<csi_part1_bytes-1;i++) {
+                  uci_pdu_format2->csi_part1.csi_part1_payload[i] = decodedPayload & 255;
+                  decodedPayload>>=8;
+                }
+                int bit_left = pucch_pdu->bit_len_csi_part1-((csi_part1_bytes-1)<<3);
+                uci_pdu_format2->csi_part1.csi_part1_payload[i] = decodedPayload & ((1 << bit_left) - 1);
+                decodedPayload = pucch_pdu->bit_len_csi_part1 < 64 ? decodedPayload >> bit_left : 0;
+              }
+              
+              if (pucch_pdu->bit_len_csi_part2>0) {
+                uci_pdu_format2->pduBitmap|=8;
+              }
 
           break;
           default:

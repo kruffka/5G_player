@@ -269,8 +269,10 @@ typedef struct {
   uint32_t n_bit;
   int16_t harq_pid;
   uint64_t payload;
-  int n_harq;
-  int n_sr;
+  int n_harq; // bit len harq
+  uint8_t  sr_flag; // sr len bit
+  uint16_t bit_len_csi_part1;
+  uint16_t bit_len_csi_part2;
 } fapi_nr_ul_config_pucch_pdu;
 
 typedef struct
