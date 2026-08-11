@@ -716,6 +716,7 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
     ul_bler_options->min_mcs = 0;
     ul_bler_options->max_mcs = 28;
 
+  mac->ulsch_max_frame_inactivity = 1;
   RCconfig_nr_macrlc(mac, mac_cfg);
 
   mac->tag = calloc(1,sizeof(NR_TAG_t));
@@ -878,6 +879,49 @@ void nr_ue_decode_BCCH_DL_SCH(nr_mac_ue_t *mac,
 
 }
 
+void mac_ue_dci_indication(nr_mac_ue_t *mac, nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu, bool is_dl) {
+  fapi_nr_dci_indication_t dci_ind = {
+            .number_of_dcis = pdcch_pdu->numDlDci,
+            .SFN = mac->frame,
+            .slot = mac->slot
+        };
+        int dci_indications = 0;
+        for (int dci = 0; dci < pdcch_pdu->numDlDci; dci++) {
+          if (get_rnti_type(mac, pdcch_pdu->dci_pdu[dci].RNTI) == TYPE_UNKNOWN_) {
+            continue;
+          }
+          fapi_nr_dci_indication_pdu_t *dci_pdu = &dci_ind.dci_list[dci];
+          dci_indications++;
+          LOG_D(MAC_UE, "[%d.%d] Got %s PDCCH (%d/%d): rnti 0x%x symb %d:%d payload 0x%lx (%d bits)\n", 
+                      mac->frame, mac->slot, is_dl ? "DL" : "UL", dci + 1, pdcch_pdu->numDlDci,
+                      pdcch_pdu->dci_pdu[dci].RNTI,
+                      pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
+                      *((uint64_t *)pdcch_pdu->dci_pdu[dci].Payload), pdcch_pdu->dci_pdu[dci].PayloadSizeBits);
+
+          dci_pdu->rnti = pdcch_pdu->dci_pdu[dci].RNTI;
+          dci_pdu->coreset_type = pdcch_pdu->CoreSetType;
+
+          int n_rb, rb_offset;
+          get_coreset_rballoc(pdcch_pdu->FreqDomainResource, &n_rb, &rb_offset);
+          dci_pdu->cset_start = pdcch_pdu->BWPStart + rb_offset;
+          dci_pdu->N_CCE = pdcch_pdu->dci_pdu[dci].AggregationLevel;
+          dci_pdu->n_CCE = pdcch_pdu->dci_pdu[dci].CceIndex;
+          *((uint64_t *)dci_pdu->payloadBits) = *((uint64_t *)pdcch_pdu->dci_pdu[dci].Payload);
+          dci_pdu->payloadSize = pdcch_pdu->dci_pdu[dci].PayloadSizeBits;
+          if (dci_pdu->rnti == 0xffff || mac->ra.RA_active) {
+            dci_pdu->ss_type = NR_SearchSpace__searchSpaceType_PR_common;
+          } else {
+            dci_pdu->ss_type = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
+          }
+          dci_pdu->dci_format = NR_DL_DCI_FORMAT_1_0; // is_dl ? NR_DL_DCI_FORMAT_1_0 : NR_UL_DCI_FORMAT_0_0;
+
+      }
+      if (dci_indications > 0) {
+        nr_downlink_indication_t dl_indication = {.rx_ind = NULL, .dci_ind = &dci_ind, .frame = mac->frame, .slot = mac->slot};
+        nr_ue_dl_indication(mac->stack_p, &dl_indication);
+      }
+}
+
 void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
 
   // LOG_D(MAC_UE, "mac rx tick\n");
@@ -901,46 +945,7 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
       case NFAPI_NR_DL_TTI_PDCCH_PDU_TYPE: {
         nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].pdcch_pdu.pdcch_pdu_rel15;
 
-        fapi_nr_dci_indication_t dci_ind = {
-            .number_of_dcis = pdcch_pdu->numDlDci,
-            .SFN = dl_req->SFN,
-            .slot = dl_req->Slot
-        };
-        int dci_indications = 0;
-        for (int dci = 0; dci < pdcch_pdu->numDlDci; dci++) {
-          if (get_rnti_type(mac, pdcch_pdu->dci_pdu[dci].RNTI) == TYPE_UNKNOWN_) {
-            continue;
-          }
-          fapi_nr_dci_indication_pdu_t *dci_pdu = &dci_ind.dci_list[dci];
-          dci_indications++;
-          LOG_D(MAC_UE, "[%d.%d] Got PDCCH (%d/%d): rnti 0x%x symb %d:%d payload 0x%lx (%d bits)\n", 
-                      dl_req->SFN, dl_req->Slot, dci + 1, pdcch_pdu->numDlDci,
-                      pdcch_pdu->dci_pdu[dci].RNTI,
-                      pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
-                      *((uint64_t *)pdcch_pdu->dci_pdu[dci].Payload), pdcch_pdu->dci_pdu[dci].PayloadSizeBits);
-
-          dci_pdu->rnti = pdcch_pdu->dci_pdu[dci].RNTI;
-          dci_pdu->coreset_type = pdcch_pdu->CoreSetType;
-
-          int n_rb, rb_offset;
-          get_coreset_rballoc(pdcch_pdu->FreqDomainResource, &n_rb, &rb_offset);
-          dci_pdu->cset_start = pdcch_pdu->BWPStart + rb_offset;
-          dci_pdu->N_CCE = pdcch_pdu->dci_pdu[dci].AggregationLevel;
-          dci_pdu->n_CCE = pdcch_pdu->dci_pdu[dci].CceIndex;
-          *((uint64_t *)dci_pdu->payloadBits) = *((uint64_t *)pdcch_pdu->dci_pdu[dci].Payload);
-          dci_pdu->payloadSize = pdcch_pdu->dci_pdu[dci].PayloadSizeBits;
-          if (dci_pdu->rnti == 0xffff || mac->ra.RA_active) {
-            dci_pdu->ss_type = NR_SearchSpace__searchSpaceType_PR_common;
-          } else {
-            dci_pdu->ss_type = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
-          }
-          dci_pdu->dci_format = NR_DL_DCI_FORMAT_1_0;
-
-      }
-      if (dci_indications > 0) {
-        nr_downlink_indication_t dl_indication = {.rx_ind = NULL, .dci_ind = &dci_ind, .frame = dl_req->SFN, .slot = dl_req->Slot};
-        nr_ue_dl_indication(mac->stack_p, &dl_indication);
-      }
+        mac_ue_dci_indication(mac, pdcch_pdu, 1);
       break;
       }
       case NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE: {
@@ -1043,6 +1048,11 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
     }
   }
 
+  // UL Grant DCI
+  for (int i = 0; i < sched_resp->UL_dci_req.numPdus; i++) {
+    nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_resp->UL_dci_req.ul_dci_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
+    mac_ue_dci_indication(mac, pdcch_pdu, 0);
+  }
 }
 
 fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(nr_mac_ue_t *mac, frame_t frame_tx, int slot_tx);
@@ -1076,7 +1086,7 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
   if (!ulcfg_pdu) {
     return;
   }
-
+  ul_model_req->nPDUs = 0;
   if (ulcfg_pdu->pdu_type == FAPI_NR_UL_CONFIG_TYPE_PRACH) {
 
     ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_PRACH_PDU;
