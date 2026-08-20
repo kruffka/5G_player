@@ -177,6 +177,7 @@ void SimulationController::simulationThread() {
                 sim_time_ += time_of_tick_s_;
                 
                 if (ntn_map) {
+                    ntn_map->setSimulationTime(sim_time_);
                     for (int i = 0; i < model_->cfg->num_gNBs; i++) {
                         nr_gnb_t* gnb = model_->gNBs[i];
                         if (gnb) {

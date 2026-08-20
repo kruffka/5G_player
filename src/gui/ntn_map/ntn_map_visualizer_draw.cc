@@ -517,17 +517,35 @@ void NTN_MapVisualizer::drawControls() {
 void NTN_MapVisualizer::drawSpaceBackground() {
     ImDrawList* dl=ImGui::GetWindowDrawList();
     ImVec2 wp=ImGui::GetWindowPos(), ws=ImGui::GetWindowSize();
-    dl->AddRectFilledMultiColor(wp, ImVec2(wp.x+ws.x,wp.y+ws.y),
-        Colors::SpaceDark, Colors::SpaceGradient, Colors::SpaceGradient, Colors::SpaceDark);
     
+    // Плавный вертикальный градиент без резких полос.
+    // Разбиваем фон на сегменты и интерполируем цвет между SpaceDark (верх) и SpaceGradient (низ).
+    const int GRAD_SEGMENTS = 16;
+    for (int i = 0; i < GRAD_SEGMENTS; i++) {
+        float t0 = (float)i / GRAD_SEGMENTS;
+        float t1 = (float)(i + 1) / GRAD_SEGMENTS;
+        float t = (t0 + t1) * 0.5f;
+        int r = (int)(5 + (12 - 5) * t);
+        int g = (int)(8 + (20 - 8) * t);
+        int b = (int)(20 + (45 - 20) * t);
+        ImU32 col = IM_COL32(r, g, b, 255);
+        float y0 = wp.y + ws.y * t0;
+        float y1 = wp.y + ws.y * t1;
+        dl->AddRectFilled(ImVec2(wp.x, y0), ImVec2(wp.x + ws.x, y1), col);
+    }
+    
+    // Звёзды с мерцанием на основе реального времени (не зависит от симуляции)
     static std::vector<ImVec2> stars; static float sb[200]; static bool init=false;
     if(!init){stars.resize(200); std::mt19937 r(12345);
         for(int i=0;i<200;i++){stars[i]=ImVec2(std::uniform_real_distribution<float>(0,1)(r),
             std::uniform_real_distribution<float>(0,1)(r)); sb[i]=std::uniform_real_distribution<float>(0,1)(r);}
         init=true;}
+    
+    double time = ImGui::GetTime(); // реальное время в секундах
+    
     for(int i=0;i<200;i++){
         float sx=wp.x+stars[i].x*ws.x, sy=wp.y+stars[i].y*ws.y;
-        float tw=0.5f+0.5f*std::sin(sim_time_*2+i*1.7f);
+        float tw=0.5f+0.5f*std::sin(time*2+i*1.7f);
         dl->AddCircleFilled(ImVec2(sx,sy),1+tw*1.5f,
             ImGui::ColorConvertFloat4ToU32(ImVec4(0.8f,0.85f,1.0f,sb[i]*tw*0.8f)));
     }
