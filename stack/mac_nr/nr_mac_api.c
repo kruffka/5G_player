@@ -1112,6 +1112,10 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
   }
 
   while (ulcfg_pdu && ulcfg_pdu->pdu_type != FAPI_NR_END) {
+    if (ul_model_req->nPDUs >= NRMODEL_NR_MAX_UL_PDUS) {
+        LOG_E(MAC_UE, "ul_model_req->nPDUs (%d) >= %d\n", ul_model_req->nPDUs, NRMODEL_NR_MAX_UL_PDUS);
+        exit(1);
+    }
     switch (ulcfg_pdu->pdu_type)
     {
     case FAPI_NR_UL_CONFIG_TYPE_PUCCH: 
@@ -1226,7 +1230,7 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
     case FAPI_NR_UL_CONFIG_TYPE_PUSCH:
     {
       nfapi_nr_ue_pusch_pdu_t *pdu = &ulcfg_pdu->pusch_config_pdu;
-      LOG_I(MAC_UE, "Send ULSCH with pdu len %d\n", pdu->tx_request_body.pdu_length);
+      LOG_D(MAC_UE, "Send ULSCH with pdu len %d\n", pdu->tx_request_body.pdu_length);
       
       ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_RX_IND_PDU;
       ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_rx_data_pdu_t);
@@ -1234,6 +1238,7 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
       ++ul_model_req->nPDUs;
 
       rx->handle = 0; // not used?
+      rx->harq_id = pdu->pusch_data.harq_process_id;
       rx->rnti = pdu->rnti;
       rx->pdu_length = pdu->tx_request_body.pdu_length;
       rx->pdu = pdu->tx_request_body.fapiTxPdu;

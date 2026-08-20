@@ -22,7 +22,7 @@ typedef struct ul_request_pdu_s {
   };
 } ul_request_pdu_t;
 
-#define NRMODEL_NR_MAX_UL_PDUS (1)
+#define NRMODEL_NR_MAX_UL_PDUS (4)
 #define NRMODEL_MAGIC (0xC0FFEE)
 typedef struct ul_model_request_s {
   uint32_t header;
