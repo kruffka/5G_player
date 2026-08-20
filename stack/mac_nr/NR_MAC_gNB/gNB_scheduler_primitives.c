@@ -2780,10 +2780,10 @@ bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
 
   if (UE->rlc_inst) {
     int priority = 1;
-    for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
+    for (int s = 1; s < MAX_SRBS_PER_INST; s++) {
       if (UE->rlc_inst->srb[s] != NULL) {
         UE->rlc_inst->srb[s]->is_active = true;
-        nr_lc_config_t c = {.lcid = s + 1, .priority = priority};
+        nr_lc_config_t c = {.lcid = s, .priority = priority};
         nr_mac_add_lcid(sched_ctrl, &c);
         priority++;
       }

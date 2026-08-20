@@ -634,11 +634,11 @@ static void nr_rrc_process_rrcsetup(nr_rrc_ue_t *rrc, const NR_RRCSetup_t *rrcSe
   // perform the cell group configuration procedure in accordance with the received masterCellGroup
   nr_rrc_ue_process_masterCellGroup(rrc, &rrcSetup->criticalExtensions.choice.rrcSetup->masterCellGroup, NULL, 0);
   if (rrc->stack_p->rlc) {
-    for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
+    for (int s = 1; s < MAX_SRBS_PER_INST; s++) {
       if (rrc->stack_p->rlc->srb[s] != NULL) {
         rrc->stack_p->rlc->srb[s]->is_active = true;
         mac_lc_config.ul_SpecificParameters->bucketSizeDuration = NR_LogicalChannelConfig__ul_SpecificParameters__bucketSizeDuration_ms1000;
-        nr_rrc_mac_configure_logicalChannelBearer(rrc->stack_p, &mac_lc_config, s + 1, true);
+        nr_rrc_mac_configure_logicalChannelBearer(rrc->stack_p, &mac_lc_config, s, true);
         mac_lc_config.ul_SpecificParameters->priority++;
       }
     } 
