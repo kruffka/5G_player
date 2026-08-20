@@ -35,7 +35,7 @@
 #include "NR_MAC_gNB/mac_proto.h"
 #include "log.h"
 #include "nr_common.h"
-
+#include "stack/rrc_nr/rrc.h"
 // #include "F1AP_CauseRadioNetwork.h"
 
 // #include "intertask_interface.h"
@@ -2679,7 +2679,7 @@ static void init_bler_stats(const NR_bler_options_t *bler_options, NR_bler_stats
  * It will be typically added to the access_ue_list, but not always (e.g.,
  * phytest mode), so this is not done in this function (and also, to allow
  * error handling). Remove with delete_nr_ue_data().  */
-NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rnti_t rnti, NR_CellGroupConfig_t *CellGroup)
+NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rnti_t rnti, NR_CellGroupConfig_t *CellGroup, void *stack_p)
 {
   NR_UE_info_t *UE = calloc_or_fail(1, sizeof(NR_UE_info_t));
   UE->uid = uid_linear_allocator_new(uia);
@@ -2690,6 +2690,8 @@ NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rn
   sched_ctrl->ta_update = 31;
   if (rlc_cfg) {
     UE->rlc_inst = new_nr_rlc_entity(rlc_cfg);
+    UE->rlc_inst->srb0_recv_func = nr_rrc_gnb_proc_msg3_send_msg4;
+    UE->rlc_inst->stack_p = stack_p;
   } else {
     UE->rlc_inst = NULL;
   }

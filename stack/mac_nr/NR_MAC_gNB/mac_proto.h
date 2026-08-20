@@ -338,7 +338,7 @@ bool transition_ra_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE);
 bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE);
 bool nr_check_Msg4_MsgB_Ack(nr_mac_gnb_t *mac, frame_t frame, slot_t slot, NR_UE_info_t *UE, bool success);
 void mac_remove_nr_ue(nr_mac_gnb_t *nr_mac, rnti_t rnti);
-NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rnti_t rnti, NR_CellGroupConfig_t *CellGroup);
+NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rnti_t rnti, NR_CellGroupConfig_t *CellGroup, void *stack_p);
 int nr_get_default_pucch_res(int pucch_ResourceCommon);
 nfapi_nr_pusch_pdu_t *prepare_pusch_pdu(nfapi_nr_ul_tti_request_t *future_ul_tti_req,
                                         const NR_UE_info_t *UE,

@@ -40,6 +40,7 @@
 #include "nr_mac_common.h"
 #include "mac_proto.h"
 #include "ue/ue_api.h"
+#include "stack/rlc_nr/nr_rlc_api.h"
 
 /* utils */
 #include "assertions.h"
@@ -1370,7 +1371,7 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
                                     pdu->rb_size,
                                     pdu->rb_start);
 
-          nr_ue_get_sdu(mac, frame_tx, slot_tx, ulsch_input_buffer, TBS_bytes, tx_power, P_CMAX, &BSRsent);
+          int ret = nr_ue_get_sdu(mac, frame_tx, slot_tx, ulsch_input_buffer, TBS_bytes, tx_power, P_CMAX, &BSRsent);
           pdu->tx_request_body.fapiTxPdu = ulsch_input_buffer;
           pdu->tx_request_body.pdu_length = TBS_bytes;
           number_of_pdus++;
@@ -2750,8 +2751,8 @@ static bool fill_mac_sdu(nr_mac_ue_t *mac,
                                                 mac_ce_p->lcp_allocation_counter,
                                                 lcids_bytes_tot,
                                                 &target);
-  header_sz = bytes_requested < 256 ? sizeof(NR_MAC_SUBHEADER_SHORT) : sizeof(NR_MAC_SUBHEADER_LONG);
 
+  header_sz = bytes_requested < 256 ? sizeof(NR_MAC_SUBHEADER_SHORT) : sizeof(NR_MAC_SUBHEADER_LONG);
   uint16_t sdu_length = nr_mac_rlc_data_req(mac->stack_p->rlc,
                                             lcid,
                                             mac->id,
@@ -2968,20 +2969,7 @@ uint8_t nr_ue_get_sdu(nr_mac_ue_t *mac,
     LOG_D(NR_MAC, "Filling remainder %d bytes to the UL PDU \n", remain);
     *(NR_MAC_SUBHEADER_FIXED *)mac_ce_info.cur_ptr = (NR_MAC_SUBHEADER_FIXED){.R = 0, .LCID = UL_SCH_LCID_PADDING};
     mac_ce_info.cur_ptr++;
-    // if (get_softmodem_params()->phy_test || get_softmodem_params()->do_ra) {
-    //   uint8_t *buf = mac_ce_info.cur_ptr;
-    //   uint8_t *end = mac_ce_info.pdu_end;
-    //   for (; buf < end && ((intptr_t)buf) % 4; buf++)
-    //     *buf = lrand48() & 0xff;
-    //   for (; buf < end - 3; buf += 4) {
-    //     uint32_t *buf32 = (uint32_t *)buf;
-    //     *buf32 = lrand48();
-    //   }
-    //   for (; buf < end; buf++)
-    //     *buf = lrand48() & 0xff;
-    // } else {
-      memset(mac_ce_info.cur_ptr, 0, mac_ce_info.pdu_end - mac_ce_info.cur_ptr);
-    // }
+    memset(mac_ce_info.cur_ptr, 0, mac_ce_info.pdu_end - mac_ce_info.cur_ptr);
   }
 #ifdef ENABLE_MAC_PAYLOAD_DEBUG
   LOG_I(NR_MAC, "MAC PDU %ld bytes\n", mac_ce_info.cur_ptr - ulsch_buffer);

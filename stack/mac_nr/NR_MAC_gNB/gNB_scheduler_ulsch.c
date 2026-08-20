@@ -380,8 +380,8 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
         if (prepare_initial_ul_rrc_message(nr_macP, UE)) {
           // RLC TM SRB0
           if (nr_macP->stack_p && nr_macP->stack_p->rlc) {
-            nr_macP->stack_p->rlc->UE_info = UE;
-            nr_mac_rlc_data_ind(nr_macP->stack_p->rlc, 0, (char *)(pduP + mac_subheader_len), mac_len);
+            UE->rlc_inst->UE_info = UE;
+            nr_mac_rlc_data_ind(UE->rlc_inst, 0, (char *)(pduP + mac_subheader_len), mac_len);
           } else {
             nr_rrc_gnb_proc_msg3_send_msg4(nr_macP->stack_p, UE, (char *)(pduP + mac_subheader_len), mac_len);
           }

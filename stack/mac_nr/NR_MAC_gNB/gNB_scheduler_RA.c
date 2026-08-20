@@ -712,7 +712,7 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
     if (nr_mac->stack_p && nr_mac->stack_p->gnb_cfg && nr_mac->stack_p->gnb_cfg->rlc) {
       rlc_cfg = nr_mac->stack_p->gnb_cfg->rlc;
     }
-    UE = get_new_nr_ue_inst(rlc_cfg, &nr_mac->UE_info.uid_allocator, rnti, NULL);
+    UE = get_new_nr_ue_inst(rlc_cfg, &nr_mac->UE_info.uid_allocator, rnti, NULL, nr_mac->stack_p);
     if (!add_new_UE_RA(nr_mac, UE)) {
       LOG_E(NR_MAC, "FAILURE: %4d.%2d initiating RA procedure for preamble index %d: no free RA process\n", frame, slot, preamble_index);
       delete_nr_ue_data(UE, NULL, &nr_mac->UE_info.uid_allocator);
@@ -1689,12 +1689,12 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
       // Check for data on SRB0 (RRCSetup)
       mac_rlc_status_resp_t srb_status = {. bytes_in_buffer = 0};
       if (nr_mac->stack_p && nr_mac->stack_p->rlc) { // RLC
-        srb_status = nr_mac_rlc_status_ind(nr_mac->stack_p->rlc, frameP, lcid);
+        srb_status = nr_mac_rlc_status_ind(UE->rlc_inst, frameP, lcid);
 
         if (srb_status.bytes_in_buffer == 0) {
           lcid = DL_SCH_LCID_DCCH;
           // Check for data on SRB1 (RRCReestablishment, RRCReconfiguration)
-          srb_status = nr_mac_rlc_status_ind(nr_mac->stack_p->rlc, frameP, lcid);
+          srb_status = nr_mac_rlc_status_ind(UE->rlc_inst, frameP, lcid);
         }
       } else {
         // only MAC
@@ -1856,7 +1856,7 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
       // Get RLC data on the SRB (RRCSetup, RRCReestablishment)
       if (nr_mac->stack_p && nr_mac->stack_p->rlc) {
         // RRCSetup
-        mac_sdu_length = nr_mac_rlc_data_req(nr_mac->stack_p->rlc, lcid, UE->rnti, CCCH_SDU_SIZE, (char *)buffer);
+        mac_sdu_length = nr_mac_rlc_data_req(UE->rlc_inst, lcid, UE->rnti, CCCH_SDU_SIZE, (char *)buffer);
       } else {
         memcpy(buffer, UE->msg4_payload, UE->msg4_size);
         mac_sdu_length = UE->msg4_size;
