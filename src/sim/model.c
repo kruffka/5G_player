@@ -325,7 +325,6 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
     nr_model_config_t *cfg = model->cfg;
     int slot = model->slot;
     int frame = model->frame;
-    
     ul_model_request_t *ue_data[cfg->num_UEs];
     
     for (int u = 0; u < cfg->num_UEs; u++) {
@@ -349,8 +348,14 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
             if (!has_active_channel) continue;
             gnb_rx_tick(gNB, ue_data[u]);
         }
-    
         memory_pool_free(&model->pool, ue_data[u]);
+    }
+    for (int g = 0; g < cfg->num_gNBs; g++) {
+        nr_gnb_t *gNB = model->gNBs[g];
+        gNB[g].slot_rx = (gNB[g].slot_rx + 1) % gNB[g].stack.mac->frame_structure.numb_slots_frame;
+        if (gNB[g].slot_rx == 0) {
+            gNB[g].frame_rx = (gNB[g].frame_rx + 1) % 1024;
+        }
     }
 }
 
@@ -473,8 +478,11 @@ static void nr_model_ul_tick_phy(nr_model_t *model) {
         // log_signal_power("UL gNB RX", gnb_data, samples_per_slot, gNB->frame_rx, gNB->slot_rx);
         gnb_rx_tick(gNB, gnb_data);
         memory_pool_free(&model->pool, gnb_data);
+        gNB[g].slot_rx = (gNB[g].slot_rx + 1) % gNB[g].stack.mac->frame_structure.numb_slots_frame;
+        if (gNB[g].slot_rx == 0) {
+            gNB[g].frame_rx = (gNB[g].frame_rx + 1) % 1024;
+        }
     }
-    
     for (int u = 0; u < cfg->num_UEs; u++) {
         memory_pool_free(&model->pool, ue_data[u]);
     }

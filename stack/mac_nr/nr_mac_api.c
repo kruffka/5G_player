@@ -880,18 +880,17 @@ void nr_ue_decode_BCCH_DL_SCH(nr_mac_ue_t *mac,
 }
 
 void mac_ue_dci_indication(nr_mac_ue_t *mac, nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu, bool is_dl) {
-  fapi_nr_dci_indication_t dci_ind = {
-            .number_of_dcis = pdcch_pdu->numDlDci,
-            .SFN = mac->frame,
-            .slot = mac->slot
+        fapi_nr_dci_indication_t dci_ind = {
+          .number_of_dcis = 0,
+          .SFN = mac->frame,
+          .slot = mac->slot
         };
-        int dci_indications = 0;
         for (int dci = 0; dci < pdcch_pdu->numDlDci; dci++) {
           if (get_rnti_type(mac, pdcch_pdu->dci_pdu[dci].RNTI) == TYPE_UNKNOWN_) {
             continue;
           }
-          fapi_nr_dci_indication_pdu_t *dci_pdu = &dci_ind.dci_list[dci];
-          dci_indications++;
+          fapi_nr_dci_indication_pdu_t *dci_pdu = &dci_ind.dci_list[dci_ind.number_of_dcis];
+          dci_ind.number_of_dcis++;
           LOG_D(MAC_UE, "[%d.%d] Got %s PDCCH (%d/%d): rnti 0x%x symb %d:%d payload 0x%lx (%d bits)\n", 
                       mac->frame, mac->slot, is_dl ? "DL" : "UL", dci + 1, pdcch_pdu->numDlDci,
                       pdcch_pdu->dci_pdu[dci].RNTI,
@@ -916,7 +915,7 @@ void mac_ue_dci_indication(nr_mac_ue_t *mac, nfapi_nr_dl_tti_pdcch_pdu_rel15_t *
           dci_pdu->dci_format = NR_DL_DCI_FORMAT_1_0; // is_dl ? NR_DL_DCI_FORMAT_1_0 : NR_UL_DCI_FORMAT_0_0;
 
       }
-      if (dci_indications > 0) {
+      if (dci_ind.number_of_dcis > 0) {
         nr_downlink_indication_t dl_indication = {.rx_ind = NULL, .dci_ind = &dci_ind, .frame = mac->frame, .slot = mac->slot};
         nr_ue_dl_indication(mac->stack_p, &dl_indication);
       }
@@ -1335,14 +1334,6 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
       LOG_W(MAC_gNB, "Got unknown pdu type %d\n", ul_req->ul_req_body[pdu].PDUType);
       break;
     }
-  }
-
-  // slot ind rx
-  gNB->rx_slot = (gNB->rx_slot + 1) % gNB->frame_structure.numb_slots_frame;
-  if (gNB->rx_slot == 0) {
-      gNB->rx_frame = (gNB->rx_frame + 1) % 1024;
-  } else {
-      gNB->rx_frame = gNB->rx_frame;
   }
 }
 

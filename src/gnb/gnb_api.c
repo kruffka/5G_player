@@ -332,9 +332,5 @@ void gnb_rx_tick(nr_gnb_t *gNB, void *data) {
         mac->rx_slot = gNB->slot_rx;
         mac_gnb_rx_tick(gNB->stack.mac, (ul_model_request_t *)data);
     }
-    
-    gNB->slot_rx = (gNB->slot_rx + 1) % gNB->stack.mac->frame_structure.numb_slots_frame;
-    if (gNB->slot_rx == 0) {
-        gNB->frame_rx = (gNB->frame_rx + 1) % 1024;
-    }
+
 }
