@@ -56,7 +56,7 @@ rlc_mode_e parse_rlc_mode(const cJSON *mode_item) {
 }
 
 rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
-    rlc_entity_conf_t *entity = (rlc_entity_conf_t*)malloc(sizeof(rlc_entity_conf_t));
+    rlc_entity_conf_t *entity = (rlc_entity_conf_t*)calloc(1, sizeof(rlc_entity_conf_t));
     if (!entity) return NULL;
 
     entity->mode = parse_rlc_mode(cJSON_GetObjectItem(entity_json, "mode"));
@@ -163,6 +163,18 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
             config->UEs[i].cell_id = cell_id->valueint;
         } else {
             config->UEs[i].cell_id = -1;
+        }
+        cJSON *latitude = cJSON_GetObjectItem(ue_item, "latitude");
+        cJSON *longitude = cJSON_GetObjectItem(ue_item, "longitude");
+        if (latitude) {
+            config->UEs[i].latitude = latitude->valuedouble;
+        } else {
+            config->UEs[i].latitude = 0.0;
+        }
+        if (longitude) {
+            config->UEs[i].longitude = longitude->valuedouble;
+        } else {
+            config->UEs[i].longitude = 0.0;
         }
         cJSON *rlc_config = cJSON_GetObjectItem(ue_item, "rlc_config");
         if (rlc_config) {
@@ -361,6 +373,34 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         mac->redcap = malloc(sizeof(nr_redcap_config_t));
         parse_redcap_config(redcap_json, mac->redcap);
     }
+
+    // Парсинг SIB19 NTN эфемерид (опционально)
+    cJSON* ntn_json = cJSON_GetObjectItem(mac_config, "ntn_ephemeris");
+    if (ntn_json) {
+        cJSON* item = NULL;
+        item = cJSON_GetObjectItem(ntn_json, "positionX_r17");
+        mac->ntn_ephemeris.positionX_r17 = item ? (int64_t)item->valuedouble : 0;
+        item = cJSON_GetObjectItem(ntn_json, "positionY_r17");
+        mac->ntn_ephemeris.positionY_r17 = item ? (int64_t)item->valuedouble : 0;
+        item = cJSON_GetObjectItem(ntn_json, "positionZ_r17");
+        mac->ntn_ephemeris.positionZ_r17 = item ? (int64_t)item->valuedouble : 0;
+        item = cJSON_GetObjectItem(ntn_json, "velocityVX_r17");
+        mac->ntn_ephemeris.velocityVX_r17 = item ? (int64_t)item->valuedouble : 0;
+        item = cJSON_GetObjectItem(ntn_json, "velocityVY_r17");
+        mac->ntn_ephemeris.velocityVY_r17 = item ? (int64_t)item->valuedouble : 0;
+        item = cJSON_GetObjectItem(ntn_json, "velocityVZ_r17");
+        mac->ntn_ephemeris.velocityVZ_r17 = item ? (int64_t)item->valuedouble : 0;
+        item = cJSON_GetObjectItem(ntn_json, "kmac_r17");
+        mac->ntn_ephemeris.kmac_r17 = item ? item->valueint : 1;
+        item = cJSON_GetObjectItem(ntn_json, "ntn_UlSyncValidityDuration_r17");
+        mac->ntn_ephemeris.ntn_UlSyncValidityDuration_r17 = item ? item->valueint : 10;
+        item = cJSON_GetObjectItem(ntn_json, "ta_Common_r17");
+        mac->ntn_ephemeris.ta_Common_r17 = item ? item->valueint : 0;
+        item = cJSON_GetObjectItem(ntn_json, "ta_CommonDrift_r17");
+        mac->ntn_ephemeris.ta_CommonDrift_r17 = item ? item->valueint : 0;
+        item = cJSON_GetObjectItem(ntn_json, "ta_CommonDriftVariant_r17");
+        mac->ntn_ephemeris.ta_CommonDriftVariant_r17 = item ? item->valueint : 0;
+    }
     return mac;
 }
 
@@ -393,6 +433,26 @@ static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
         } else {
             config->gNBs[i].cell_id = -1;
         }
+
+        // Орбитальные параметры gNB (спутника)
+        cJSON *altitude_km = cJSON_GetObjectItem(gNB_item, "altitude_km");
+        cJSON *inclination_deg = cJSON_GetObjectItem(gNB_item, "inclination_deg");
+        cJSON *raan_deg = cJSON_GetObjectItem(gNB_item, "raan_deg");
+        cJSON *arg_perigee_deg = cJSON_GetObjectItem(gNB_item, "arg_perigee_deg");
+        cJSON *mean_anomaly_deg = cJSON_GetObjectItem(gNB_item, "mean_anomaly_deg");
+        cJSON *eccentricity = cJSON_GetObjectItem(gNB_item, "eccentricity");
+        cJSON *initial_latitude = cJSON_GetObjectItem(gNB_item, "initial_latitude");
+        cJSON *initial_longitude = cJSON_GetObjectItem(gNB_item, "initial_longitude");
+
+        config->gNBs[i].altitude_km = altitude_km ? altitude_km->valuedouble : 600.0;
+        config->gNBs[i].inclination_deg = inclination_deg ? inclination_deg->valuedouble : 56.0;
+        config->gNBs[i].raan_deg = raan_deg ? raan_deg->valuedouble : 8.302;
+        config->gNBs[i].arg_perigee_deg = arg_perigee_deg ? arg_perigee_deg->valuedouble : 0.0;
+        config->gNBs[i].mean_anomaly_deg = mean_anomaly_deg ? mean_anomaly_deg->valuedouble : 80.545;
+        config->gNBs[i].eccentricity = eccentricity ? eccentricity->valuedouble : 0.001;
+        config->gNBs[i].initial_latitude = initial_latitude ? initial_latitude->valuedouble : 0.0;
+        config->gNBs[i].initial_longitude = initial_longitude ? initial_longitude->valuedouble : 0.0;
+
         cJSON *rlc_config = cJSON_GetObjectItem(gNB_item, "rlc_config");
         if (rlc_config) {
             config->gNBs[i].rlc = parse_rlc_config(rlc_config);

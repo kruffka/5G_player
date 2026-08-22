@@ -72,13 +72,8 @@ nr_gnb_t *nr_gnb_app_init(nr_gNB_config_t *gnb_cfg) {
         gnb->stack.phy->mac_p = gnb->stack.mac;
     }
 
-    gnb_cfg->altitude_km = 600.0;
-    gnb_cfg->inclination_deg = 56.0;
-    gnb_cfg->raan_deg = 8.302;
-    gnb_cfg->arg_perigee_deg = 0.0;         
-    gnb_cfg->mean_anomaly_deg = 80.545;
-    gnb_cfg->eccentricity = 0.001;     
-
+    // Орбитальные параметры берутся из конфига (configs/*.json)
+    // Если не заданы - используются значения по умолчанию (LEO 600 км)
     orbital_elements_t* orb = &gnb->orbit;
     orb->semi_major_axis = EARTH_RADIUS_KM + gnb_cfg->altitude_km;
     orb->eccentricity = gnb_cfg->eccentricity;

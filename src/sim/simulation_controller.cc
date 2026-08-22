@@ -76,8 +76,8 @@ bool SimulationController::initialize(const std::string& config_path) {
                 UserEquipment ue = {};
                 ue.id = ue_cfg->ue_id;
                 ue.is_connected = false;
-                ue.latitude = 56.5402;
-                ue.longitude = 82.9304;
+                ue.latitude = ue_cfg->latitude;
+                ue.longitude = ue_cfg->longitude;
                 ues.push_back(ue);
             }
         }

@@ -13,6 +13,9 @@ typedef struct nr_ue_config_s {
     rlc_config_t *rlc;
     ue_mac_config_t *mac;
     phy_config_t  *phy;
+
+    double latitude;      // [градусы] - начальная широта UE
+    double longitude;     // [градусы] - начальная долгота UE
 } nr_ue_config_t;
 
 typedef struct nr_ue_stack_s {

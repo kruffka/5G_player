@@ -227,13 +227,16 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, gnb_mac_config_t *mac_
   pucchCCSetup->pucch_ResourceCommon = calloc_or_fail(1, sizeof(*pucchCCSetup->pucch_ResourceCommon));
   pucchCCSetup->hoppingId = calloc_or_fail(1, sizeof(*pucchCCSetup->hoppingId));
 
-  scc->ext2 = calloc_or_fail(1, sizeof(*scc->ext2));
+    scc->ext2 = calloc_or_fail(1, sizeof(*scc->ext2));
     scc->ext2->ntn_Config_r17 = calloc_or_fail(1, sizeof(*scc->ext2->ntn_Config_r17));
     NR_NTN_Config_r17_t *ntn = scc->ext2->ntn_Config_r17;
-    
+
+    // Эфемериды и TA берутся из конфига (configs/*.json -> mac_config.ntn_ephemeris)
+    nr_ntn_ephemeris_config_t *eph = &mac_cfg->ntn_ephemeris;
+
     // ntn_UlSyncValidityDuration_r17
     ntn->ntn_UlSyncValidityDuration_r17 = calloc_or_fail(1, sizeof(long));
-    *ntn->ntn_UlSyncValidityDuration_r17 = 10;
+    *ntn->ntn_UlSyncValidityDuration_r17 = eph->ntn_UlSyncValidityDuration_r17;
     
     // cellSpecificKoffset_r17
     ntn->cellSpecificKoffset_r17 = calloc_or_fail(1, sizeof(*ntn->cellSpecificKoffset_r17));
@@ -241,7 +244,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, gnb_mac_config_t *mac_
     
     // kmac_r17
     ntn->kmac_r17 = calloc_or_fail(1, sizeof(*ntn->kmac_r17));
-    *ntn->kmac_r17 = 1;
+    *ntn->kmac_r17 = eph->kmac_r17;
     
     // Эфемериды
     ntn->ephemerisInfo_r17 = calloc_or_fail(1, sizeof(*ntn->ephemerisInfo_r17));
@@ -250,22 +253,22 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, gnb_mac_config_t *mac_
         calloc_or_fail(1, sizeof(*ntn->ephemerisInfo_r17->choice.positionVelocity_r17));
     
     NR_PositionVelocity_r17_t *posVel = ntn->ephemerisInfo_r17->choice.positionVelocity_r17;
-    posVel->positionX_r17 = 6971000;
-    posVel->positionY_r17 = 0;
-    posVel->positionZ_r17 = 0;
-    posVel->velocityVX_r17 = 0;
-    posVel->velocityVY_r17 = 7500;
-    posVel->velocityVZ_r17 = 0;
+    posVel->positionX_r17 = eph->positionX_r17;
+    posVel->positionY_r17 = eph->positionY_r17;
+    posVel->positionZ_r17 = eph->positionZ_r17;
+    posVel->velocityVX_r17 = eph->velocityVX_r17;
+    posVel->velocityVY_r17 = eph->velocityVY_r17;
+    posVel->velocityVZ_r17 = eph->velocityVZ_r17;
     
     // TA информация
     ntn->ta_Info_r17 = calloc_or_fail(1, sizeof(*ntn->ta_Info_r17));
-    ntn->ta_Info_r17->ta_Common_r17 = -1;
+    ntn->ta_Info_r17->ta_Common_r17 = eph->ta_Common_r17;
     ntn->ta_Info_r17->ta_CommonDrift_r17 = 
         calloc_or_fail(1, sizeof(*ntn->ta_Info_r17->ta_CommonDrift_r17));
-    *ntn->ta_Info_r17->ta_CommonDrift_r17 = 0;
+    *ntn->ta_Info_r17->ta_CommonDrift_r17 = eph->ta_CommonDrift_r17;
     ntn->ta_Info_r17->ta_CommonDriftVariant_r17 = 
         calloc_or_fail(1, sizeof(*ntn->ta_Info_r17->ta_CommonDriftVariant_r17));
-    *ntn->ta_Info_r17->ta_CommonDriftVariant_r17 = 0;
+    *ntn->ta_Info_r17->ta_CommonDriftVariant_r17 = eph->ta_CommonDriftVariant_r17;
     
     // Поляризация
     ntn->ntn_PolarizationDL_r17 = calloc_or_fail(1, sizeof(*ntn->ntn_PolarizationDL_r17));
@@ -632,20 +635,23 @@ void nr_mac_fill_du_sibs_with_sib19(nr_mac_gnb_t *nrmac)
     AssertFatal(ntn->ephemerisInfo_r17->choice.positionVelocity_r17 != NULL, 
                 "Cannot allocate positionVelocity\n");
 
+    // Эфемериды берутся из конфига (configs/*.json -> mac_config.ntn_ephemeris)
+    nr_ntn_ephemeris_config_t *eph = &nrmac->mac_config->ntn_ephemeris;
+
     NR_PositionVelocity_r17_t *posVel = ntn->ephemerisInfo_r17->choice.positionVelocity_r17;
-    posVel->positionX_r17 = 7000000;
-    posVel->positionY_r17 = 0;
-    posVel->positionZ_r17 = 0;
-    posVel->velocityVX_r17 = 0;
-    posVel->velocityVY_r17 = 7500;
-    posVel->velocityVZ_r17 = 0;
+    posVel->positionX_r17 = eph->positionX_r17;
+    posVel->positionY_r17 = eph->positionY_r17;
+    posVel->positionZ_r17 = eph->positionZ_r17;
+    posVel->velocityVX_r17 = eph->velocityVX_r17;
+    posVel->velocityVY_r17 = eph->velocityVY_r17;
+    posVel->velocityVZ_r17 = eph->velocityVZ_r17;
     
     // TA информация
     ntn->ta_Info_r17 = calloc(1, sizeof(*ntn->ta_Info_r17));
     AssertFatal(ntn->ta_Info_r17 != NULL, "Cannot allocate ta_Info\n");
-    ntn->ta_Info_r17->ta_Common_r17 = 0;
-    ntn->ta_Info_r17->ta_CommonDrift_r17 = 0;
-    ntn->ta_Info_r17->ta_CommonDriftVariant_r17 = 0;
+    ntn->ta_Info_r17->ta_Common_r17 = eph->ta_Common_r17;
+    ntn->ta_Info_r17->ta_CommonDrift_r17 = eph->ta_CommonDrift_r17;
+    ntn->ta_Info_r17->ta_CommonDriftVariant_r17 = eph->ta_CommonDriftVariant_r17;
     
     // Поляризация
     ntn->ntn_PolarizationDL_r17 = calloc(1, sizeof(*ntn->ntn_PolarizationDL_r17));
@@ -658,12 +664,13 @@ void nr_mac_fill_du_sibs_with_sib19(nr_mac_gnb_t *nrmac)
         ntn->kmac_r17 = calloc(1, sizeof(*ntn->kmac_r17));
         AssertFatal(ntn->kmac_r17 != NULL, "Cannot allocate kmac_r17\n");
     }
-    *ntn->kmac_r17 = 1;
+    *ntn->kmac_r17 = eph->kmac_r17;
     
     if (ntn->cellSpecificKoffset_r17 == NULL) {
         ntn->cellSpecificKoffset_r17 = calloc(1, sizeof(*ntn->cellSpecificKoffset_r17));
         AssertFatal(ntn->cellSpecificKoffset_r17 != NULL, "Cannot allocate cellSpecificKoffset_r17\n");
     }
+    *ntn->cellSpecificKoffset_r17 = nrmac->mac_config->cellSpecificKoffset_r17;
     // T-Service
     sib19->t_Service_r17 = 0;
     

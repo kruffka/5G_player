@@ -141,6 +141,21 @@ typedef enum {
   CRI_RSRP,
   SSB_SINR,
 } nr_config_report_type_t;
+/* NTN ephemeris (SIB19) configuration - position/velocity in ECEF [m] and [m/s] */
+typedef struct {
+    int64_t positionX_r17;   // [м] ECEF X
+    int64_t positionY_r17;   // [м] ECEF Y
+    int64_t positionZ_r17;   // [м] ECEF Z
+    int64_t velocityVX_r17;  // [м/с] ECEF VX
+    int64_t velocityVY_r17;  // [м/с] ECEF VY
+    int64_t velocityVZ_r17;  // [м/с] ECEF VZ
+    int kmac_r17;            // K_mac
+    int ntn_UlSyncValidityDuration_r17; // [мс]
+    int ta_Common_r17;       // [мкс]
+    int ta_CommonDrift_r17;  // [мкс/с]
+    int ta_CommonDriftVariant_r17; // [мкс/с²]
+} nr_ntn_ephemeris_config_t;
+
 typedef struct mac_config_s {
     uint32_t id;
     int numerology; // scs
@@ -176,6 +191,9 @@ typedef struct mac_config_s {
     uint64_t ssb_bitmap;
     nr_config_report_type_t report_type;
     int max_num_rsrp;
+
+    // SIB19 NTN ephemeris (from config)
+    nr_ntn_ephemeris_config_t ntn_ephemeris;
 
 } gnb_mac_config_t;
 

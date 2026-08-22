@@ -3,6 +3,8 @@
     {
         "ue_id": 0,
         "cell_id": 123,
+        "latitude": 55.0302,
+        "longitude": 82.9204,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -13,6 +15,8 @@
     {
         "ue_id": 1,
         "cell_id": 123,
+        "latitude": 55.0402,
+        "longitude": 82.9304,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -23,6 +27,8 @@
     {
         "ue_id": 2,
         "cell_id": 123,
+        "latitude": 55.0202,
+        "longitude": 82.9104,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -33,6 +39,8 @@
     {
         "ue_id": 3,
         "cell_id": 123,
+        "latitude": 55.0502,
+        "longitude": 82.9404,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -43,6 +51,8 @@
     {
         "ue_id": 4,
         "cell_id": 123,
+        "latitude": 55.0102,
+        "longitude": 82.9004,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -53,6 +63,8 @@
     {
         "ue_id": 5,
         "cell_id": 123,
+        "latitude": 55.0602,
+        "longitude": 82.9504,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -63,6 +75,8 @@
     {
         "ue_id": 6,
         "cell_id": 123,
+        "latitude": 55.0002,
+        "longitude": 82.8904,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -73,6 +87,8 @@
     {
         "ue_id": 7,
         "cell_id": 123,
+        "latitude": 55.0702,
+        "longitude": 82.9604,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -83,6 +99,8 @@
     {
         "ue_id": 8,
         "cell_id": 123,
+        "latitude": 54.9902,
+        "longitude": 82.8804,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -93,6 +111,8 @@
     {
         "ue_id": 9,
         "cell_id": 123,
+        "latitude": 55.0802,
+        "longitude": 82.9704,
         "mac_config": {
             "dl_CarrierFreq": 27500460000,
             "N_RB_DL": 66,
@@ -105,6 +125,14 @@
     {
         "gNB_id": 0,
         "cell_id": 123,
+        "altitude_km": 600.0,
+        "inclination_deg": 56.0,
+        "raan_deg": 8.302,
+        "arg_perigee_deg": 0.0,
+        "mean_anomaly_deg": 80.545,
+        "eccentricity": 0.001,
+        "initial_latitude": 55.0302,
+        "initial_longitude": 82.9204,
         "mac_config": {
             "id": 12345,
             "numerology": 3,
@@ -202,7 +230,20 @@
             },
             "do_SINR": true,
             "cellSpecificKoffset_r17": 10,
-            "static_delay_slots": 0
+            "static_delay_slots": 0,
+            "ntn_ephemeris": {
+                "positionX_r17": 6971000,
+                "positionY_r17": 0,
+                "positionZ_r17": 0,
+                "velocityVX_r17": 0,
+                "velocityVY_r17": 7500,
+                "velocityVZ_r17": 0,
+                "kmac_r17": 1,
+                "ntn_UlSyncValidityDuration_r17": 10,
+                "ta_Common_r17": 0,
+                "ta_CommonDrift_r17": 0,
+                "ta_CommonDriftVariant_r17": 0
+            }
         }
     }
     ]
