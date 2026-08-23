@@ -57,6 +57,8 @@ bool SimulationController::initialize(const std::string& config_path) {
                 sat.mean_anomaly_0 = orb->mean_anomaly;
                 sat.arg_periapsis = orb->arg_perigee;
                 sat.mean_motion = orb->mean_motion;
+                // Полная копия орбиты для отрисовки трека (ECI->ECEF->LLA)
+                sat.orbit = *orb;
                 // sat.h3_cells = {
                 //     0x832b48fffffffff,  // Центральная сота: Новосибирск, Бердск, Искитим, Обь, Колывань
                 //     0x832b41fffffffff,  // Северная сота: Мошково, Болотное, граница с Томской областью

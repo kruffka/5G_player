@@ -2,6 +2,10 @@
 #define ORBITAL_MECHANICS_H
 #include <math.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Физические константы
 #define C_LIGHT             299792458.0      // м/с
 #define EARTH_RADIUS_KM 6371.0
@@ -43,5 +47,9 @@ void eci_to_ecef(double x_eci, double y_eci, double z_eci, double time,
                  double *x_ecef, double *y_ecef, double *z_ecef);
 void ecef_to_lla(double x, double y, double z,
                  double *lat, double *lon, double *alt);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

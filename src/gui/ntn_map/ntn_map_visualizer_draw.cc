@@ -72,8 +72,18 @@ void NTN_MapVisualizer::drawGroundTrack(const Satellite_gNB& sat) {
     auto& track_cache = (map_mode_ == MapMode::FLAT_2D) ? track_cache_2d_ : track_cache_3d_;
     auto& track_points = track_cache[sat.id];
     
-    // Обновляем кеш
+    // Обновляем кеш: пересчёт по времени (движение спутника) и по изменению
+    // вида карты (зум/панорама/поворот меняют экранные координаты трека)
     bool needs_update = track_points.empty() || (sim_time_ - last_cache_update_) > 0.5;
+    if (map_mode_ == MapMode::FLAT_2D) {
+        needs_update |= (zoom_level_ != track_cache_zoom_) ||
+                        (pan_offset_.x != track_cache_pan_.x) ||
+                        (pan_offset_.y != track_cache_pan_.y);
+    } else {
+        needs_update |= (globe_zoom_ != track_cache_globe_zoom_) ||
+                        (globe_rotation_x_ != track_cache_rot_x_) ||
+                        (globe_rotation_y_ != track_cache_rot_y_);
+    }
     
     if (needs_update) {
         track_points.clear();
@@ -81,17 +91,36 @@ void NTN_MapVisualizer::drawGroundTrack(const Satellite_gNB& sat) {
         
         double step = (TIME_WINDOW * 2.0) / num_points;
         
+        // =========================================================
+        // Траектория спутника: используем ту же модель, что и симуляция
+        // (ECI -> ECEF -> LLA) для согласованного отображения.
+        // Симуляция (model.c) считает позицию по орбитальным элементам
+        // и учитывает вращение Земли, поэтому трек должен совпадать
+        // с реальной позицией gNB, иначе он выглядит "кривым", а
+        // стрелка направления показывает неверный вектор движения.
+        // =========================================================
+        // Локальная копия орбиты (calculate_satellite_position принимает не-const указатель)
+        orbital_elements_t orbit = sat.orbit;
+        
         for (int i = 0; i < num_points; i++) {
             double t = -TIME_WINDOW + step * i;
-            double ma = sat.mean_anomaly_0 + sat.mean_motion * (sim_time_ + t);
-            double lat = std::asin(std::sin(sat.inclination) * std::sin(ma));
-            double lon = sat.raan + std::atan2(std::cos(sat.inclination) * std::sin(ma), std::cos(ma));
+            double time = sim_time_ + t;
             
-            double lat_deg = RAD2DEG(lat);
-            double lon_deg = RAD2DEG(lon);
+            // Позиция в инерциальной системе (ECI)
+            double x_eci, y_eci, z_eci;
+            calculate_satellite_position(&orbit, time, &x_eci, &y_eci, &z_eci);
             
-            while (lon_deg > 180) lon_deg -= 360;
-            while (lon_deg < -180) lon_deg += 360;
+            // Поворот Земли к этому моменту времени (ECI -> ECEF)
+            double x_ecef, y_ecef, z_ecef;
+            eci_to_ecef(x_eci, y_eci, z_eci, time, &x_ecef, &y_ecef, &z_ecef);
+            
+            // Геодезическая широта/долгота (ECEF -> LLA, уже в градусах)
+            double lat_deg, lon_deg, alt_km;
+            ecef_to_lla(x_ecef, y_ecef, z_ecef, &lat_deg, &lon_deg, &alt_km);
+            
+            // Нормализация долготы
+            while (lon_deg > 180.0) lon_deg -= 360.0;
+            while (lon_deg < -180.0) lon_deg += 360.0;
             
             if (map_mode_ == MapMode::GLOBE_3D) {
                 if (isOnVisibleSide(lat_deg, lon_deg)) {
@@ -104,6 +133,13 @@ void NTN_MapVisualizer::drawGroundTrack(const Satellite_gNB& sat) {
             }
         }
         last_cache_update_ = sim_time_;
+        
+        // Сохраняем параметры вида, при которых построен кэш
+        track_cache_zoom_ = zoom_level_;
+        track_cache_pan_ = pan_offset_;
+        track_cache_globe_zoom_ = globe_zoom_;
+        track_cache_rot_x_ = globe_rotation_x_;
+        track_cache_rot_y_ = globe_rotation_y_;
     }
     
     if (track_points.size() < 2) return;
@@ -123,8 +159,12 @@ void NTN_MapVisualizer::drawGroundTrack(const Satellite_gNB& sat) {
         float base_width = 3.0f + 2.0f * (float)zoom_level_;
         float glow_width = base_width * 4.0f;
         
-        // Рисуем траекторию с градиентом яркости
+        // Рисуем траекторию с градиентом яркости (пропускаем сегменты через ±180°)
         for (size_t i = 0; i < valid_points.size() - 1; i++) {
+            // При пересечении линии перемены дат большой скачок по X — не соединяем
+            if (std::abs(valid_points[i + 1].x - valid_points[i].x) > ws.x * 0.4f) {
+                continue;
+            }
             float alpha = 0.1f + 0.9f * (float)i / valid_points.size();
             
             // Будущее (ярче)
@@ -158,9 +198,10 @@ void NTN_MapVisualizer::drawGroundTrack(const Satellite_gNB& sat) {
             }
         }
         
-        // Отметка текущей позиции спутника
+        // Отметка текущей позиции спутника: рисуем ровно там, где
+        // находится иконка gNB (sat.latitude/longitude — из симуляции).
         if (!valid_points.empty()) {
-            ImVec2 last = valid_points.back();
+            ImVec2 last = geoToScreen2D(sat.latitude, sat.longitude);
             float pulse = 0.7f + 0.3f * std::sin(sim_time_ * 4.0f);
             float marker_size = 8.0f + 4.0f * pulse;
             
@@ -182,9 +223,11 @@ void NTN_MapVisualizer::drawGroundTrack(const Satellite_gNB& sat) {
             dl->AddLine(ImVec2(last.x, last.y - cross), ImVec2(last.x, last.y + cross), 
                        IM_COL32(255, 255, 255, 150), 1.5f);
             
-            // Направление движения (стрелка)
+            // Направление движения (стрелка): касательная в текущей точке
+            // (середина окна трека соответствует моменту t = sim_time_)
             if (valid_points.size() > 5) {
-                ImVec2 prev = valid_points[valid_points.size() - 5];
+                size_t mid = valid_points.size() / 2;
+                ImVec2 prev = valid_points[mid];
                 ImVec2 dir = ImVec2(last.x - prev.x, last.y - prev.y);
                 float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
                 if (len > 10.0f) {
@@ -230,9 +273,9 @@ void NTN_MapVisualizer::drawGroundTrack(const Satellite_gNB& sat) {
                            IM_COL32(0, 100, 255, (int)(30 * alpha)), width * 3.0f);
             }
             
-            // Текущая позиция на глобусе
+            // Текущая позиция на глобусе (совпадает с иконкой gNB)
             if (!valid_points.empty()) {
-                ImVec2 last = valid_points.back();
+                ImVec2 last = geoToScreen3D(sat.latitude, sat.longitude);
                 float pulse = 0.7f + 0.3f * std::sin(sim_time_ * 4.0f);
                 float size = 5.0f + 2.0f * pulse;
                 
@@ -726,13 +769,20 @@ void NTN_MapVisualizer::drawSatelliteOnMap(const Satellite_gNB& sat) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 pos = geoToScreen2D(sat.latitude, sat.longitude);
     
-    // Траектория
+    // Траектория (та же модель ECI->ECEF->LLA, что и в drawGroundTrack)
+    orbital_elements_t orbit = sat.orbit;
     ImVec2 prev; bool first = true;
     for (double t = -150; t <= 150; t += 15) {
-        double ma = sat.mean_anomaly_0 + sat.mean_motion * (sim_time_ + t);
-        double lat = std::asin(std::sin(sat.inclination) * std::sin(ma));
-        double lon = sat.raan + std::atan2(std::cos(sat.inclination) * std::sin(ma), std::cos(ma));
-        ImVec2 p = geoToScreen2D(RAD2DEG(lat), RAD2DEG(lon));
+        double time = sim_time_ + t;
+        double x_eci, y_eci, z_eci;
+        calculate_satellite_position(&orbit, time, &x_eci, &y_eci, &z_eci);
+        double x_ecef, y_ecef, z_ecef;
+        eci_to_ecef(x_eci, y_eci, z_eci, time, &x_ecef, &y_ecef, &z_ecef);
+        double lat_deg, lon_deg, alt;
+        ecef_to_lla(x_ecef, y_ecef, z_ecef, &lat_deg, &lon_deg, &alt);
+        while (lon_deg > 180) lon_deg -= 360;
+        while (lon_deg < -180) lon_deg += 360;
+        ImVec2 p = geoToScreen2D(lat_deg, lon_deg);
         if (!first) dl->AddLine(prev, p, Colors::SatTrail, 1.5f);
         prev = p; first = false;
     }

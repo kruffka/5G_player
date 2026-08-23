@@ -57,6 +57,9 @@ struct Satellite_gNB {
     int total_ue_count;
     float glow_phase;
     
+    // Полные орбитальные элементы (та же модель, что в симуляции)
+    orbital_elements_t orbit;
+    
     // H3 ячейки для этого спутника
     std::vector<H3Index> h3_cells;           // Все ячейки в зоне покрытия
     std::vector<H3Index> served_h3_cells;    // Только обслуживаемые ячейки
@@ -211,6 +214,12 @@ private:
     std::unordered_map<int, std::vector<ImVec2>> track_cache_2d_;
     std::unordered_map<int, std::vector<ImVec2>> track_cache_3d_;
     double last_cache_update_ = -1.0;
+    // Параметры вида, при которых построен кэш трека
+    double track_cache_zoom_ = -1.0;
+    double track_cache_globe_zoom_ = -1.0;
+    double track_cache_rot_x_ = 0.0;
+    double track_cache_rot_y_ = 0.0;
+    ImVec2 track_cache_pan_ = ImVec2(0, 0);
     mutable std::mutex cache_mutex_;
     
     unsigned int earth_texture_id_ = 0;
