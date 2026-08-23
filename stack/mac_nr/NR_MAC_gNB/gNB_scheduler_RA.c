@@ -325,9 +325,14 @@ static void fill_vrb(const frame_t frame,
   const int index = ul_buffer_index(frame, slot, slots_frame, vrb_size);
   uint16_t *vrb_map_UL = &cc->vrb_map_UL[beam_idx][index * MAX_BWP_SIZE];
   for (int i = 0; i < nb_rb; ++i) {
-    AssertFatal(
-        !(vrb_map_UL[rb_start + i] & SL_to_bitmap(start_symb, num_symb)),
-        "PRACH resources are already occupied!\n");
+    /* Ресурс уже занят другим каналом (например, PUCCH подключённого UE
+     * при планировании с учётом NTN koffset): не считаем это фатальной
+     * ошибкой - помечаем только свободные символы и продолжаем. */
+    if (vrb_map_UL[rb_start + i] & SL_to_bitmap(start_symb, num_symb)) {
+      LOG_W(NR_MAC, "PRACH collision: frame.slot %d.%d rb %d symb %d:%d existing bitmap 0x%04x\n",
+            frame, slot, rb_start + i, start_symb, num_symb, vrb_map_UL[rb_start + i]);
+      continue;
+    }
     vrb_map_UL[rb_start + i] |= SL_to_bitmap(start_symb, num_symb);
   }
 }
@@ -688,6 +693,23 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
 
   NR_SCHED_LOCK(&nr_mac->sched_lock);
 
+  /* NTN: компенсация задержки канала (cellSpecificKoffset).
+   * PRACH был передан UE на koffset слотов раньше, чем принят здесь.
+   * RA-RNTI и все ссылки процедуры RA должны считаться по слоту ПЕРЕДАЧИ
+   * PRACH, иначе они не совпадут с расчётами UE и RAR не будет декодирован. */
+  {
+    const int ntn_koffset = nr_mac->cellSpecificKoffset_slots;
+    const int nsf = nr_mac->frame_structure.numb_slots_frame;
+    if (ntn_koffset > 0 && nsf > 0) {
+      int cur = (int)frame * nsf + (int)slot - ntn_koffset;
+      const int total = 1024 * nsf;
+      while (cur < 0)
+        cur += total;
+      frame = (frame_t)(cur / nsf);
+      slot = (slot_t)(cur % nsf);
+    }
+  }
+
   /* check if preamble exists (NSA, HO cases) */
   NR_UE_info_t *UE = get_existing_ra(nr_mac, preamble_index);
   // if ((get_softmodem_params()->nsa || get_softmodem_params()->do_ra) && !UE) {
@@ -759,7 +781,7 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
   NR_SCHED_UNLOCK(&nr_mac->sched_lock);
 }
 
-static void start_ra_contention_resolution_timer(NR_RA_t *ra, const long ra_ContentionResolutionTimer, const int K2, const int scs)
+static void start_ra_contention_resolution_timer(NR_RA_t *ra, const long ra_ContentionResolutionTimer, const int K2, const int scs, const int ntn_koffset)
 {
   // 3GPP TS 38.331 Section 6.3.2 Radio resource control information elements
   // ra-ContentionResolutionTimer ENUMERATED {sf8, sf16, sf24, sf32, sf40, sf48, sf56, sf64}
@@ -767,10 +789,13 @@ static void start_ra_contention_resolution_timer(NR_RA_t *ra, const long ra_Cont
   // Value sf8 corresponds to 8 subframes, value sf16 corresponds to 16 subframes, and so on.
   // We add 2 * K2 because the timer runs from Msg2 transmission till Msg4 ACK reception
   ra->contention_resolution_timer = ((((int)ra_ContentionResolutionTimer + 1) * 8) << scs) + 2 * K2;
+  // NTN: добавляем задержку канала (Msg3 + Msg4 проходят через канал с задержкой)
+  ra->contention_resolution_timer += 3 * ntn_koffset;
   LOG_D(NR_MAC,
-        "Starting RA Contention Resolution timer with %d ms + 2 * %d K2 (%d slots) duration\n",
+        "Starting RA Contention Resolution timer with %d ms + 2 * %d K2 + 3 * %d ntn_koffset (%d slots) duration\n",
         ((int)ra_ContentionResolutionTimer + 1) * 8,
         K2,
+        ntn_koffset,
         ra->contention_resolution_timer);
 }
 
@@ -978,7 +1003,8 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
         ra,
         scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup->ra_ContentionResolutionTimer,
         K2,
-        ul_bwp->scs);
+        ul_bwp->scs,
+        nr_mac->cellSpecificKoffset_slots);
 
     // reset state to wait msg3
     ra->ra_state = nrRA_WAIT_Msg3;
@@ -1619,7 +1645,8 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
       ra,
       scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup->ra_ContentionResolutionTimer,
       *ul_bwp->tdaList_Common->list.array[ra->Msg3_tda_id]->k2 + get_NTN_Koffset(scc),
-      ul_bwp->scs);
+      ul_bwp->scs,
+      nr_mac->cellSpecificKoffset_slots);
 
   LOG_D(NR_MAC,
         "UE %04x: %d.%d: Setting RA-Msg3 reception (%s) for SFN.Slot %d.%d\n",

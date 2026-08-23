@@ -88,9 +88,11 @@ void handle_nr_uci(void *gNB_p, NR_UL_IND_t *UL_info)
 
   for (int i = 0; i < num_ucis; i++) {
     switch (uci_list[i].pdu_type) {
-      case NFAPI_NR_UCI_PUSCH_PDU_TYPE:
-        LOG_E(MAC, "%s(): unhandled NFAPI_NR_UCI_PUSCH_PDU_TYPE\n", __func__);
+      case NFAPI_NR_UCI_PUSCH_PDU_TYPE: {
+        const nfapi_nr_uci_pusch_pdu_t *uci_pdu = &uci_list[i].pusch_pdu;
+        handle_nr_uci_pusch(gNB, frame, slot, uci_pdu);
         break;
+      }
 
       case NFAPI_NR_UCI_FORMAT_0_1_PDU_TYPE: {
         const nfapi_nr_uci_pucch_pdu_format_0_1_t *uci_pdu = &uci_list[i].pucch_pdu_format_0_1;

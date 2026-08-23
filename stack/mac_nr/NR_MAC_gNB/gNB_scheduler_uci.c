@@ -823,8 +823,23 @@ static void extract_pucch_csi_report(NR_CSI_MeasConfig_t *csi_MeasConfig,
   }
 }
 
-static NR_UE_harq_t *find_harq(frame_t frame, slot_t slot, NR_UE_info_t * UE, int harq_round_max)
+static NR_UE_harq_t *find_harq(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, NR_UE_info_t * UE, int harq_round_max)
 {
+  /* NTN: компенсация cellSpecificKoffset. Из-за задержки канала UCI с
+   * HARQ-подтверждением приходит на koffset слотов позже запланированного
+   * времени фидбека, поэтому текущее время сдвигается назад на koffset. */
+  {
+    const int ntn_koffset = nrmac->cellSpecificKoffset_slots;
+    const int nsf = nrmac->frame_structure.numb_slots_frame;
+    if (ntn_koffset > 0 && nsf > 0) {
+      int cur = (int)frame * nsf + (int)slot - ntn_koffset;
+      const int total = 1024 * nsf;
+      while (cur < 0)
+        cur += total;
+      frame = (frame_t)(cur / nsf);
+      slot = (slot_t)(cur % nsf);
+    }
+  }
   /* In case of realtime problems: we can only identify a HARQ process by
    * timing. If the HARQ process's feedback_frame/feedback_slot is not the one we
    * expected, we assume that processing has been aborted and we need to
@@ -893,7 +908,7 @@ void handle_nr_uci_pucch_0_1(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, co
     for (int harq_bit = 0; harq_bit < uci_01->harq.num_harq; harq_bit++) {
       const uint8_t harq_value = uci_01->harq.harq_list[harq_bit].harq_value;
       const uint8_t harq_confidence = uci_01->harq.harq_confidence_level;
-      NR_UE_harq_t *harq = find_harq(frame, slot, UE, nrmac->dl_bler.harq_round_max);
+      NR_UE_harq_t *harq = find_harq(nrmac, frame, slot, UE, nrmac->dl_bler.harq_round_max);
       if (!harq) {
         LOG_E(NR_MAC, "UE %04x: Could not find a HARQ process at %4d.%2d!\n", UE->rnti, frame, slot);
         break;
@@ -978,7 +993,7 @@ void handle_nr_uci_pucch_2_3_4(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, 
     // iterate over received harq bits
     for (int harq_bit = 0; harq_bit < uci_234->harq.harq_bit_len; harq_bit++) {
       const int acknack = ((uci_234->harq.harq_payload[harq_bit >> 3]) >> harq_bit) & 0x01;
-      NR_UE_harq_t *harq = find_harq(frame, slot, UE, nrmac->dl_bler.harq_round_max);
+      NR_UE_harq_t *harq = find_harq(nrmac, frame, slot, UE, nrmac->dl_bler.harq_round_max);
       if (!harq) {
         LOG_E(NR_MAC, "UE %04x: Could not find a HARQ process at %4d.%2d!\n", UE->rnti, frame, slot);
         break;
@@ -1003,6 +1018,65 @@ void handle_nr_uci_pucch_2_3_4(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, 
     //@TODO:Handle CSI Report 2
     // nothing to free (yet)
   }
+  NR_SCHED_UNLOCK(&nrmac->sched_lock);
+}
+
+/* UCI, переданный вместе с PUSCH (HARQ ACK в составе данных PUSCH).
+ * Обработка аналогична PUCCH format 2_3_4: разбор бит HARQ-подтверждений,
+ * обновление HARQ-процессов и завершение процедуры RA (Ack Msg4). */
+void handle_nr_uci_pusch(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, const nfapi_nr_uci_pusch_pdu_t *uci_pusch)
+{
+  NR_SCHED_LOCK(&nrmac->sched_lock);
+
+  NR_UE_info_t *UE = find_nr_UE(&nrmac->UE_info, uci_pusch->rnti);
+  bool is_ra = false;
+  if (!UE) {
+    UE = find_ra_UE(&nrmac->UE_info, uci_pusch->rnti);
+    if (UE)
+      is_ra = true;
+    else {
+      LOG_E(NR_MAC, "Unknown RNTI %04x in PUSCH UCI\n", uci_pusch->rnti);
+      NR_SCHED_UNLOCK(&nrmac->sched_lock);
+      return;
+    }
+  }
+  NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
+
+  // tpc (power control)
+  if (uci_pusch->ul_cqi != 0xff) {
+    sched_ctrl->pusch_snrx10 = uci_pusch->ul_cqi * 5 - 640;
+    sched_ctrl->tpc0 = nr_get_tpc(nrmac->pusch_target_snrx10, uci_pusch->ul_cqi, 30, 0);
+  }
+
+  if ((uci_pusch->pduBitmap >> 1) & 0x01) {
+    // iterate over received harq bits
+    for (int harq_bit = 0; harq_bit < uci_pusch->harq.harq_bit_len; harq_bit++) {
+      const int acknack = uci_pusch->harq.harq_payload
+                              ? ((uci_pusch->harq.harq_payload[harq_bit >> 3]) >> harq_bit) & 0x01
+                              : 1; // нет полезной нагрузки: считаем ACK (канал без ошибок)
+      NR_UE_harq_t *harq = find_harq(nrmac, frame, slot, UE, nrmac->dl_bler.harq_round_max);
+      if (!harq) {
+        LOG_E(NR_MAC, "UE %04x: Could not find a HARQ process at %4d.%2d!\n", UE->rnti, frame, slot);
+        break;
+      }
+      DevAssert(harq->is_waiting);
+      const int8_t pid = sched_ctrl->feedback_dl_harq.head;
+      remove_front_nr_list(&sched_ctrl->feedback_dl_harq);
+      LOG_D(NR_MAC, "%4d.%2d PUSCH UCI bit %d pid %d ack/nack %d\n", frame, slot, harq_bit, pid, acknack);
+      bool success = uci_pusch->harq.harq_crc != 1 && acknack;
+      handle_dl_harq(UE, pid, success, nrmac->dl_bler.harq_round_max);
+      nrmac->counters.nof_pusch_ack_received += success ? 1 : 0;
+      nrmac->counters.nof_pusch_nack_received += success ? 0 : 1;
+      if (is_ra) {
+        bool ue_rejected = nr_check_Msg4_MsgB_Ack(nrmac, frame, slot, UE, success);
+        if (ue_rejected) {
+          NR_SCHED_UNLOCK(&nrmac->sched_lock);
+          return;
+        }
+      }
+    }
+  }
+
   NR_SCHED_UNLOCK(&nrmac->sched_lock);
 }
 

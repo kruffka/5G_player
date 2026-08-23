@@ -1132,6 +1132,10 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
       ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUType = NR_MODEL_MAC_UCI_IND_PDU;
       ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_uci_indication_t);
       nfapi_nr_uci_indication_t *uci_ind = &ul_model_req->ul_req_body[ul_model_req->nPDUs].uci_ind;
+      /* ul_model_request переиспользуется из пула памяти: без обнуления в uci_ind
+       * остаются устаревшие num_ucis/записи, и gNB получает мусорные UCI
+       * (например, с pdu_type == NFAPI_NR_UCI_PUSCH_PDU_TYPE). */
+      memset(uci_ind, 0, sizeof(*uci_ind));
       uci_ind->uci_list = &ul_model_req->uci_list_pdu[uci_ind->num_ucis];
       uci_ind->num_ucis++;
 
@@ -1247,7 +1251,22 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
       rx->harq_id = pdu->pusch_data.harq_process_id;
       rx->rnti = pdu->rnti;
       rx->pdu_length = pdu->tx_request_body.pdu_length;
-      rx->pdu = pdu->tx_request_body.fapiTxPdu;
+      /* Копируем payload в кучу: fapiTxPdu указывает на стековый буфер
+       * nr_ue_ul_scheduler, который протухнет до момента доставки через
+       * задержанный NTN-канал. Освободит mac_gnb_rx_tick после обработки. */
+      if (rx->pdu_length > 0 && pdu->tx_request_body.fapiTxPdu) {
+        if (rx->pdu_length > MAX_ULSCH_PAYLOAD_BYTES) {
+          LOG_E(MAC_UE, "PUSCH payload %d > max %d\n", rx->pdu_length, MAX_ULSCH_PAYLOAD_BYTES);
+          exit(1);
+        }
+        uint8_t *payload_copy = malloc(rx->pdu_length);
+        if (!payload_copy) { LOG_E(MAC_UE, "payload malloc\n"); exit(1); }
+        memcpy(payload_copy, pdu->tx_request_body.fapiTxPdu, rx->pdu_length);
+        rx->pdu = payload_copy;
+      } else {
+        rx->pdu = NULL;
+        rx->pdu_length = 0;
+      }
 
       release_ul_config(ulcfg_pdu, true);
       break;
@@ -1317,6 +1336,10 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
       nfapi_nr_rx_data_pdu_t *rx = &UL_INFO.rx_ind.pdu_list[0];
 
       memcpy(rx, rx_ind, sizeof(*rx));
+      /* Payload живёт в куче (см. mac_ue_tx_tick): указатель валиден после
+       * доставки через задержанный NTN-канал. Освобождаем после обработки,
+       * стек gNB не удерживает ссылку за пределами NR_UL_indication. */
+      uint8_t *payload_to_free = rx->pdu;
 
       UL_INFO.crc_ind.number_crcs = 1;
       nfapi_nr_crc_t *crc = &UL_INFO.crc_ind.crc_list[0];
@@ -1327,6 +1350,7 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
       crc->ul_cqi = 0;
       crc->rssi = 0xff;
       NR_UL_indication(gNB, &UL_INFO);
+      free(payload_to_free);
       break;
     }
     case NR_MODEL_MAC_UCI_IND_PDU: {

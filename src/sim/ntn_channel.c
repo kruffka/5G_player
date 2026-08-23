@@ -171,3 +171,161 @@ void ntn_link_apply(ntn_link_t *l, int32_t *dst, const int32_t *in, uint32_t nsa
     l->cur_distance_m += l->p.velocity_ms * slot_dt;
     recompute_geometry(l);
 }
+
+/* ==================== MAC-level NTN link ==================== */
+
+static int dq_init(ntn_delay_queue_t *q, size_t elem_size, int cap) {
+    memset(q, 0, sizeof(*q));
+    if (cap < 1 || elem_size == 0) return -1;
+    q->elem_size = elem_size;
+    q->cap = cap;
+    q->data = calloc(cap, elem_size);
+    q->tx_slot = calloc(cap, sizeof(uint64_t));
+    if (!q->data || !q->tx_slot) {
+        free(q->data); free(q->tx_slot);
+        q->data = NULL; q->tx_slot = NULL;
+        return -1;
+    }
+    return 0;
+}
+
+static void dq_free(ntn_delay_queue_t *q) {
+    if (!q) return;
+    free(q->data);
+    free(q->tx_slot);
+    q->data = NULL;
+    q->tx_slot = NULL;
+}
+
+static bool dq_push(ntn_delay_queue_t *q, const void *pdu, uint64_t abs_slot) {
+    if (q->wr - q->rd >= (uint64_t)q->cap) {
+        // Переполнение: выбрасываем самый старый элемент (канал "не успевает")
+        fprintf(stderr, "ntn_mac_link: queue overflow, dropping oldest element\n");
+        q->rd++;
+    }
+    uint64_t idx = q->wr % (uint64_t)q->cap;
+    q->tx_slot[idx] = abs_slot;
+    memcpy((uint8_t *)q->data + idx * q->elem_size, pdu, q->elem_size);
+    q->wr++;
+    return true;
+}
+
+// Доставить элемент, если прошло >= delay_slots с момента записи. FIFO.
+static bool dq_pop(ntn_delay_queue_t *q, uint64_t cur_abs_slot, int delay_slots, void *out) {
+    if (q->rd >= q->wr) return false;
+    uint64_t idx = q->rd % (uint64_t)q->cap;
+    int eff_delay = delay_slots > 0 ? delay_slots : 0;
+    if (cur_abs_slot + 1 < q->tx_slot[idx] + (uint64_t)eff_delay + 1)
+        return false; // ещё рано
+    memcpy(out, (const uint8_t *)q->data + idx * q->elem_size, q->elem_size);
+    q->rd++;
+    return true;
+}
+
+int ntn_mac_link_init(ntn_mac_link_t *l, int numerology,
+                      double initial_distance_m, double max_distance_m,
+                      int static_delay_slots, bool dynamic) {
+    memset(l, 0, sizeof(*l));
+
+    l->slot_duration_s = 0.001 / (double)(1 << numerology);
+    l->distance_m = initial_distance_m > 0 ? initial_distance_m : 0.0;
+
+    // Задержка в слотах: статическая из конфига, либо динамическая по дистанции
+    int dyn_slots = (int)ceil(l->distance_m / C_LIGHT / l->slot_duration_s);
+    int need = dynamic ? (static_delay_slots > dyn_slots ? static_delay_slots : dyn_slots)
+                       : static_delay_slots;
+    // Глубина под максимум орбиты, ограничиваем разумным пределом
+    int max_slots = (int)ceil(max_distance_m / C_LIGHT / l->slot_duration_s);
+    if (max_slots < 1) max_slots = 1;
+    if (max_slots > 32) max_slots = 32; // ограничение памяти (снимок DL ~1.2МБ)
+    if (need > max_slots) need = max_slots;
+    if (need < 1) need = 1; // минимум 1 слот в кольце
+
+    l->delay_slots = need;
+    l->max_delay_slots = max_slots;
+    l->dynamic = dynamic;
+    l->active = true;
+
+    // Размеры элементов очередей задаются вызывающей стороной (моделью)
+    l->dl.elem_size = 0;
+    l->ul.elem_size = 0;
+    return 0;
+}
+
+// Отдельная инициализация очередей (elem_size известен только модели)
+int ntn_mac_link_alloc_queues(ntn_mac_link_t *l, size_t dl_elem_size, size_t ul_elem_size) {
+    int cap = l->max_delay_slots + 1;
+    if (dq_init(&l->dl, dl_elem_size, cap) != 0) return -1;
+    if (dq_init(&l->ul, ul_elem_size, cap) != 0) {
+        dq_free(&l->dl);
+        return -1;
+    }
+    return 0;
+}
+
+void ntn_mac_link_free(ntn_mac_link_t *l) {
+    if (!l) return;
+    dq_free(&l->dl);
+    dq_free(&l->ul);
+    l->active = false;
+}
+
+void ntn_mac_link_set_ue_position(ntn_mac_link_t *l, double lat_deg, double lon_deg, double alt_km) {
+    if (!l) return;
+    l->ue_lat_deg = lat_deg;
+    l->ue_lon_deg = lon_deg;
+    l->ue_alt_km = alt_km;
+}
+
+/* Пересчёт задержки по наклонной дальности спутник-UE (координаты в км).
+ * Возвращает текущую задержку в слотах. */
+int ntn_mac_link_update_distance(ntn_mac_link_t *l,
+                                 double sat_x_km, double sat_y_km, double sat_z_km) {
+    if (!l || !l->active || !l->dynamic) return l ? l->delay_slots : 0;
+
+    double lat = DEG2RAD(l->ue_lat_deg);
+    double lon = DEG2RAD(l->ue_lon_deg);
+    double r = EARTH_RADIUS_KM + l->ue_alt_km;
+    double ue_x = r * cos(lat) * cos(lon);
+    double ue_y = r * cos(lat) * sin(lon);
+    double ue_z = r * sin(lat);
+
+    double dx = sat_x_km - ue_x;
+    double dy = sat_y_km - ue_y;
+    double dz = sat_z_km - ue_z;
+    l->distance_m = sqrt(dx * dx + dy * dy + dz * dz) * 1000.0;
+
+    int slots = (int)((l->distance_m / C_LIGHT) / l->slot_duration_s + 0.5);
+    if (slots < 0) slots = 0;
+    if (slots > l->max_delay_slots) {
+        static bool warned = false;
+        if (!warned) {
+            fprintf(stderr, "ntn_mac_link: delay %d slots exceeds max %d, clamping\n",
+                    slots, l->max_delay_slots);
+            warned = true;
+        }
+        slots = l->max_delay_slots;
+    }
+    l->delay_slots = slots;
+    return slots;
+}
+
+bool ntn_mac_dl_push(ntn_mac_link_t *l, const void *pdu, uint64_t abs_slot) {
+    if (!ntn_mac_link_active(l)) return false;
+    return dq_push(&l->dl, pdu, abs_slot);
+}
+
+bool ntn_mac_dl_pop(ntn_mac_link_t *l, uint64_t cur_abs_slot, void *out) {
+    if (!ntn_mac_link_active(l)) return false;
+    return dq_pop(&l->dl, cur_abs_slot, l->delay_slots, out);
+}
+
+bool ntn_mac_ul_push(ntn_mac_link_t *l, const void *pdu, uint64_t abs_slot) {
+    if (!ntn_mac_link_active(l)) return false;
+    return dq_push(&l->ul, pdu, abs_slot);
+}
+
+bool ntn_mac_ul_pop(ntn_mac_link_t *l, uint64_t cur_abs_slot, void *out) {
+    if (!ntn_mac_link_active(l)) return false;
+    return dq_pop(&l->ul, cur_abs_slot, l->delay_slots, out);
+}

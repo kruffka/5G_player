@@ -9,6 +9,9 @@ endif(${ENABLE_GUI})
 
 # TEST MAC
 ##################################################
+add_executable(test_run_mac test_run_mac.cc)
+target_link_libraries(test_run_mac PRIVATE sim ${FAPI_LIBS} rt sctp z)
+
 add_executable(test_mac test_mac.cc)
 target_link_libraries(test_mac PRIVATE sim ${FAPI_LIBS} rt sctp z)
 

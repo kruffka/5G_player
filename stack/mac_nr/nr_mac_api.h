@@ -18,7 +18,10 @@ typedef struct ul_request_pdu_s {
   union {
     nfapi_nr_prach_indication_pdu_t prach_pdu;
     nfapi_nr_rx_data_pdu_t rx_ind;
-    nfapi_nr_uci_pucch_pdu_format_0_1_t uci_ind;
+    /* Внимание: сюда записывается целая nfapi_nr_uci_indication_t
+     * (см. mac_ue_tx_tick/mac_gnb_rx_tick), поэтому тип члена - она сама,
+     * а не узкий nfapi_nr_uci_pucch_pdu_format_0_1_t. */
+    nfapi_nr_uci_indication_t uci_ind;
   };
 } ul_request_pdu_t;
 

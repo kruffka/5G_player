@@ -188,6 +188,10 @@ typedef struct mac_config_s {
     bool do_SINR;
     int cellSpecificKoffset_r17;
     int static_delay_slots;
+    /* Режим задержки NTN-канала (заполняется в nr_model_init по конфигу):
+     * 0 - задержки нет, 1 - статическая (static_delay_slots),
+     * 2 - динамическая (cellSpecificKoffset_r17 > 0, по орбите) */
+    int ntn_delay_mode;
     uint64_t ssb_bitmap;
     nr_config_report_type_t report_type;
     int max_num_rsrp;
