@@ -1,6 +1,7 @@
 #ifndef ORBITAL_MECHANICS_H
 #define ORBITAL_MECHANICS_H
 #include <math.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,10 +44,35 @@ typedef struct {
 
 void calculate_satellite_position(orbital_elements_t *orb, double time,
                                   double *x, double *y, double *z);
+void calculate_satellite_velocity_eci(orbital_elements_t *orb, double time,
+                                      double *vx, double *vy, double *vz);
 void eci_to_ecef(double x_eci, double y_eci, double z_eci, double time,
                  double *x_ecef, double *y_ecef, double *z_ecef);
+void eci_vel_to_ecef(double vx_eci, double vy_eci, double vz_eci,
+                     double x_ecef, double y_ecef, double z_ecef, double time,
+                     double *vx_ecef, double *vy_ecef, double *vz_ecef);
+void calculate_satellite_ecef_state(orbital_elements_t *orb, double time,
+                                    double *x_ecef, double *y_ecef, double *z_ecef,
+                                    double *vx_ecef, double *vy_ecef, double *vz_ecef);
 void ecef_to_lla(double x, double y, double z,
                  double *lat, double *lon, double *alt);
+
+/* SIB19 positionVelocity-r17: decoded as value * scale (see TS 38.331 / OAI MAC) */
+#define SIB19_POSITION_SCALE_M   1.3
+#define SIB19_VELOCITY_SCALE_M_S 0.06
+
+typedef struct {
+    int64_t positionX_r17;
+    int64_t positionY_r17;
+    int64_t positionZ_r17;
+    int64_t velocityVX_r17;
+    int64_t velocityVY_r17;
+    int64_t velocityVZ_r17;
+} sib19_ephemeris_encoded_t;
+
+void ecef_to_sib19_ephemeris(double x_km, double y_km, double z_km,
+                             double vx_km_s, double vy_km_s, double vz_km_s,
+                             sib19_ephemeris_encoded_t *out);
 
 #ifdef __cplusplus
 }

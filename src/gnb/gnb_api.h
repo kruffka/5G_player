@@ -72,4 +72,7 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 void gnb_tx_tick(nr_gnb_t *gNB, void *data);
 void gnb_rx_tick(nr_gnb_t *gNB, void *data);
 
+// Обновить SIB19 positionVelocity-r17 из орбитальной модели (ECEF, epoch = текущий SFN/subframe)
+bool nr_gnb_update_sib19_ephemeris(nr_gnb_t *gnb, double time_sec);
+
 #endif // _GNB_API_H_

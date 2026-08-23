@@ -190,12 +190,6 @@
             "cellSpecificKoffset_r17": 0,
             "static_delay_slots": 0,
             "ntn_ephemeris": {
-                "positionX_r17": 6971000,
-                "positionY_r17": 0,
-                "positionZ_r17": 0,
-                "velocityVX_r17": 0,
-                "velocityVY_r17": 7500,
-                "velocityVZ_r17": 0,
                 "kmac_r17": 1,
                 "ntn_UlSyncValidityDuration_r17": 10,
                 "ta_Common_r17": 0,

@@ -919,9 +919,10 @@ bool nr_mac_configure_other_sib(nr_mac_gnb_t *nrmac, int num_cu_sib, const f1ap_
   return true;
 }
 
-bool nr_update_sib19(const gnb_sat_position_update_t *sat_position)
+bool nr_update_sib19(nr_mac_gnb_t *nrmac, const gnb_sat_position_update_t *sat_position)
 {
-  nr_mac_gnb_t *nrmac = NULL; abort();// RC.nrmac[0];
+  if (!nrmac)
+    return false;
   NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
 

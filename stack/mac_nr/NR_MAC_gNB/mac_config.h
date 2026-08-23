@@ -24,6 +24,9 @@
 
 #include <stdint.h>
 
+struct nr_mac_gnb_s;
+typedef struct nr_mac_gnb_s nr_mac_gnb_t;
+
 typedef struct vector_s {
   int X;
   int Y;
@@ -41,6 +44,6 @@ typedef struct gnb_sat_position_update_s {
   vector_t velocity;
 } gnb_sat_position_update_t;
 
-bool nr_update_sib19(const gnb_sat_position_update_t *sat_position);
+bool nr_update_sib19(nr_mac_gnb_t *nrmac, const gnb_sat_position_update_t *sat_position);
 
 #endif /*__LAYER2_NR_MAC_CONFIG_H__*/

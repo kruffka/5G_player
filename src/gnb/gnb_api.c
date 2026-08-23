@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include "gnb_api.h"
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
+#include "stack/mac_nr/NR_MAC_gNB/mac_config.h"
 #include "stack/rrc_nr/rrc.h"
 #include "sim/orbital_math.h"
 
@@ -99,6 +100,48 @@ exit:
     nr_gnb_app_deinit(gnb);
     return NULL;
 
+}
+
+bool nr_gnb_update_sib19_ephemeris(nr_gnb_t *gnb, double time_sec)
+{
+    if (!gnb || !gnb->stack.mac || !gnb->stack.mac->mac_config)
+        return false;
+
+    nr_mac_gnb_t *mac = gnb->stack.mac;
+    gnb_mac_config_t *mac_cfg = mac->mac_config;
+
+    double x_ecef, y_ecef, z_ecef, vx_ecef, vy_ecef, vz_ecef;
+    calculate_satellite_ecef_state(&gnb->orbit, time_sec,
+                                   &x_ecef, &y_ecef, &z_ecef,
+                                   &vx_ecef, &vy_ecef, &vz_ecef);
+
+    sib19_ephemeris_encoded_t encoded = {0};
+    ecef_to_sib19_ephemeris(x_ecef, y_ecef, z_ecef, vx_ecef, vy_ecef, vz_ecef, &encoded);
+
+    mac_cfg->ntn_ephemeris.positionX_r17 = encoded.positionX_r17;
+    mac_cfg->ntn_ephemeris.positionY_r17 = encoded.positionY_r17;
+    mac_cfg->ntn_ephemeris.positionZ_r17 = encoded.positionZ_r17;
+    mac_cfg->ntn_ephemeris.velocityVX_r17 = encoded.velocityVX_r17;
+    mac_cfg->ntn_ephemeris.velocityVY_r17 = encoded.velocityVY_r17;
+    mac_cfg->ntn_ephemeris.velocityVZ_r17 = encoded.velocityVZ_r17;
+
+    const int numerology = mac_cfg->numerology;
+    const int slots_per_subframe = 1 << numerology;
+
+    gnb_sat_position_update_t update = {0};
+    update.sfn = gnb->frame_tx;
+    update.subframe = gnb->slot_tx / slots_per_subframe;
+    update.delay = mac_cfg->ntn_ephemeris.ta_Common_r17;
+    update.drift = mac_cfg->ntn_ephemeris.ta_CommonDrift_r17;
+    update.accel = mac_cfg->ntn_ephemeris.ta_CommonDriftVariant_r17;
+    update.position.X = (int)encoded.positionX_r17;
+    update.position.Y = (int)encoded.positionY_r17;
+    update.position.Z = (int)encoded.positionZ_r17;
+    update.velocity.X = (int)encoded.velocityVX_r17;
+    update.velocity.Y = (int)encoded.velocityVY_r17;
+    update.velocity.Z = (int)encoded.velocityVZ_r17;
+
+    return nr_update_sib19(mac, &update);
 }
 
 void clear_nr_nfapi_information(nr_mac_gnb_t *gNB,

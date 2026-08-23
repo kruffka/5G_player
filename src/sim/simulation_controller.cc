@@ -89,6 +89,16 @@ bool SimulationController::initialize(const std::string& config_path) {
         ntn_map->setH3Resolution(3);
     }
 
+    // SIB19: эфемериды из орбитальных элементов конфига (не из ntn_ephemeris.position*)
+    if (model_->cfg && model_->cfg->gNBs) {
+        for (int i = 0; i < model_->cfg->num_gNBs; i++) {
+            nr_gnb_t *gnb = model_->gNBs[i];
+            if (gnb) {
+                nr_gnb_update_sib19_ephemeris(gnb, 0.0);
+            }
+        }
+    }
+
     LOG_I(SIM, "Simulation initialized successfully\n");
     return true;
 }
@@ -174,10 +184,18 @@ void SimulationController::simulationThread() {
             std::lock_guard<std::mutex> lock(mutex_);
             
             if (model_) {
+                // SIB19 эфемериды из орбиты конфига — до MAC scheduler в nr_model_tick
+                for (int i = 0; i < model_->cfg->num_gNBs; i++) {
+                    nr_gnb_t *gnb = model_->gNBs[i];
+                    if (gnb) {
+                        nr_gnb_update_sib19_ephemeris(gnb, sim_time_);
+                    }
+                }
+
                 nr_model_tick(model_);
                 ticks_completed_++;
                 sim_time_ += time_of_tick_s_;
-                
+
                 if (ntn_map) {
                     ntn_map->setSimulationTime(sim_time_);
                     for (int i = 0; i < model_->cfg->num_gNBs; i++) {

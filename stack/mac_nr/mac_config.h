@@ -141,14 +141,14 @@ typedef enum {
   CRI_RSRP,
   SSB_SINR,
 } nr_config_report_type_t;
-/* NTN ephemeris (SIB19) configuration - position/velocity in ECEF [m] and [m/s] */
+/* NTN ephemeris (SIB19) — encoded ASN.1 integers (decoded as value * scale on UE) */
 typedef struct {
-    int64_t positionX_r17;   // [м] ECEF X
-    int64_t positionY_r17;   // [м] ECEF Y
-    int64_t positionZ_r17;   // [м] ECEF Z
-    int64_t velocityVX_r17;  // [м/с] ECEF VX
-    int64_t velocityVY_r17;  // [м/с] ECEF VY
-    int64_t velocityVZ_r17;  // [м/с] ECEF VZ
+    int64_t positionX_r17;
+    int64_t positionY_r17;
+    int64_t positionZ_r17;
+    int64_t velocityVX_r17;
+    int64_t velocityVY_r17;
+    int64_t velocityVZ_r17;
     int kmac_r17;            // K_mac
     int ntn_UlSyncValidityDuration_r17; // [мс]
     int ta_Common_r17;       // [мкс]

@@ -498,35 +498,25 @@ void nr_model_tick(nr_model_t *model) {
     
     for (int g = 0; g < model->cfg->num_gNBs; g++) {
         nr_gnb_t *gNB = model->gNBs[g];
-        
-        // Получаем орбитальные параметры
         orbital_elements_t *orb = &gNB->orbit;
-        
-        // Расчет позиции в ECI
-        double x_eci, y_eci, z_eci;
-        calculate_satellite_position(orb, time_sec, &x_eci, &y_eci, &z_eci);
 
-        // Преобразование ECI -> ECEF (с учетом вращения Земли)
-        double x_ecef, y_ecef, z_ecef;
-        eci_to_ecef(x_eci, y_eci, z_eci, time_sec, &x_ecef, &y_ecef, &z_ecef);
-        
-        // Сохраняем ECEF координаты
+        double x_ecef, y_ecef, z_ecef, vx_ecef, vy_ecef, vz_ecef;
+        calculate_satellite_ecef_state(orb, time_sec,
+                                       &x_ecef, &y_ecef, &z_ecef,
+                                       &vx_ecef, &vy_ecef, &vz_ecef);
+
         gNB->x_ecef = x_ecef;
         gNB->y_ecef = y_ecef;
         gNB->z_ecef = z_ecef;
-        
-        // Преобразование ECEF -> LLA для визуализации
+        gNB->vx_ecef = vx_ecef;
+        gNB->vy_ecef = vy_ecef;
+        gNB->vz_ecef = vz_ecef;
+
         double lat, lon, alt;
         ecef_to_lla(x_ecef, y_ecef, z_ecef, &lat, &lon, &alt);
         gNB->latitude = lat;
         gNB->longitude = lon;
         gNB->altitude_km = alt;
-        
-        // Расчет скорости (численное дифференцирование для следующего шага)
-        // Сохраняем текущую позицию для расчета скорости в следующем тике
-        gNB->prev_x_ecef = gNB->x_ecef;
-        gNB->prev_y_ecef = gNB->y_ecef;
-        gNB->prev_z_ecef = gNB->z_ecef;
 
 #if 0
         double r_eci = sqrt(x_eci*x_eci + y_eci*y_eci + z_eci*z_eci);
@@ -542,22 +532,6 @@ void nr_model_tick(nr_model_t *model) {
                   gNB->gNB_id, time_sec, lat, lon, alt);
 #endif
     }
-    
-    // Расчет скорости (после обновления всех позиций)
-    double dt = model->time_of_tick_s;
-    for (int g = 0; g < model->cfg->num_gNBs; g++) {
-        nr_gnb_t *gNB = model->gNBs[g];
-        
-        // Скорость [км/с]
-        gNB->vx_ecef = (gNB->x_ecef - gNB->prev_x_ecef) / dt;
-        gNB->vy_ecef = (gNB->y_ecef - gNB->prev_y_ecef) / dt;
-        gNB->vz_ecef = (gNB->z_ecef - gNB->prev_z_ecef) / dt;
-    }
-    
-    // ============================================================
-    // 2. ОБНОВЛЕНИЕ ПАРАМЕТРОВ КАНАЛА (расстояние, доплер)
-    // ============================================================
-    // update_channel_parameters(model);
 
     model->slot = model->tick % model->slots_per_frame;
     model->frame = (model->tick / model->slots_per_frame) % 1024;
