@@ -1,6 +1,7 @@
 #ifndef _NR_MODEL_H_
 #define _NR_MODEL_H_
 
+#include <pthread.h>
 #include "config.h"
 #include "ue/ue_api.h"
 #include "gnb/gnb_api.h"
@@ -37,6 +38,28 @@ typedef struct model_app_s {
     nr_model_ul_tick ul_tick;
     /* Pre-zeroed empty DL rsp for MAC-channel warmup (counts only updated). */
     NR_Sched_Rsp_t *mac_dl_scratch;
+
+    /* ------------------------------------------------------------------
+     * UE-parallelisation (thread pool + per-tick barrier).
+     *
+     * The actual tpool_t / task_ans_t objects are C-only and stored as opaque
+     * void* so this C-header stays includable from C++ (`extern "C"` TU).
+     * The concrete allocation / worker functions live in model.c.
+     * ------------------------------------------------------------------ */
+    void *ue_tpool;               /* tpool_t*    : worker pool for UE jobs    */
+    void *ue_ans;                 /* task_ans_t* : per-tick job-barrier        */
+    void *ue_jobs;                /* ue_job_desc_t[]: persistent job arguments */
+    void *ul_data;                /* void**       : per-UE UL TX results      */
+    int   ue_jobs_cap;            /* number of job descriptors               */
+    int   num_threads;            /* worker threads in ue_tpool               */
+    pthread_mutex_t dl_env_mutex; /* guards shared env refcnt (delayed DL)    */
+    /* Envelopes whose ref-count reached 0 inside a worker. The actual free is
+     * deferred until the per-tick barrier returned, because the last UE to
+     * finish a shared envelope may still be read by another worker, we must
+     * not release it before ALL workers stopped touching it. */
+    void *pending_free;           /* void** : nr_model_dl_envelope_t*          */
+    int   pending_free_n;         /* how many envelopes waiting for release    */
+    int   pending_free_cap;       /* slot capacity == num_gNBs (max shared env per tick) */
 } nr_model_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);

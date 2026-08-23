@@ -23,6 +23,7 @@ public:
     bool initialize(const std::string& config_path);
     void start();
     void stop();
+    void shutdown();
     void pause();
     void resume();
     void togglePause();
@@ -37,6 +38,9 @@ public:
     uint64_t getTicksCompleted() const { return ticks_completed_; }
     double getSpeed() const { return speed_multiplier_; }
     int getTargetTick() const { return target_tick_; }
+
+    // Число рабочих потоков, созданных в пуле обработки UE (см. model.c)
+    int getUEThreadCount() const { return model_ ? model_->num_threads : 0; }
 
     // Получить время симуляции [секунды]
     double getSimulationTime() const {

@@ -104,14 +104,21 @@ bool SimulationController::initialize(const std::string& config_path) {
 }
 
 SimulationController::~SimulationController() {
+    shutdown();
+}
+
+/* Idempotent teardown: stop the simulation thread, then deinitialize the model.
+ * nr_model_deinit() aborts the UE thread pool (joins all workers) before it
+ * frees the shared memory pools, so every worker is guaranteed to have left
+ * the pool memory before release. */
+void SimulationController::shutdown() {
     stop();
-    
+
     std::lock_guard<std::mutex> lock(mutex_);
     if (model_) {
         nr_model_deinit(model_);
         model_ = nullptr;
     }
-    
 }
 
 void SimulationController::start() {

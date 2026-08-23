@@ -1,10 +1,22 @@
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <pthread.h>
+#include "thread-pool.h"
+#include "task_ans.h"
 #include "gui/gui.h"
 #include "config.h"
 #include "model.h"
 #include "stack/mac_nr/resource_grid_if.h"
 #include "ntn_channel.h"
+
+/* Description of one per-UE job submitted to the thread pool. Kept at the top
+ * so both nr_model_init() and the worker helpers below can refer to it. */
+typedef struct nr_model_ue_job_s {
+    nr_model_t *model;    /* back-ref to the model               */
+    int         u;         /* UE index = write slot (ue_id)       */
+    task_ans_t *ans;       /* tick barrier handed to every worker */
+} ue_job_desc_t;
 
 /* NTN MAC delay path (no PHY):
  * NR_Sched_Rsp_t is huge (>1MB). Delay queues store only pointers (envelope*
@@ -300,6 +312,56 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                dl_items, env_items, ul_items, max_delay, main_item_size);
     }
 
+    /* ------------------------------------------------------------------
+     * Thread-pool for UE-parallel processing. Created once at startup and
+     * torn down in nr_model_deinit(). Thread count: SIM_UE_THREADS env var,
+     * defaulting to host cores (capped to the number of UEs and 32).
+     * ------------------------------------------------------------------ */
+    {
+        const int n_ue = (cfg->num_UEs > 0) ? cfg->num_UEs : 1;
+
+        int nthreads = 1;
+        const char *env = getenv("SIM_UE_THREADS");
+        if (env && env[0] != '\0') {
+            nthreads = atoi(env);
+        } else {
+            long nc = sysconf(_SC_NPROCESSORS_ONLN);
+            nthreads = (nc > 0) ? (int)nc : 2;
+        }
+        if (nthreads < 1) nthreads = 1;
+        if (nthreads > n_ue) nthreads = n_ue;
+        if (nthreads > 32) nthreads = 32;
+
+        tpool_t *pool  = (tpool_t *)calloc(1, sizeof(tpool_t));
+        task_ans_t *ans = (task_ans_t *)calloc(1, sizeof(task_ans_t));
+        ue_job_desc_t *jobs = (ue_job_desc_t *)calloc(n_ue, sizeof(*jobs));
+        void **ulbuf = (void **)calloc(n_ue, sizeof(void *));
+        const int n_gn = (cfg->num_gNBs > 0) ? cfg->num_gNBs : 1;
+        void **pending_free = (void **)calloc(n_gn, sizeof(void *));
+        if (!pool || !ans || !jobs || !ulbuf || !pending_free) {
+            LOG_E(NR_MODEL, "Error allocating UE thread-pool state\n");
+            free(pool); free(ans); free(jobs); free(ulbuf); free(pending_free);
+            nr_model_deinit(model);
+            return NULL;
+        }
+
+        initFloatingCoresTpool(nthreads, pool, false, (char *)"ue_pool");
+
+        model->ue_tpool     = pool;
+        model->ue_ans       = ans;
+        model->ue_jobs      = jobs;
+        model->ul_data      = ulbuf;
+        model->ue_jobs_cap  = n_ue;
+        model->num_threads  = nthreads;
+        model->pending_free = pending_free;
+        model->pending_free_n = 0;
+        model->pending_free_cap = n_gn;
+        pthread_mutex_init(&model->dl_env_mutex, NULL);
+
+        LOG_I(NR_MODEL, "UE thread pool ready: %d worker(s), %d UE(s)\n",
+                     nthreads, cfg->num_UEs);
+    }
+
     return model;
 }
 
@@ -309,6 +371,29 @@ void nr_model_deinit(nr_model_t *model) {
 
     free(model->mac_dl_scratch);
     model->mac_dl_scratch = NULL;
+
+    /* Stop & join every UE worker BEFORE the memory pools are destroyed, so
+     * no task may still be touching pool memory when they are freed. */
+    if (model->ue_tpool) {
+        abortTpool((tpool_t *)model->ue_tpool);
+        free(model->ue_tpool);
+        model->ue_tpool = NULL;
+    }
+    if (model->ue_ans) {
+        free(model->ue_ans);
+        model->ue_ans = NULL;
+    }
+    free(model->ue_jobs);
+    model->ue_jobs = NULL;
+    free(model->ul_data);
+    model->ul_data = NULL;
+    free(model->pending_free);
+    model->pending_free = NULL;
+    model->pending_free_n = 0;
+    /* Only destroy the lock if the pool was actually brought up (num_threads
+     * is set right after pthread_mutex_init in nr_model_init()). */
+    if (model->num_threads > 0)
+        pthread_mutex_destroy(&model->dl_env_mutex);
 
     nr_model_config_t *cfg = model->cfg;
 
@@ -360,6 +445,151 @@ void nr_model_deinit(nr_model_t *model) {
         memory_pool_destroy(&model->ul_pool);
 
     free(model);
+}
+
+/* ============================================================================
+ * UE-parallelisation with the OAI Thread Pool.
+ *
+ * Reasoning: with many UEs the per-UE work on every TTI is done serially in
+ * the calling thread, so tick time scales linearly with num_UEs. Instead we
+ * express the per-UE part of each tick loop as a worker function with the
+ * thread-pool signature `void (*)(void*)` (task_t.func) and submit one task
+ * per UE to `model->ue_tpool`. A task_ans_t barrier is re-initialised on
+ * every submission round so the calling thread blocks in `join_task_ans()`
+ * until *all* UEs of the current tick finished before any processing that
+ * depends on them may begin.
+ *
+ * Thread safety:
+ *  - each worker writes to ITS OWN UE state (model->UEs[u]) and its OWN
+ *    column of the channel matrix (channel[g][u]) -> no per-UE lock needed.
+ *  - memory_pool_alloc/free already hold an internal mutex.
+ *  - the only truly shared object per gNB is the ref-counted
+ *    `nr_model_dl_envelope_t` (all its subscribers deref the same envelope);
+ *    the decrement + conditional free is serialised by model->dl_env_mutex
+ *    (a tiny section, not the whole processing).
+ * ==========================================================================*/
+
+/* ----------------------------------------------------------------------------
+ * Run `fn(model, u)` for every UE (0..count-1) in the worker pool and block
+ * until all jobs of this tick ran. Answers are collected through task_ans_t
+ * (init -> submit -> join). This is the per-tick barrier.
+ * If the pool has no workers (len_thr==0), pushTpool() runs the task inline,
+ * i.e. the loop stays serial but without thread overhead.
+ * --------------------------------------------------------------------------*/
+static void run_ue_jobs(nr_model_t *model, int count, void (*fn)(void *))
+{
+    if (count <= 0)
+        return;
+    if (model->ue_tpool == NULL || model->ue_ans == NULL) {
+        LOG_E(NR_MODEL, "UE thread pool was not initialised; skipping jobs!\n");
+        return;
+    }
+
+    tpool_t    *pool = (tpool_t *)model->ue_tpool;
+    task_ans_t *ans  = (task_ans_t *)model->ue_ans;
+    ue_job_desc_t *jobs = (ue_job_desc_t *)model->ue_jobs;
+
+    int cap = (count < model->ue_jobs_cap) ? count : model->ue_jobs_cap;
+
+    /* Barrier round for THIS tick. join_task_ans() below blocks until the
+     * last job called completed_task_ans(). */
+    init_task_ans(ans, cap);
+
+    for (int j = 0; j < cap; j++) {
+        ue_job_desc_t *jdcur = &jobs[j];
+        jdcur->model = model;
+        jdcur->u     = j;
+        jdcur->ans   = ans;
+        task_t t = {.func = fn, .args = jdcur};
+        pushTpool(pool, t);
+    }
+
+    /* Wait for ALL UEs of this TTI -> tick barrier. */
+    join_task_ans(ans);
+}
+
+/* Worker: DL delivery to a single UE (per TTI). Extracted from the body of
+ * the old `for (u...) for (g...)` delivery loop. Each UE only touches its own
+ * mac-RX state and its own channel[g][u].mac_link. */
+static void ue_dl_delivery_job(void *arg)
+{
+    ue_job_desc_t *job  = (ue_job_desc_t *)arg;
+    nr_model_t   *model = job->model;
+    int            u    = job->u;
+
+    nr_model_config_t *cfg = model->cfg;
+    nr_ue_t *UE = model->UEs[u];
+    const int frame = model->frame;
+    const int slot  = model->slot;
+
+    for (int g = 0; g < cfg->num_gNBs; g++) {
+        nr_channel_t *ch = &model->channel[g][u];
+        if (!ntn_mac_link_active(&ch->mac_link))
+            continue;
+
+        nr_model_dl_envelope_t *env = NULL;
+        if (ntn_mac_dl_pop(&ch->mac_link, model->tick, &env) && env && env->rsp) {
+            NR_Sched_Rsp_t *rsp = env->rsp;
+            rsp->frame           = frame;
+            rsp->slot            = slot;
+            rsp->DL_req.SFN      = frame;
+            rsp->DL_req.Slot     = slot;
+            rsp->UL_dci_req.SFN  = frame;
+            rsp->UL_dci_req.Slot = slot;
+            ue_rx_tick((void *)UE, rsp);
+
+            /* env is shared by all UEs subscribed to the same gNB -> guard.
+             * The UE that decrements to 0 must NOT free while other workers
+             * of the same tick may still be reading the envelope, so we only
+             * record it here; the caller drains the pending list once the
+             * tick barrier returns (no worker is touching it anymore). */
+            int left;
+            pthread_mutex_lock(&model->dl_env_mutex);
+            left = --env->refcnt;
+            if (left == 0 && model->pending_free_n < model->pending_free_cap)
+                ((nr_model_dl_envelope_t **)model->pending_free)[model->pending_free_n++] = env;
+            pthread_mutex_unlock(&model->dl_env_mutex);
+        } else {
+            /* Warmup / empty: no multi-MB memset */
+            NR_Sched_Rsp_t *rsp = model->mac_dl_scratch;
+            nr_sched_rsp_clear_counts(rsp, frame, slot);
+            ue_rx_tick((void *)UE, rsp);
+        }
+    }
+    completed_task_ans(job->ans);
+}
+
+/* Worker: per-UE UL traffic generation (RLC arrival + MAC TX scheduling).
+ * Extracted from "phase A" of the old ul_tick loop. We only run the TX side
+ * here: each UE writes its OWN ul_data[u] slot, so no lock is required. The
+ * shared-gNB delivery (gnb_rx_tick) is done later, serially, because it
+ * writes the SAME gNB MAC state for all its UEs. */
+static void ue_ul_output_job(void *arg)
+{
+    ue_job_desc_t *jd    = (ue_job_desc_t *)arg;
+    nr_model_t   *model = jd->model;
+    int            u    = jd->u;
+
+    /* Each worker allocates from its own... but ul_pool is shared and already
+     * mutex-protected, so parallel alloc/free stays correct. */
+    ul_model_request_t *ue_data = (ul_model_request_t *)memory_pool_alloc(&model->ul_pool);
+    if (ue_data == NULL) {
+        LOG_E(MODEL, "ul pool alloc\n");
+        abort();
+    }
+    ue_data->header = NRMODEL_MAGIC;
+    ue_data->nPDUs  = 0;
+    ue_data->SFN    = 0;
+    ue_data->Slot   = 0;
+
+    /* Heavy per-UE stack (RLC timers + MAC UL scheduling): safe because each
+     * UE owns its mac/rlc context and no global mutable state is touched. */
+    ue_tx_tick((void *)model->UEs[u], ue_data);
+
+    /* Independent write: indexed by ue_id, no lock needed. */
+    ((void **)model->ul_data)[u] = (void *)ue_data;
+
+    completed_task_ans(jd->ans);
 }
 
 static void nr_model_dl_tick_mac(nr_model_t *model) {
@@ -416,36 +646,22 @@ static void nr_model_dl_tick_mac(nr_model_t *model) {
             memory_pool_free(&model->pool, gnb_data);
     }
 
-    /* Deliver delayed DL */
-    for (int u = 0; u < cfg->num_UEs; u++) {
-        nr_ue_t *UE = model->UEs[u];
-        for (int g = 0; g < cfg->num_gNBs; g++) {
-            nr_channel_t *ch = &model->channel[g][u];
-            if (!ntn_mac_link_active(&ch->mac_link)) continue;
+    /* Deliver delayed DL. One job per UE: each UE only reads its own channel
+     * column and writes its own Rx state, so the per-UE work is independent.
+     * run_ue_jobs() blocks here on the tick barrier until ALL UEs consumed
+     * their delayed envelope for this slot before the next tick may start. */
+    run_ue_jobs(model, cfg->num_UEs, ue_dl_delivery_job);
 
-            nr_model_dl_envelope_t *env = NULL;
-            if (ntn_mac_dl_pop(&ch->mac_link, model->tick, &env) && env && env->rsp) {
-                NR_Sched_Rsp_t *rsp = env->rsp;
-                rsp->frame = frame;
-                rsp->slot = slot;
-                rsp->DL_req.SFN = frame;
-                rsp->DL_req.Slot = slot;
-                rsp->UL_dci_req.SFN = frame;
-                rsp->UL_dci_req.Slot = slot;
-                ue_rx_tick((void *)UE, rsp);
-
-                if (--env->refcnt == 0) {
-                    memory_pool_free(&model->pool, env->rsp);
-                    memory_pool_free(&model->env_pool, env);
-                }
-            } else {
-                /* Warmup / empty: no multi-MB memset */
-                NR_Sched_Rsp_t *rsp = model->mac_dl_scratch;
-                nr_sched_rsp_clear_counts(rsp, frame, slot);
-                ue_rx_tick((void *)UE, rsp);
-            }
-        }
+    /* After the barrier no worker touches the shared envelopes anymore, so it
+     * is now safe to free those whose ref-count reached 0 (recorded by the
+     * last subscriber). */
+    for (int i = 0; i < model->pending_free_n; i++) {
+        nr_model_dl_envelope_t *env =
+            ((nr_model_dl_envelope_t **)model->pending_free)[i];
+        memory_pool_free(&model->pool, env->rsp);
+        memory_pool_free(&model->env_pool, env);
     }
+    model->pending_free_n = 0;
 }
 
 static void nr_model_ul_tick_mac(nr_model_t *model) {
@@ -453,18 +669,18 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
 
     nr_model_config_t *cfg = model->cfg;
 
+    /* Phase A (parallel): generate UL traffic per UE.
+     * Each worker executes the heavy RLC/MAC TX tick on its OWN UE and writes
+     * the result into ul_data[u]. run_ue_jobs() blocks until every UE of this
+     * TTI has produced its request, so Phase B may safely read ul_data[]. */
+    run_ue_jobs(model, cfg->num_UEs, ue_ul_output_job);
+
+    /* Phase B (serial): route each UE's request to its active gNB link(s).
+     * gnb_rx_tick(gNB, req) writes the SHARED gNB MAC state, so it cannot run
+     * in parallel across UEs that belong to the same gNB. */
     for (int u = 0; u < cfg->num_UEs; u++) {
-        ul_model_request_t *ue_data = memory_pool_alloc(&model->ul_pool);
-        if (!ue_data) { LOG_E(MODEL, "ul pool alloc\n"); abort(); }
-        /* Only clear header fields that producers rely on; payload is filled by UE. */
-        ue_data->header = NRMODEL_MAGIC;
-        ue_data->nPDUs = 0;
-        ue_data->SFN = 0;
-        ue_data->Slot = 0;
-
-        nr_ue_t *UE = model->UEs[u];
-        ue_tx_tick((void *)UE, ue_data);
-
+        ul_model_request_t *ue_data =
+            (ul_model_request_t *)((void **)model->ul_data)[u];
         bool delayed = false;
         for (int g = 0; g < cfg->num_gNBs; g++) {
             nr_channel_t *ch = &model->channel[g][u];
