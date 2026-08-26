@@ -205,7 +205,7 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
             num_beams = gNB->beam_info.beams_per_period;
         // clear vrb_maps
         for (int i = 0; i < num_beams; i++)
-            memset(cc[CC_id].vrb_map[i], 0, sizeof(uint32_t) * MAX_BWP_SIZE);
+            memset(cc[CC_id].vrb_map[i], 0, sizeof(uint16_t) * MAX_BWP_SIZE);
         // clear last scheduled slot's content (only)!
         const int size = gNB->vrb_map_UL_size;
         const int prev_slot = frame * slots_frame + slot + size - 1;
@@ -229,6 +229,28 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     start_meas(&gNB->schedule_dlsch);
     nr_schedule_ue_spec(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
     stop_meas(&gNB->schedule_dlsch);
+
+    // Per-beam DL RB utilization (0..1) for this slot — used by the NTN map GUI
+    if (gNB->beam_info.beam_allocation) {
+        const int nrb = (gNB->mac_config && gNB->mac_config->scc.dl_carrierBandwidth > 0)
+                            ? gNB->mac_config->scc.dl_carrierBandwidth : MAX_BWP_SIZE;
+        const int nb = gNB->beam_info.beams_per_period;
+        for (int b = 0; b < nb && b < MAX_NUM_BEAM_PERIODS; b++) {
+            int used = 0;
+            const uint16_t *row = cc[0].vrb_map[b];
+            const int lim = nrb < MAX_BWP_SIZE ? nrb : MAX_BWP_SIZE;
+            for (int rb = 0; rb < lim; rb++)
+                if (row[rb]) used++;
+            // Сглаживание (EMA): быстрая атака / медленный спад, чтобы индикатор
+            // не мигал между 0% и 100% на слотах без аллокаций
+            const float inst = used / (float)lim;
+            const float prev = gNB->beam_dl_load[b];
+            gNB->beam_dl_load[b] = (inst > prev) ? (0.5f * prev + 0.5f * inst)
+                                                 : (0.9f * prev + 0.1f * inst);
+        }
+        for (int b = nb; b < MAX_NUM_BEAM_PERIODS; b++)
+            gNB->beam_dl_load[b] = 0.0f;
+    }
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
 

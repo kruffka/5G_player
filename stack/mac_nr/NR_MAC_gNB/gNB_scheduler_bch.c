@@ -183,6 +183,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu_extra);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
+                set_last_allocation_beam(&gNB->resourceGridData, beam.idx);
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
                                                         mib,
@@ -222,6 +223,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu_extra);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
+                set_last_allocation_beam(&gNB->resourceGridData, beam.idx);
 
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
@@ -262,6 +264,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu_extra);
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset >> (scs - 2), ssb_start_symbol, CC_id, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
+                set_last_allocation_beam(&gNB->resourceGridData, beam.idx);
 
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
                                                         frameP,
@@ -419,6 +422,7 @@ static uint32_t schedule_control_sib1(nr_mac_gnb_t *gNB_mac,
     vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info->startSymbolIndex, tda_info->nrOfSymbols);
   }
   fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_PDSCH, 0xffff, type0_PDCCH_CSS_config->cset_start_rb, pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols, slotP);
+  set_last_allocation_beam(&gNB_mac->resourceGridData, beam);
   return TBS;
 }
 
@@ -684,7 +688,10 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
 
   NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[0].ServingCellConfigCommon;
   int n_slots_frame = gNB_mac->frame_structure.numb_slots_frame;
-  NR_beam_alloc_t beam = beam_allocation_procedure(&gNB_mac->beam_info, frame, slot, beam_index, n_slots_frame);
+  // beam_index passed in is the SSB index; map it to a fapi beam index so that
+  // beam_allocation_procedure() can place the allocation within [0, beams_per_period).
+  int fapi_beam_index = get_fapi_beamforming_index(gNB_mac, beam_index);
+  NR_beam_alloc_t beam = beam_allocation_procedure(&gNB_mac->beam_info, frame, slot, fapi_beam_index, n_slots_frame);
   AssertFatal(beam.idx >= 0, "Cannot allocate otherSIB corresponding for SSB number %d in any available beam\n", beam_index);
   LOG_D(NR_MAC, "(%d.%d) otherSIB payload %d transmission for ssb number %d\n", frame, slot, payload_idx, beam_index);
 
@@ -750,6 +757,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
     vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols);
   }
   fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_PDSCH, 0xffff, type0_PDCCH_CSS_config->cset_start_rb, sched_pdsch_otherSI.rbSize, tda_info.startSymbolIndex, tda_info.nrOfSymbols, slot);
+  set_last_allocation_beam(&gNB_mac->resourceGridData, beam.idx);
 
   int pdu_index = gNB_mac->pdu_index[0]++;
   nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;

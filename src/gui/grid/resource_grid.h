@@ -58,10 +58,11 @@ struct ResourceBlock {
     int user_id;
     uint32_t color;
     uint32_t type;
-    
-    ResourceBlock() : id(0), allocated(false), frame(-1), user_id(-1), color(0), type(0) {}
-    ResourceBlock(int _id, bool _allocated, int _frame, int _user_id, uint32_t _color = 0, uint32_t _type = 0) 
-        : id(_id), allocated(_allocated), frame(_frame), user_id(_user_id), color(_color), type(_type) {}
+    int beam;
+
+    ResourceBlock() : id(0), allocated(false), frame(-1), user_id(-1), color(0), type(0), beam(-1) {}
+    ResourceBlock(int _id, bool _allocated, int _frame, int _user_id, uint32_t _color = 0, uint32_t _type = 0, int _beam = -1)
+        : id(_id), allocated(_allocated), frame(_frame), user_id(_user_id), color(_color), type(_type), beam(_beam) {}
 };
 
 class NRResourceGrid {
@@ -94,12 +95,16 @@ private:
     int current_frame_num_ = 0;
     int current_slot_num_ = 0;
     int ntn_total_ul_slots_ = 0;
+    // Фильтр отображения по лучу: -1 = все лучи, 0..3 = конкретный beam
+    int beam_filter_ = -1;
+    int max_beam_seen_ = 0;   // максимальный индекс луча, встреченный в аллокациях
 
     NRResourceGrid() = default;
     ~NRResourceGrid() = default;
     
     // Приватные методы
     void DrawZoomControls();
+    void DrawBeamFilter();
     void DrawLegend();
     void HandleScrollEvents(float grid_width, float grid_height);
     void DrawScrollableGrid();
@@ -126,12 +131,12 @@ public:
     NRResourceGrid& operator=(const NRResourceGrid&) = delete;
     
     // Основные методы
-    void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul = 0);
+    void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul = 0, int num_beams = 1);
     void ClearSlot(int frame, int dl_slot, bool is_dl);
     void UpdateSlot(int slot, uint16_t *vrb_map_dl, uint16_t *vrb_map_ul);
     void UpdateGrid(int frame, int slot, int ul_future_slot, uint16_t *vrb_map_dl, uint16_t *vrb_map_ul, int current_timing_advance);
     void UpdateGrid(int frame, int slot, int ul_future_slot, int current_timing_advance, const NRResourceGridData *data);
-    void AllocateSSB(int frame, int start_rb, int abs_sym_start);
+    void AllocateSSB(int frame, int start_rb, int abs_sym_start, int beam = -1);
     void Update();
     void DrawGrid();
     void ConfigureNTN(int koffset_ul_slots, int koffset_dl_slots = 0);
@@ -140,7 +145,8 @@ public:
     void SetAllocation(int frame, int start_rb, int end_rb, 
                        int start_sym, int end_sym, 
                        int user_id, uint32_t color, uint32_t type,
-                       std::vector<std::vector<ResourceBlock>>& grid);
+                       std::vector<std::vector<ResourceBlock>>& grid,
+                       int beam = -1);
     void ClearAllocation(int frame, int start_rb, int end_rb, int start_sym, int end_sym, 
                         std::vector<std::vector<ResourceBlock>>& grid);
     void ResetAllocations();

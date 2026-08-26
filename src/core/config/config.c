@@ -363,7 +363,37 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
 
     // Парсинг массивов
     parse_fixed_int_array(cJSON_GetObjectItem(mac_config, "nb_bfw"), mac->nb_bfw, 2);
+
+    // Парсинг аналогового multi-beam (опционально)
+    cJSON* beam_json = cJSON_GetObjectItem(mac_config, "beam_config");
+    if (beam_json && cJSON_IsObject(beam_json)) {
+        cJSON* bim_num  = cJSON_GetObjectItem(beam_json, "num_beams");
+        cJSON* bim_dur  = cJSON_GetObjectItem(beam_json, "duration_slots");
+        mac->beam_num        = bim_num ? bim_num->valueint : 0;
+        mac->beam_duration   = bim_dur ? bim_dur->valueint : 0;
+    }
+    // Парсинг списка обслуживаемых сот (опционально): [{lat, lon, beam, time_s}, ...]
+    cJSON* beam_cells_json = cJSON_GetObjectItem(mac_config, "beam_cells");
+    if (beam_cells_json && cJSON_IsArray(beam_cells_json)) {
+        int idx = 0;
+        cJSON* item = NULL;
+        cJSON_ArrayForEach(item, beam_cells_json) {
+            if (idx >= MAX_CONFIG_BEAM_CELLS) break;
+            if (!cJSON_IsObject(item)) continue;
+            cJSON* j_lat  = cJSON_GetObjectItem(item, "lat");
+            cJSON* j_lon  = cJSON_GetObjectItem(item, "lon");
+            cJSON* j_beam = cJSON_GetObjectItem(item, "beam");
+            cJSON* j_time = cJSON_GetObjectItem(item, "time_s");
+            mac->beam_cells[idx].lat  = j_lat  && cJSON_IsNumber(j_lat)  ? j_lat->valuedouble  : 0.0;
+            mac->beam_cells[idx].lon  = j_lon  && cJSON_IsNumber(j_lon)  ? j_lon->valuedouble  : 0.0;
+            mac->beam_cells[idx].beam = j_beam && cJSON_IsNumber(j_beam) ? j_beam->valueint    : -1;
+            mac->beam_cells[idx].time_s = j_time && cJSON_IsNumber(j_time) ? j_time->valuedouble : -1.0;
+            idx++;
+        }
+        mac->num_beam_cells = idx;
+    }
     // parse_int_array(cJSON_GetObjectItem(mac_config, "bw_list"), &mac->bw_list, &mac->bw_list_size);
+    parse_int_array(cJSON_GetObjectItem(mac_config, "bw_list"), &mac->bw_list, &mac->bw_list_size);
     parse_fixed_int_array(cJSON_GetObjectItem(mac_config, "num_agg_level_candidates"), 
                          mac->num_agg_level_candidates, NUM_PDCCH_AGG_LEVELS);
 

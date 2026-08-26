@@ -765,6 +765,24 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->fapi->NR_Schedule_response = nr_schedule_response;
   mac->fapi->NR_PHY_config_req = nr_phy_config_request;
 
+  // Enable analogue multi-beam scheduling (beam-indexed vrb_map / vrb_map_UL) if so configured.
+  // The number of beams is capped by MAX_NUM_BEAM_PERIODS (4). beam_info must be initialized
+  // BEFORE nr_mac_config_scc() so that the per-beam resource maps are allocated correctly.
+  if (mac_cfg->beam_num > 1 && mac_cfg->beam_num <= MAX_NUM_BEAM_PERIODS) {
+    mac->beam_info.beams_per_period = mac_cfg->beam_num;
+    const int slots_per_frame = get_slots_per_frame_from_scs(mac_cfg->numerology);
+    int dur = mac_cfg->beam_duration;
+    // beam_duration must divide the number of slots per frame (AssertFatal in initialize_beam_information)
+    if (dur < 1 || slots_per_frame <= 0 || (slots_per_frame % dur) != 0) {
+      dur = (slots_per_frame >= mac_cfg->beam_num && slots_per_frame % mac_cfg->beam_num == 0)
+              ? slots_per_frame / mac_cfg->beam_num : 1;
+    }
+    mac->beam_info.beam_duration = dur < 1 ? 1 : dur;
+    mac->beam_info.beam_allocation = calloc(mac_cfg->beam_num, sizeof(int*));
+    LOG_I(NR_MAC, "Analogue multi-beam enabled: %d beams, duration %d slots\n",
+          mac->beam_info.beams_per_period, mac->beam_info.beam_duration);
+  }
+
   nr_mac_config_scc(mac, mac_cfg);
   nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
   nr_mac_fill_du_sibs_with_sib19(mac);

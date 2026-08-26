@@ -28,7 +28,7 @@ bool SimulationController::initialize(const std::string& config_path) {
             const int num_slots_per_sf = 10;
             const int num_symbols_per_slot = 14;
             const int num_ntn_slots = gnb_cfg->mac->cellSpecificKoffset_r17 << gnb_cfg->mac->numerology;
-            resource_grid->InitializeGrid(gnb_cfg->mac->scc.dl_carrierBandwidth, num_symbols_per_slot, num_slots_per_sf * (1 << gnb_cfg->mac->numerology), num_ntn_slots);
+            resource_grid->InitializeGrid(gnb_cfg->mac->scc.dl_carrierBandwidth, num_symbols_per_slot, num_slots_per_sf * (1 << gnb_cfg->mac->numerology), num_ntn_slots, gnb_cfg->mac ? gnb_cfg->mac->beam_num : 1);
         }
     }
     
@@ -57,6 +57,23 @@ bool SimulationController::initialize(const std::string& config_path) {
                 sat.mean_anomaly_0 = orb->mean_anomaly;
                 sat.arg_periapsis = orb->arg_perigee;
                 sat.mean_motion = orb->mean_motion;
+                // Количество активных лучей gNB (связывается с H3-сотами на карте)
+                sat.num_beams = (gnb_cfg->mac && gnb_cfg->mac->beam_num > 0) ? gnb_cfg->mac->beam_num : 1;
+                // Обслуживаемые соты из конфига: {lat, lon, beam, time_s}
+                if (gnb_cfg->mac) {
+                    for (int bc = 0; bc < gnb_cfg->mac->num_beam_cells; bc++) {
+                        Satellite_gNB::BeamCellCfg c;
+                        c.lat = gnb_cfg->mac->beam_cells[bc].lat;
+                        c.lon = gnb_cfg->mac->beam_cells[bc].lon;
+                        c.beam = gnb_cfg->mac->beam_cells[bc].beam;
+                        c.time_s = gnb_cfg->mac->beam_cells[bc].time_s;
+                        sat.beam_cells.push_back(c);
+                    }
+                    sat.beam_duration_slots = gnb_cfg->mac->beam_duration;
+                    if (sat.beam_duration_slots <= 0 && sat.num_beams > 1)
+                        sat.beam_duration_slots = 20; // fallback как в MAC
+                }
+                sat.slot_duration_s = time_of_tick_s_;
                 // Полная копия орбиты для отрисовки трека (ECI->ECEF->LLA)
                 sat.orbit = *orb;
                 // sat.h3_cells = {
@@ -215,6 +232,13 @@ void SimulationController::simulationThread() {
                                 gnb->longitude,
                                 gnb->altitude_km
                             );
+                            // Живая DL RB utilization по лучам для карты H3
+                            if (gnb->stack.mac && ntn_map) {
+                                ntn_map->updateBeamLoads(
+                                    gnb->gNB_id,
+                                    gnb->stack.mac->beam_dl_load,
+                                    gnb->stack.mac->beam_info.beams_per_period);
+                            }
                         }
                     }
                 }

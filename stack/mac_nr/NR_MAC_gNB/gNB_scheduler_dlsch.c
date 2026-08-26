@@ -583,6 +583,7 @@ static bool allocate_dl_retransmission(nr_mac_gnb_t *nr_mac,
   for (int rb = rbStart; rb < sched_ctrl->sched_pdsch.rbSize; rb++)
     rballoc_mask[rb] |= SL_to_bitmap(retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols);
   fill_resourceGridData(&nr_mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti, rbStart, sched_ctrl->sched_pdsch.rbSize, retInfo->tda_info.startSymbolIndex, retInfo->tda_info.nrOfSymbols, slot);
+  set_last_allocation_beam(&nr_mac->resourceGridData, beam_idx);
 
   return true;
 }
@@ -862,9 +863,10 @@ static void pf_dl(nr_mac_gnb_t *mac,
     /* transmissions: directly allocate */
     n_rb_sched[beam.idx] -= sched_pdsch->rbSize;
 
-    for (int rb = bwp_start; rb < sched_pdsch->rbSize; rb++)
-      rballoc_mask[rb + sched_pdsch->rbStart] |= slbitmap;
-    fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDSCH, iterator->UE->rnti, sched_pdsch->rbStart, sched_pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols, slot);
+    for (int rb = 0; rb < sched_pdsch->rbSize; rb++)
+      rballoc_mask[rb + sched_pdsch->rbStart + bwp_start] |= slbitmap;
+    fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDSCH, iterator->UE->rnti, bwp_start + sched_pdsch->rbStart, sched_pdsch->rbSize, tda_info->startSymbolIndex, tda_info->nrOfSymbols, slot);
+    set_last_allocation_beam(&mac->resourceGridData, beam.idx);
 
     remainUEs[beam.idx]--;
     iterator++;

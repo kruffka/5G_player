@@ -156,6 +156,16 @@ typedef struct {
     int ta_CommonDriftVariant_r17; // [мкс/с²]
 } nr_ntn_ephemeris_config_t;
 
+/* Обслуживаемая сота (H3) в конфигурации gNB: позиция центра, закреплённый луч
+ * и время обслуживания (сек). Используется картой NTN для отображения лучей. */
+#define MAX_CONFIG_BEAM_CELLS 16
+typedef struct {
+    double lat;        // широта центра соты, градусы
+    double lon;        // долгота центра соты, градусы
+    int beam;          // индекс луча 0..num_beams-1 (-1 = назначить автоматически)
+    double time_s;     // время обслуживания, сек (-1 = всегда)
+} nr_beam_cell_config_t;
+
 typedef struct mac_config_s {
     uint32_t id;
     int numerology; // scs
@@ -179,6 +189,14 @@ typedef struct mac_config_s {
     /// beamforming weight matrix size
     int nb_bfw[2];
     int32_t *bw_list;
+    int bw_list_size;
+    /// analogue multi-beam configuration (0/1 = disabled, 2..MAX_NUM_BEAM_PERIODS = number of beams)
+    int beam_num;
+    /// beam duration in slots; must divide the number of slots per frame (0 = auto)
+    int beam_duration;
+    /// список обслуживаемых сот (H3) с привязкой к лучам и временем обслуживания
+    int num_beam_cells;
+    nr_beam_cell_config_t beam_cells[MAX_CONFIG_BEAM_CELLS];
     // BWP information
     int num_additional_bwps;
     int first_active_bwp;

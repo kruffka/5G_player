@@ -1136,6 +1136,8 @@ void NTN_MapVisualizer::render() {
     
     // H3 сетка
     drawH3Grid();
+    // Анимация активного луча по H3-сотам
+    DrawBeamAnimation();
     
     // Траектории спутников
     for (auto& sat : satellites_) {
@@ -1154,4 +1156,93 @@ void NTN_MapVisualizer::render() {
     
     if (map_mode_ == MapMode::FLAT_2D) handleScrollZoom();
     else handleGlobeRotation();
+}
+
+// ============================================================
+// Анимация луча по H3-сотам: подсвечивает соту, которую обслуживает
+// текущий активный луч. Лучи MAC вращаются каждые beam_duration_slots,
+// визуально активный луч "скачет" по сотам num_beams раз за период:
+// в начале под-периода — яркая вспышка, к концу — затухание.
+// ============================================================
+void NTN_MapVisualizer::DrawBeamAnimation() {
+    if (!show_h3_grid_) return;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    for (auto& sat : satellites_) {
+        if (sat.num_beams <= 1 || sat.h3_beam_indices.empty() || sat.h3_cells.empty())
+            continue;
+
+        // Длительность периода вращения лучей (как в MAC beam_allocation_procedure)
+        double period_len_s = 0.25;  // fallback
+        if (sat.beam_duration_slots > 0 && sat.slot_duration_s > 0.0)
+            period_len_s = sat.beam_duration_slots * sat.slot_duration_s;
+        const double sub_period = period_len_s / sat.num_beams;
+        if (sub_period <= 0.0) continue;
+
+        // Какой луч активен сейчас и фаза внутри его под-периода [0..1)
+        const int active_beam =
+            (int)(std::fmod(sim_time_, period_len_s) / sub_period) % sat.num_beams;
+        const float phase = (float)(std::fmod(sim_time_, sub_period) / sub_period);
+        const float fade = 1.0f - phase;              // вспышка -> затухание
+
+        // Экранная позиция спутника (начало "луча")
+        bool sat_visible = true;
+        ImVec2 sat_pos(0, 0);
+        if (map_mode_ == MapMode::GLOBE_3D) {
+            if (!isOnVisibleSide(sat.latitude, sat.longitude)) sat_visible = false;
+            else sat_pos = geoToScreen3D(sat.latitude, sat.longitude);
+        } else {
+            sat_pos = geoToScreen2D(sat.latitude, sat.longitude);
+        }
+
+        for (size_t ci = 0; ci < sat.h3_cells.size(); ci++) {
+            if (sat.h3_beam_indices[ci] != active_beam) continue;
+
+            // Находим H3CellInfo этой соты (вершины + центр)
+            const H3CellInfo* cell = nullptr;
+            for (const auto& info : h3_cells_) {
+                if (info.satellite_id == sat.id && info.index == sat.h3_cells[ci]) {
+                    cell = &info;
+                    break;
+                }
+            }
+            if (!cell) continue;
+
+            // Проекция вершин соты на экран
+            std::vector<ImVec2> verts;
+            bool visible = true;
+            for (const auto& v : cell->vertices) {
+                if (map_mode_ == MapMode::GLOBE_3D) {
+                    if (!isOnVisibleSide(v.first, v.second)) { visible = false; break; }
+                    verts.push_back(geoToScreen3D(v.first, v.second));
+                } else {
+                    verts.push_back(geoToScreen2D(v.first, v.second));
+                }
+            }
+            if (!visible || verts.size() < 3) continue;
+
+            // Пульсирующие цвета: зелёный луч, яркость ~ fade
+            const int alpha_line = (int)(90 + 165 * fade);
+            const int alpha_fill = (int)(50 * fade);
+            const ImU32 col_fill  = IM_COL32(80, 255, 140, alpha_fill);
+            const ImU32 col_line  = IM_COL32(80, 255, 140, alpha_line);
+            const float thickness = 1.5f + 3.5f * fade;
+
+            dl->AddConvexPolyFilled(verts.data(), (int)verts.size(), col_fill);
+            dl->AddPolyline(verts.data(), (int)verts.size(), col_line,
+                            ImDrawFlags_Closed, thickness);
+
+            // "Луч" от спутника к центру соты
+            if (sat_visible) {
+                ImVec2 center;
+                if (map_mode_ == MapMode::GLOBE_3D)
+                    center = geoToScreen3D(cell->center_lat, cell->center_lon);
+                else
+                    center = geoToScreen2D(cell->center_lat, cell->center_lon);
+                dl->AddLine(sat_pos, center,
+                            IM_COL32(120, 255, 160, (int)(70 * fade)),
+                            1.0f + 1.5f * fade);
+            }
+        }
+    }
 }

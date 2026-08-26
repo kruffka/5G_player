@@ -722,7 +722,7 @@ static void config_common(nr_mac_gnb_t *nrmac,
     cfg->analog_beamforming_ve.analog_beam_list = malloc16(nb_beams * sizeof(*cfg->analog_beamforming_ve.analog_beam_list));
     for (int i = 0; i < nb_beams; i++) {
       cfg->analog_beamforming_ve.analog_beam_list[i].tl.tag = NFAPI_NR_FAPI_ANALOG_BEAM_VENDOR_EXTENSION_TAG;
-      cfg->analog_beamforming_ve.analog_beam_list[i].value = config->bw_list[i];
+      cfg->analog_beamforming_ve.analog_beam_list[i].value = (config->bw_list && i < config->bw_list_size) ? config->bw_list[i] : 0;
     }
   } else {
     cfg->analog_beamforming_ve.analog_bf_vendor_ext.value = 0;  // analog BF disabled

@@ -54,15 +54,156 @@ double haversineDistance(double lat1, double lon1, double lat2, double lon2) {
     return 2 * atan2(sqrt(a), sqrt(1-a));
 }
 
+// Азимут (bearing) от точки 1 к точке 2 в градусах [0..360). Координаты в градусах.
+static double bearingDeg(double lat1, double lon1, double lat2, double lon2) {
+    double lat1r = DEG2RAD(lat1), lon1r = DEG2RAD(lon1);
+    double lat2r = DEG2RAD(lat2), lon2r = DEG2RAD(lon2);
+    double dLon = lon2r - lon1r;
+    double y = sin(dLon) * cos(lat2r);
+    double x = cos(lat1r) * sin(lat2r) -
+               sin(lat1r) * cos(lat2r) * cos(dLon);
+    double brg = RAD2DEG(atan2(y, x));
+    if (brg < 0) brg += 360.0;
+    return brg;
+}
+
+// Связывает лучи gNB (= Satellite_gNB::num_beams) с обслуживаемыми H3-сотами.
+// Лучи вращаются каждые beam_duration_slots слотов — соты "бегают" вместе с ними.
+// Если в конфиге задан beam_cells (сота -> луч + время обслуживания), используется он,
+// иначе - секторная разбивка по азимуту внутри footprint.
+static void assignBeamCellsToSatellite(Satellite_gNB& sat, double sim_time, int h3_res) {
+    sat.served_h3_cells.clear();
+    sat.h3_beam_indices.assign(sat.h3_cells.size(), -1);
+    if (sat.h3_service_times.size() != sat.h3_cells.size())
+        sat.h3_service_times.assign(sat.h3_cells.size(), -1.0);
+
+    const size_t ncells = sat.h3_cells.size();
+    if (sat.num_beams <= 1 || ncells == 0)
+        return;
+
+    // Текущий период луча (лучи переключаются каждые beam_duration_slots)
+    double period_len_s = 0.25; // fallback: 250 мс
+    if (sat.beam_duration_slots > 0 && sat.slot_duration_s > 0.0)
+        period_len_s = sat.beam_duration_slots * sat.slot_duration_s;
+    const long period = (period_len_s > 0.0) ? (long)(sim_time / period_len_s) : 0;
+
+    if (!sat.beam_cells.empty()) {
+        // Конфигурация: каждая сота закреплена за лучом (или авто) и имеет время обслуживания
+        for (size_t ci = 0; ci < sat.beam_cells.size(); ci++) {
+            const auto& cfg = sat.beam_cells[ci];
+            // Время обслуживания: time_s <= 0 = всегда, иначе сота активна только
+            // в течение своего окна внутри цикла вращения лучей
+            if (cfg.time_s > 0 && period_len_s > 0 &&
+                std::fmod(sim_time, cfg.time_s * sat.num_beams) >= cfg.time_s)
+                continue;
+
+            int b = cfg.beam;
+            if (b < 0 || b >= sat.num_beams)
+                b = (int)((ci + period) % sat.num_beams); // авторотация по периоду
+
+            // Привязываем конфиг-соту к ближайшей H3-ячейке footprint
+            LatLng ll;
+            ll.lat = DEG2RAD(cfg.lat);
+            ll.lng = DEG2RAD(cfg.lon);
+            H3Index cell = 0;
+            if (H3_EXPORT(latLngToCell)(&ll, h3_res, &cell) != 0 || cell == 0)
+                continue;
+            // Ищем точное совпадение, иначе ближайшую по азимуту от центра
+            int best = -1;
+            for (size_t i = 0; i < ncells; i++) {
+                if (sat.h3_cells[i] == cell) { best = (int)i; break; }
+            }
+            if (best < 0) {
+                const double step = 360.0 / sat.num_beams;
+                const double target_bearing = b * step;
+                double best_err = 1e9;
+                for (size_t i = 0; i < ncells; i++) {
+                    if (sat.h3_beam_indices[i] >= 0) continue;
+                    LatLng cl;
+                    if (H3_EXPORT(cellToLatLng)(sat.h3_cells[i], &cl) != 0) continue;
+                    const double brg = bearingDeg(sat.latitude, sat.longitude,
+                                                  RAD2DEG(cl.lat), RAD2DEG(cl.lng));
+                    double err = fabs(brg - target_bearing);
+                    if (err > 180.0) err = 360.0 - err;
+                    if (err < best_err) { best_err = err; best = (int)i; }
+                }
+            }
+            if (best >= 0 && sat.h3_beam_indices[best] < 0) {
+                sat.h3_beam_indices[best] = b;
+                sat.h3_service_times[best] = cfg.time_s;
+                sat.served_h3_cells.push_back(sat.h3_cells[best]);
+            }
+        }
+        return;
+    }
+
+    // Fallback: секторная разбивка по азимуту с ротацией вместе с лучами
+    const double center_lat = sat.latitude;
+    const double center_lon = sat.longitude;
+    const double step = 360.0 / sat.num_beams;
+
+    for (int b = 0; b < sat.num_beams; b++) {
+        // Луч b в периоде period обслуживает сектор (b + period*shift)
+        const double target_bearing = fmod((b + period) * step, 360.0);
+        int best = -1;
+        double best_error = 1e9;
+
+        for (size_t i = 0; i < ncells; i++) {
+            // Соту уже закрепили за другим лучом — пропускаем
+            if (sat.h3_beam_indices[i] >= 0) continue;
+
+            LatLng ll;
+            if (H3_EXPORT(cellToLatLng)(sat.h3_cells[i], &ll) != 0) continue;
+            double lat_deg = RAD2DEG(ll.lat);
+            double lon_deg = RAD2DEG(ll.lng);
+
+            // Угловая ошибка относительно целевого азимута луча
+            double brg = bearingDeg(center_lat, center_lon, lat_deg, lon_deg);
+            double err = fabs(brg - target_bearing);
+            if (err > 180.0) err = 360.0 - err;
+
+            if (err < best_error) {
+                best_error = err;
+                best = (int)i;
+            }
+        }
+
+        if (best >= 0) {
+            sat.h3_beam_indices[best] = b;
+            sat.served_h3_cells.push_back(sat.h3_cells[best]);
+        }
+    }
+}
+
 void NTN_MapVisualizer::generateH3CellsForSatellite(Satellite_gNB& sat) {
     if (!show_h3_grid_) return;
     
     sat.h3_cells.clear();
     sat.h3_loads.clear();
-    
-    // НЕ ОЧИЩАЕМ served_h3_cells, чтобы сохранить ручные настройки!
-    // sat.served_h3_cells.clear();  // <-- ЗАКОММЕНТИРОВАТЬ!
-    
+    sat.h3_service_times.clear();
+
+    // Если в конфиге заданы обслуживаемые соты — строим H3-сетку из них
+    if (!sat.beam_cells.empty()) {
+        for (const auto& bc : sat.beam_cells) {
+            LatLng ll;
+            ll.lat = DEG2RAD(bc.lat);
+            ll.lng = DEG2RAD(bc.lon);
+            H3Index cell = 0;
+            if (H3_EXPORT(latLngToCell)(&ll, h3_resolution_, &cell) == 0 && cell != 0) {
+                // защита от дубликатов
+                bool dup = false;
+                for (auto c : sat.h3_cells) if (c == cell) { dup = true; break; }
+                if (!dup) {
+                    sat.h3_cells.push_back(cell);
+                    sat.h3_loads.push_back(0.0);
+                    sat.h3_service_times.push_back(bc.time_s);
+                }
+            }
+        }
+        assignBeamCellsToSatellite(sat, sim_time_, h3_resolution_);
+        return;
+    }
+
     double coverage_radius = 40.0;
     
     LatLng center;
@@ -112,6 +253,9 @@ void NTN_MapVisualizer::generateH3CellsForSatellite(Satellite_gNB& sat) {
             }
         }
     }
+
+    // Связываем лучи gNB с обслуживаемыми H3-сотами
+    assignBeamCellsToSatellite(sat, sim_time_, h3_resolution_);
 }
 void NTN_MapVisualizer::updateH3Grid() {
     if (!show_h3_grid_) return;
@@ -121,6 +265,20 @@ void NTN_MapVisualizer::updateH3Grid() {
         generateH3CellsForSatellite(sat);
     }
     
+    // Функция-проверка: есть ли UE с H3-центром == cell
+    // (привязка UE к соте по фактическим координатам)
+    auto cellHasUE = [&](H3Index cell) -> bool {
+        for (const auto& um : ues_) {
+            LatLng ul;
+            ul.lat = DEG2RAD(um.latitude);
+            ul.lng = DEG2RAD(um.longitude);
+            H3Index uc = 0;
+            if (H3_EXPORT(latLngToCell)(&ul, h3_resolution_, &uc) == 0 && uc == cell)
+                return true;
+        }
+        return false;
+    };
+
     // Обновляем глобальный список H3 ячеек
     h3_cells_.clear();
     for (auto& sat : satellites_) {
@@ -132,17 +290,22 @@ void NTN_MapVisualizer::updateH3Grid() {
             info.load = (float)sat.h3_loads[i];
             info.resolution = h3_resolution_;
             info.is_active = true;
-            
-            // Проверяем, обслуживается ли эта ячейка
-            bool is_served = false;
-            for (const auto& served_cell : sat.served_h3_cells) {
-                if (served_cell == info.index) {
-                    is_served = true;
-                    break;
-                }
-            }
-            info.is_active = is_served;
-            
+
+            // Активна (обслуживается) сота, закреплённая за активным лучом gNB
+            const int beam_idx = (i < sat.h3_beam_indices.size()) ? sat.h3_beam_indices[i] : -1;
+            info.beam_idx = beam_idx;
+            info.is_active = beam_idx >= 0;
+            info.service_time_s = (i < sat.h3_service_times.size()) ? sat.h3_service_times[i] : -1.0;
+            // Загрузка показывается только в соте, где есть UE (по гео-координатам),
+            // независимо от того, какой луч её временно обслуживает.
+            const bool has_ue = cellHasUE(info.index);
+            if (beam_idx >= 0 && beam_idx < 4 && has_ue)
+                info.load = sat.beam_loads[beam_idx];
+            else if (!has_ue)
+                info.load = 0.0f;
+            // при активном луче, но без UE в соте — load остаётся прежним
+            // (они из sat.h3_loads) либо 0, чтобы не рисовать нагрузку там, где нет UE
+
             LatLng center_ll;
             H3_EXPORT(cellToLatLng)(info.index, &center_ll);
             info.center_lat = RAD2DEG(center_ll.lat);
@@ -303,15 +466,19 @@ void NTN_MapVisualizer::drawH3Tooltip() {
                 "Resolution: %d\n"
                 "Center: %.4f°, %.4f°\n"
                 "Satellite: gNB-%d\n"
+                "Beam: %d\n"
                 "Status: SERVED\n"
-                "Load: %.1f%%",
+                "Load (DL RB): %.1f%%\n"
+                "Service time: %s",
                 h3_str,
                 hovered_h3_cell_.resolution,
                 hovered_h3_cell_.center_lat,
                 hovered_h3_cell_.center_lon,
                 hovered_h3_cell_.satellite_id,
-                hovered_h3_cell_.load * 100.0f);
-        line_count = 6;
+                hovered_h3_cell_.beam_idx,
+                hovered_h3_cell_.load * 100.0f,
+                hovered_h3_cell_.service_time_s > 0 ? "windowed" : "always");
+        line_count = 8;
     } else {
         snprintf(buffer, sizeof(buffer), 
                 "H3 Index: %s\n"
@@ -447,6 +614,8 @@ void NTN_MapVisualizer::drawH3Grid() {
             hovered_h3_cell_.center_lon = cell.center_lon;
             hovered_h3_cell_.load = cell.load;
             hovered_h3_cell_.satellite_id = cell.satellite_id;
+            hovered_h3_cell_.beam_idx = cell.beam_idx;
+            hovered_h3_cell_.service_time_s = cell.service_time_s;
             hovered_h3_cell_.is_served = is_served;
             hovered_h3_cell_.resolution = cell.resolution;
             hovered_h3_cell_.vertices = cell.vertices;
@@ -479,5 +648,15 @@ void NTN_MapVisualizer::setServedCells(int sat_id, const std::vector<H3Index>& c
             need_h3_update_ = true;
             break;
         }
+    }
+}
+
+void NTN_MapVisualizer::updateBeamLoads(int sat_id, const float* loads, int num_beams) {
+    for (auto& sat : satellites_) {
+        if (sat.id != sat_id) continue;
+        const int n = (num_beams < 4) ? num_beams : 4;
+        for (int b = 0; b < n; b++)
+            sat.beam_loads[b] = loads ? loads[b] : 0.f;
+        return;
     }
 }

@@ -29,6 +29,7 @@ typedef struct {
     int start_sym;          // Абсолютный начальный OFDM-символ
     int num_sym;            // Количество символов длительности
     int slot;
+    int beam;               // Индекс луча (analogue beamforming), -1 если не применимо
 } NRAllocation;
 
 // Контейнер данных для текущего обновления планировщика
@@ -41,6 +42,14 @@ typedef struct {
     NRAllocation allocations[MAX_ALLOCATIONS_PER_SLOT];
     int allocation_count;
 } NRResourceGridData;
+
+// Обновляет поле луча у последней добавленной аллокации (удобно, если beam не известен в момент fill)
+inline static
+bool set_last_allocation_beam(NRResourceGridData *data, int beam) {
+    if (data == NULL || data->allocation_count == 0) return false;
+    data->allocations[data->allocation_count - 1].beam = beam;
+    return true;
+}
 
 inline static
 bool fill_resourceGridData(NRResourceGridData *data, uint8_t is_dl, NRChannelType type, 
@@ -60,6 +69,7 @@ bool fill_resourceGridData(NRResourceGridData *data, uint8_t is_dl, NRChannelTyp
     alloc->start_sym = start_sym;
     alloc->num_sym = num_sym;
     alloc->slot = slot;
+    alloc->beam = -1; // не известно, пока не заполнено set_last_allocation_beam()
     return true;
 }
 

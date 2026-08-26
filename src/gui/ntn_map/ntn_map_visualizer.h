@@ -64,12 +64,26 @@ struct Satellite_gNB {
     std::vector<H3Index> h3_cells;           // Все ячейки в зоне покрытия
     std::vector<H3Index> served_h3_cells;    // Только обслуживаемые ячейки
     std::vector<double> h3_loads;            // Нагрузка на каждую ячейку
-    
+    std::vector<int> h3_beam_indices;        // Для каждой ячейки h3_cells - какой луч (0..num_beams-1) её обслуживает, -1 если не обслуживается
+    std::vector<double> h3_service_times;    // Для каждой ячейки — время обслуживания (сек), -1 если всегда
+
+    // Обслуживаемые соты из конфига: {lat, lon, beam, time_s}
+    struct BeamCellCfg { double lat; double lon; int beam; double time_s; };
+    std::vector<BeamCellCfg> beam_cells;
+
+    // Тайминги вращения лучей (из MAC-конфига)
+    int beam_duration_slots = 0;             // длительность луча в слотах (0 = не задано)
+    double slot_duration_s = 0.0;            // длительность слота, сек
+
+    // Живая DL RB utilization по лучам (обновляется симуляцией каждый тик)
+    float beam_loads[4] = {0.f, 0.f, 0.f, 0.f};
+
     // Параметры покрытия
     double coverage_radius_deg = 40.0;        // Радиус покрытия в градусах
     double beam_width_deg = 10.0;             // Ширина луча в градусах
     int max_served_cells = 7;                 // Максимум обслуживаемых ячеек
-    
+    int num_beams = 1;                        // Количество активных лучей (0/1 = выключено, 2..4 = multi-beam)
+
     Satellite_gNB() : id(0), latitude(0), longitude(0), altitude_km(600),
                       inclination(0), mean_motion(0.001), raan(0),
                       mean_anomaly_0(0), arg_periapsis(0), total_ue_count(0),
@@ -85,11 +99,14 @@ struct H3CellInfo {
     bool is_active;
     float load;
     int satellite_id;
+    int beam_idx;                        // Какой луч обслуживает соту (-1 = не обслуживается)
+    double service_time_s;               // Время обслуживания соты (сек), -1 = всегда
     std::vector<int> ue_ids;
     CellBoundary boundary;
     
     H3CellInfo() : index(0), center_lat(0), center_lon(0), resolution(4),
-                   is_active(false), load(0.0f), satellite_id(-1) {}
+                   is_active(false), load(0.0f), satellite_id(-1), beam_idx(-1),
+                   service_time_s(-1.0) {}
 };
 
 class NTN_MapVisualizer {
@@ -100,6 +117,8 @@ public:
     void DrawNTNMap();
     void render();
     void updateSatellites(const std::vector<Satellite_gNB>& gnbs);
+    // Живая DL RB utilization по лучам (вызывается из симуляции каждый тик)
+    void updateBeamLoads(int sat_id, const float* loads, int num_beams);
     void updateUEs(const std::vector<UserEquipment>& ues);    
     void updateSatellitePosition(int sat_id, double lat, double lon, double alt);
     void updateUEPosition(int ue_id, double lat, double lon);
@@ -134,6 +153,8 @@ private:
     
     void drawGroundTrack(const Satellite_gNB& sat);
     void drawH3Grid();
+    // Анимация луча: пульсирующая подсветка H3-соты текущего активного луча
+    void DrawBeamAnimation();
     void drawH3Cell(const H3CellInfo& cell, bool is_served);
     void drawH3CellOnGlobe(const H3CellInfo& cell, bool is_served);
     void setServedCells(int sat_id, const std::vector<H3Index>& cells);
@@ -239,6 +260,8 @@ private:
         double center_lon = 0;
         float load = 0.0f;
         int satellite_id = -1;
+        int beam_idx = -1;
+        double service_time_s = -1.0;
         bool is_served = false;
         int resolution = 4;
         std::vector<std::pair<double, double>> vertices;

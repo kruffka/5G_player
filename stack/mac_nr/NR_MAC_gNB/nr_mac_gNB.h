@@ -882,6 +882,8 @@ typedef struct gNB_MAC_INST_s {
   time_stats_t rx_ulsch_sdu;  // include rlc_data_ind
 
   NR_beam_info_t beam_info;
+  /// DL RB utilization per beam (0..1), updated by the DL scheduler each slot
+  float beam_dl_load[MAX_NUM_BEAM_PERIODS];
 
   /// maximum number of slots before a UE will be scheduled ULSCH automatically
   uint32_t ulsch_max_frame_inactivity;

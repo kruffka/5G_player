@@ -11,11 +11,13 @@
 #include "resource_grid.h"
 #include "nr_grid_types.h"
 
-void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul) {
+void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul, int num_beams) {
     num_rbs_ = num_rbs;
     nof_symbols_per_slot = symbols_per_slot;
     num_slots_per_frame_ = num_slots;
     
+    // Лучи видны с самого старта: multi-beam включается по заданному числу лучей
+    max_beam_seen_ = num_beams > 1 ? (num_beams - 1) : 0;
     dl_frame_symbols_ = symbols_per_slot * num_slots;
     
     int ul_extra_symbols = koffset_ntn_ul * symbols_per_slot;
@@ -110,7 +112,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
         uint32_t channel_type = 0;
         switch (alloc->type) {
             case CHANNEL_SSB:   
-                AllocateSSB(frame, alloc->start_rb, alloc->start_sym + alloc->slot * nof_symbols_per_slot); 
+                AllocateSSB(frame, alloc->start_rb, alloc->start_sym + alloc->slot * nof_symbols_per_slot, alloc->beam); 
                 continue;
             case CHANNEL_PDCCH: 
                 color = get_color(PDCCH_COLOR, alloc->rnti);
@@ -156,7 +158,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
             int sym_start =  alloc->slot * nof_symbols_per_slot + alloc->start_sym;
             int sym_end   = alloc->slot * nof_symbols_per_slot + alloc->start_sym + alloc->num_sym - 1;
 
-            SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_dl_);
+            SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_dl_, alloc->beam);
         } else {
             slot_cleared = true;
             ClearSlot(frame, alloc->slot, 0);
@@ -171,7 +173,7 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
                 sym_end = ul_frame_symbols_ - 1;
             }
 
-            SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_ul_);
+            SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_ul_, alloc->beam);
         }
     }
     if (!slot_cleared) {
@@ -179,15 +181,15 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
     }
 }
 
-void NRResourceGrid::AllocateSSB(int frame, int start_rb, int abs_sym) {
+void NRResourceGrid::AllocateSSB(int frame, int start_rb, int abs_sym, int beam) {
     if (start_rb + 20 > num_rbs_) return;
     
-    SetAllocation(frame, start_rb + 5, start_rb + 15, abs_sym, abs_sym, SSB_ID, PSS_COLOR, NR_GRID_PSS_TYPE, grid_dl_);
-    SetAllocation(frame, start_rb, start_rb + 20, abs_sym + 1, abs_sym + 1, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
-    SetAllocation(frame, start_rb, start_rb + 3, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
-    SetAllocation(frame, start_rb + 5, start_rb + 15, abs_sym + 2, abs_sym + 2, SSB_ID, SSS_COLOR, NR_GRID_SSS_TYPE, grid_dl_);
-    SetAllocation(frame, start_rb + 17, start_rb + 20, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
-    SetAllocation(frame, start_rb, start_rb + 20, abs_sym + 3, abs_sym + 3, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_);
+    SetAllocation(frame, start_rb + 5, start_rb + 15, abs_sym, abs_sym, SSB_ID, PSS_COLOR, NR_GRID_PSS_TYPE, grid_dl_, beam);
+    SetAllocation(frame, start_rb, start_rb + 20, abs_sym + 1, abs_sym + 1, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_, beam);
+    SetAllocation(frame, start_rb, start_rb + 3, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_, beam);
+    SetAllocation(frame, start_rb + 5, start_rb + 15, abs_sym + 2, abs_sym + 2, SSB_ID, SSS_COLOR, NR_GRID_SSS_TYPE, grid_dl_, beam);
+    SetAllocation(frame, start_rb + 17, start_rb + 20, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_, beam);
+    SetAllocation(frame, start_rb, start_rb + 20, abs_sym + 3, abs_sym + 3, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_, beam);
 }
 
 void NRResourceGrid::Update() {
@@ -195,6 +197,36 @@ void NRResourceGrid::Update() {
         zoom_level = zoom_level + (target_zoom_level - zoom_level) * zoom_smoothing;
     } else {
         zoom_level = target_zoom_level;
+    }
+}
+
+// Комбо выбора луча (analogue beamforming) для фильтрации отображения сетки
+void NRResourceGrid::DrawBeamFilter() {
+    if (max_beam_seen_ < 1)
+        return; // multi-beam не активен — фильтр не нужен
+
+    char preview[24];
+    if (beam_filter_ < 0)
+        snprintf(preview, sizeof(preview), "All beams");
+    else
+        snprintf(preview, sizeof(preview), "Beam %d", beam_filter_);
+    ImGui::Text("Beam:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(110);
+    if (ImGui::BeginCombo("##beam_filter", preview)) {
+        if (ImGui::Selectable("All beams", beam_filter_ < 0))
+            beam_filter_ = -1;
+        for (int b = 0; b <= max_beam_seen_ && b < 4; b++) {
+            char label[16];
+            snprintf(label, sizeof(label), "Beam %d", b);
+            if (ImGui::Selectable(label, beam_filter_ == b))
+                beam_filter_ = b;
+        }
+        ImGui::EndCombo();
+    }
+    if (beam_filter_ >= 0) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "(filter: beam %d)", beam_filter_);
     }
 }
 
@@ -208,6 +240,8 @@ void NRResourceGrid::DrawGrid() {
     ImGui::BeginChild("TopPane", ImVec2(0, available_height * splitter_height), true);
     NRResourceGrid::DrawZoomControls();
     NRResourceGrid::DrawLegend();
+    ImGui::SameLine();
+    NRResourceGrid::DrawBeamFilter();
     ImGui::SameLine();
     ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Current frame.slot: %d.%d", current_frame_num_, current_slot_num_);
     ImGui::EndChild();
@@ -228,11 +262,14 @@ void NRResourceGrid::DrawGrid() {
 
 void NRResourceGrid::SetAllocation(int frame, int start_rb, int end_rb, int start_sym, int end_sym, 
                                    int user_id, uint32_t color, uint32_t type,
-                                   std::vector<std::vector<ResourceBlock>>& grid) {  
+                                   std::vector<std::vector<ResourceBlock>>& grid,
+                                   int beam) {
+    if (beam > max_beam_seen_)
+        max_beam_seen_ = beam;  // для списка выбора лучей в UI
     int max_sym = grid[0].size();
     for (int i = start_rb; i <= end_rb && i < num_rbs_; ++i) {
         for (int j = start_sym; j <= end_sym && j < max_sym; ++j) {
-            grid[i][j] = {i * max_sym + j, true, frame, user_id, color, type};
+            grid[i][j] = {i * max_sym + j, true, frame, user_id, color, type, beam};
         }
     }
 }
@@ -610,6 +647,8 @@ void NRResourceGrid::HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImV
                 ImGui::TextColored(ImVec4(0, 1, 0, 1), "Status: Allocated");
                 ImGui::Text("Type: %s", type_name);
                 ImGui::Text("User ID: %d", rb.user_id);
+                if (rb.beam >= 0)
+                    ImGui::Text("Beam: %d", rb.beam);
             } else {
                 ImGui::TextColored(ImVec4(1, 1, 0, 1), "Status: Free");
             }
@@ -639,7 +678,57 @@ void NRResourceGrid::DrawStatistics() {
     ImGui::SameLine();
     ImGui::Text("%d/%d (%.1f%%)", allocated_ul, total_blocks_ul, utilization_ul);\
     ImGui::ProgressBar(utilization_ul / 100.0f, ImVec2(-1, 0));
-    
+
+    // Утилизация выбранного луча
+    if (beam_filter_ >= 0) {
+        int beam_dl = 0, beam_ul = 0;
+        for (const auto& row : grid_dl_)
+            for (const auto& rb : row)
+                if (rb.allocated && rb.beam == beam_filter_) beam_dl++;
+        for (const auto& row : grid_ul_)
+            for (const auto& rb : row)
+                if (rb.allocated && rb.beam == beam_filter_) beam_ul++;
+        float beam_dl_pct = total_blocks_dl > 0 ? 100.f * beam_dl / total_blocks_dl : 0.f;
+        float beam_ul_pct = total_blocks_ul > 0 ? 100.f * beam_ul / total_blocks_ul : 0.f;
+        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "Beam %d:", beam_filter_);
+        ImGui::SameLine();
+        ImGui::Text("DL %d/%d (%.1f%%) | UL %d/%d (%.1f%%)",
+                    beam_dl, total_blocks_dl, beam_dl_pct,
+                    beam_ul, total_blocks_ul, beam_ul_pct);
+    }
+
+    // Многолучевая ёмкость: каждый луч имеет свою ресурсную сетку,
+    // суммарно планировщик может выделить num_beams * сетку за кадр.
+    if (max_beam_seen_ > 0) {
+        const int nb = (max_beam_seen_ + 1 <= 8) ? (max_beam_seen_ + 1) : 8;
+        int beam_dl_cnt[8] = {0};
+        int beam_ul_cnt[8] = {0};
+        for (const auto& row : grid_dl_)
+            for (const auto& rb : row)
+                if (rb.allocated && rb.beam >= 0 && rb.beam < nb) beam_dl_cnt[rb.beam]++;
+        for (const auto& row : grid_ul_)
+            for (const auto& rb : row)
+                if (rb.allocated && rb.beam >= 0 && rb.beam < nb) beam_ul_cnt[rb.beam]++;
+
+        char buf[192];
+        int off = 0;
+        int sum_dl = 0;
+        for (int b = 0; b < nb; ++b) {
+            sum_dl += beam_dl_cnt[b];
+            off += snprintf(buf + off, sizeof(buf) - off, "%sB%d %.1f%%", b ? " | " : "", b,
+                            total_blocks_dl > 0 ? 100.f * beam_dl_cnt[b] / total_blocks_dl : 0.f);
+            if (off >= (int)sizeof(buf) - 1) break;
+        }
+        int total_agg = total_blocks_dl * nb;
+        float agg_pct = total_agg > 0 ? 100.f * sum_dl / total_agg : 0.f;
+        ImGui::TextColored(ImVec4(0.5f, 1.0f, 0.5f, 1.0f), "Beams DL (%d):", nb);
+        ImGui::SameLine();
+        ImGui::Text("%s", buf);
+        ImGui::Text("Aggregate DL (%d beams):", nb);
+        ImGui::SameLine();
+        ImGui::Text("%d/%d (%.1f%%)", sum_dl, total_agg, agg_pct);
+    }
+
     ImGui::Separator();
     
     if (is_ntn_mode_) {
@@ -671,5 +760,8 @@ void NRResourceGrid::DrawStatistics() {
 ImU32 NRResourceGrid::GetCellColor(std::vector<std::vector<ResourceBlock>>& grid, int i, int j) const {
     const ResourceBlock& rb = grid[i][j];
     if (!rb.allocated) return IM_COL32(50, 50, 50, 255);
+    // Фильтр по лучу: аллокации других лучей показываем затемнёнными
+    if (beam_filter_ >= 0 && rb.beam >= 0 && rb.beam != beam_filter_)
+        return IM_COL32(60, 60, 70, 255);
     return rb.color;
 }

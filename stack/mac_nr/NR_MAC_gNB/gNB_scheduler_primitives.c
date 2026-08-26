@@ -3411,10 +3411,17 @@ void fapi_beam_index_allocation(NR_ServingCellConfigCommon_t *scc, nr_mac_gnb_t 
     default :
       AssertFatal(false, "Invalid configuration\n");
   }
+    // The fapi beam index must stay within [0, beams_per_period) so that
+  // beam_allocation_procedure() can place the SSB into one of the per-beam
+  // vrb_maps.  When multi-beam is disabled (beams_per_period == 0) we fall
+  // back to the original sequential numbering.
+  const int beams_per_period =
+      mac->beam_info.beams_per_period > 0 ? mac->beam_info.beams_per_period : 0;
   int fapi_index = 0;
   for (int i = 0; i < len; ++i) {
     if ((buf[i / 8] >> (7 - i % 8)) & 0x1)
-      mac->fapi_beam_index[i] = fapi_index++;
+      mac->fapi_beam_index[i] =
+          beams_per_period ? (fapi_index++ % beams_per_period) : fapi_index++;
     else
       mac->fapi_beam_index[i] = -1;
   }

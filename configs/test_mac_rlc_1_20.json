@@ -958,6 +958,28 @@
                 "nb_bfw": [2, 2],
                 "bw_list": [10, 20, 40],
                 "num_agg_level_candidates": [0, 0, 5, 2, 1],
+                "beam_config": {
+                    "num_beams": 4,
+                    "duration_slots": 8
+                },
+                "beam_cells": [
+                    {"lat": 55.008, "lon": 82.935, "beam": 0, "time_s": -1},
+                    {"lat": 55.411, "lon": 83.750, "beam": 1, "time_s": -1},
+                    {"lat": 55.300, "lon": 78.500, "beam": 2, "time_s": -1},
+                    {"lat": 54.550, "lon": 83.600, "beam": 3, "time_s": -1},
+                    {"lat": 55.100, "lon": 82.100, "beam": 0, "time_s": -1},
+                    {"lat": 54.800, "lon": 83.300, "beam": 1, "time_s": -1},
+                    {"lat": 54.900, "lon": 81.700, "beam": 2, "time_s": -1},
+                    {"lat": 54.650, "lon": 82.400, "beam": 3, "time_s": -1},
+                    {"lat": 55.350, "lon": 81.900, "beam": 0, "time_s": -1},
+                    {"lat": 55.000, "lon": 83.900, "beam": 1, "time_s": -1},
+                    {"lat": 54.800, "lon": 80.500, "beam": 2, "time_s": -1},
+                    {"lat": 54.750, "lon": 84.100, "beam": 3, "time_s": -1},
+                    {"lat": 55.200, "lon": 82.700, "beam": 0, "time_s": -1},
+                    {"lat": 55.150, "lon": 84.050, "beam": 1, "time_s": -1},
+                    {"lat": 54.600, "lon": 83.050, "beam": 2, "time_s": -1},
+                    {"lat": 54.950, "lon": 82.550, "beam": 3, "time_s": -1}
+                ],
                 "redcap": {
                     "cellBarredRedCap1Rx_r17": 0,
                     "cellBarredRedCap2Rx_r17": 0,
