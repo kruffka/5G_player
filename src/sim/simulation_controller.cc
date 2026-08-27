@@ -1,6 +1,7 @@
 #include "simulation_controller.h"
 #include "grid/resource_grid.h"
 #include "ntn_map/ntn_map_visualizer.h"
+#include "stats/statistics_types.h"
 #include "log.h"
 #include <thread>
 
@@ -219,6 +220,10 @@ void SimulationController::simulationThread() {
                 nr_model_tick(model_);
                 ticks_completed_++;
                 sim_time_ += time_of_tick_s_;
+
+                // Statistics for the GUI tab / periodic dump (read only here,
+                // consumed by the GUI thread snapshot).
+                simstats::collect(model_);
 
                 if (ntn_map) {
                     ntn_map->setSimulationTime(sim_time_);

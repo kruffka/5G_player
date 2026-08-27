@@ -1,2 +1,2 @@
-add_library(sim STATIC model.c ntn_channel.c simulation_controller.cc orbital_math.c)
+add_library(sim STATIC model.c ntn_channel.c simulation_controller.cc orbital_math.c sim_stats_collect.cc)
 target_link_libraries(sim ue_api gnb_api)
