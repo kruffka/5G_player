@@ -58,15 +58,44 @@ int get_dl_tda(const nr_mac_gnb_t *nrmac, int slot)
   if (nrmac->UE_info.sched_csirs > 0)
     return 1;
 
+  int tda_index = nrmac->default_dl_tda_idx;
+
   if (fs->frame_type == TDD) {
     int s = get_slot_idx_in_period(slot, fs);
     // if there is a mixed slot where we can transmit DL
     const tdd_bitmap_t *tdd_slot_bitmap = fs->period_cfg.tdd_slot_bitmap;
     if (tdd_slot_bitmap[s].num_dl_symbols > 1 && is_mixed_slot(s, fs)) {
-      return 2;
+      tda_index = 2;
     }
   }
-  return nrmac->default_dl_tda_idx; // if FDD or not mixed slot in TDD, for now use default TDA
+
+  /* Clamp the selected TDA index against the DL TDA list that the UE has
+   * actually received. If the list was built without a mixed-slot TDA entry
+   * (this BWP has no mixed slot in the common config), requesting index 2
+   * would overflow on the UE side and the corresponding DCI (Msg2/Msg4/DLSCH)
+   * would be silently dropped, stalling RA. Fall back to the default TDA when
+   * the slot-specific choice is out of range. */
+    NR_PDSCH_TimeDomainResourceAllocationList_t *tdalist = NULL;
+  const NR_ServingCellConfigCommon_t *scc = nrmac->common_channels[0].ServingCellConfigCommon;
+  if (scc && scc->downlinkConfigCommon && scc->downlinkConfigCommon->initialDownlinkBWP &&
+      scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon &&
+      scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon->present ==
+          NR_SetupRelease_PDSCH_ConfigCommon_PR_setup) {
+    tdalist = scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon->choice.setup
+                  ->pdsch_TimeDomainAllocationList;
+  }
+  if (tdalist && tda_index >= tdalist->list.count) {
+    LOG_W(NR_MAC,
+          "%4d.%2d requested DL TDA index %d but only %d entries configured, clamping to %d\n",
+          nrmac->frame,
+          slot,
+          tda_index,
+          (int)tdalist->list.count,
+          nrmac->default_dl_tda_idx);
+    tda_index = nrmac->default_dl_tda_idx;
+  }
+
+  return tda_index;
 }
 
 // Compute and write all MAC CEs and subheaders, and return number of written

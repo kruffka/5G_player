@@ -46,6 +46,8 @@
         {
             "ue_id": 1,
             "cell_id": 123,
+            "latitude": 55.41,
+            "longitude": 83.751,
             "rlc_config": {
                 "srb": {
                     "0": {
@@ -87,6 +89,8 @@
         {
             "ue_id": 2,
             "cell_id": 123,
+            "latitude": 55.302,
+            "longitude": 78.501,
             "rlc_config": {
                 "srb": {
                     "0": {
@@ -128,6 +132,8 @@
         {
             "ue_id": 3,
             "cell_id": 123,
+            "latitude": 54.558,
+            "longitude": 83.598,
             "rlc_config": {
                 "srb": {
                     "0": {
@@ -169,6 +175,8 @@
         {
             "ue_id": 4,
             "cell_id": 123,
+            "latitude": 55.015,
+            "longitude": 82.942,
             "rlc_config": {
                 "srb": {
                     "0": {
@@ -210,6 +218,8 @@
         {
             "ue_id": 5,
             "cell_id": 123,
+            "latitude": 55.403,
+            "longitude": 83.748,
             "rlc_config": {
                 "srb": {
                     "0": {
@@ -251,6 +261,8 @@
         {
             "ue_id": 6,
             "cell_id": 123,
+            "latitude": 55.295,
+            "longitude": 78.498,
             "rlc_config": {
                 "srb": {
                     "0": {
@@ -292,6 +304,8 @@
         {
             "ue_id": 7,
             "cell_id": 123,
+            "latitude": 54.545,
+            "longitude": 83.605,
             "rlc_config": {
                 "srb": {
                     "0": {
@@ -333,6 +347,8 @@
         {
             "ue_id": 8,
             "cell_id": 123,
+            "latitude": 54.997,
+            "longitude": 82.929,
             "rlc_config": {
                 "srb": {
                     "0": {
@@ -374,6 +390,8 @@
         {
             "ue_id": 9,
             "cell_id": 123,
+            "latitude": 55.407,
+            "longitude": 83.756,
             "rlc_config": {
                 "srb": {
                     "0": {

@@ -328,26 +328,35 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         return NULL;
     }
 
-    mac->id = cJSON_GetObjectItem(mac_config, "id")->valueint;
-    mac->numerology = cJSON_GetObjectItem(mac_config, "numerology")->valueint;
-    mac->minRXTXTIME = cJSON_GetObjectItem(mac_config, "minRXTXTIME")->valueint;
-    mac->enable_TCI = cJSON_GetObjectItem(mac_config, "enable_TCI")->valueint;
+    // Безопасный доступ к обязательным по смыслу, но опциональным в JSON полям
+    #define GET_INT(key) ({ cJSON *_j = cJSON_GetObjectItem(mac_config, key); _j ? _j->valueint : 0; })
+    mac->id = GET_INT("id");
+    mac->numerology = GET_INT("numerology");
+    mac->minRXTXTIME = GET_INT("minRXTXTIME");
+    mac->enable_TCI = GET_INT("enable_TCI");
     mac->ptrs_cfg = NULL; // TODO
-    mac->sib1_tda = cJSON_GetObjectItem(mac_config, "sib1_tda")->valueint;
-    mac->pusch_AntennaPorts = cJSON_GetObjectItem(mac_config, "pusch_AntennaPorts")->valueint;
-    mac->do_CSIRS = cJSON_GetObjectItem(mac_config, "do_CSIRS")->valueint;
-    mac->do_SRS = cJSON_GetObjectItem(mac_config, "do_SRS")->valueint;
-    mac->force_256qam_off = cJSON_GetObjectItem(mac_config, "force_256qam_off")->valueint;
-    mac->force_UL256qam_off = cJSON_GetObjectItem(mac_config, "force_UL256qam_off")->valueint;
-    mac->use_deltaMCS = cJSON_GetObjectItem(mac_config, "use_deltaMCS")->valueint;
-    mac->maxMIMO_layers = cJSON_GetObjectItem(mac_config, "maxMIMO_layers")->valueint;
-    mac->disable_harq = cJSON_GetObjectItem(mac_config, "disable_harq")->valueint;
-    mac->num_dlharq = cJSON_GetObjectItem(mac_config, "num_dlharq")->valueint;
-    mac->num_ulharq = cJSON_GetObjectItem(mac_config, "num_ulharq")->valueint;
-    mac->do_SINR = cJSON_GetObjectItem(mac_config, "do_SINR")->valueint;
-    mac->cellSpecificKoffset_r17 = cJSON_GetObjectItem(mac_config, "cellSpecificKoffset_r17")->valueint;
-    mac->static_delay_slots = cJSON_GetObjectItem(mac_config, "static_delay_slots")->valueint;
-    mac->ssb_bitmap = strtoull(cJSON_GetObjectItem(mac_config, "ssb_bitmap")->valuestring, NULL, 16);
+    mac->sib1_tda = GET_INT("sib1_tda");
+    mac->pusch_AntennaPorts = GET_INT("pusch_AntennaPorts");
+    mac->do_CSIRS = GET_INT("do_CSIRS");
+    mac->do_SRS = GET_INT("do_SRS");
+    mac->force_256qam_off = GET_INT("force_256qam_off");
+    mac->force_UL256qam_off = GET_INT("force_UL256qam_off");
+    mac->use_deltaMCS = GET_INT("use_deltaMCS");
+    mac->maxMIMO_layers = GET_INT("maxMIMO_layers");
+    mac->disable_harq = GET_INT("disable_harq");
+    mac->num_dlharq = GET_INT("num_dlharq");
+    mac->num_ulharq = GET_INT("num_ulharq");
+    mac->do_SINR = GET_INT("do_SINR");
+    mac->cellSpecificKoffset_r17 = GET_INT("cellSpecificKoffset_r17");
+    mac->static_delay_slots = GET_INT("static_delay_slots");
+    {
+        cJSON *_jssb = cJSON_GetObjectItem(mac_config, "ssb_bitmap");
+        if (_jssb && cJSON_IsString(_jssb) && _jssb->valuestring)
+            mac->ssb_bitmap = strtoull(_jssb->valuestring, NULL, 16);
+        else
+            mac->ssb_bitmap = 0;
+    }
+    #undef GET_INT
     mac->report_type = SSB_RSRP;
     mac->max_num_rsrp = 0;
 

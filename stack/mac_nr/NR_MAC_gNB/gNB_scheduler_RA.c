@@ -1827,7 +1827,15 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
     }
 
     if (rbStart > (bwp_info.bwpSize - rbSize)) {
-      LOG_E(NR_MAC, "Cannot find free vrb_map for RNTI %04x!\n", UE->rnti);
+      /* Transient backpressure: this beam's DL grid is momentarily full.
+       * reset_beam_status() below releases the beam reservation and the
+       * RA procedure will retry at its next opportunity. */
+      LOG_W(NR_MAC,
+            "%4d.%2d Cannot find free vrb_map for RNTI %04x (beam %d), will retry\n",
+            frameP,
+            slotP,
+            UE->rnti,
+            UE->UE_beam_index);
       reset_beam_status(&nr_mac->beam_info, frameP, slotP, UE->UE_beam_index, n_slots_frame, beam.new_beam);
       return;
     }

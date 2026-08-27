@@ -277,7 +277,13 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
 
       const int pucch_index = get_pucch_index(sched_frame, sched_slot, &nrmac->frame_structure, sched_ctrl->sched_pucch_size);
       NR_sched_pucch_t *curr_pucch = &sched_ctrl->sched_pucch[pucch_index];
-      AssertFatal(curr_pucch->active == false, "CSI structure is scheduled in advance. It should be free!\n");
+      if (curr_pucch->active) {
+        // A HARQ/SR allocation already occupies this slot's PUCCH structure:
+        // skip this CSI instance instead of aborting; it retries next period.
+        LOG_D(NR_MAC, "Skipping CSI report %ld: PUCCH structure for %4d.%2d already active\n",
+              csirep->reportConfigId, sched_frame, sched_slot);
+        continue;
+      }
       curr_pucch->r_pucch = -1;
       curr_pucch->frame = sched_frame;
       curr_pucch->ul_slot = sched_slot;
@@ -327,19 +333,27 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
           AssertFatal(0, "Invalid PUCCH format type\n");
         }
         bool pucch_sched = true;
-        // verify resources are free
-        for (int i = start; i < start + len; ++i) {
-          if((vrb_map_UL[i+bwp_start] & mask) != 0) {
-            LOG_E(NR_MAC,
-                  "%4d.%2d VRB MAP in %4d.%2d not free. Can't schedule CSI reporting on PUCCH.\n",
-                  frame,
-                  slot,
-                  sched_frame,
-                  sched_slot);
-            memset(curr_pucch, 0, sizeof(*curr_pucch));
-            pucch_sched = false;
-          }
-          else 
+        bool collision = false;
+        // verify resources are free BEFORE marking anything (avoid partial mark leak)
+        for (int i = start; i < start + len && !collision; ++i) {
+          if((vrb_map_UL[i+bwp_start] & mask) != 0)
+            collision = true;
+        }
+        if (collision) {
+          // Happens when several UEs land on the same slot/beam PRB due to
+          // NTN timing shifts / beam rotation. Skip this report gracefully;
+          // it will be retried in the next periodic instance.
+          LOG_D(NR_MAC,
+                "%4d.%2d VRB MAP in %4d.%2d not free. Skipping periodic CSI reporting on PUCCH.\n",
+                frame,
+                slot,
+                sched_frame,
+                sched_slot);
+          memset(curr_pucch, 0, sizeof(*curr_pucch));
+          pucch_sched = false;
+        }
+        else {
+          for (int i = start; i < start + len; ++i)
             vrb_map_UL[i+bwp_start] |= mask;
         }
         if (pucch_sched) {

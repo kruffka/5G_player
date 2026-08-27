@@ -3511,9 +3511,12 @@ bool prepare_initial_ul_rrc_message(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
 {
   NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
-  /* activate SRB0 */
-  if (!nr_rlc_activate_srb0(UE->rlc_inst, UE->uid, send_initial_ul_rrc_message))
-    return false;
+  /* activate SRB0. В MAC-only режиме (нет rlc_config у gNB) UE->rlc_inst ==
+   * NULL, SRB0-сущность отсутствует - пропускаем активацию, иначе SEGV. */
+  if (UE->rlc_inst) {
+    if (!nr_rlc_activate_srb0(UE->rlc_inst, UE->uid, send_initial_ul_rrc_message))
+      return false;
+  }
 
   if (UE->uid >= MAX_MOBILES_PER_GNB) {
     // verifying if any UE left in the meantime and it is possible to get a valid UID

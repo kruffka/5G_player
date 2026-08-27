@@ -54,4 +54,9 @@ int8_t nr_mac_rrc_data_ind_ue(const struct nr_ue_stack_s *stack_p,
                               const int channel,
                               const uint8_t *pduP,
                               const sdu_size_t pdu_len);
+/* MAC-only mode (UE without RLC): CCCH (e.g. RRCSetup) is passed
+ * directly to the UE RRC decoder. */
+int handle_ccch_dl(struct nr_ue_stack_s *stack_p,
+                   const uint8_t *pduP,
+                   const sdu_size_t pdu_len);
 #endif // _NR_MAC_API_H_

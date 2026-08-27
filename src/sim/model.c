@@ -149,6 +149,23 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         return NULL;
     }
 
+    /* Пайплайн выбирается строго по gNBs[0]: если он без PHY, все UE обязаны
+     * работать в MAC-режиме. Иначе ue_tx_tick() уходит в phy_ue_tx_tick() и
+     * копирует сырые сэмплы (~samples_per_slot*4 байт) в ul_model_request_t
+     * из ul_pool -> heap-buffer-overflow. Отключаем UE PHY принудительно.
+     * (Случай "gNB с PHY, UE без PHY" не поддерживается по конструкции -
+     * логируем ошибку.) */
+    bool model_phy_mode = (model->gNBs[0]->stack.phy != NULL);
+    for (int j = 0; j < cfg->num_UEs; j++) {
+        nr_ue_t *UE = model->UEs[j];
+        if (!model_phy_mode && UE->stack.phy) {
+            LOG_W(NR_MODEL,
+                  "UE %d has phy_config but gNB 0 runs MAC-only pipeline: "
+                  "disabling UE PHY stack (use MAC UL path instead)\n", j);
+            UE->stack.phy = NULL;
+        }
+    }
+
     if (model->gNBs[0]->stack.phy) {
         model->dl_tick = nr_model_dl_tick_phy;
         model->ul_tick = nr_model_ul_tick_phy;

@@ -3748,11 +3748,8 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
           if (mac->stack_p->rlc) {
             nr_mac_rlc_data_ind(mac->stack_p->rlc, rx_lcid, (char *)(pduP + mac_subheader_len), mac_len);
           } else {
-            int handle_ccch_dl(nr_ue_stack_t *stack_p,
-                   void *UE_p,
-                   const uint8_t *pduP,
-                   const sdu_size_t pdu_len);
-            handle_ccch_dl(mac->stack_p, NULL, (char *)(pduP + mac_subheader_len), mac_len);
+            /* MAC-only mode: deliver CCCH (e.g. RRCSetup/Msg4) straight to UE RRC */
+            handle_ccch_dl(mac->stack_p, (const uint8_t *)(pduP + mac_subheader_len), mac_len);
           }
         }
         break;

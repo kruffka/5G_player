@@ -123,6 +123,10 @@ static void deliver_sdu_srb0(void *deliver_sdu_data, struct nr_rlc_entity_t *ent
 
 static nr_rlc_entity_t *get_rlc_entity_from_lcid(nr_rlc_t *ue, logical_chan_id_t channel_id)
 {
+  if (ue == NULL) {
+    /* MAC-only mode: UE has no RLC instance */
+    return NULL;
+  }
   if (channel_id < MAX_SRBS_PER_INST) {
     return ue->srb[channel_id];
   } else {
@@ -153,8 +157,10 @@ void nr_mac_rlc_data_ind(nr_rlc_t *rlc,
                          const tb_size_t tb_sizeP)
 {
   // mutex?
-  if(rlc == NULL)
+  if(rlc == NULL) {
     LOG_I(RLC, "RLC instance for the given UE was not found \n");
+    return;
+  }
 
   nr_rlc_entity_t *rb = get_rlc_entity_from_lcid(rlc, channel_idP);
 
