@@ -182,28 +182,10 @@ void NTN_MapVisualizer::generateH3CellsForSatellite(Satellite_gNB& sat) {
     sat.h3_loads.clear();
     sat.h3_service_times.clear();
 
-    // Если в конфиге заданы обслуживаемые соты — строим H3-сетку из них
-    if (!sat.beam_cells.empty()) {
-        for (const auto& bc : sat.beam_cells) {
-            LatLng ll;
-            ll.lat = DEG2RAD(bc.lat);
-            ll.lng = DEG2RAD(bc.lon);
-            H3Index cell = 0;
-            if (H3_EXPORT(latLngToCell)(&ll, h3_resolution_, &cell) == 0 && cell != 0) {
-                // защита от дубликатов
-                bool dup = false;
-                for (auto c : sat.h3_cells) if (c == cell) { dup = true; break; }
-                if (!dup) {
-                    sat.h3_cells.push_back(cell);
-                    sat.h3_loads.push_back(0.0);
-                    sat.h3_service_times.push_back(bc.time_s);
-                }
-            }
-        }
-        assignBeamCellsToSatellite(sat, sim_time_, h3_resolution_);
-        return;
-    }
-
+    // Всегда строим "облако" H3-сот в зоне покрытия спутника (диск заданного
+    // радиуса вокруг подспутниковой точки) на разрешении h3_resolution_.
+    // Обслуживаемые соты из конфига (beam_cells) добавляются поверх этого облака
+    // в assignBeamCellsToSatellite и подсвечиваются как активные.
     double coverage_radius = 40.0;
     
     LatLng center;
@@ -250,13 +232,35 @@ void NTN_MapVisualizer::generateH3CellsForSatellite(Satellite_gNB& sat) {
                 float load = 0.2f + 0.8f * dist_factor * 
                             (0.5f + 0.5f * std::sin(lat_deg * 0.1 + lon_deg * 0.05 + sim_time_));
                 sat.h3_loads.push_back(load);
+                sat.h3_service_times.push_back(-1.0);
             }
         }
+    }
+
+    // Гарантируем, что обслуживаемые соты из конфига (beam_cells) присутствуют
+    // в списке, даже если они вне малого геометрического диска (спутник сместился).
+    // Так они всегда рисуются и подсвечиваются как активные в assignBeamCellsToSatellite.
+    for (const auto& bc : sat.beam_cells) {
+        LatLng ll;
+        ll.lat = DEG2RAD(bc.lat);
+        ll.lng = DEG2RAD(bc.lon);
+        H3Index cell = 0;
+        if (H3_EXPORT(latLngToCell)(&ll, h3_resolution_, &cell) != 0 || cell == 0)
+            continue;
+        bool present = false;
+        for (size_t i = 0; i < sat.h3_cells.size(); i++) {
+            if (sat.h3_cells[i] == cell) { present = true; break; }
+        }
+        if (present) continue;
+        sat.h3_cells.push_back(cell);
+        sat.h3_loads.push_back(0.0);
+        sat.h3_service_times.push_back(bc.time_s);
     }
 
     // Связываем лучи gNB с обслуживаемыми H3-сотами
     assignBeamCellsToSatellite(sat, sim_time_, h3_resolution_);
 }
+
 void NTN_MapVisualizer::updateH3Grid() {
     if (!show_h3_grid_) return;
     
@@ -317,6 +321,8 @@ void NTN_MapVisualizer::updateH3Grid() {
         }
     }
     
+    // Глобальной сетки по всей планете здесь нет — рисуем только "облако"
+    // H3-сот в зоне покрытия каждого спутника (см. generateH3CellsForSatellite)
     need_h3_update_ = false;
 }
 

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <cmath>
 
 #include "model.h"
 #include "stack/mac_nr/mac_config.h"
@@ -21,6 +22,24 @@ struct Storage {
     std::mutex m;
     Snapshot s;
     int idx = 0;
+
+    // --- persistent per-UE tracking state for NTN derived metrics ---
+    struct NtnTrack {
+        bool     sr_pending = false;    // SR observed, grant not yet seen
+        double   sr_start_ms = 0.0;     // when the SR was first observed
+        double   last_grant_ms = -1.0;  // last UL grant time (for grant gap)
+        double   prev_t_ms = -1.0;      // previous collection time (TA drift)
+        int16_t  prev_ta = 0;           // previous TA value
+        std::uint64_t prev_rlc_retx = 0, prev_rlc_dd = 0, prev_rlc_ow = 0;
+        double   prev_rlc_t_ms = -1.0;
+        std::uint64_t prev_dl_total = 0, prev_ul_total = 0; // cumulative scheduled bytes
+        double   prev_thr_t_ms = -1.0;      // previous throughput-sample time
+        double   prev_dist_m = -1.0;        // previous channel distance (doppler/TA drift)
+        double   prev_dist_t_ms = -1.0;
+        std::uint32_t prev_txpdu = 0, prev_ow = 0; // RLC cumulative counters (per-UE)
+        double   prev_rlc2_t_ms = -1.0;
+    };
+    NtnTrack tr[simstats::kMaxNtnUe];
 };
 
 Storage& store() {
@@ -58,6 +77,13 @@ void collect_impl(nr_model_t *model) {
     std::uint64_t cell_dl_tx = 0, cell_dl_retx = 0, cell_ul_tx = 0, cell_ul_retx = 0;
 
     int dl_prb_total = 0, ul_prb_total = 0;
+
+    // --- NTN per-UE collection buffers ---
+    Snapshot::NtnUe ntn_ue[simstats::kMaxNtnUe];
+    int ntn_n = 0;
+    const double now_ms = (double)model->tick * slot_s * 1000.0;
+    const double c_light = 299792458.0;
+    const int num_ue_ch = (model->cfg) ? model->cfg->num_UEs : 0;
 
     for (int gn = 0; gn < num_gNBs; gn++) {
         nr_mac_gnb_t *mac = model->gNBs[gn] ? model->gNBs[gn]->stack.mac : NULL;
@@ -101,6 +127,164 @@ void collect_impl(nr_model_t *model) {
                 u.ul_retx = sumRounds(stats.ul.rounds, 1, 7);
             }
 
+            // ---------------------------------------------------------------
+            // NTN per-UE context (PHY / TA / HARQ / scheduler / RLC)
+            // ---------------------------------------------------------------
+            if (ntn_n < simstats::kMaxNtnUe) {
+                Snapshot::NtnUe &n = ntn_ue[ntn_n];
+                const NR_UE_sched_ctrl_t &sc = UE->UE_sched_ctrl;
+                const int t = (UE->uid >= 0 && UE->uid < simstats::kMaxNtnUe) ? (int)UE->uid : -1;
+
+                n.rnti = UE->rnti;
+                n.active = true;
+
+                // ---- PHY: SINR / BLER (live) ----
+                n.sinr_db  = sc.pusch_snrx10 / 10.0f;
+                n.bler_dl  = sc.dl_bler_stats.bler;
+                n.bler_ul  = sc.ul_bler_stats.bler;
+
+                // CQI: reported value when present, otherwise estimate from UL
+                // SINR (~2.05 dB per CQI step, CQI1 ~ -6.7 dB).
+                if (sc.CSI_report.cri_ri_li_pmi_cqi_report.wb_cqi_1tb > 0) {
+                    n.cqi = sc.CSI_report.cri_ri_li_pmi_cqi_report.wb_cqi_1tb;
+                } else {
+                    const float cqif = 1.0f + (n.sinr_db + 6.7f) / 2.05f;
+                    n.cqi = (std::uint16_t)std::min(std::max(cqif, 0.0f), 15.0f);
+                }
+
+                // ---- NTN channel model: distance / RTT / doppler / TA drift ----
+                nr_channel_t *ch = (gn < num_gNBs && model->channel && model->channel[gn] &&
+                                    UE->uid >= 0 && UE->uid < num_ue_ch)
+                                       ? &model->channel[gn][UE->uid] : NULL;
+                if (ch) {
+                    const double dist = ch->mac_link.active ? ch->mac_link.distance_m
+                                                            : ch->dl.cur_distance_m;
+                    n.rtt_ms      = (float)(2.0 * dist / c_light * 1000.0);
+                    n.ta_delay_us = (float)(dist / c_light * 1e6);   // one-way delay
+                    n.delay_slots = ch->mac_link.active ? ch->mac_link.delay_slots : 0;
+                    if (ch->dl.doppler_hz != 0.0) {
+                        n.doppler_hz = (float)ch->dl.doppler_hz;     // PHY-mode measurement
+                    } else if (t >= 0 && st.tr[t].prev_dist_t_ms >= 0.0 &&
+                               dist > 0.0 && st.tr[t].prev_dist_m > 0.0) {
+                        // MAC-mode: estimate doppler from the range rate
+                        const double fc = (ch->dl.p.carrier_freq_hz > 0.0)
+                                              ? ch->dl.p.carrier_freq_hz : 2.0e9; // S-band fallback
+                        const double dts = (now_ms - st.tr[t].prev_dist_t_ms) / 1000.0;
+                        if (dts > 0.0)
+                            n.doppler_hz = (float)(-(dist - st.tr[t].prev_dist_m) / dts * fc / c_light);
+                    }
+                    if (t >= 0) {
+                        if (st.tr[t].prev_dist_t_ms >= 0.0 && dist > 0.0 && st.tr[t].prev_dist_m > 0.0) {
+                            const double dtms = now_ms - st.tr[t].prev_dist_t_ms;
+                            if (dtms > 0.0)
+                                n.ta_drift_us_s = (float)((dist - st.tr[t].prev_dist_m) / c_light * 1e6
+                                                          * (1000.0 / dtms));
+                        }
+                        st.tr[t].prev_dist_m    = dist;
+                        st.tr[t].prev_dist_t_ms = now_ms;
+                    }
+                }
+
+                // ---- HARQ state (DL) heatmap + last scheduled MCS/RB ----
+                int waiting = 0, max_round = 0, last_mcs = -1, last_rb = -1;
+                for (int p = 0; p < kMaxHarqProc && p < NR_MAX_HARQ_PROCESSES; p++) {
+                    const NR_UE_harq_t &h = sc.harq_processes[p];
+                    n.harq_round[p] = h.is_waiting ? (std::uint8_t)std::min(h.round + 1, 15) : 0;
+                    if (h.is_waiting) {
+                        waiting++;
+                        if (h.round > max_round) max_round = h.round;
+                        if (h.sched_pdsch.mcs > 0 || last_mcs < 0) last_mcs = h.sched_pdsch.mcs;
+                        if (h.sched_pdsch.rbSize > 0) last_rb = h.sched_pdsch.rbSize;
+                    }
+                }
+                n.harq_waiting   = (std::uint8_t)waiting;
+                n.harq_max_round = (std::uint8_t)max_round;
+                n.harq_rtt_ms    = n.rtt_ms;
+                n.mcs            = (std::uint8_t)std::max(last_mcs, (int)sc.dl_bler_stats.mcs);
+                n.rb_alloc       = (std::uint16_t)std::max(last_rb, 0);
+
+                n.ta_value = sc.ta_update;
+
+                // ---- k_offset (NTN adaptation indicator) ----
+                n.k_offset = (std::uint32_t)mac->cellSpecificKoffset_slots;
+
+                // ---- SR -> grant delay + scheduling opportunity gap ----
+                if (t >= 0) {
+                    Storage::NtnTrack &trk = st.tr[t];
+                    const bool sr = sc.SR;
+                    if (sr && !trk.sr_pending) {
+                        trk.sr_pending  = true;
+                        trk.sr_start_ms = now_ms;
+                    } else if (!sr && trk.sr_pending) {
+                        // SR cleared => the UE was granted
+                        n.sr_grant_delay_ms = (float)std::min(now_ms - trk.sr_start_ms, 10000.0);
+                        if (trk.last_grant_ms >= 0.0)
+                            n.sched_gap_ms = (float)std::min(now_ms - trk.last_grant_ms, 10000.0);
+                        trk.last_grant_ms = now_ms;
+                        trk.sr_pending = false;
+                    }
+                }
+
+                // ---- DL backlog ----
+                n.backlog_kb = (float)((double)sc.num_total_bytes / 1024.0);
+
+                // ---- RLC (aggregate over active DRB entities) + event rates ----
+                std::uint64_t retx = 0, ddp = 0, ow = 0, txpdu = 0;
+                std::uint32_t txb = 0;
+                if (UE->rlc_inst) {
+                    for (int j = 0; j < MAX_DRBS_PER_INST; j++) {
+                        const nr_rlc_entity_t *e = UE->rlc_inst->drb[j];
+                        if (!e) continue;
+                        retx  += e->stats.txpdu_retx_pkts;
+                        ddp   += e->stats.txpdu_dd_pkts;
+                        ow    += e->stats.rxpdu_ow_pkts;
+                        txpdu += e->stats.txpdu_pkts;
+                        txb   += e->stats.txbuf_occ_bytes;
+                    }
+                }
+                n.rlc_retx_pkts    = retx;
+                n.rlc_discard_pkts = ddp;
+                n.rlc_ow_pkts      = ow;
+                n.rlc_txbuf_bytes  = txb;
+                if (t >= 0) {
+                    Storage::NtnTrack &trk = st.tr[t];
+                    if (trk.prev_rlc2_t_ms >= 0.0 && txpdu >= trk.prev_txpdu) {
+                        const double dts = (now_ms - trk.prev_rlc2_t_ms) / 1000.0;
+                        if (dts > 0.0) {
+                            n.rlc_tx_rate    = (float)((double)(txpdu - trk.prev_txpdu) / dts);
+                            const std::uint64_t dow = (ow >= trk.prev_ow) ? ow - trk.prev_ow : 0;
+                            const std::uint64_t ddd = (ddp >= trk.prev_rlc_dd) ? ddp - trk.prev_rlc_dd : 0;
+                            n.rlc_stall_rate = (float)((double)(dow + ddd) / dts);
+                        }
+                    }
+                    trk.prev_txpdu     = (std::uint32_t)std::min<std::uint64_t>(txpdu, UINT32_MAX);
+                    trk.prev_ow        = (std::uint32_t)std::min<std::uint64_t>(ow, UINT32_MAX);
+                    trk.prev_rlc_dd    = ddp;
+                    trk.prev_rlc2_t_ms = now_ms;
+                }
+
+                // ---- instantaneous per-UE throughput from cumulative deltas ----
+                {
+                    const std::uint64_t dl_total = (std::uint64_t)UE->mac_stats.dl.total_bytes;
+                    const std::uint64_t ul_total = (std::uint64_t)UE->mac_stats.ulsch_total_bytes_scheduled;
+                    if (t >= 0) {
+                        Storage::NtnTrack &trk = st.tr[t];
+                        if (trk.prev_thr_t_ms >= 0.0 && dl_total >= trk.prev_dl_total) {
+                            const double dts = (now_ms - trk.prev_thr_t_ms) / 1000.0;
+                            if (dts > 0.0) {
+                                n.dl_thr_mbps = (float)((double)(dl_total - trk.prev_dl_total) * 8.0 / dts / 1e6);
+                                n.ul_thr_mbps = (float)((double)(ul_total - trk.prev_ul_total) * 8.0 / dts / 1e6);
+                            }
+                        }
+                        trk.prev_dl_total = dl_total;
+                        trk.prev_ul_total = ul_total;
+                        trk.prev_thr_t_ms = now_ms;
+                    }
+                }
+
+                ntn_n++;
+            }
+
             cell_dl_bits += u.dl_bits;
             cell_ul_bits += u.ul_bits;
             cell_dl_tx   += u.dl_tx;
@@ -124,6 +308,112 @@ void collect_impl(nr_model_t *model) {
     g.cell_ul_retx = cell_ul_retx;
     g.bw_hz = (double)((dl_prb_total > 0 ? dl_prb_total : 1) * 12) * scs_hz;
 
+    // -----------------------------------------------------------------------
+    // NTN cell-level aggregates
+    // -----------------------------------------------------------------------
+    float ntn_sr_avg = 0.0f, ntn_sr_max_v = 0.0f;
+    float ntn_sinr_avg = 0.0f, ntn_mcs_avg = 0.0f;
+    float ntn_ta_val = 0.0f, ntn_ta_dr = 0.0f;
+    float ntn_backlog = 0.0f, ntn_stall_v = 0.0f, ntn_rtt_v = 0.0f, ntn_rlc_tx_v = 0.0f;
+    {
+        auto &ntn = g.ntn;
+        float rtt_min = 1e9f, rtt_max = 0.0f;
+        float dop_max = 0.0f;
+        float sr_sum = 0.0f, sr_max = 0.0f;
+        int   sr_cnt = 0;
+        float sinr_sum = 0.0f, ta_val_sum = 0.0f, ta_dr_sum = 0.0f;
+        float backlog_sum = 0.0f, mcs_sum = 0.0f;
+        int   cnt = 0;
+        double j_sum = 0.0, j_sumsq = 0.0;
+        std::uint64_t rlc_retx = 0, rlc_dd = 0, rlc_ow = 0;
+        double rlc_dt_ms = -1.0;
+        double thr_dl_sum = 0.0, thr_ul_sum = 0.0;
+        float  rtt_sum = 0.0f, stall_sum = 0.0f, rlc_tx_sum = 0.0f;
+
+        for (int i = 0; i < ntn_n; i++) {
+            const Snapshot::NtnUe &n = ntn_ue[i];
+            rtt_min = std::min(rtt_min, n.rtt_ms);
+            rtt_max = std::max(rtt_max, n.rtt_ms);
+            rtt_sum += n.rtt_ms;
+            dop_max = std::max(dop_max, std::abs(n.doppler_hz));
+            if (n.sr_grant_delay_ms > 0.0f) { sr_sum += n.sr_grant_delay_ms; sr_max = std::max(sr_max, n.sr_grant_delay_ms); sr_cnt++; }
+            sinr_sum     += n.sinr_db;
+            ta_val_sum   += n.ta_delay_us;
+            ta_dr_sum    += n.ta_drift_us_s;
+            backlog_sum  += n.backlog_kb;
+            mcs_sum      += (float)n.mcs;
+            thr_dl_sum   += n.dl_thr_mbps;
+            thr_ul_sum   += n.ul_thr_mbps;
+            stall_sum    += n.rlc_stall_rate;
+            rlc_tx_sum   += n.rlc_tx_rate;
+            j_sum   += n.dl_thr_mbps;
+            j_sumsq += (double)n.dl_thr_mbps * (double)n.dl_thr_mbps;
+            rlc_retx += n.rlc_retx_pkts;
+            rlc_dd   += n.rlc_discard_pkts;
+            rlc_ow   += n.rlc_ow_pkts;
+            cnt++;
+        }
+
+        // RLC event rates need the previous cumulative snapshot
+        Snapshot::NtnUe *prev_ue = st.s.ntn_ue;
+        double prev_dt = -1.0;
+        std::uint64_t p_retx = 0, p_dd = 0, p_ow = 0;
+        for (int i = 0; i < st.s.ntn_n_ue; i++) {
+            p_retx += prev_ue[i].rlc_retx_pkts;
+            p_dd   += prev_ue[i].rlc_discard_pkts;
+            p_ow   += prev_ue[i].rlc_ow_pkts;
+        }
+        if (st.s.ntn_n_ue > 0 && ntn_n > 0 && st.tr[0].prev_rlc_t_ms >= 0.0)
+            prev_dt = now_ms - st.tr[0].prev_rlc_t_ms;
+        if (prev_dt > 0.0) {
+            ntn.rlc_retx_rate    = (float)((double)(rlc_retx - p_retx) / prev_dt * 1000.0);
+            ntn.rlc_discard_rate = (float)((double)(rlc_dd   - p_dd)   / prev_dt * 1000.0);
+            (void)rlc_ow; (void)p_ow;
+        }
+        if (ntn_n > 0) st.tr[0].prev_rlc_t_ms = now_ms;
+
+        const double bw = g.bw_hz;
+        // DL PRB utilization: prefer the per-beam load maintained by the DL
+        // scheduler (always current); fall back to the per-slot PRB delta.
+        float beam_load = 0.0f;
+        for (int gnb = 0; gnb < num_gNBs; gnb++) {
+            nr_mac_gnb_t *macb = model->gNBs[gnb] ? model->gNBs[gnb]->stack.mac : NULL;
+            if (!macb) continue;
+            const int nb = macb->beam_info.beams_per_period > 0
+                               ? macb->beam_info.beams_per_period : 1;
+            for (int b = 0; b < nb && b < MAX_NUM_BEAM_PERIODS; b++)
+                beam_load = std::max(beam_load, macb->beam_dl_load[b]);
+        }
+        const float prb_from_delta = (float)((double)dl_pr / (dl_prb_total > 0 ? dl_prb_total : 1));
+        ntn.prb_data_frac = std::max(beam_load, prb_from_delta);
+        ntn.prb_free_frac = std::max(0.0f, 1.0f - ntn.prb_data_frac);
+        ntn.se_dl = (float)(thr_dl_sum * 1e6 / (bw > 0.0 ? bw : 1.0));
+        ntn.se_ul = (float)(thr_ul_sum * 1e6 / (bw > 0.0 ? bw : 1.0));
+        ntn.jain  = (j_sumsq > 0.0 && ntn_n > 0)
+                        ? (float)((j_sum * j_sum) / ((double)ntn_n * j_sumsq)) : 1.0f;
+        ntn.diff_delay_ms  = (cnt > 0 && rtt_min <= rtt_max) ? (rtt_max - rtt_min) : 0.0f;
+        ntn.min_rtt_ms     = (cnt > 0) ? rtt_min : 0.0f;
+        ntn.max_rtt_ms     = rtt_max;
+        ntn.doppler_max_hz = dop_max;
+        ntn.k_offset       = (cnt > 0) ? ntn_ue[0].k_offset : 0;
+
+        // per-slot averages used by the rings
+        ntn_sr_avg = (sr_cnt > 0) ? sr_sum / sr_cnt : 0.0f;
+        ntn_sr_max_v = sr_max;
+        ntn_sinr_avg = (cnt > 0) ? sinr_sum / cnt : 0.0f;
+        ntn_mcs_avg  = (cnt > 0) ? mcs_sum / cnt : 0.0f;
+        ntn_ta_val   = (cnt > 0) ? ta_val_sum / cnt : 0.0f;
+        ntn_ta_dr    = (cnt > 0) ? ta_dr_sum / cnt : 0.0f;
+        ntn_backlog  = backlog_sum;
+        ntn_rtt_v    = (cnt > 0) ? rtt_sum / cnt : 0.0f;
+        ntn_stall_v  = stall_sum;
+        ntn_rlc_tx_v = rlc_tx_sum;
+
+        // copy per-UE NTN context into the snapshot
+        g.ntn_n_ue = ntn_n;
+        for (int i = 0; i < ntn_n; i++) g.ntn_ue[i] = ntn_ue[i];
+    }
+
     // ---- realtime ring (per-slot samples) ----
     const double denom = slot_s > 0.0 ? slot_s : 1.0;
     const double dlM = dl_inst / denom / 1e6;   // Mbps
@@ -136,9 +426,27 @@ void collect_impl(nr_model_t *model) {
     g.ul_mbps[i] = (float)ulM;
     g.prb_dl[i]  = pd;
     g.prb_ul[i]  = pu;
+
+    // NTN rings (same slot sample index)
+    g.ntn_sr_avg_ms[i]  = ntn_sr_avg;
+    g.ntn_sr_max_ms[i]  = ntn_sr_max_v;
+    g.ntn_sinr[i]       = ntn_sinr_avg;
+    g.ntn_mcs[i]        = ntn_mcs_avg;
+    g.ntn_ta_val[i]     = ntn_ta_val;
+    g.ntn_ta_drift[i]   = ntn_ta_dr;
+    g.ntn_backlog_kb[i] = ntn_backlog;
+    g.ntn_prb_data[i]   = g.ntn.prb_data_frac;
+    g.ntn_prb_free[i]   = g.ntn.prb_free_frac;
+    g.ntn_jain[i]       = g.ntn.jain;
+    g.ntn_se[i]         = g.ntn.se_dl;
+    g.ntn_stall[i]      = ntn_stall_v;
+    g.ntn_diff_delay[i] = g.ntn.diff_delay_ms;
+    g.ntn_rtt_ms[i]     = ntn_rtt_v;
     st.idx = (st.idx + 1) % kMaxSamples;
     g.head = st.idx;                       // expose ring read cursor to the GUI
     if (g.n < kMaxSamples) g.n++;
+
+
 
     if (dlM > g.peak_dl_mbps) g.peak_dl_mbps = dlM;
     if (ulM > g.peak_ul_mbps) g.peak_ul_mbps = ulM;
@@ -219,5 +527,6 @@ Snapshot getSnapshot() {
     out = st.s;
     return out;
 }
+
 
 }  // namespace simstats

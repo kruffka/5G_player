@@ -16,7 +16,7 @@ set(GUI_CONFIG_SRC config/mac_gui.cc config/rlc_gui.cc)
 set(GUI_GRID_SRC grid/resource_grid.cc)
 set(GUI_WATERFALL_SRC waterfall/waterfall.cc)
 set(GUI_IQ_CONST_SRC iq_const/iq_const.cc)
-set(GUI_STATS_SRC stats/statistics.cc)
+set(GUI_STATS_SRC stats/statistics.cc stats/ntn_metrics.cc)
 
 add_library(gui STATIC gui.cc ${GUI_NTN_MAP_SRC} ${GUI_CONFIG_SRC} ${GUI_GRID_SRC} ${GUI_WATERFALL_SRC} ${GUI_IQ_CONST_SRC} ${GUI_STATS_SRC})
 

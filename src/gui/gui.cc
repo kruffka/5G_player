@@ -12,6 +12,7 @@
 #include "waterfall/waterfall.h"
 #include "iq_const/iq_const.h"
 #include "stats/statistics.h"
+#include "stats/ntn_metrics.h"
 #include "ntn_map/ntn_map_visualizer.h"
 
 #ifdef __cplusplus
@@ -383,6 +384,11 @@ void main_gui_loop(char *config_file_path) {
 
             if (ImGui::BeginTabItem("Statistics")) {
                 RenderNTN_MAC_Tab();
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem("NTN Metrics")) {
+                RenderNTN_Metrics_Tab();
                 ImGui::EndTabItem();
             }
                         
