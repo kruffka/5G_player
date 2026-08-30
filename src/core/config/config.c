@@ -176,6 +176,40 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
         } else {
             config->UEs[i].longitude = 0.0;
         }
+
+        /* channel_model: статические/начальные SINR-BLER параметры для
+         * симуляции потерь TB в mac2mac (см. src/sim/ntn_channel.h). */
+        nr_channel_model_cfg_t *cm = &config->UEs[i].channel_model;
+        memset(cm, 0, sizeof(*cm));
+        cm->is_static = true;
+        cm->sinr_dl_db = 15.0;
+        cm->sinr_ul_db = 15.0;
+        cm->seed = 0xC0FFEEu + (uint32_t)i;
+        cJSON *channel_model = cJSON_GetObjectItem(ue_item, "channel_model");
+        if (channel_model) {
+            cJSON *is_static = cJSON_GetObjectItem(channel_model, "static");
+            if (is_static) cm->is_static = cJSON_IsTrue(is_static);
+
+            cJSON *sinr_dl = cJSON_GetObjectItem(channel_model, "sinr_dl_db");
+            if (sinr_dl) cm->sinr_dl_db = sinr_dl->valuedouble;
+            cJSON *sinr_ul = cJSON_GetObjectItem(channel_model, "sinr_ul_db");
+            if (sinr_ul) cm->sinr_ul_db = sinr_ul->valuedouble;
+
+            cJSON *bler_dl = cJSON_GetObjectItem(channel_model, "bler_dl");
+            if (bler_dl && !cJSON_IsNull(bler_dl)) {
+                cm->has_bler_dl = true;
+                cm->bler_dl = bler_dl->valuedouble;
+            }
+            cJSON *bler_ul = cJSON_GetObjectItem(channel_model, "bler_ul");
+            if (bler_ul && !cJSON_IsNull(bler_ul)) {
+                cm->has_bler_ul = true;
+                cm->bler_ul = bler_ul->valuedouble;
+            }
+
+            cJSON *seed = cJSON_GetObjectItem(channel_model, "seed");
+            if (seed) cm->seed = (uint32_t)seed->valueint;
+        }
+
         cJSON *rlc_config = cJSON_GetObjectItem(ue_item, "rlc_config");
         if (rlc_config) {
             config->UEs[i].rlc = parse_rlc_config(rlc_config);

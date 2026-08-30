@@ -12,6 +12,50 @@ static inline int16_t sat16(long v) {
     return (int16_t)v;
 }
 
+/* ==================== SINR/BLER link-budget (mac2mac, без PHY) ==================== */
+
+double nr_channel_calc_sinr(double d_m, double f_hz, double elevation_deg,
+                            double eirp_dbm, double g_rx_db, double bw_hz)
+{
+    if (d_m < 1.0)
+        d_m = 1.0;
+
+    /* FSPL(dB) = 20*log10(d) + 20*log10(f) - 147.55  (d в метрах, f в Гц) */
+    const double fspl_db = 20.0 * log10(d_m) + 20.0 * log10(f_hz) - 147.55;
+
+    /* Атмосферные потери растут с уменьшением угла места (маска элевации). */
+    double elev = elevation_deg;
+    if (elev < NR_CHANNEL_MIN_ELEVATION_DEG)
+        elev = NR_CHANNEL_MIN_ELEVATION_DEG;
+    const double l_atm_db = NR_CHANNEL_L_ZENITH_DB / sin(DEG2RAD(elev));
+
+    /* Тепловой шум приёмника: N0 = kTB, kT ~ -174 dBm/Hz при T=290K. */
+    const double n0_dbm = -174.0 + 10.0 * log10(bw_hz > 0.0 ? bw_hz : 1.0);
+
+    const double sinr_db = eirp_dbm + g_rx_db - fspl_db - l_atm_db
+                          - NR_CHANNEL_L_POL_DB - (n0_dbm + NR_CHANNEL_NF_DB)
+                          - NR_CHANNEL_I_DB;
+    return sinr_db;
+}
+
+static inline double bler_sigmoid_clamped(double sinr_db, double sinr50_db, double slope_db)
+{
+    const double bler = 1.0 / (1.0 + exp((sinr_db - sinr50_db) / slope_db));
+    if (bler < NR_CHANNEL_BLER_MIN) return NR_CHANNEL_BLER_MIN;
+    if (bler > NR_CHANNEL_BLER_MAX) return NR_CHANNEL_BLER_MAX;
+    return bler;
+}
+
+double nr_channel_bler_sigmoid(double sinr_db)
+{
+    return bler_sigmoid_clamped(sinr_db, NR_CHANNEL_SINR50_DB_DEFAULT, NR_CHANNEL_SLOPE_DB_DEFAULT);
+}
+
+double nr_channel_bler_sigmoid_mcs(double sinr_db, int mcs)
+{
+    return bler_sigmoid_clamped(sinr_db, NR_CHANNEL_SINR50_DB(mcs), NR_CHANNEL_SLOPE_DB(mcs));
+}
+
 static void recompute_geometry(ntn_link_t *l) {
     if (l->enable_doppler) {
         l->doppler_hz = -(l->p.velocity_ms / C_LIGHT) * l->p.carrier_freq_hz;

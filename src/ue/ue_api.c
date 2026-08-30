@@ -1,9 +1,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <math.h>
 #include "ue_api.h"
 #include "stack/mac_nr/nr_rrc_ue_defs.h"
 #include "stack/rrc_nr/rrc.h"
+#include "sim/ntn_channel.h"
 
 void nr_ue_app_deinit(nr_ue_t *ue) {
     if (ue) {
@@ -54,6 +56,23 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         ue->stack.mac->stack_p = &ue->stack;
         ue->stack.rrc->stack_p = &ue->stack;
         ue->slots_per_frame = (1 << ue_cfg->mac->numerology) * NR_NUMBER_OF_SUBFRAMES_PER_FRAME;
+
+        /* mac2mac TB/slot loss simulation: BLER init (статика/начало для
+         * динамики) + сидирование персистентных RNG на UE. */
+        {
+            nr_channel_model_cfg_t *cm = &ue_cfg->channel_model;
+            double dl_bler = cm->has_bler_dl ? cm->bler_dl : nr_channel_bler_sigmoid(cm->sinr_dl_db);
+            double ul_bler = cm->has_bler_ul ? cm->bler_ul : nr_channel_bler_sigmoid(cm->sinr_ul_db);
+            dl_bler = fmax(NR_CHANNEL_BLER_MIN, fmin(NR_CHANNEL_BLER_MAX, dl_bler));
+            ul_bler = fmax(NR_CHANNEL_BLER_MIN, fmin(NR_CHANNEL_BLER_MAX, ul_bler));
+            ue->stack.mac->dl_bler = dl_bler;
+            ue->stack.mac->ul_bler = ul_bler;
+            drop_rng_seed(&ue->stack.mac->dl_drop_rng, cm->seed);
+            drop_rng_seed(&ue->stack.mac->ul_drop_rng, cm->seed + 1);
+            LOG_I(UE_APP, "UE %d channel_model: %s dl_bler=%.4f (sinr_dl=%.1fdB) ul_bler=%.4f (sinr_ul=%.1fdB) seed=%u\n",
+                  ue_cfg->ue_id, cm->is_static ? "static" : "dynamic",
+                  dl_bler, cm->sinr_dl_db, ul_bler, cm->sinr_ul_db, cm->seed);
+        }
     }
 
     // phy

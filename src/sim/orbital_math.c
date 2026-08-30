@@ -146,6 +146,39 @@ void ecef_to_sib19_ephemeris(double x_km, double y_km, double z_km,
     out->velocityVZ_r17 = (int64_t)llround(vz_m_s / SIB19_VELOCITY_SCALE_M_S);
 }
 
+double compute_elevation_angle(const double sat_ecef[3], const double ue_ecef[3]) {
+    /* Топоцентрическая широта/долгота наблюдателя (единицы sat/ue_ecef
+     * произвольные, лишь бы совпадали - для lat/lon это не важно). */
+    double ue_lat, ue_lon, ue_alt;
+    ecef_to_lla(ue_ecef[0], ue_ecef[1], ue_ecef[2], &ue_lat, &ue_lon, &ue_alt);
+
+    const double lat_rad = DEG2RAD(ue_lat);
+    const double lon_rad = DEG2RAD(ue_lon);
+    const double sin_lat = sin(lat_rad), cos_lat = cos(lat_rad);
+    const double sin_lon = sin(lon_rad), cos_lon = cos(lon_rad);
+
+    /* Вектор наблюдатель -> спутник в ECEF. */
+    const double dx = sat_ecef[0] - ue_ecef[0];
+    const double dy = sat_ecef[1] - ue_ecef[1];
+    const double dz = sat_ecef[2] - ue_ecef[2];
+
+    const double range = sqrt(dx * dx + dy * dy + dz * dz);
+    if (range < 1e-9)
+        return 90.0; /* спутник в точке наблюдателя - вырожденный случай */
+
+    /* Проекция на локальный ENU-базис (East-North-Up) в точке наблюдателя. */
+    const double east  = -sin_lon * dx + cos_lon * dy;
+    const double north = -sin_lat * cos_lon * dx - sin_lat * sin_lon * dy + cos_lat * dz;
+    const double up    =  cos_lat * cos_lon * dx + cos_lat * sin_lon * dy + sin_lat * dz;
+    (void)east;
+    (void)north;
+
+    const double sin_elev = up / range;
+    /* Защита от погрешностей округления перед asin(). */
+    const double sin_elev_clamped = fmax(-1.0, fmin(1.0, sin_elev));
+    return RAD2DEG(asin(sin_elev_clamped));
+}
+
 void ecef_to_lla(double x, double y, double z,
                  double *lat, double *lon, double *alt) {
     *lon = atan2(y, x);

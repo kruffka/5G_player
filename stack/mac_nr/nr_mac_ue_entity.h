@@ -1,7 +1,14 @@
 #ifndef _NR_MAC_UE_ENTITY_H_
 #define _NR_MAC_UE_ENTITY_H_
 
+#include <stdint.h>
 #include "stack/mac_nr/NR_MAC_UE/mac_defs.h"
+
+/* xorshift32 RNG для симуляции потерь TB (mac2mac SINR/BLER, см. nr_mac_api.h).
+ * Определён здесь (а не в nr_mac_api.h, который включает этот заголовок),
+ * чтобы избежать циклического #include: nr_mac_ue_t ниже хранит по одному
+ * экземпляру на направление (DL/UL). */
+typedef struct { uint32_t state; } drop_rng_t;
 
 #define MAX_NUM_DLSCH_SEGMENTS 13
 #define MAX_NUM_ULSCH_SEGMENTS MAX_NUM_DLSCH_SEGMENTS
@@ -111,6 +118,17 @@ typedef struct nr_mac_ue_s {
     NR_CSIRS_meas_t csirs_measurements;
     int dci_format_type;
     struct nr_ue_stack_s *stack_p;
+
+    /* ---- mac2mac TB/slot loss simulation (SINR/BLER), см. nr_mac_api.h ----
+     * dl_bler/ul_bler: текущий BLER для направления (статика: init из
+     * конфига channel_model; динамика: пересчитывается моделью раз в N
+     * слотов). RNG хранится персистентно на UE, а не пересоздаётся каждый
+     * раз, чтобы поток случайных чисел был воспроизводимым при фиксированном
+     * seed по всей длительности симуляции. */
+    double     dl_bler;
+    double     ul_bler;
+    drop_rng_t dl_drop_rng;
+    drop_rng_t ul_drop_rng;
 } nr_mac_ue_t;
 
 #endif // _NR_MAC_UE_ENTITY_H_

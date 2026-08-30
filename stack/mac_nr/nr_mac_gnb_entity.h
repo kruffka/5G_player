@@ -159,8 +159,13 @@ typedef struct nr_mac_gnb_s {
             uint64_t cqi_sample_count; // Количество отчётов CQI
 
             // BLER (до HARQ-коррекции)
-            uint64_t nof_bler_total_blocks; // Всего блоков для BLER
-            uint64_t nof_bler_error_blocks; // Блоков с ошибкой
+            uint64_t nof_bler_total_blocks; // Всего блоков для BLER (DL)
+            uint64_t nof_bler_error_blocks; // Блоков с ошибкой (DL)
+
+            // mac2mac TB/slot loss simulation (SINR/BLER), UL - симметрично DL выше.
+            float    ul_last_sinr_db;          // Текущий SINR UL (дБ)
+            uint64_t ul_nof_bler_total_blocks; // Всего PUSCH TB для BLER (UL)
+            uint64_t ul_nof_bler_error_blocks; // PUSCH TB с ошибкой (CRC fail, UL)
 
             // =========================== MAC/HARQ (UE) ===========================
 

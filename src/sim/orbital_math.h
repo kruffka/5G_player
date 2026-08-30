@@ -57,6 +57,16 @@ void calculate_satellite_ecef_state(orbital_elements_t *orb, double time,
 void ecef_to_lla(double x, double y, double z,
                  double *lat, double *lon, double *alt);
 
+/* Угол места (elevation) наблюдаемого объекта (спутника) относительно
+ * локального горизонта наблюдателя (UE/gNB-терминала).
+ * sat_ecef / ue_ecef - координаты ECEF в одних и тех же единицах (км или м,
+ * главное - одинаковые для обоих векторов), порядок компонент {x, y, z}.
+ * Возвращает угол в градусах: 90 = зенит, 0 = горизонт, <0 = под горизонтом
+ * (объект не виден). Реализация: ECEF -> локальный ENU/топоцентрический
+ * базис в точке наблюдателя, elevation = asin(up-компонента направленного
+ * на спутник единичного вектора). */
+double compute_elevation_angle(const double sat_ecef[3], const double ue_ecef[3]);
+
 /* SIB19 positionVelocity-r17: decoded as value * scale (see TS 38.331 / OAI MAC) */
 #define SIB19_POSITION_SCALE_M   1.3
 #define SIB19_VELOCITY_SCALE_M_S 0.06

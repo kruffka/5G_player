@@ -14,6 +14,56 @@ typedef struct {
     double tx_power_scale;
 } ntn_params_t;
 
+/* ==================== Упрощённая link-budget модель SINR/BLER (mac2mac) ====
+ * Формула (FSPL + коррекция на угол места):
+ *   FSPL_dB       = 20*log10(d_km*1000) + 20*log10(f_hz) - 147.55
+ *   L_atm_dB(el)  = L_ZENITH_DB / sin(max(el_deg, MIN_ELEVATION_DEG))
+ *   SINR_dB       = EIRP_dBm + G_RX_DB - FSPL_dB - L_atm_dB - L_POL_DB
+ *                   - (N0_dBm + NF_DB) - I_DB
+ * где N0_dBm = -174 + 10*log10(bw_hz) - тепловой шум приёмника.
+ * Сигмоида SINR->BLER (Шаг 1, без зависимости от MCS в первой версии):
+ *   BLER(SINR) = 1 / (1 + exp((SINR - SINR_50) / SLOPE))
+ * ограничено диапазоном [NR_CHANNEL_BLER_MIN, NR_CHANNEL_BLER_MAX].
+ * ============================================================================ */
+
+/* Атмосфера/поляризация/шум-фактор/интерференция - типовые значения Ka/Ku. */
+#define NR_CHANNEL_L_ZENITH_DB   0.5   // атмосферные потери в зените, дБ
+#define NR_CHANNEL_L_POL_DB      3.0   // поляризационные потери, дБ
+#define NR_CHANNEL_NF_DB         7.0   // шум-фактор приёмника, дБ
+#define NR_CHANNEL_I_DB          2.0   // запас на интерференцию, дБ
+#define NR_CHANNEL_MIN_ELEVATION_DEG 5.0 // маска по углу места (защита от деления на ~0)
+
+/* Сигмоида SINR->BLER: единые параметры (без зависимости от MCS, первая версия). */
+#define NR_CHANNEL_SINR50_DB_DEFAULT  8.0  // точка перегиба (QPSK R=1/3, типично)
+#define NR_CHANNEL_SLOPE_DB_DEFAULT   2.0
+
+/* Приближение SINR_50(mcs)/slope(mcs), используется только если явно включена
+ * MCS-зависимость (см. nr_channel_bler_sigmoid_mcs()). */
+#define NR_CHANNEL_SINR50_DB(mcs)  (5.0 + 2.5 * (double)(mcs))
+#define NR_CHANNEL_SLOPE_DB(mcs)   (1.5 + 0.1 * (double)(mcs))
+
+#define NR_CHANNEL_BLER_MIN 1e-4
+#define NR_CHANNEL_BLER_MAX 0.99
+
+/* EIRP/G_rx по умолчанию (типовые для Ka-диапазона LEO VSAT), используются,
+ * если конкретные значения не заданы в channel_model конфига. */
+#define NR_CHANNEL_DEFAULT_EIRP_DBM  50.0
+#define NR_CHANNEL_DEFAULT_GRX_DB    35.0
+
+/* SINR по упрощённой модели свободного пространства с коррекцией на угол
+ * места. d_m - наклонная дальность [м], f_hz - несущая [Гц],
+ * elevation_deg - угол места [градусы], eirp_dbm/g_rx_db - параметры
+ * передатчика/приёмника (антенны + усилители), bw_hz - полоса приёмника
+ * для расчёта теплового шума. */
+double nr_channel_calc_sinr(double d_m, double f_hz, double elevation_deg,
+                            double eirp_dbm, double g_rx_db, double bw_hz);
+
+/* SINR[dB] -> BLER, единая сигмоида без зависимости от MCS (первая версия). */
+double nr_channel_bler_sigmoid(double sinr_db);
+
+/* SINR[dB] -> BLER с приближённой MCS-зависимостью (см. макросы выше). */
+double nr_channel_bler_sigmoid_mcs(double sinr_db, int mcs);
+
 typedef struct {
     ntn_params_t p;
     bool active;

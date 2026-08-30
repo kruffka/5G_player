@@ -1,6 +1,8 @@
 #ifndef _NR_MAC_API_H_
 #define _NR_MAC_API_H_
 
+#include <stdint.h>
+#include <stdbool.h>
 #include "stack/mac_nr/mac_config.h"
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
 #include "stack/mac_nr/nr_mac_ue_entity.h"
@@ -11,6 +13,33 @@ enum {
   NR_MODEL_MAC_RX_IND_PDU = 1,
   NR_MODEL_MAC_UCI_IND_PDU = 2,
 };
+
+/* ==================== mac2mac TB/slot loss simulation (SINR/BLER) ====================
+ * Отдельный лёгкий xorshift32 RNG на (UE, direction), сидируется из конфига
+ * (channel_model.seed). Используется чтобы решить, потерян ли текущий TB:
+ * генерируем u ~ U[0,1) и сравниваем с текущим BLER направления.
+ * Не путать с "taus()" (используется планировщиком/RA gNB) - здесь нужен
+ * независимый, детерминированный по (UE,direction) поток случайных чисел.
+ * Тип drop_rng_t определён в nr_mac_ue_entity.h (включён выше). */
+
+static inline void drop_rng_seed(drop_rng_t *r, uint32_t seed) {
+  r->state = seed ? seed : 0x9E3779B9u;
+}
+
+static inline uint32_t drop_rng_next(drop_rng_t *r) {
+  uint32_t x = r->state;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  r->state = x;
+  return x;
+}
+
+/* true, если TB нужно считать потерянным (случайное число < bler). */
+static inline bool tb_is_lost(drop_rng_t *r, double bler) {
+  const double u = (double)drop_rng_next(r) / (double)UINT32_MAX;
+  return u < bler;
+}
 
 typedef struct ul_request_pdu_s {
   uint16_t PDUType;
@@ -39,6 +68,13 @@ typedef struct ul_model_request_s {
   ul_request_pdu_t ul_req_body[NRMODEL_NR_MAX_UL_PDUS];
 
   nfapi_nr_uci_t uci_list_pdu[1];
+
+  /* ---- UL channel/loss context (заполняется mac_ue_tx_tick, читается
+   * mac_gnb_rx_tick при обработке NR_MODEL_MAC_RX_IND_PDU). Указатель на
+   * RNG-состояние UE, а не копия: состояние RNG должно "жить" в UE между
+   * тиками, само значение BLER копируется на момент генерации TB. ---- */
+  double      ul_bler;
+  drop_rng_t *ul_rng;
 } ul_model_request_t;
 
 

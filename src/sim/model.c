@@ -9,6 +9,7 @@
 #include "model.h"
 #include "stack/mac_nr/resource_grid_if.h"
 #include "ntn_channel.h"
+#include "stack/mac_nr/NR_MAC_gNB/mac_proto.h" /* find_nr_UE() */
 
 /* Description of one per-UE job submitted to the thread pool. Kept at the top
  * so both nr_model_init() and the worker helpers below can refer to it. */
@@ -33,6 +34,90 @@ static void log_signal_power(const char *prefix, void *data, int samples, int fr
     if (pwr > 0) {
         LOG_I(MODEL, "[%s] frame=%d slot=%d samples=%d power=%u (%.1f dB)\n",
               prefix, frame, slot, samples, pwr, 10*log10((double)pwr));
+    }
+}
+
+/* mac2mac TB/slot loss simulation: период пересчёта SINR/BLER в динамике
+ * (спутник не "заморожен"). Раз в N слотов, а не каждый слот - геометрия
+ * LEO меняется медленно относительно длительности TTI. N подобран так,
+ * чтобы соответствовать ~100-500 мс independent от numerology (пересчёт
+ * привязан к номеру тика, а не к времени, поэтому эффективный период в
+ * мс масштабируется вместе с длительностью слота). */
+#define NR_MODEL_BLER_RECOMPUTE_PERIOD_SLOTS 200
+
+/* Пересчёт SINR/BLER DL/UL для UE с channel_model.is_static == false.
+ * Статические UE не трогаем - их BLER/RNG были заданы один раз при
+ * инициализации (nr_ue_app_init(), из channel_model конфига). */
+static void nr_model_recompute_channel_bler(nr_model_t *model) {
+    if (model->tick % NR_MODEL_BLER_RECOMPUTE_PERIOD_SLOTS != 0)
+        return;
+
+    nr_model_config_t *cfg = model->cfg;
+    if (!model->channel)
+        return;
+
+    for (int u = 0; u < cfg->num_UEs; u++) {
+        nr_channel_model_cfg_t *cm = &cfg->UEs[u].channel_model;
+        if (cm->is_static)
+            continue;
+        nr_ue_t *UE = model->UEs[u];
+        if (!UE || !UE->stack.mac)
+            continue;
+
+        for (int g = 0; g < cfg->num_gNBs; g++) {
+            nr_channel_t *ch = &model->channel[g][u];
+            if (!ch->is_active)
+                continue;
+            nr_gnb_t *gNB = model->gNBs[g];
+
+            /* Наклонная дальность: уже вычисляется MAC NTN-линком (мс), либо
+             * (для PHY-режима) распространяется через ntn_link_t. */
+            double d_m = ch->mac_link.active ? ch->mac_link.distance_m : ch->dl.cur_distance_m;
+            if (d_m <= 0.0)
+                continue;
+
+            /* Угол места: ECEF gNB (спутник) относительно ECEF UE. UE ECEF
+             * приближённо считаем неподвижным на поверхности Земли (широта/
+             * долгота из конфига, альтитуда 0). */
+            double ue_lat = DEG2RAD(cfg->UEs[u].latitude);
+            double ue_lon = DEG2RAD(cfg->UEs[u].longitude);
+            double r_km = EARTH_RADIUS_KM;
+            double ue_ecef_km[3] = {
+                r_km * cos(ue_lat) * cos(ue_lon),
+                r_km * cos(ue_lat) * sin(ue_lon),
+                r_km * sin(ue_lat)
+            };
+            double sat_ecef_km[3] = {gNB->x_ecef, gNB->y_ecef, gNB->z_ecef};
+            double elevation_deg = compute_elevation_angle(sat_ecef_km, ue_ecef_km);
+
+            double f_hz = (double)(UE->stack.mac->dl_frequency ? UE->stack.mac->dl_frequency
+                                                                : cfg->UEs[u].mac->dl_CarrierFreq);
+            double bw_hz = (double)cfg->UEs[u].mac->N_RB_DL * 12.0
+                         * (double)(15000 << cfg->UEs[u].mac->numerology);
+
+            double sinr_dl_db = nr_channel_calc_sinr(d_m, f_hz, elevation_deg,
+                                                     NR_CHANNEL_DEFAULT_EIRP_DBM,
+                                                     NR_CHANNEL_DEFAULT_GRX_DB, bw_hz);
+            double sinr_ul_db = sinr_dl_db; /* упрощение: тот же линк-бюджет для UL */
+
+            double dl_bler = nr_channel_bler_sigmoid(sinr_dl_db);
+            double ul_bler = nr_channel_bler_sigmoid(sinr_ul_db);
+            UE->stack.mac->dl_bler = dl_bler;
+            UE->stack.mac->ul_bler = ul_bler;
+
+            /* Отражаем актуальный SINR/BLER в счётчиках gNB для этого UE
+             * (используется print_gnb_counters_table()). UE ещё может быть
+             * не подключён (RA в процессе) - UE->uid валиден только после
+             * подключения, поэтому ищем по rnti/uid через find_nr_UE, если
+             * gNB MAC уже назначил RNTI. */
+            if (gNB->stack.mac) {
+                NR_UE_info_t *nrUE = find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
+                if (nrUE) {
+                    gNB->stack.mac->counters.ue_stats[nrUE->uid].last_sinr_db = (float)sinr_dl_db;
+                    gNB->stack.mac->counters.ue_stats[nrUE->uid].ul_last_sinr_db = (float)sinr_ul_db;
+                }
+            }
+        }
     }
 }
 
@@ -972,6 +1057,11 @@ void nr_model_tick(nr_model_t *model) {
 
     model->slot = model->tick % model->slots_per_frame;
     model->frame = (model->tick / model->slots_per_frame) % 1024;
+
+    /* mac2mac TB/slot loss simulation: пересчёт SINR/BLER раз в N слотов
+     * для UE в динамическом режиме (channel_model.static == false). */
+    nr_model_recompute_channel_bler(model);
+
     model->dl_tick(model);
     model->ul_tick(model);
     

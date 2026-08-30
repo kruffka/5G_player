@@ -1019,12 +1019,25 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
             AssertFatal(true, "Invalid DLSCH type %d\n", rnti_type);
             break;
         }
+
+        /* mac2mac TB loss simulation (DL): PDU доставляется всегда, но при
+         * "потере" TB (случайное число < текущий DL BLER) выставляем
+         * ack_nack=0 - штатный NACK-путь (см. NR_UE_PHY_INTERFACE/NR_IF_Module.c
+         * handle_dlsch/handle_bcch_dlsch/handle_rar, nr_ue_procedures.c
+         * nr_ue_process_rar), который уже корректно обрабатывается: HARQ
+         * не подтверждается, RRC/RLC не получает "сломанные" данные. */
+        const bool tb_lost = tb_is_lost(&mac->dl_drop_rng, mac->dl_bler);
+        if (tb_lost) {
+          LOG_D(MAC_UE, "[%d.%d] DL TB dropped (BLER=%.4f) rnti 0x%x harq %d\n",
+                dl_req->SFN, dl_req->Slot, mac->dl_bler, pdsch_pdu->rnti, pdsch_pdu->harq_pid);
+        }
+
         fapi_nr_rx_indication_t rx_ind = {
           .number_pdus = 1,
           .sfn = dl_req->SFN,
           .slot = dl_req->Slot,
           .rx_indication_body[0].pdsch_pdu = {
-            .ack_nack = 1, // todo в канале
+            .ack_nack = tb_lost ? 0 : 1,
             .harq_pid = pdsch_pdu->harq_pid,
             .pdu_length = pdsch_pdu->TBSize[0],
             .pdu = payload,
@@ -1294,6 +1307,14 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
         rx->pdu_length = 0;
       }
 
+      /* mac2mac TB loss simulation (UL): проброс текущего BLER/RNG UE в
+       * запрос, чтобы решение "потерян ли TB" принял mac_gnb_rx_tick() в
+       * момент фактического приёма (там же обновляются counters gNB). RNG
+       * передаётся по указателю (персистентное состояние на UE), значение
+       * BLER копируется на момент генерации PUSCH. */
+      ul_model_req->ul_bler = mac->ul_bler;
+      ul_model_req->ul_rng = &mac->ul_drop_rng;
+
       release_ul_config(ulcfg_pdu, true);
       break;
     }
@@ -1367,11 +1388,30 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
        * стек gNB не удерживает ссылку за пределами NR_UL_indication. */
       uint8_t *payload_to_free = rx->pdu;
 
+      /* mac2mac TB loss simulation (UL): PDU доставляется всегда, но при
+       * "потере" TB (случайное число < текущий UL BLER, переданный из
+       * mac_ue_tx_tick) выставляем tb_crc_status=1 - штатный CRC-fail путь
+       * (см. NR_PHY_INTERFACE/NR_IF_Module.c: при crc->tb_crc_status != 0
+       * в rx_sdu передаётся NULL вместо rx->pdu), корректно триггерящий
+       * NACK/ретрансмиссию HARQ на стороне gNB. */
+      const bool tb_lost = (ul_req->ul_rng != NULL) && tb_is_lost(ul_req->ul_rng, ul_req->ul_bler);
+
+      NR_UE_info_t *UE = find_nr_UE(&gNB->UE_info, rx->rnti);
+      if (UE) {
+        gNB->counters.ue_stats[UE->uid].ul_nof_bler_total_blocks++;
+        if (tb_lost)
+          gNB->counters.ue_stats[UE->uid].ul_nof_bler_error_blocks++;
+      }
+      if (tb_lost) {
+        LOG_D(MAC_gNB, "[%d.%d] UL TB dropped (CRC fail, BLER=%.4f) rnti 0x%x harq %d\n",
+              gNB->rx_frame, gNB->rx_slot, ul_req->ul_bler, rx->rnti, rx->harq_id);
+      }
+
       UL_INFO.crc_ind.number_crcs = 1;
       nfapi_nr_crc_t *crc = &UL_INFO.crc_ind.crc_list[0];
       crc->rnti = rx->rnti;
       crc->harq_id = rx->harq_id;
-      crc->tb_crc_status = 0; // 0 == ok
+      crc->tb_crc_status = tb_lost ? 1 : 0; // 0 == ok, 1 == CRC error
       crc->timing_advance = 0;
       crc->ul_cqi = 0;
       crc->rssi = 0xff;
@@ -1438,6 +1478,28 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
 
   //       UE->mac_stats.ul.total_bytes
 
+  /* mac2mac TB/slot loss simulation (SINR/BLER): per-UE DL/UL table.
+   * SINR - последнее измеренное значение (last_sinr_db / ul_last_sinr_db),
+   * BLER - накопленный за период наблюдения (error/total, с последнего
+   * сброса счётчиков, см. timestamp_last_reset_ms), а не мгновенное
+   * значение из сигмоиды. */
+  LOG_I(NR_MAC,
+        "\n UE ID | SINR DL | BLER DL | SINR UL | BLER UL\n"
+        " ------+---------+---------+---------+--------\n");
+  UE_iterator(gNB->UE_info.connected_ue_list, UE) {
+    const uint32_t uid = UE->uid;
+    if (uid >= MAX_MOBILES_PER_GNB)
+      continue;
+    const typeof(gNB->counters.ue_stats[0]) *s = &gNB->counters.ue_stats[uid];
+    const double bler_dl = s->nof_bler_total_blocks
+        ? (double)s->nof_bler_error_blocks / (double)s->nof_bler_total_blocks
+        : 0.0;
+    const double bler_ul = s->ul_nof_bler_total_blocks
+        ? (double)s->ul_nof_bler_error_blocks / (double)s->ul_nof_bler_total_blocks
+        : 0.0;
+    LOG_I(NR_MAC, "  %4u | %7.2f | %7.3f | %7.2f | %7.3f\n",
+          UE->rnti, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul);
+  }
 }
 
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {

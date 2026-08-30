@@ -7,6 +7,24 @@
 #include "stack/phy_nr/nr_phy_api.h"
 #include "stack/mac_nr/nr_rrc_ue_defs.h"
 
+/* Статическая/начальная конфигурация SINR/BLER канала для mac2mac (см.
+ * "channel_model" в блоке UEs[] JSON-конфига). Если bler_dl/bler_ul заданы
+ * явно (has_bler_dl/has_bler_ul), они используются напрямую (в обход
+ * формулы SINR->BLER); иначе BLER вычисляется из sinr_*_db сигмоидой
+ * (nr_channel_bler_sigmoid(), см. src/sim/ntn_channel.h). В динамике
+ * (is_static == false) эти поля - только начальное приближение до первого
+ * пересчёта моделью по орбите. */
+typedef struct nr_channel_model_cfg_s {
+    bool     is_static;    // true = спутник "заморожен", BLER/SINR не пересчитываются
+    bool     has_bler_dl;  // bler_dl задан явно в конфиге (приоритет над sinr_dl_db)
+    bool     has_bler_ul;  // bler_ul задан явно в конфиге (приоритет над sinr_ul_db)
+    double   sinr_dl_db;
+    double   sinr_ul_db;
+    double   bler_dl;
+    double   bler_ul;
+    uint32_t seed;         // база сида RNG потерь TB (DL: seed, UL: seed+1)
+} nr_channel_model_cfg_t;
+
 typedef struct nr_ue_config_s {
     uint32_t ue_id;
     int32_t cell_id;
@@ -16,6 +34,8 @@ typedef struct nr_ue_config_s {
 
     double latitude;      // [градусы] - начальная широта UE
     double longitude;     // [градусы] - начальная долгота UE
+
+    nr_channel_model_cfg_t channel_model; // SINR/BLER канала (статика/начало для динамики)
 } nr_ue_config_t;
 
 typedef struct nr_ue_stack_s {
