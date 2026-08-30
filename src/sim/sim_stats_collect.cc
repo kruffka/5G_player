@@ -190,6 +190,8 @@ void collect_impl(nr_model_t *model) {
                 d.nprb          = stats.NPRB;
                 d.dl_thr_ue     = UE->dl_thr_ue;
                 d.ul_thr_ue     = UE->ul_thr_ue;
+                d.dl_bler       = sc.dl_bler_stats.bler;   // live BLER (MCS-adaptation EWMA)
+                d.ul_bler       = sc.ul_bler_stats.bler;
                 std::memcpy(d.srs_stats, stats.srs_stats,
                             sizeof(d.srs_stats) < sizeof(stats.srs_stats)
                                 ? sizeof(d.srs_stats) : sizeof(stats.srs_stats));

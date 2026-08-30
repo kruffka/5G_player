@@ -271,6 +271,9 @@ static void drawDirectionSummary(const char* dirLabel, const ImVec4& c,
 // ---------------------------------------------------------------------------
 static double blerFromRounds(const std::uint64_t r[8]);
 static double jainFromDetail(const Snapshot& s);
+static void liveCellMetrics(const Snapshot& s,
+                            double* dlBpsOut, double* ulBpsOut,
+                            double* dlBlerOut, double* ulBlerOut);
 static void writeSummaryCsv(const Snapshot& s, const std::string& path) {
     std::ofstream f(path);
     if (!f.is_open()) return;
@@ -316,6 +319,14 @@ static void writeSummaryCsv(const Snapshot& s, const std::string& path) {
     kv("dl_prb_util", dlUtil);
     kv("ul_prb_util", ulUtil);
     kv("jain_fairness_dl", jainFromDetail(s));
+
+    // "Current" (live) values straight from the scheduler EWMA state
+    double lDlBps = 0.0, lUlBps = 0.0, lDlBler = 0.0, lUlBler = 0.0;
+    liveCellMetrics(s, &lDlBps, &lUlBps, &lDlBler, &lUlBler);
+    kv("cell_dl_mbps_current", lDlBps / 1e6);
+    kv("cell_ul_mbps_current", lUlBps / 1e6);
+    kv("cell_dl_bler_current", lDlBler);
+    kv("cell_ul_bler_current", lUlBler);
 }
 
 // Jain fairness index over the per-UE effective DL throughput (zero-load UEs are
@@ -338,6 +349,28 @@ static double blerFromRounds(const std::uint64_t r[8]) {
     for (int i = 0; i < 8; i++) tot += r[i];
     for (int i = 1; i < 8; i++) retx += r[i];
     return (tot > 0) ? (double)retx / (double)tot : 0.0;
+}
+
+// "Current" cell metrics from the scheduler EWMA state (bytes/slot -> bps) and
+// the live per-UE BLER estimates. Returns cell totals for throughput and the
+// mean per-UE BLER over UEs that report a non-zero estimate.
+static void liveCellMetrics(const Snapshot& s,
+                            double* dlBpsOut, double* ulBpsOut,
+                            double* dlBlerOut, double* ulBlerOut) {
+    const double slotS = s.slot_seconds > 0.0 ? s.slot_seconds : 1.0;
+    const int nd = (s.n_detail < kMaxUe) ? s.n_detail : kMaxUe;
+    double dlBps = 0.0, ulBps = 0.0, dlBl = 0.0, ulBl = 0.0;
+    int nDl = 0, nUl = 0;
+    for (int i = 0; i < nd; i++) {
+        const MacRlcDetail &d = s.detail[i];
+        dlBps += (double)d.dl_thr_ue * 8.0 / slotS;
+        ulBps += (double)d.ul_thr_ue * 8.0 / slotS;
+        if (d.dl_bler > 0.0f) { dlBl += d.dl_bler; nDl++; }
+        if (d.ul_bler > 0.0f) { ulBl += d.ul_bler; nUl++; }
+    }
+    *dlBpsOut = dlBps; *ulBpsOut = ulBps;
+    *dlBlerOut = (nDl > 0) ? dlBl / nDl : 0.0;
+    *ulBlerOut = (nUl > 0) ? ulBl / nUl : 0.0;
 }
 // One CSV row per UE with every MAC + RLC counter we can gather.
 static void writePerUeCsv(const Snapshot& s, const std::string& path) {
@@ -451,7 +484,7 @@ static void RenderNTN_MAC_TabImpl() {
 
     ImGui::TextColored(col(0.80f, 0.87f, 1.00f), "MAC Scheduler Statistics");
     ImGui::SameLine();
-    ImGui::TextColored(kGrey, "  (throughput from scheduled TBS, time from slots)");
+    ImGui::TextColored(kGrey, "  (throughput & BLER: live scheduler EWMA; time from slots)");
     ImGui::Text("Slots: %llu    Sim time: %.3f s    Slot: %.4g s",
                 (unsigned long long)s.ticks, elapsed, s.slot_seconds);
     ImGui::Separator();
@@ -462,23 +495,29 @@ static void RenderNTN_MAC_TabImpl() {
     }
 
     // ---- cell aggregates ----
-    const double dlBlerCell = s.cell_dl_tx ? (double)s.cell_dl_retx / s.cell_dl_tx : 0.0;
-    const double ulBlerCell = s.cell_ul_tx ? (double)s.cell_ul_retx / s.cell_ul_tx : 0.0;
-    const double cellDlBps  = (s.dl_bits * (1.0 - dlBlerCell)) / elapsed;
-    const double cellUlBps  = (s.ul_bits * (1.0 - ulBlerCell)) / elapsed;
+    // Live (current) metrics taken from the scheduler EWMA state, not cumulative
+    // running averages — the cumulative bits/sim-time grows slowly and the
+    // cumulative retx/tx BLER barely moves, which is why the tab looked frozen.
+    double cellDlBps = 0.0, cellUlBps = 0.0;
+    double dlBlerCell = 0.0, ulBlerCell = 0.0;
+    liveCellMetrics(s, &cellDlBps, &cellUlBps, &dlBlerCell, &ulBlerCell);
 
-    // ---- per-UE vectors ----
+    // ---- per-UE vectors (live EWMA from the scheduler) ----
+    const double slotS = s.slot_seconds > 0.0 ? s.slot_seconds : 1.0;
+    const int nd = (s.n_detail < kMaxUe) ? s.n_detail : kMaxUe;
     std::vector<double> ueDlBits(s.n_ue), ueUlBits(s.n_ue);
     std::vector<double> ueDlBler(s.n_ue), ueUlBler(s.n_ue);
     std::vector<double> ueDlRate(s.n_ue), ueUlRate(s.n_ue);
     for (int i = 0; i < s.n_ue; i++) {
         const UePerf& u = s.ue[i];
-        ueDlBits[i] = u.dl_bits;
+        ueDlBits[i] = u.dl_bits;          // cumulative, kept for reference
         ueUlBits[i] = u.ul_bits;
-        ueDlBler[i] = u.dl_tx ? (double)u.dl_retx / u.dl_tx : 0.0;
-        ueUlBler[i] = u.ul_tx ? (double)u.ul_retx / u.ul_tx : 0.0;
-        ueDlRate[i] = (u.dl_bits * (1.0 - ueDlBler[i])) / elapsed;
-        ueUlRate[i] = (u.ul_bits * (1.0 - ueUlBler[i])) / elapsed;
+        // detail[] is populated 1:1 with ue[] (same loop in the collector)
+        const MacRlcDetail &d = (i < nd) ? s.detail[i] : s.detail[0];
+        ueDlBler[i] = d.dl_bler;
+        ueUlBler[i] = d.ul_bler;
+        ueDlRate[i] = (double)d.dl_thr_ue * 8.0 / slotS;
+        ueUlRate[i] = (double)d.ul_thr_ue * 8.0 / slotS;
     }
 
     // ---- per-direction summary ----

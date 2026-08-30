@@ -61,8 +61,10 @@ struct MacRlcDetail {
     int  pusch_snrx10 = 0;               // UL PUSCH SINR x10 (dB)
     int  delta_mcs    = 0;
     int  nprb         = 0;
-    float dl_thr_ue   = 0.0f;            // EWMA DL throughput
-    float ul_thr_ue   = 0.0f;            // EWMA UL throughput
+    float dl_thr_ue   = 0.0f;            // EWMA DL throughput (bytes / slot)
+    float ul_thr_ue   = 0.0f;            // EWMA UL throughput (bytes / slot)
+    float dl_bler     = 0.0f;            // LIVE DL BLER (scheduler dl_bler_stats.bler EWMA)
+    float ul_bler     = 0.0f;            // LIVE UL BLER (scheduler ul_bler_stats.bler EWMA)
     char srs_stats[50] = {0};            // SRS usage / reporting string
 
     // ---- RLC (aggregated over all active SRB + DRB entities) ----
