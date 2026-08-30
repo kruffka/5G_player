@@ -125,8 +125,7 @@
             "intraFreqReselectionRedCap_r17": 1
             },
             "do_SINR": true,
-            "cellSpecificKoffset_r17": 10,
-            "static_delay_slots": 0
+            "cellSpecificKoffset_r17": 10
         }
     }
     ]

@@ -53,6 +53,34 @@ inline std::uint64_t sumRounds(const std::uint64_t r[8], int from, int to) {
     return sum;
 }
 
+// Topocentric azimuth/elevation of the satellite as seen from the UE.
+// Sat position in ECEF [km], UE in geodetic lat/lon [deg] / alt [km].
+void computeAzEl(double sx_km, double sy_km, double sz_km,
+                 double ue_lat_deg, double ue_lon_deg, double ue_alt_km,
+                 double *az_deg, double *el_deg) {
+    const double lat = ue_lat_deg * M_PI / 180.0;
+    const double lon = ue_lon_deg * M_PI / 180.0;
+    // WGS-84 geodetic -> ECEF for the UE position
+    const double re = 6378.137;
+    const double f  = 1.0 / 298.257223563;
+    const double e2 = f * (2.0 - f);
+    const double N  = re / std::sqrt(1.0 - e2 * std::sin(lat) * std::sin(lat));
+    const double ux = (N + ue_alt_km) * std::cos(lat) * std::cos(lon);
+    const double uy = (N + ue_alt_km) * std::cos(lat) * std::sin(lon);
+    const double uz = (N * (1.0 - e2) + ue_alt_km) * std::sin(lat);
+    const double dx = sx_km - ux, dy = sy_km - uy, dz = sz_km - uz;
+    // Rotate the range vector into the local ENU frame
+    const double en = -std::sin(lon) * dx + std::cos(lon) * dy;
+    const double nn = -std::sin(lat) * std::cos(lon) * dx - std::sin(lat) * std::sin(lon) * dy
+                      + std::cos(lat) * dz;
+    const double up =  std::cos(lat) * std::cos(lon) * dx + std::cos(lat) * std::sin(lon) * dy
+                      + std::sin(lat) * dz;
+    *az_deg = std::atan2(en, nn) * 180.0 / M_PI;
+    if (*az_deg < 0.0) *az_deg += 360.0;
+    const double rng = std::sqrt(en * en + nn * nn + up * up);
+    *el_deg = (rng > 0.0) ? std::asin(up / rng) * 180.0 / M_PI : -90.0;
+}
+
 void collect_impl(nr_model_t *model) {
     const int num_gNBs = (model && model->cfg) ? model->cfg->num_gNBs : 0;
     if (num_gNBs <= 0) return;
@@ -143,6 +171,12 @@ void collect_impl(nr_model_t *model) {
                 n.bler_dl  = sc.dl_bler_stats.bler;
                 n.bler_ul  = sc.ul_bler_stats.bler;
 
+                // ---- RSRP / RSSI (gNB-side measurements) ----
+                n.rsrp_dbm = stats.num_rsrp_meas
+                                 ? (float)((double)stats.cumul_rsrp / stats.num_rsrp_meas)
+                                 : (float)stats.cumul_rsrp;
+                n.rssi_db  = (float)sc.ul_rssi;
+
                 // CQI: reported value when present, otherwise estimate from UL
                 // SINR (~2.05 dB per CQI step, CQI1 ~ -6.7 dB).
                 if (sc.CSI_report.cri_ri_li_pmi_cqi_report.wb_cqi_1tb > 0) {
@@ -162,6 +196,27 @@ void collect_impl(nr_model_t *model) {
                     n.rtt_ms      = (float)(2.0 * dist / c_light * 1000.0);
                     n.ta_delay_us = (float)(dist / c_light * 1e6);   // one-way delay
                     n.delay_slots = ch->mac_link.active ? ch->mac_link.delay_slots : 0;
+                    n.doppler_dl_hz = n.doppler_hz;
+                    n.doppler_ul_hz = (float)ch->ul.doppler_hz;
+
+                    // ---- satellite az/el as seen from this UE ----
+                    if (gn < num_gNBs && model->gNBs[gn]) {
+                        const nr_gnb_t &g0 = *model->gNBs[gn];
+                        double ue_lat = 0.0, ue_lon = 0.0, ue_alt = 0.0;
+                        if (ch->mac_link.active) {
+                            ue_lat = ch->mac_link.ue_lat_deg;
+                            ue_lon = ch->mac_link.ue_lon_deg;
+                            ue_alt = ch->mac_link.ue_alt_km;
+                        } else if (UE->uid >= 0 && UE->uid < num_ue_ch && model->cfg->UEs) {
+                            ue_lat = model->cfg->UEs[UE->uid].latitude;
+                            ue_lon = model->cfg->UEs[UE->uid].longitude;
+                        }
+                        double az_v = 0.0, el_v = -90.0;
+                        computeAzEl(g0.x_ecef, g0.y_ecef, g0.z_ecef,
+                                    ue_lat, ue_lon, ue_alt, &az_v, &el_v);
+                        n.az_deg = (float)az_v;
+                        n.el_deg = (float)el_v;
+                    }
                     if (ch->dl.doppler_hz != 0.0) {
                         n.doppler_hz = (float)ch->dl.doppler_hz;     // PHY-mode measurement
                     } else if (t >= 0 && st.tr[t].prev_dist_t_ms >= 0.0 &&
@@ -313,6 +368,7 @@ void collect_impl(nr_model_t *model) {
     // -----------------------------------------------------------------------
     float ntn_sr_avg = 0.0f, ntn_sr_max_v = 0.0f;
     float ntn_sinr_avg = 0.0f, ntn_mcs_avg = 0.0f;
+    float ntn_rsrp_v = 0.0f, ntn_rssi_v = 0.0f, ntn_dopdl_v = 0.0f, ntn_dopul_v = 0.0f;
     float ntn_ta_val = 0.0f, ntn_ta_dr = 0.0f;
     float ntn_backlog = 0.0f, ntn_stall_v = 0.0f, ntn_rtt_v = 0.0f, ntn_rlc_tx_v = 0.0f;
     {
@@ -397,6 +453,50 @@ void collect_impl(nr_model_t *model) {
         ntn.doppler_max_hz = dop_max;
         ntn.k_offset       = (cnt > 0) ? ntn_ue[0].k_offset : 0;
 
+        // ---- mean radio measurements over the connected UEs ----
+        float rsrp_sum = 0.0f, rssi_sum = 0.0f, dop_dl_sum = 0.0f, dop_ul_sum = 0.0f;
+        for (int i = 0; i < ntn_n; i++) {
+            rsrp_sum   += ntn_ue[i].rsrp_dbm;
+            rssi_sum   += ntn_ue[i].rssi_db;
+            dop_dl_sum += ntn_ue[i].doppler_dl_hz;
+            dop_ul_sum += ntn_ue[i].doppler_ul_hz;
+        }
+        ntn_rsrp_v  = (cnt > 0) ? rsrp_sum / cnt : 0.0f;
+        ntn_rssi_v  = (cnt > 0) ? rssi_sum / cnt : 0.0f;
+        ntn_dopdl_v = (cnt > 0) ? dop_dl_sum / cnt : 0.0f;
+        ntn_dopul_v = (cnt > 0) ? dop_ul_sum / cnt : 0.0f;
+
+        // ---- satellite ephemeris (first gNB) ----
+        if (model->gNBs && model->gNBs[0]) {
+            const nr_gnb_t &g0 = *model->gNBs[0];
+            g.ntn.sat_x_km  = g0.x_ecef;
+            g.ntn.sat_y_km  = g0.y_ecef;
+            g.ntn.sat_z_km  = g0.z_ecef;
+            g.ntn.sat_vx_kms = g0.vx_ecef;
+            g.ntn.sat_vy_kms = g0.vy_ecef;
+            g.ntn.sat_vz_kms = g0.vz_ecef;
+            g.ntn.sat_radius_km = std::sqrt(g0.x_ecef * g0.x_ecef + g0.y_ecef * g0.y_ecef
+                                            + g0.z_ecef * g0.z_ecef);
+            g.ntn.sat_speed_ms = 1000.0 * std::sqrt(g0.vx_ecef * g0.vx_ecef + g0.vy_ecef * g0.vy_ecef
+                                                    + g0.vz_ecef * g0.vz_ecef);
+            g.ntn.sat_lat_deg = g0.latitude;
+            g.ntn.sat_lon_deg = g0.longitude;
+            g.ntn.sat_alt_km  = g0.altitude_km;
+            g.ntn.orb_a_km    = g0.orbit.semi_major_axis;
+            g.ntn.orb_ecc     = g0.orbit.eccentricity;
+            g.ntn.orb_inc_deg = g0.orbit.inclination * 180.0 / M_PI;
+            g.ntn.orb_raan_deg = g0.orbit.raan * 180.0 / M_PI;
+            g.ntn.orb_argp_deg = g0.orbit.arg_perigee * 180.0 / M_PI;
+            g.ntn.orb_epoch_s  = g0.orbit.epoch;
+            g.ntn.orb_mean_motion = g0.orbit.mean_motion;
+            g.ntn.sim_time_s  = model->elapsed_time_s;
+            g.ntn.dynamic_delay = 0;
+            for (int uu = 0; uu < num_ue_ch && !g.ntn.dynamic_delay; uu++) {
+                if (model->channel && model->channel[0] && model->channel[0][uu].mac_link.dynamic)
+                    g.ntn.dynamic_delay = 1;
+            }
+        }
+
         // per-slot averages used by the rings
         ntn_sr_avg = (sr_cnt > 0) ? sr_sum / sr_cnt : 0.0f;
         ntn_sr_max_v = sr_max;
@@ -431,6 +531,16 @@ void collect_impl(nr_model_t *model) {
     g.ntn_sr_avg_ms[i]  = ntn_sr_avg;
     g.ntn_sr_max_ms[i]  = ntn_sr_max_v;
     g.ntn_sinr[i]       = ntn_sinr_avg;
+    g.ntn_rsrp_dbm[i]   = ntn_rsrp_v;
+    g.ntn_rssi_db[i]    = ntn_rssi_v;
+    g.ntn_doppler_dl[i] = ntn_dopdl_v;
+    g.ntn_doppler_ul[i] = ntn_dopul_v;
+
+    // Per-UE az/el history for the polar sky plot
+    for (int u = 0; u < g.ntn_n_ue && u < simstats::kMaxNtnUe; u++) {
+        g.ntn_az[u][i] = g.ntn_ue[u].az_deg;
+        g.ntn_el[u][i] = g.ntn_ue[u].el_deg;
+    }
     g.ntn_mcs[i]        = ntn_mcs_avg;
     g.ntn_ta_val[i]     = ntn_ta_val;
     g.ntn_ta_drift[i]   = ntn_ta_dr;

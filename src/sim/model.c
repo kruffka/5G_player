@@ -36,6 +36,16 @@ static void log_signal_power(const char *prefix, void *data, int samples, int fr
     }
 }
 
+/* Человекочитаемое имя режима NTN-задержки (см. gnb_mac_config_t::ntn_delay_mode). */
+static const char *ntn_delay_mode_name(int mode) {
+    switch (mode) {
+        case 0:  return "none";
+        case 1:  return "static";
+        case 2:  return "dynamic";
+        default: return "auto";
+    }
+}
+
 /* Empty DL slot without wiping the whole NR_Sched_Rsp_t (~1MB+). */
 static inline void nr_sched_rsp_clear_counts(NR_Sched_Rsp_t *rsp, int frame, int slot)
 {
@@ -81,14 +91,17 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
 
     nr_model_config_t *cfg = model->cfg;
 
-    /* NTN: ntn_delay_mode from config. cellSpecificKoffset_r17 is not rewritten
-     * (would break UE scheduling vs SIB19). Exact slot delay goes to
-     * mac->cellSpecificKoffset_slots after link init. */
+    /* NTN: ntn_delay_mode выбирается строкой в конфиге ("none"/"static"/"dynamic").
+     * Если не задан (авто = -1) - выводим из cellSpecificKoffset_r17.
+     * cellSpecificKoffset_r17 не перезаписывается (сломало бы планирование UE
+     * относительно SIB19); точная задержка уходит в mac->cellSpecificKoffset_slots
+     * после инициализации линка. */
     for (int i = 0; i < cfg->num_gNBs; i++) {
         gnb_mac_config_t *mc = cfg->gNBs[i].mac;
-        if (!mc || (mc->static_delay_slots <= 0 && mc->cellSpecificKoffset_r17 <= 0))
-            continue;
-        mc->ntn_delay_mode = (mc->cellSpecificKoffset_r17 > 0) ? 2 : 1;
+        if (!mc) continue;
+        if (mc->ntn_delay_mode >= 0)
+            continue; /* явный выбор пользователя (none/static/dynamic) */
+        mc->ntn_delay_mode = (mc->cellSpecificKoffset_r17 > 0) ? 2 : 0;
     }
 
     model->gNBs = calloc(cfg->num_gNBs, sizeof(nr_gnb_t*));
@@ -176,13 +189,46 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
 
     for (int i = 0; i < cfg->num_gNBs; i++) {
         double max_delay_samples = 0;
+
+        /* Спутник (gNB) в ECEF на t=0 и верхняя граница наклонной дальности. */
+        orbital_elements_t *orb0 = &model->gNBs[i]->orbit;
+        double sx, sy, sz, svx, svy, svz;
+        calculate_satellite_ecef_state(orb0, 0.0, &sx, &sy, &sz, &svx, &svy, &svz);
+        double max_dist_m = (orb0->semi_major_axis * (1.0 + orb0->eccentricity)
+                             + EARTH_RADIUS_KM) * 1000.0;
+        gnb_mac_config_t *mac_cfg0 = model->gNBs[i]->stack.mac
+                                     ? model->gNBs[i]->stack.mac->mac_config : NULL;
+
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_channel_t *ch = &model->channel[i][j];
-            if (model->gNBs[i]->cell_id == model->UEs[j]->cell_id) {
-                int slots_delay = model->gNBs[i]->stack.mac->mac_config->static_delay_slots;
-                if (model->UEs[j]->stack.phy) {
-                    model->UEs[j]->stack.phy->static_delay_slots = slots_delay;
-                }
+            if (model->gNBs[i]->cell_id != model->UEs[j]->cell_id) {
+                ch->is_active = false;
+                printf("%d ", 0);
+                continue;
+            }
+
+            /* Режим NTN-задержки (уже нормализован до 0/1/2). */
+            int mode = mac_cfg0 ? mac_cfg0->ntn_delay_mode : 0;
+            if (mode < 0) /* авто (страховка) */
+                mode = (mac_cfg0 && mac_cfg0->cellSpecificKoffset_r17 > 0) ? 2 : 0;
+
+            /* Наклонная дальность спутник->UE на t=0. */
+            double lat = DEG2RAD(cfg->UEs[j].latitude);
+            double lon = DEG2RAD(cfg->UEs[j].longitude);
+            double r_km = EARTH_RADIUS_KM;
+            double dx = sx - r_km * cos(lat) * cos(lon);
+            double dy = sy - r_km * cos(lat) * sin(lon);
+            double dz = sz - r_km * sin(lat);
+            double init_dist_m = sqrt(dx * dx + dy * dy + dz * dz) * 1000.0;
+
+            double slot_dur_s = mac_cfg0 ? (0.001 / (double)(1 << mac_cfg0->numerology)) : 0.001;
+            int slots_delay = (mode == 0)
+                                  ? 0
+                                  : (int)ceil(init_dist_m / C_LIGHT / slot_dur_s);
+
+            if (model->UEs[j]->stack.phy) {
+                model->UEs[j]->stack.phy->static_delay_slots = slots_delay;
+            }
                 if (model->gNBs[i]->stack.phy) {
                     NR_DL_FRAME_PARMS *fp = &model->gNBs[i]->stack.phy->frame_parms;
 
@@ -209,39 +255,20 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                     printf("=== NTN Channel Config ===\n");
                     printf("cellSpecificKoffset_r17 = %d\n", model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17);
                     printf("numerology_index (mu) = %d\n", fp->numerology_index);
-                    printf("slots_delay = %d << %d = %d slots\n",
-                        model->gNBs[i]->stack.mac->mac_config->cellSpecificKoffset_r17,
-                        fp->numerology_index,
-                        slots_delay);
+                    printf("mode:               %s\n", ntn_delay_mode_name(mode));
+                    printf("slots_delay:        %d slots\n", slots_delay);
                     ntn_link_init(&ch->ul, &prm_ul);
                     ntn_link_init(&ch->dl, &prm_dl);
                     if (ch->dl.delay_samples > max_delay_samples)
                         max_delay_samples = ch->dl.delay_samples;
-                } else if (model->gNBs[i]->stack.mac && model->UEs[j]->stack.mac
-                           && model->gNBs[i]->stack.mac->mac_config->ntn_delay_mode > 0) {
-                    /* MAC-level NTN delay only when configured (static_delay_slots
-                     * and/or cellSpecificKoffset_r17). Queues hold pointers only. */
-                    gnb_mac_config_t *mac_cfg = model->gNBs[i]->stack.mac->mac_config;
+                } else if (model->gNBs[i]->stack.mac && model->UEs[j]->stack.mac && mode > 0) {
+                    /* MAC-level NTN delay (static/dynamic). Queues hold pointers only. */
+                    gnb_mac_config_t *mac_cfg = mac_cfg0;
                     int numerology = mac_cfg->numerology;
-                    bool dynamic = (mac_cfg->ntn_delay_mode == 2);
-
-                    orbital_elements_t *orb = &model->gNBs[i]->orbit;
-                    double max_dist_m = (orb->semi_major_axis * (1.0 + orb->eccentricity)
-                                         + EARTH_RADIUS_KM) * 1000.0;
-
-                    double sx, sy, sz, svx, svy, svz;
-                    calculate_satellite_ecef_state(orb, 0.0, &sx, &sy, &sz, &svx, &svy, &svz);
-                    double lat = DEG2RAD(cfg->UEs[j].latitude);
-                    double lon = DEG2RAD(cfg->UEs[j].longitude);
-                    double r_km = EARTH_RADIUS_KM;
-                    double dx = sx - r_km * cos(lat) * cos(lon);
-                    double dy = sy - r_km * cos(lat) * sin(lon);
-                    double dz = sz - r_km * sin(lat);
-                    double init_dist_m = sqrt(dx * dx + dy * dy + dz * dz) * 1000.0;
+                    bool dynamic = (mode == 2);
 
                     int rc_ml = ntn_mac_link_init(&ch->mac_link, numerology,
-                                                  init_dist_m, max_dist_m,
-                                                  mac_cfg->static_delay_slots, dynamic);
+                                                  init_dist_m, max_dist_m, dynamic);
                     if (rc_ml == 0) {
                         ntn_mac_link_set_ue_position(&ch->mac_link,
                                                      cfg->UEs[j].latitude,
@@ -260,22 +287,18 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                     model->gNBs[i]->stack.mac->cellSpecificKoffset_slots = ch->mac_link.delay_slots;
 
                     printf("=== NTN MAC Link Init (gNB %d -> UE %d) ===\n", i, j);
-                    printf("static_delay_slots: %d\n", mac_cfg->static_delay_slots);
-                    printf("dynamic delay:      %s\n", dynamic ? "enabled" : "disabled");
-                    printf("Init distance:      %.2f km\n", init_dist_m / 1000.0);
+                    printf("mode:               %s\n", ntn_delay_mode_name(mode));
+                    printf("Init distance:      %.2f km (gNB sat vs UE lat/lon)\n", init_dist_m / 1000.0);
                     printf("Max distance:       %.2f km\n", max_dist_m / 1000.0);
                     printf("Slot duration:      %.4f ms\n", ch->mac_link.slot_duration_s * 1000.0);
-                    printf("Delay:              %d slots (%.2f ms)\n",
+                    printf("Delay:              %d slots (%.2f ms, rounded up to slot)\n",
                            ch->mac_link.delay_slots,
                            ch->mac_link.delay_slots * ch->mac_link.slot_duration_s * 1000.0);
                     printf("Queue depth:        %d slots\n", ch->mac_link.max_delay_slots);
                     printf("==========================================\n\n");
                 }
                 ch->is_active = true;
-            } else {
-                ch->is_active = false;
-            }
-            printf("%d ", ch->is_active);
+                printf("%d ", 1);
         }
         printf("\n");
 

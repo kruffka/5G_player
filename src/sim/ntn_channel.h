@@ -76,7 +76,7 @@ typedef struct {
 
 int  ntn_mac_link_init(ntn_mac_link_t *l, int numerology,
                        double initial_distance_m, double max_distance_m,
-                       int static_delay_slots, bool dynamic);
+                       bool dynamic);
 int  ntn_mac_link_alloc_queues(ntn_mac_link_t *l, size_t dl_elem_size, size_t ul_elem_size);
 void ntn_mac_link_free(ntn_mac_link_t *l);
 void ntn_mac_link_set_ue_position(ntn_mac_link_t *l, double lat_deg, double lon_deg, double alt_km);

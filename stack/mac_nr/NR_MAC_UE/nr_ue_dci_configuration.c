@@ -162,10 +162,12 @@ static void config_dci_pdu(nr_mac_ue_t *mac,
         NR_SearchSpace__searchSpaceType__ue_Specific__dci_Formats_formats0_0_And_1_0) {
       dci_format[0] = NR_DL_DCI_FORMAT_1_0;
       dci_format[1] = NR_UL_DCI_FORMAT_0_0;
+      mac->dci_format_type = NR_SearchSpace__searchSpaceType__ue_Specific__dci_Formats_formats0_0_And_1_0;
     }
     else {
       dci_format[0] = NR_DL_DCI_FORMAT_1_1;
       dci_format[1] = NR_UL_DCI_FORMAT_0_1;
+      mac->dci_format_type = NR_SearchSpace__searchSpaceType__ue_Specific__dci_Formats_formats0_1_And_1_1;
     }
   }
   else { // common
@@ -488,10 +490,17 @@ void ue_dci_configuration(nr_mac_ue_t *mac, fapi_nr_dl_config_request_t *dl_conf
       config_dci_pdu(mac, dl_config, rnti_type, slot, ra_SS);
     }
   } else if (mac->state == UE_CONNECTED) {
+    LOG_D(NR_MAC, "[DCI dbg] CONNECTED monitoring: list_SS.count %d, ra_SS_id %d\n",
+          pdcch_config->list_SS.count, pdcch_config->ra_SS_id);
     for (int i = 0; i < pdcch_config->list_SS.count; i++) {
       NR_SearchSpace_t *ss = pdcch_config->list_SS.array[i];
-      if (is_ss_monitor_occasion(frame, slot, slots_per_frame, ss))
+      if (is_ss_monitor_occasion(frame, slot, slots_per_frame, ss)) {
+        LOG_D(NR_MAC, "[DCI dbg] monitoring USS id %ld type %d dci_Formats %ld\n",
+              ss->searchSpaceId, ss->searchSpaceType->present,
+              ss->searchSpaceType->present == NR_SearchSpace__searchSpaceType_PR_ue_Specific
+                  ? ss->searchSpaceType->choice.ue_Specific->dci_Formats : -1);
         config_dci_pdu(mac, dl_config, TYPE_C_RNTI_, slot, ss);
+      }
     }
     const NR_SearchSpace_t *ra_SS = get_common_search_space(mac, pdcch_config->ra_SS_id);
     if (pdcch_config->list_SS.count == 0 && ra_SS) {

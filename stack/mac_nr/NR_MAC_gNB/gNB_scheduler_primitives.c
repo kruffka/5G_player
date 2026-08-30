@@ -1809,6 +1809,14 @@ void fill_dci_pdu_rel15(const NR_UE_ServingCell_Info_t *servingCellInfo,
     switch (rnti_type) {
       case TYPE_C_RNTI_:
         LOG_D(NR_MAC, "Filling NR_UL_DCI_FORMAT_0_1 size %d format indicator %d\n", dci_size, dci_pdu_rel15->format_indicator);
+        LOG_D(NR_MAC, "[DCI fill dbg] 0_1 size %d bwp %d fdra %d tda %d fh %d harq %d dai1 %d dai2 %d srs_ri %d prec %d ant %d srs_req %d csi %d ptrs %d beta %d dmrs %d\n",
+              dci_size, dci_pdu_rel15->bwp_indicator.nbits, dci_pdu_rel15->frequency_domain_assignment.nbits,
+              dci_pdu_rel15->time_domain_assignment.nbits, dci_pdu_rel15->frequency_hopping_flag.nbits,
+              dci_pdu_rel15->harq_pid.nbits, dci_pdu_rel15->dai[0].nbits, dci_pdu_rel15->dai[1].nbits,
+              dci_pdu_rel15->srs_resource_indicator.nbits, dci_pdu_rel15->precoding_information.nbits,
+              dci_pdu_rel15->antenna_ports.nbits, dci_pdu_rel15->srs_request.nbits, dci_pdu_rel15->csi_request.nbits,
+              dci_pdu_rel15->ptrs_dmrs_association.nbits, dci_pdu_rel15->beta_offset_indicator.nbits,
+              dci_pdu_rel15->dmrs_sequence_initialization.nbits);
         // Indicating a DL DCI format 1bit
         pos = 1;
         *dci_pdu |= ((uint64_t)dci_pdu_rel15->format_indicator & 0x1) << (dci_size - pos);
@@ -1933,6 +1941,10 @@ void fill_dci_pdu_rel15(const NR_UE_ServingCell_Info_t *servingCellInfo,
   case NR_DL_DCI_FORMAT_1_1:
     // Indicating a DL DCI format 1bit
     LOG_D(NR_MAC,"Filling Format 1_1 DCI of size %d\n",dci_size);
+    LOG_D(NR_MAC, "[DCI fill dbg] 1_1 size %d bwp %d fdra %d tda %d harq %d dai1 %d dai2 %d\n",
+          dci_size, dci_pdu_rel15->bwp_indicator.nbits, dci_pdu_rel15->frequency_domain_assignment.nbits,
+          dci_pdu_rel15->time_domain_assignment.nbits, dci_pdu_rel15->harq_pid.nbits, dci_pdu_rel15->dai[0].nbits,
+          dci_pdu_rel15->dai[1].nbits);
     pos = 1;
     *dci_pdu |= ((uint64_t)dci_pdu_rel15->format_indicator & 0x1) << (dci_size - pos);
     // Carrier indicator

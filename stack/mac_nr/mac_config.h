@@ -205,10 +205,11 @@ typedef struct mac_config_s {
     nr_redcap_config_t *redcap;
     bool do_SINR;
     int cellSpecificKoffset_r17;
-    int static_delay_slots;
-    /* Режим задержки NTN-канала (заполняется в nr_model_init по конфигу):
-     * 0 - задержки нет, 1 - статическая (static_delay_slots),
-     * 2 - динамическая (cellSpecificKoffset_r17 > 0, по орбите) */
+    /* Режим задержки NTN-канала (из конфига `ntn_delay_mode`, строка):
+     * 0 - "none"    : задержки нет,
+     * 1 - "static"  : по наклонной дальности на инициализации, фиксируется,
+     * 2 - "dynamic" : пересчёт по орбите каждый слот (округление до слота вверх),
+     * -1 - авто      : выводится из cellSpecificKoffset_r17 (по умолчанию). */
     int ntn_delay_mode;
     uint64_t ssb_bitmap;
     nr_config_report_type_t report_type;

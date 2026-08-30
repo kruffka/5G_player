@@ -241,7 +241,8 @@ static int get_nb_pucch2_per_slot(const NR_ServingCellConfigCommon_t *scc, int b
 NR_SearchSpace_t *rrc_searchspace_config(bool is_common,
                                          int searchspaceid,
                                          int coresetid,
-                                         const int num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS])
+                                         const int num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS],
+                                         const gnb_mac_config_t *configuration)
 {
   NR_SearchSpace_t *ss = calloc(1,sizeof(*ss));
   ss->searchSpaceId = searchspaceid;
@@ -272,7 +273,15 @@ NR_SearchSpace_t *rrc_searchspace_config(bool is_common,
   else {
     ss->searchSpaceType->present = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
     ss->searchSpaceType->choice.ue_Specific = calloc(1,sizeof(*ss->searchSpaceType->choice.ue_Specific));
-    ss->searchSpaceType->choice.ue_Specific->dci_Formats=NR_SearchSpace__searchSpaceType__ue_Specific__dci_Formats_formats0_0_And_1_0;
+    /* 3GPP TS 38.212: DCI 0_0/1_0 carry only a 4-bit HARQ process number,
+     * i.e. they can address at most 16 HARQ processes. If more HARQ
+     * processes are configured (num_dlharq/num_ulharq in the JSON config),
+     * use DCI 0_1/1_1 in the UE-specific search space so the full
+     * configured PID range can be signalled. */
+    if (configuration && (configuration->num_dlharq > 16 || configuration->num_ulharq > 16))
+      ss->searchSpaceType->choice.ue_Specific->dci_Formats = NR_SearchSpace__searchSpaceType__ue_Specific__dci_Formats_formats0_1_And_1_1;
+    else
+      ss->searchSpaceType->choice.ue_Specific->dci_Formats = NR_SearchSpace__searchSpaceType__ue_Specific__dci_Formats_formats0_0_And_1_0;
   }
   return ss;
 }
@@ -1752,14 +1761,14 @@ static NR_BWP_Downlink_t *config_downlinkBWP(const NR_ServingCellConfigCommon_t 
   if (!is_SA) {
     int num_cces = get_coreset_num_cces(coreset->frequencyDomainResources.buf, coreset->duration);
     verify_agg_levels(num_cces, configuration->num_agg_level_candidates, coreset->controlResourceSetId, agg_level_candidates);
-    ss = rrc_searchspace_config(true, searchspaceid, coreset->controlResourceSetId, agg_level_candidates);
+    ss = rrc_searchspace_config(true, searchspaceid, coreset->controlResourceSetId, agg_level_candidates, configuration);
   } else {
     agg_level_candidates[PDCCH_AGG_LEVEL1] = NR_SearchSpace__nrofCandidates__aggregationLevel1_n0;
     agg_level_candidates[PDCCH_AGG_LEVEL2] = NR_SearchSpace__nrofCandidates__aggregationLevel2_n0;
     agg_level_candidates[PDCCH_AGG_LEVEL4] = NR_SearchSpace__nrofCandidates__aggregationLevel4_n2;
     agg_level_candidates[PDCCH_AGG_LEVEL8] = NR_SearchSpace__nrofCandidates__aggregationLevel8_n0;
     agg_level_candidates[PDCCH_AGG_LEVEL16] = NR_SearchSpace__nrofCandidates__aggregationLevel16_n0;
-    ss = rrc_searchspace_config(false, searchspaceid, coreset->controlResourceSetId, agg_level_candidates);
+    ss = rrc_searchspace_config(false, searchspaceid, coreset->controlResourceSetId, agg_level_candidates, configuration);
   }
   asn1cSeqAdd(&bwp->bwp_Common->pdcch_ConfigCommon->choice.setup->commonSearchSpaceList->list, ss);
 
@@ -1799,7 +1808,7 @@ static NR_BWP_Downlink_t *config_downlinkBWP(const NR_ServingCellConfigCommon_t 
   verify_agg_levels(num_cces, configuration->num_agg_level_candidates, coreset2->controlResourceSetId, rrc_num_agg_level_candidates);
 
   searchspaceid = 10 + bwp->bwp_Id;
-  NR_SearchSpace_t *ss2 = rrc_searchspace_config(false, searchspaceid, coreset2->controlResourceSetId, rrc_num_agg_level_candidates);
+  NR_SearchSpace_t *ss2 = rrc_searchspace_config(false, searchspaceid, coreset2->controlResourceSetId, rrc_num_agg_level_candidates, configuration);
   asn1cSeqAdd(&bwp->bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList->list, ss2);
 
   // searchspaceid = 20 + bwp->bwp_Id;
@@ -3207,6 +3216,11 @@ static void allocate_32_ul_harq(NR_PUSCH_Config_t *pusch_Config)
 // Set HARQ related IEs according to the number of DL, UL harqprocesses configured
 static void fill_harq_IEs(NR_ServingCellConfig_t *scc, int num_dlharq, int num_ulharq, int bwp_id)
 {
+  /* Defaults when the JSON config does not set num_dlharq/num_ulharq */
+  if (num_dlharq <= 0)
+    num_dlharq = 16;
+  if (num_ulharq <= 0)
+    num_ulharq = 16;
   AssertFatal(scc
               && scc->pdsch_ServingCellConfig
               && scc->pdsch_ServingCellConfig->present == NR_SetupRelease_PDSCH_ServingCellConfig_PR_setup,
@@ -3235,7 +3249,16 @@ static void fill_harq_IEs(NR_ServingCellConfig_t *scc, int num_dlharq, int num_u
     case 16:
       *pdsch_scc->nrofHARQ_ProcessesForPDSCH = NR_PDSCH_ServingCellConfig__nrofHARQ_ProcessesForPDSCH_n16;
       break;
+    default: // Already IE should have been set to 16 harq processes
+      /* Non-standard: for more than 32 DL HARQ processes (num_dlharq from
+       * the JSON config) signal 32 via the RRC IEs; the real number is
+       * conveyed to the UE through the config override (nrofHARQ_cfg_dl). */
+      if (num_dlharq > NR_MAX_HARQ_PROCESSES)
+        goto fill_32_dl_harq;
+      AssertFatal(false, "Invalid number of HARQ processes\n");
+      break;
     case 32:
+fill_32_dl_harq:
       if (!pdsch_scc->ext3)
         pdsch_scc->ext3 = calloc(1, sizeof(*pdsch_scc->ext3));
       asn1cCallocOne(pdsch_scc->ext3->nrofHARQ_ProcessesForPDSCH_v1700,
@@ -3255,14 +3278,11 @@ static void fill_harq_IEs(NR_ServingCellConfig_t *scc, int num_dlharq, int num_u
         }
       }
       break;
-    default: // Already IE should have been set to 16 harq processes
-      AssertFatal(false, "Invalid number of HARQ processes\n");
-      break;
   }
 
   AssertFatal(scc->uplinkConfig, "uplinkConfig IE NOT present\n");
 
-  if (num_ulharq == 32) {
+  if (num_ulharq >= NR_MAX_HARQ_PROCESSES) {
     if (!scc->uplinkConfig->pusch_ServingCellConfig)
       scc->uplinkConfig->pusch_ServingCellConfig = calloc(1, sizeof(*scc->uplinkConfig->pusch_ServingCellConfig));
     scc->uplinkConfig->pusch_ServingCellConfig->present = NR_SetupRelease_PUSCH_ServingCellConfig_PR_setup;
@@ -3437,12 +3457,12 @@ static NR_BWP_DownlinkDedicated_t *configure_initial_dl_bwp(const NR_ServingCell
   css_num_agg_level_candidates[PDCCH_AGG_LEVEL8] = NR_SearchSpace__nrofCandidates__aggregationLevel8_n0;
   css_num_agg_level_candidates[PDCCH_AGG_LEVEL16] = NR_SearchSpace__nrofCandidates__aggregationLevel16_n0;
   int searchspaceid = 4;
-  NR_SearchSpace_t *ss = rrc_searchspace_config(true, searchspaceid, 0, css_num_agg_level_candidates);
+  NR_SearchSpace_t *ss = rrc_searchspace_config(true, searchspaceid, 0, css_num_agg_level_candidates, configuration);
   searchspaceid = 5;
   int rrc_num_agg_level_candidates[NUM_PDCCH_AGG_LEVELS];
   int num_cces = get_coreset_num_cces(coreset->frequencyDomainResources.buf, coreset->duration);
   verify_agg_levels(num_cces, configuration->num_agg_level_candidates, coreset->controlResourceSetId, rrc_num_agg_level_candidates);
-  NR_SearchSpace_t *ss2 = rrc_searchspace_config(false, searchspaceid, coreset->controlResourceSetId, rrc_num_agg_level_candidates);
+  NR_SearchSpace_t *ss2 = rrc_searchspace_config(false, searchspaceid, coreset->controlResourceSetId, rrc_num_agg_level_candidates, configuration);
   asn1cSeqAdd(&pdcch_Config->searchSpacesToAddModList->list, ss);
   asn1cSeqAdd(&pdcch_Config->searchSpacesToAddModList->list, ss2);
   bwp_Dedicated->pdcch_Config->choice.setup = pdcch_Config;

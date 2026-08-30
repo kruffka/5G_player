@@ -224,16 +224,17 @@ static bool dq_pop(ntn_delay_queue_t *q, uint64_t cur_abs_slot, int delay_slots,
 
 int ntn_mac_link_init(ntn_mac_link_t *l, int numerology,
                       double initial_distance_m, double max_distance_m,
-                      int static_delay_slots, bool dynamic) {
+                      bool dynamic) {
     memset(l, 0, sizeof(*l));
 
     l->slot_duration_s = 0.001 / (double)(1 << numerology);
     l->distance_m = initial_distance_m > 0 ? initial_distance_m : 0.0;
 
-    // Задержка в слотах: статическая из конфига, либо динамическая по дистанции
+    // Задержка в слотах из наклонной дальности (округление вверх).
+    // "static" и "dynamic" стартуют с одной геометрии; в dynamic-режиме
+    // задержка затем пересчитывается каждый слот по орбите.
     int dyn_slots = (int)ceil(l->distance_m / C_LIGHT / l->slot_duration_s);
-    int need = dynamic ? (static_delay_slots > dyn_slots ? static_delay_slots : dyn_slots)
-                       : static_delay_slots;
+    int need = dyn_slots;
     // Глубина под максимум орбиты, ограничиваем разумным пределом
     int max_slots = (int)ceil(max_distance_m / C_LIGHT / l->slot_duration_s);
     if (max_slots < 1) max_slots = 1;
@@ -295,19 +296,22 @@ int ntn_mac_link_update_distance(ntn_mac_link_t *l,
     double dz = sat_z_km - ue_z;
     l->distance_m = sqrt(dx * dx + dy * dy + dz * dz) * 1000.0;
 
-    int slots = (int)((l->distance_m / C_LIGHT) / l->slot_duration_s + 0.5);
-    if (slots < 0) slots = 0;
-    if (slots > l->max_delay_slots) {
+    /* Округление до слота ВВЕРХ (ceil): никогда не доставляем раньше реальной
+     * задержки распространения. Согласовано с инициализацией (см. ntn_mac_link_init). */
+    const int slots = (int)ceil((l->distance_m / C_LIGHT) / l->slot_duration_s);
+    int eff = slots;
+    if (eff < 0) eff = 0;
+    if (eff > l->max_delay_slots) {
         static bool warned = false;
         if (!warned) {
             fprintf(stderr, "ntn_mac_link: delay %d slots exceeds max %d, clamping\n",
-                    slots, l->max_delay_slots);
+                    eff, l->max_delay_slots);
             warned = true;
         }
-        slots = l->max_delay_slots;
+        eff = l->max_delay_slots;
     }
-    l->delay_slots = slots;
-    return slots;
+    l->delay_slots = eff;
+    return eff;
 }
 
 bool ntn_mac_dl_push(ntn_mac_link_t *l, const void *pdu, uint64_t abs_slot) {

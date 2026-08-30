@@ -986,8 +986,8 @@
                     "intraFreqReselectionRedCap_r17": 1
                 },
                 "do_SINR": true,
+                "ntn_delay_mode": "static",
                 "cellSpecificKoffset_r17": 0,
-                "static_delay_slots": 10,
                 "ntn_ephemeris": {
                     "kmac_r17": 1,
                     "ntn_UlSyncValidityDuration_r17": 10,

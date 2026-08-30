@@ -37,6 +37,10 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 
 
   mac->id = mac_cfg->id;
+  /* Non-standard: HARQ process count override from the JSON config
+   * (num_dlharq/num_ulharq), must match the gNB. 0 = use RRC IEs.
+   * Applied before any CellGroup is decoded, so the first DCI
+   * (format 1_0/0_0 in RA) and later 1_1/0_1 use a consistent count. */
   nr_ue_init_mac(mac);
   ue_init_config_request(mac, get_slots_per_frame_from_scs(mac->numerology));
   // nr_ue_mac_default_configs(mac);
@@ -579,11 +583,11 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
   css_num_agg_level_candidates[PDCCH_AGG_LEVEL8] = NR_SearchSpace__nrofCandidates__aggregationLevel8_n0;
   css_num_agg_level_candidates[PDCCH_AGG_LEVEL16] = NR_SearchSpace__nrofCandidates__aggregationLevel16_n0;
 
-  NR_SearchSpace_t *ss1 = rrc_searchspace_config(true, 1, 0, css_num_agg_level_candidates);
+  NR_SearchSpace_t *ss1 = rrc_searchspace_config(true, 1, 0, css_num_agg_level_candidates, NULL);
   asn1cSeqAdd(&pcc->commonSearchSpaceList->list, ss1);
-  NR_SearchSpace_t *ss2 = rrc_searchspace_config(true, 2, 0, css_num_agg_level_candidates);
+  NR_SearchSpace_t *ss2 = rrc_searchspace_config(true, 2, 0, css_num_agg_level_candidates, NULL);
   asn1cSeqAdd(&pcc->commonSearchSpaceList->list, ss2);
-  NR_SearchSpace_t *ss3 = rrc_searchspace_config(true, 3, 0, css_num_agg_level_candidates);
+  NR_SearchSpace_t *ss3 = rrc_searchspace_config(true, 3, 0, css_num_agg_level_candidates, NULL);
   asn1cSeqAdd(&pcc->commonSearchSpaceList->list, ss3);
 
   asn1cCallocOne(pcc->searchSpaceSIB1,  0);
@@ -934,10 +938,14 @@ void mac_ue_dci_indication(nr_mac_ue_t *mac, nfapi_nr_dl_tti_pdcch_pdu_rel15_t *
           dci_pdu->payloadSize = pdcch_pdu->dci_pdu[dci].PayloadSizeBits;
           if (dci_pdu->rnti == 0xffff || mac->ra.RA_active) {
             dci_pdu->ss_type = NR_SearchSpace__searchSpaceType_PR_common;
+            dci_pdu->dci_format = NR_DL_DCI_FORMAT_1_0;
           } else {
             dci_pdu->ss_type = NR_SearchSpace__searchSpaceType_PR_ue_Specific;
+            dci_pdu->dci_format = mac->dci_format_type == NR_SearchSpace__searchSpaceType__ue_Specific__dci_Formats_formats0_1_And_1_1 ? NR_DL_DCI_FORMAT_1_1 : NR_DL_DCI_FORMAT_1_0;
           }
-          dci_pdu->dci_format = NR_DL_DCI_FORMAT_1_0; // is_dl ? NR_DL_DCI_FORMAT_1_0 : NR_UL_DCI_FORMAT_0_0;
+          // fapi_nr_dl_config_request_t *dl_config = get_dl_config_request(mac, mac->slot);
+          // printf(">>> %d\n", dl_config->dl_config_list[0].dci_config_pdu.dci_config_rel15.dci_format_options[0]);
+          // dci_pdu->dci_format = dl_config->dl_config_list->dci_config_pdu.dci_config_rel15 > 16 ? NR_DL_DCI_FORMAT_1_1 : NR_DL_DCI_FORMAT_1_0; // is_dl?
 
       }
       if (dci_ind.number_of_dcis > 0) {
@@ -980,12 +988,12 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
         if (rnti_type == TYPE_UNKNOWN_) {
             break;
         }
-        LOG_D(MAC_UE, "[%d.%d] Got PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
+        LOG_D(MAC_UE, "[%d.%d] Got PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, harq pid %d, TBS %d bytes\n", 
                       dl_req->SFN, dl_req->Slot, 
                       pdsch_pdu->rnti,
                       pdsch_pdu->rbStart, pdsch_pdu->rbSize,
                       pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
-                      pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0]);
+                      pdsch_pdu->mcsIndex[0], pdsch_pdu->harq_pid, pdsch_pdu->TBSize[0]);
         
         // for (int i = 0; i < pdsch_pdu->TBSize[0]; i++) {
         //   printf("0x%02x, ", payload[i]);

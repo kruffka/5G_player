@@ -348,7 +348,21 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->num_ulharq = GET_INT("num_ulharq");
     mac->do_SINR = GET_INT("do_SINR");
     mac->cellSpecificKoffset_r17 = GET_INT("cellSpecificKoffset_r17");
-    mac->static_delay_slots = GET_INT("static_delay_slots");
+    {
+        /* Режим задержки NTN-канала выбирается строкой:
+         * "none"    - задержки нет,
+         * "static"  - фиксировать по начальной наклонной дальности спутник-UE,
+         * "dynamic" - пересчёт по орбите каждый слот (округление до слота вверх),
+         * "auto"/отсутствует - выводится из cellSpecificKoffset_r17. */
+        int mode = -1; /* авто по умолчанию */
+        cJSON *_jmode = cJSON_GetObjectItem(mac_config, "ntn_delay_mode");
+        if (_jmode && cJSON_IsString(_jmode) && _jmode->valuestring) {
+            if (strcmp(_jmode->valuestring, "none") == 0)         mode = 0;
+            else if (strcmp(_jmode->valuestring, "static") == 0)  mode = 1;
+            else if (strcmp(_jmode->valuestring, "dynamic") == 0) mode = 2;
+        }
+        mac->ntn_delay_mode = mode;
+    }
     {
         cJSON *_jssb = cJSON_GetObjectItem(mac_config, "ssb_bitmap");
         if (_jssb && cJSON_IsString(_jssb) && _jssb->valuestring)

@@ -67,7 +67,12 @@ struct Snapshot {
 
         // PHY
         float    sinr_db = 0.0f;        // UL PUSCH SINR (from sched_ctrl pusch_snrx10)
-        float    doppler_hz = 0.0f;     // measured (PHY) or estimated from distance derivative
+        float    doppler_hz = 0.0f;     // DL doppler (measured or range-rate estimate)
+        float    doppler_dl_hz = 0.0f;  // DL (gNB->UE) doppler [Hz]
+        float    doppler_ul_hz = 0.0f;  // UL (UE->gNB) doppler [Hz]
+        float    rsrp_dbm = 0.0f;       // SSB/CSI RSRP [dBm] (gNB-side average)
+        float    rssi_db = 0.0f;        // UL wideband RSSI [dB]
+        float    ssb_sinr_db = 0.0f;    // DL SSB SINR if reported
         float    bler_dl = 0.0f;        // pre-HARQ BLER (MAC bler stats)
         float    bler_ul = 0.0f;
         std::uint16_t cqi = 0;          // reported wideband CQI, or estimated from SINR
@@ -90,6 +95,8 @@ struct Snapshot {
         float         backlog_kb = 0.0f;        // DL data awaiting (sched_ctrl)
         float         rtt_ms = 0.0f;            // 2 * distance / c
         int           delay_slots = 0;          // one-way channel delay [slots]
+        float         az_deg = 0.0f;            // satellite azimuth from the UE [deg, 0=N]
+        float         el_deg = -90.0f;          // satellite elevation from the UE [deg]
         std::uint8_t  mcs = 0;                  // last scheduled DL MCS
         std::uint16_t rb_alloc = 0;             // last scheduled DL RBs
 
@@ -122,6 +129,22 @@ struct Snapshot {
         std::uint32_t k_offset = 0;
         float rlc_retx_rate = 0.0f;      // RLC retx pkts / s (cell)
         float rlc_discard_rate = 0.0f;   // RLC discard pkts / s (cell)
+
+        // --- satellite ephemeris (first gNB, ECEF at the current tick) ---
+        double sat_x_km = 0.0, sat_y_km = 0.0, sat_z_km = 0.0;        // ECEF position [km]
+        double sat_vx_kms = 0.0, sat_vy_kms = 0.0, sat_vz_kms = 0.0;  // ECEF velocity [km/s]
+        double sat_radius_km = 0.0;     // orbital radius |r| [km]
+        double sat_speed_ms = 0.0;      // |v| [m/s]
+        double sat_lat_deg = 0.0, sat_lon_deg = 0.0, sat_alt_km = 0.0; // sub-satellite LLA
+        double orb_a_km = 0.0;          // semi-major axis [km]
+        double orb_ecc = 0.0;           // eccentricity
+        double orb_inc_deg = 0.0;       // inclination [deg]
+        double orb_raan_deg = 0.0;      // RAAN [deg]
+        double orb_argp_deg = 0.0;      // argument of perigee [deg]
+        double orb_epoch_s = 0.0;       // epoch [s]
+        double orb_mean_motion = 0.0;   // mean motion [rad/s]
+        double sim_time_s = 0.0;        // current simulation time
+        int    dynamic_delay = 0;       // MAC delay mode: 0 static, 1 dynamic
     };
     NtnCell ntn;
 
@@ -140,6 +163,14 @@ struct Snapshot {
     float ntn_stall[kMaxSamples];       // RLC out-of-window + discard rate [pkts/s]
     float ntn_diff_delay[kMaxSamples];
     float ntn_rtt_ms[kMaxSamples];      // mean user-plane RTT from the channel model
+    float ntn_rsrp_dbm[kMaxSamples];    // mean DL RSRP [dBm]
+    float ntn_rssi_db[kMaxSamples];     // mean UL RSSI [dB]
+    float ntn_doppler_dl[kMaxSamples];  // DL doppler [Hz]
+    float ntn_doppler_ul[kMaxSamples];  // UL doppler [Hz]
+
+    // Az/El history for the polar sky plot (per-UE ring, same slot cursor `head`).
+    float ntn_az[kMaxNtnUe][kMaxSamples];   // azimuth [deg]
+    float ntn_el[kMaxNtnUe][kMaxSamples];   // elevation [deg]
 };
 
 // Public API (implemented in src/sim/sim_stats_collect.cc).
