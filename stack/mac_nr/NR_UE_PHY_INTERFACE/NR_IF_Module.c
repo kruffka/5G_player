@@ -698,7 +698,7 @@ static int handle_bcch_dlsch(nr_mac_ue_t *mac,
                              uint32_t pdu_len)
 {
   if (!ack_nack) {
-    LOG_E(NR_MAC, "Got NACK on NR-BCCH-DL-SCH-Message (%s)\n", mac->get_sib1 ? "SIB1" : "other SI");
+    LOG_D(NR_MAC, "Got NACK on NR-BCCH-DL-SCH-Message (%s)\n", mac->get_sib1 ? "SIB1" : "other SI");
     return 0;
   }
   

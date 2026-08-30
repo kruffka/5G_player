@@ -414,7 +414,8 @@ int get_pucch_resourceid(NR_PUCCH_Config_t *pucch_Config, int O_uci, int pucch_r
   return *resource_id;
 }
 
-static void handle_dl_harq(NR_UE_info_t * UE,
+static void handle_dl_harq(nr_mac_gnb_t *nrmac,
+                           NR_UE_info_t * UE,
                            int8_t harq_pid,
                            bool success,
                            int harq_round_max)
@@ -423,6 +424,11 @@ static void handle_dl_harq(NR_UE_info_t * UE,
   NR_UE_harq_t *harq = &sched_ctrl->harq_processes[harq_pid];
   harq->feedback_slot = -1;
   harq->is_waiting = false;
+  if (nrmac && UE->uid < MAX_MOBILES_PER_GNB) {
+    nrmac->counters.ue_stats[UE->uid].nof_bler_total_blocks++;
+    if (!success)
+      nrmac->counters.ue_stats[UE->uid].nof_bler_error_blocks++;
+  }
   if (success) {
     finish_nr_dl_harq(sched_ctrl, harq_pid);
   } else if (harq->round >= harq_round_max - 1) {
@@ -877,7 +883,7 @@ static NR_UE_harq_t *find_harq(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, 
           frame,
           slot);
     remove_front_nr_list(&sched_ctrl->feedback_dl_harq);
-    handle_dl_harq(UE, pid, 0, harq_round_max);
+    handle_dl_harq(nrmac, UE, pid, 0, harq_round_max);
     pid = sched_ctrl->feedback_dl_harq.head;
     if (pid < 0)
       return NULL;
@@ -938,7 +944,7 @@ void handle_nr_uci_pucch_0_1(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, co
       } else {
         nrmac->counters.nof_harq_failed++;
       }
-      handle_dl_harq(UE, pid, success, nrmac->dl_bler.harq_round_max);
+      handle_dl_harq(nrmac, UE, pid, success, nrmac->dl_bler.harq_round_max);
       if (is_ra) {
         bool ue_rejected = nr_check_Msg4_MsgB_Ack(nrmac, frame, slot, UE, success);
         if (ue_rejected) {
@@ -1016,7 +1022,7 @@ void handle_nr_uci_pucch_2_3_4(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, 
       const int8_t pid = sched_ctrl->feedback_dl_harq.head;
       remove_front_nr_list(&sched_ctrl->feedback_dl_harq);
       LOG_D(NR_MAC,"%4d.%2d bit %d pid %d ack/nack %d\n",frame, slot, harq_bit, pid, acknack);
-      handle_dl_harq(UE, pid, uci_234->harq.harq_crc != 1 && acknack, nrmac->dl_bler.harq_round_max);
+      handle_dl_harq(nrmac, UE, pid, uci_234->harq.harq_crc != 1 && acknack, nrmac->dl_bler.harq_round_max);
     }
     free(uci_234->harq.harq_payload);
   }
@@ -1078,7 +1084,7 @@ void handle_nr_uci_pusch(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, const 
       remove_front_nr_list(&sched_ctrl->feedback_dl_harq);
       LOG_D(NR_MAC, "%4d.%2d PUSCH UCI bit %d pid %d ack/nack %d\n", frame, slot, harq_bit, pid, acknack);
       bool success = uci_pusch->harq.harq_crc != 1 && acknack;
-      handle_dl_harq(UE, pid, success, nrmac->dl_bler.harq_round_max);
+      handle_dl_harq(nrmac, UE, pid, success, nrmac->dl_bler.harq_round_max);
       nrmac->counters.nof_pusch_ack_received += success ? 1 : 0;
       nrmac->counters.nof_pusch_nack_received += success ? 0 : 1;
       if (is_ra) {

@@ -68,6 +68,8 @@ static void drawRollingChart(const char *id, const Snapshot &s,
     ImDrawList *dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetWindowPos();
     const ImVec2 sz = ImGui::GetWindowSize();
+    if (sz.x <= 1.0f || sz.y <= 1.0f) { ImGui::EndChild(); return; }  // защита от нулевого размера
+
     dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), kPlotBg, 4.0f);
 
     const float padL = 52.0f, padR = 8.0f, padT = 20.0f, padB = 16.0f;
@@ -104,18 +106,21 @@ static void drawRollingChart(const char *id, const Snapshot &s,
         dl->AddLine(ImVec2(gx, y0), ImVec2(gx, y1), kGridCol);
     }
 
-    const int pts = std::max(s.n, 2);
-    for (int si = 0; si < n_series; si++) {
-        if (s.n < 2) break;
-        ImVec2 prev(0, 0);
-        for (int k = 0; k < s.n; k++) {
-            const float v = ringAt(series[si].ring, s, k);
-            const float fx = x0 + (x1 - x0) * ((float)k / (float)(pts - 1));
-            const float fy = y1 - (y1 - y0) * ((v - vmin) / (vmax - vmin));
-            const ImVec2 cur(fx, fy);
-            if (k > 0) dl->AddLine(prev, cur, series[si].color, 1.5f);
-            prev = cur;
+    if (s.n >= 2) {
+        const int pts = std::max(s.n, 2);
+        for (int si = 0; si < n_series; si++) {
+            ImVec2 prev(0, 0);
+            for (int k = 0; k < s.n; k++) {
+                const float v = ringAt(series[si].ring, s, k);
+                const float fx = x0 + (x1 - x0) * ((float)k / (float)(pts - 1));
+                const float fy = y1 - (y1 - y0) * ((v - vmin) / (vmax - vmin));
+                const ImVec2 cur(fx, fy);
+                if (k > 0) dl->AddLine(prev, cur, series[si].color, 1.5f);
+                prev = cur;
+            }
         }
+    } else {
+        dl->AddText(ImVec2(x0 + 4.0f, y0 + 4.0f), IM_COL32_WHITE, "Waiting for data...");
     }
 
     float lx = x0 + 4.0f;
@@ -141,6 +146,8 @@ static void drawPolarSky(const Snapshot &s, float size) {
     ImDrawList *dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetWindowPos();
     const ImVec2 sz = ImGui::GetWindowSize();
+    if (sz.x <= 1.0f || sz.y <= 1.0f) { ImGui::EndChild(); return; }
+
     dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), kPlotBg, 4.0f);
 
     const ImVec2 c(p0.x + sz.x * 0.5f, p0.y + sz.y * 0.5f);
@@ -156,7 +163,6 @@ static void drawPolarSky(const Snapshot &s, float size) {
     }
     for (int a = 0; a < 360; a += 30) {
         const float rad = a * float(M_PI) / 180.0f;
-        // az 0 = North = up, clockwise
         const ImVec2 d(std::sin(rad), -std::cos(rad));
         dl->AddLine(c, ImVec2(c.x + d.x * R, c.y + d.y * R), kGridCol);
         const ImVec2 dlbl(c.x + d.x * (R + 3.0f) - 6.0f,
@@ -167,6 +173,12 @@ static void drawPolarSky(const Snapshot &s, float size) {
     }
     dl->AddCircleFilled(c, 2.0f, kAxisCol);
     dl->AddText(ImVec2(c.x - 4.0f, p0.y + 2.0f), kAxisCol, "N");
+
+    if (s.ntn_n_ue == 0) {
+        dl->AddText(ImVec2(c.x - 40.0f, c.y - 8.0f), IM_COL32_WHITE, "No NTN UEs");
+        ImGui::EndChild();
+        return;
+    }
 
     static const ImU32 ue_colors[kMaxNtnUe] = {
         IM_COL32( 90, 170, 255,255), IM_COL32( 90, 230, 140,255),
@@ -218,6 +230,13 @@ static void ephemerisRow(const char *k, const char *v) {
 
 void RenderNTN_Metrics_Tab() {
     const Snapshot s = simstats::getSnapshot();
+
+    // --- Проверка: данные ещё не собирались ---
+    if (s.n == 0) {
+        ImGui::TextColored(kRed, "No simulation data collected yet.");
+        ImGui::TextWrapped("The NTN metrics tab will populate once the simulator starts producing statistics.");
+        return;
+    }
 
     // ---------------- KPI row ----------------
     const float rtt    = ringLast(s.ntn_rtt_ms, s);
@@ -312,8 +331,12 @@ void RenderNTN_Metrics_Tab() {
     // ---------------- polar sky plot ----------------
     if (ImGui::CollapsingHeader("Satellite visibility (az / el)",
                                 ImGuiTreeNodeFlags_DefaultOpen)) {
-        const float size = std::min(ImGui::GetContentRegionAvail().x, 380.0f);
-        drawPolarSky(s, size);
+        if (s.ntn_n_ue == 0) {
+            ImGui::TextColored(kRed, "No NTN UEs connected.");
+        } else {
+            const float size = std::min(ImGui::GetContentRegionAvail().x, 380.0f);
+            drawPolarSky(s, size);
+        }
     }
 
     // ---------------- per-UE table ----------------

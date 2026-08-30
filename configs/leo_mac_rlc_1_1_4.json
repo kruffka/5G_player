@@ -3,13 +3,13 @@
         {
             "ue_id": 0,
             "cell_id": 123,
-            "latitude": 55.0307,
-            "longitude": 82.9207,
+            "latitude": 55.3457,
+            "longitude": 83.4707,
             "channel_model": {
                 "static": true,
-                "sinr_dl_db": 12.5,
-                "sinr_ul_db": 11.0,
-                "bler_dl": null,
+                "sinr_dl_db": 7.5,
+                "sinr_ul_db": 20.0,
+                "bler_dl": 0.2,
                 "bler_ul": null,
                 "seed": 12345
             },
@@ -29,8 +29,8 @@
                         "max_retx_threshold": 8,
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 0
                     }
                 },
@@ -39,8 +39,8 @@
                         "mode": "UM",
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 1
                     }
                 }
@@ -54,13 +54,13 @@
         {
             "ue_id": 1,
             "cell_id": 123,
-            "latitude": 55.0298,
-            "longitude": 82.9210,
+            "latitude": 54.6307,
+            "longitude": 83.3207,
             "channel_model": {
                 "static": true,
-                "sinr_dl_db": 9.0,
-                "sinr_ul_db": 8.0,
-                "bler_dl": null,
+                "sinr_dl_db": 20.5,
+                "sinr_ul_db": 20.0,
+                "bler_dl": 0.5,
                 "bler_ul": null,
                 "seed": 12346
             },
@@ -80,8 +80,8 @@
                         "max_retx_threshold": 8,
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 0
                     }
                 },
@@ -90,8 +90,8 @@
                         "mode": "UM",
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 1
                     }
                 }
@@ -105,12 +105,12 @@
         {
             "ue_id": 2,
             "cell_id": 123,
-            "latitude": 55.0304,
-            "longitude": 82.9199,
+            "latitude": 54.6307,
+            "longitude": 82.5207,
             "channel_model": {
                 "static": true,
-                "sinr_dl_db": 15.0,
-                "sinr_ul_db": 14.0,
+                "sinr_dl_db": 20.5,
+                "sinr_ul_db": 20.0,
                 "bler_dl": null,
                 "bler_ul": null,
                 "seed": 12347
@@ -131,8 +131,8 @@
                         "max_retx_threshold": 8,
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 0
                     }
                 },
@@ -141,8 +141,8 @@
                         "mode": "UM",
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 1
                     }
                 }
@@ -156,12 +156,12 @@
         {
             "ue_id": 3,
             "cell_id": 123,
-            "latitude": 55.0299,
-            "longitude": 82.9200,
+            "latitude": 54.8307,
+            "longitude": 82.9207,
             "channel_model": {
-                "static": false,
-                "sinr_dl_db": 10.0,
-                "sinr_ul_db": 9.0,
+                "static": true,
+                "sinr_dl_db": 20.5,
+                "sinr_ul_db": 20.0,
                 "bler_dl": null,
                 "bler_ul": null,
                 "seed": 12348
@@ -182,8 +182,8 @@
                         "max_retx_threshold": 8,
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 0
                     }
                 },
@@ -192,8 +192,8 @@
                         "mode": "UM",
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 1
                     }
                 }
@@ -233,8 +233,8 @@
                         "max_retx_threshold": 8,
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 0
                     }
                 },
@@ -243,8 +243,8 @@
                         "mode": "UM",
                         "t_reassembly": 35,
                         "sn_field_length": 12,
-                        "rx_maxsize": 100000,
-                        "tx_maxsize": 100000,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
                         "traffic_mode": 1
                     }
                 }
@@ -322,7 +322,7 @@
                 "force_UL256qam_off": false,
                 "use_deltaMCS": true,
                 "maxMIMO_layers": 4,
-                "disable_harq": false,
+                "disable_harq": true,
                 "timer_config": {
                     "sr_ProhibitTimer": 64,
                     "sr_TransMax": 64,
@@ -342,7 +342,7 @@
                 "num_agg_level_candidates": [0, 0, 5, 2, 1],
                 "beam_config": {
                     "num_beams": 1,
-                    "duration_slots": 80
+                    "duration_slots": 8
                 },
                 "beam_cells": [
                     {"lat": 55.0302, "lon": 82.9204, "beam": 0, "time_s": -1}
@@ -354,7 +354,7 @@
                 },
                 "do_SINR": true,
                 "cellSpecificKoffset_r17": 10,
-                "ntn_delay_mode": "static",
+                "ntn_delay_mode": "dynamic",
                 "ntn_ephemeris": {
                     "kmac_r17": 1,
                     "ntn_UlSyncValidityDuration_r17": 10,

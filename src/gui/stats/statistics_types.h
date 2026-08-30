@@ -26,6 +26,67 @@ struct UePerf {
     std::uint64_t ul_retx = 0;  // UL retransmissions
 };
 
+// Per-UE deep dump of the MAC scheduler counters plus the aggregated RLC entity
+// counters and gNB-side measurements. Gathered each tick by sim_stats_collect.cc
+// and consumed by the "Export to CSV" button on the Statistics tab.
+struct MacRlcDetail {
+    std::uint32_t rnti = 0;
+
+    // ---- MAC DL (PDSCH) ----
+    std::uint64_t dl_total_bits   = 0;   // scheduled TBS bits (incl. re-tx)
+    std::uint64_t dl_sdu_bytes    = 0;   // MAC SDU bytes handed over from RLC
+    std::uint64_t dl_rounds[8]    = {0}; // HARQ transmissions by round
+    std::uint64_t dl_errors       = 0;   // DL HARQ abort / error count
+    std::uint64_t dl_total_rbs    = 0;   // cumulative scheduled PRBs
+    std::uint64_t dl_retx_rbs     = 0;   // cumulative PRBs on re-transmissions
+    std::uint32_t dl_mac_sdu      = 0;   // number of MAC SDUs (DL)
+    std::uint32_t dl_mcs          = 0;   // last scheduled DL MCS
+    std::uint32_t dl_rb_alloc     = 0;   // last scheduled DL RB size
+
+    // ---- MAC UL (PUSCH) ----
+    std::uint64_t ul_total_bits   = 0;   // scheduled UL TBS bits
+    std::uint64_t ul_sdu_bytes    = 0;   // MAC SDU bytes received from UE
+    std::uint64_t ul_rounds[8]    = {0};
+    std::uint64_t ul_errors       = 0;
+    std::uint64_t ul_total_rbs    = 0;
+    std::uint64_t ul_retx_rbs     = 0;
+    std::uint32_t ul_mac_sdu      = 0;
+    std::uint32_t ul_mcs          = 0;   // last scheduled UL MCS
+    std::uint32_t ulsch_dtx       = 0;   // UL DTX (missed grant)
+    std::uint32_t pucch0_dtx      = 0;   // UL PUCCH0 DTX (missed ACK/NACK)
+
+    // ---- MAC / PHY measurements (gNB side) ----
+    int  cumul_rsrp   = 0;               // raw SSB/CSI RSRP accumulator
+    int  num_rsrp_meas = 0;              // number of RSRP reports
+    int  pusch_snrx10 = 0;               // UL PUSCH SINR x10 (dB)
+    int  delta_mcs    = 0;
+    int  nprb         = 0;
+    float dl_thr_ue   = 0.0f;            // EWMA DL throughput
+    float ul_thr_ue   = 0.0f;            // EWMA UL throughput
+    char srs_stats[50] = {0};            // SRS usage / reporting string
+
+    // ---- RLC (aggregated over all active SRB + DRB entities) ----
+    std::uint32_t rlc_entities = 0;      // number of active RLC entities summed
+    // TX
+    std::uint64_t rlc_txpdu_pkts  = 0, rlc_txpdu_bytes  = 0;
+    std::uint64_t rlc_txpdu_dd_pkts = 0, rlc_txpdu_dd_bytes = 0;
+    std::uint64_t rlc_txpdu_retx_pkts = 0, rlc_txpdu_retx_bytes = 0;
+    std::uint64_t rlc_txpdu_segmented = 0;
+    std::uint64_t rlc_txpdu_status_pkts = 0, rlc_txpdu_status_bytes = 0;
+    std::uint64_t rlc_txbuf_occ_bytes = 0, rlc_txbuf_occ_pkts = 0;
+    // RX
+    std::uint64_t rlc_rxpdu_pkts  = 0, rlc_rxpdu_bytes  = 0;
+    std::uint64_t rlc_rxpdu_dup_pkts  = 0, rlc_rxpdu_dup_bytes  = 0;
+    std::uint64_t rlc_rxpdu_dd_pkts   = 0, rlc_rxpdu_dd_bytes   = 0;
+    std::uint64_t rlc_rxpdu_ow_pkts   = 0, rlc_rxpdu_ow_bytes   = 0;
+    std::uint64_t rlc_rxpdu_status_pkts = 0, rlc_rxpdu_status_bytes = 0;
+    std::uint64_t rlc_rxbuf_occ_bytes = 0, rlc_rxbuf_occ_pkts = 0;
+    // SDU
+    std::uint64_t rlc_txsdu_pkts = 0, rlc_txsdu_bytes = 0;
+    std::uint64_t rlc_rxsdu_pkts = 0, rlc_rxsdu_bytes = 0;
+    std::uint64_t rlc_rxsdu_dd_pkts = 0, rlc_rxsdu_dd_bytes = 0;
+};
+
 struct Snapshot {
     std::uint64_t ticks = 0;      // number of collected time slots
     double slot_seconds = 0.0;    // seconds per slot
@@ -36,6 +97,10 @@ struct Snapshot {
     // --- UEs ---
     UePerf ue[kMaxUe];
     int n_ue = 0;
+
+    // --- per-UE deep MAC + RLC dump (used by the CSV export button) ---
+    MacRlcDetail detail[kMaxUe];
+    int n_detail = 0;
 
     // --- cell aggregates ---
     double dl_bits = 0.0;         // scheduled TBS bits DL (cell, cumulative)

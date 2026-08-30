@@ -2,8 +2,12 @@
 #include <vector>
 #include <string>
 #include <cstdio>
+#include <cstdlib>
 #include <cmath>
+#include <cstring>
 #include <algorithm>
+#include <fstream>
+#include <ctime>
 #include "statistics.h"
 #include "statistics_types.h"
 
@@ -20,8 +24,10 @@
 namespace {
 
 using simstats::kMaxSamples;
+using simstats::kMaxUe;
 using simstats::Snapshot;
 using simstats::UePerf;
+using simstats::MacRlcDetail;
 
 // ---- palette ---------------------------------------------------------------
 static ImVec4 col(float r, float g, float b, float a = 1.0f) { return ImVec4(r, g, b, a); }
@@ -256,12 +262,192 @@ static void drawDirectionSummary(const char* dirLabel, const ImVec4& c,
 }
 
 // ---------------------------------------------------------------------------
+// CSV export: dumps the whole cell summary + every per-UE MAC / RLC counter
+// into two comma separated files (Excel friendly):
+//   <dir>/stats_export_<ts>_summary.csv   - cell-wide KPIs
+//   <dir>/stats_export_<ts>_per_ue.csv    - one row per UE (all MAC + RLC)
+// Returns true on success; on success `*outPathA` / `*outPathB` receive the
+// full paths that were written (so the GUI can tell the user where they went).
+// ---------------------------------------------------------------------------
+static double blerFromRounds(const std::uint64_t r[8]);
+static double jainFromDetail(const Snapshot& s);
+static void writeSummaryCsv(const Snapshot& s, const std::string& path) {
+    std::ofstream f(path);
+    if (!f.is_open()) return;
+
+    const double elapsed = (s.ticks > 0) ? (double)s.ticks * s.slot_seconds : 0.0;
+    const double bw = s.bw_hz > 0.0 ? s.bw_hz : 1.0;
+    const double dlBler = s.cell_dl_tx ? (double)s.cell_dl_retx / s.cell_dl_tx : 0.0;
+    const double ulBler = s.cell_ul_tx ? (double)s.cell_ul_retx / s.cell_ul_tx : 0.0;
+    const double dlBps  = (s.dl_bits * (1.0 - dlBler)) / (elapsed > 0.0 ? elapsed : 1.0);
+    const double ulBps  = (s.ul_bits * (1.0 - ulBler)) / (elapsed > 0.0 ? elapsed : 1.0);
+    const double dlUtil = (s.dl_prb_total > 0) ? (double)s.dl_prb_used / ((double)s.ticks * s.dl_prb_total) : 0.0;
+    const double ulUtil = (s.ul_prb_total > 0) ? (double)s.ul_prb_used / ((double)s.ticks * s.ul_prb_total) : 0.0;
+
+    auto kv = [&f](const char* k, double v) {
+        char b[64]; std::snprintf(b, sizeof(b), "%.6f", v);
+        f << k << ',' << b << '\n';
+    };
+
+    f << "metric,value\n";
+    kv("slots", (double)s.ticks);
+    kv("sim_time_s", elapsed);
+    kv("slot_s", s.slot_seconds);
+    kv("bw_hz", s.bw_hz);
+    kv("dl_prb_total", (double)s.dl_prb_total);
+    kv("ul_prb_total", (double)s.ul_prb_total);
+    f << "n_ue," << s.n_ue << '\n';
+    kv("dl_bits_total", s.dl_bits);
+    kv("ul_bits_total", s.ul_bits);
+    f << "dl_prb_used," << s.dl_prb_used << '\n';
+    f << "ul_prb_used," << s.ul_prb_used << '\n';
+    f << "cell_dl_tx," << s.cell_dl_tx << '\n';
+    f << "cell_dl_retx," << s.cell_dl_retx << '\n';
+    f << "cell_ul_tx," << s.cell_ul_tx << '\n';
+    f << "cell_ul_retx," << s.cell_ul_retx << '\n';
+    kv("cell_dl_bler", dlBler);
+    kv("cell_ul_bler", ulBler);
+    kv("cell_dl_mbps", dlBps / 1e6);
+    kv("cell_ul_mbps", ulBps / 1e6);
+    kv("peak_dl_mbps", s.peak_dl_mbps);
+    kv("peak_ul_mbps", s.peak_ul_mbps);
+    kv("cell_dl_se_bps_hz", bw > 0.0 ? dlBps / bw : 0.0);
+    kv("cell_ul_se_bps_hz", bw > 0.0 ? ulBps / bw : 0.0);
+    kv("dl_prb_util", dlUtil);
+    kv("ul_prb_util", ulUtil);
+    kv("jain_fairness_dl", jainFromDetail(s));
+}
+
+// Jain fairness index over the per-UE effective DL throughput (zero-load UEs are
+// skipped so the metric matches the on-screen tab).
+static double jainFromDetail(const Snapshot& s) {
+    double sum = 0.0, sumsq = 0.0; int jn = 0;
+    const double elapsed = (s.ticks > 0) ? (double)s.ticks * s.slot_seconds : 0.0;
+    for (int i = 0; i < s.n_detail && i < kMaxUe; i++) {
+        const MacRlcDetail &d = s.detail[i];
+        if (d.dl_total_bits <= 0) continue;                 // idle UE
+        const double bler = blerFromRounds(d.dl_rounds);
+        const double eff  = (d.dl_total_bits * (1.0 - bler)) / (elapsed > 0.0 ? elapsed : 1.0);
+        sum += eff; sumsq += eff * eff; jn++;
+    }
+    return (jn > 1 && sumsq > 0.0) ? (sum * sum) / ((double)jn * sumsq) : 1.0;
+}
+
+static double blerFromRounds(const std::uint64_t r[8]) {
+    std::uint64_t tot = 0, retx = 0;
+    for (int i = 0; i < 8; i++) tot += r[i];
+    for (int i = 1; i < 8; i++) retx += r[i];
+    return (tot > 0) ? (double)retx / (double)tot : 0.0;
+}
+// One CSV row per UE with every MAC + RLC counter we can gather.
+static void writePerUeCsv(const Snapshot& s, const std::string& path) {
+    std::ofstream f(path);
+    if (!f.is_open()) return;
+
+    f << "RNTI,Dl_total_bits,Dl_sdu_bytes,"
+         "Dl_hq0,Dl_hq1,Dl_hq2,Dl_hq3,Dl_hq4,Dl_hq5,Dl_hq6,Dl_hq7,"
+         "Dl_errors,Dl_total_rbs,Dl_retx_rbs,Dl_mac_sdu,Dl_last_mcs,Dl_last_rb,Dl_bler,"
+         "Ul_total_bits,Ul_sdu_bytes,"
+         "Ul_hq0,Ul_hq1,Ul_hq2,Ul_hq3,Ul_hq4,Ul_hq5,Ul_hq6,Ul_hq7,"
+         "Ul_errors,Ul_total_rbs,Ul_retx_rbs,Ul_mac_sdu,Ul_last_mcs,Ul_bler,"
+         "ulsch_dtx,pucch0_dtx,cumul_rsrp,num_rsrp_meas,pusch_sinr_db,delta_mcs,nprb,"
+         "dl_thr_mbps,ul_thr_mbps,srs_stats,"
+         "rlc_entities,"
+         "txpdu_pkts,txpdu_bytes,txpdu_dd_pkts,txpdu_dd_bytes,txpdu_retx_pkts,txpdu_retx_bytes,"
+         "txpdu_segmented,txpdu_status_pkts,txpdu_status_bytes,txbuf_occ_bytes,txbuf_occ_pkts,"
+         "rxpdu_pkts,rxpdu_bytes,rxpdu_dup_pkts,rxpdu_dup_bytes,rxpdu_dd_pkts,rxpdu_dd_bytes,"
+         "rxpdu_ow_pkts,rxpdu_ow_bytes,rxpdu_status_pkts,rxpdu_status_bytes,rxbuf_occ_bytes,rxbuf_occ_pkts,"
+         "txsdu_pkts,txsdu_bytes,rxsdu_pkts,rxsdu_bytes,rxsdu_dd_pkts,rxsdu_dd_bytes\n";
+
+    for (int i = 0; i < s.n_detail && i < kMaxUe; i++) {
+        const MacRlcDetail &d = s.detail[i];
+        char rnti[16];
+        std::snprintf(rnti, sizeof(rnti), "0x%04X", d.rnti);
+
+        // escape srs_stats (may contain text) into a quoted CSV cell
+        std::string srs(d.srs_stats, strnlen(d.srs_stats, sizeof(d.srs_stats)));
+        for (char &c : srs) if (c == '"' || c == ',') c = '_';
+
+        f << rnti << ','
+          << d.dl_total_bits << ',' << d.dl_sdu_bytes << ','
+          << d.dl_rounds[0] << ',' << d.dl_rounds[1] << ',' << d.dl_rounds[2] << ','
+          << d.dl_rounds[3] << ',' << d.dl_rounds[4] << ',' << d.dl_rounds[5] << ','
+          << d.dl_rounds[6] << ',' << d.dl_rounds[7] << ','
+          << d.dl_errors << ',' << d.dl_total_rbs << ',' << d.dl_retx_rbs << ','
+          << d.dl_mac_sdu << ',' << d.dl_mcs << ',' << d.dl_rb_alloc << ','
+          << blerFromRounds(d.dl_rounds) << ','
+          << d.ul_total_bits << ',' << d.ul_sdu_bytes << ','
+          << d.ul_rounds[0] << ',' << d.ul_rounds[1] << ',' << d.ul_rounds[2] << ','
+          << d.ul_rounds[3] << ',' << d.ul_rounds[4] << ',' << d.ul_rounds[5] << ','
+          << d.ul_rounds[6] << ',' << d.ul_rounds[7] << ','
+          << d.ul_errors << ',' << d.ul_total_rbs << ',' << d.ul_retx_rbs << ','
+          << d.ul_mac_sdu << ',' << d.ul_mcs << ',' << blerFromRounds(d.ul_rounds) << ','
+          << d.ulsch_dtx << ',' << d.pucch0_dtx << ',' << d.cumul_rsrp << ','
+          << d.num_rsrp_meas << ',' << (double)d.pusch_snrx10 / 10.0 << ','
+          << d.delta_mcs << ',' << d.nprb << ','
+          << d.dl_thr_ue / 1e6 << ',' << d.ul_thr_ue / 1e6 << ','
+          << '"' << srs << "\","
+          << d.rlc_entities << ','
+          << d.rlc_txpdu_pkts << ',' << d.rlc_txpdu_bytes << ','
+          << d.rlc_txpdu_dd_pkts << ',' << d.rlc_txpdu_dd_bytes << ','
+          << d.rlc_txpdu_retx_pkts << ',' << d.rlc_txpdu_retx_bytes << ','
+          << d.rlc_txpdu_segmented << ',' << d.rlc_txpdu_status_pkts << ',' << d.rlc_txpdu_status_bytes << ','
+          << d.rlc_txbuf_occ_bytes << ',' << d.rlc_txbuf_occ_pkts << ','
+          << d.rlc_rxpdu_pkts << ',' << d.rlc_rxpdu_bytes << ','
+          << d.rlc_rxpdu_dup_pkts << ',' << d.rlc_rxpdu_dup_bytes << ','
+          << d.rlc_rxpdu_dd_pkts << ',' << d.rlc_rxpdu_dd_bytes << ','
+          << d.rlc_rxpdu_ow_pkts << ',' << d.rlc_rxpdu_ow_bytes << ','
+          << d.rlc_rxpdu_status_pkts << ',' << d.rlc_rxpdu_status_bytes << ','
+          << d.rlc_rxbuf_occ_bytes << ',' << d.rlc_rxbuf_occ_pkts << ','
+          << d.rlc_txsdu_pkts << ',' << d.rlc_txsdu_bytes << ','
+          << d.rlc_rxsdu_pkts << ',' << d.rlc_rxsdu_bytes << ','
+          << d.rlc_rxsdu_dd_pkts << ',' << d.rlc_rxsdu_dd_bytes << '\n';
+    }
+}
+
+// <dir>/stats_export_<ts>_summary.csv + _per_ue.csv. Returns false if a file
+// could not be opened. The two output paths are filled in on success.
+static bool exportStatsCsv(std::string& outSummaryPath, std::string& outPerUePath) {
+    const Snapshot s = simstats::getSnapshot();
+
+    char ts[32];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(ts, sizeof(ts), "%Y%m%d_%H%M%S", std::localtime(&now));
+    const std::string base = std::string("stats_export_") + ts;
+    outSummaryPath = base + "_summary.csv";
+    outPerUePath   = base + "_per_ue.csv";
+
+    writeSummaryCsv(s, outSummaryPath);
+    writePerUeCsv(s, outPerUePath);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // Tab body
 // ---------------------------------------------------------------------------
 static void RenderNTN_MAC_TabImpl() {
     const Snapshot s = simstats::getSnapshot();
     const double bw = s.bw_hz > 0.0 ? s.bw_hz : 1.0;
     const double elapsed = (s.ticks > 0) ? (double)s.ticks * s.slot_seconds : 0.0;
+
+    // ---- top toolbar: export the whole MAC + RLC statistics to CSV ----
+    static std::string g_exportMsg;
+    static bool       g_exportErr = false;
+    if (ImGui::Button("Export all stats to CSV (MAC + RLC)")) {
+        std::string a, b;
+        if (exportStatsCsv(a, b)) {
+            g_exportMsg = "Saved: " + a + "  and  " + b;
+            g_exportErr = false;
+        } else {
+            g_exportMsg = "Export failed — could not open the output files.";
+            g_exportErr = true;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear message")) g_exportMsg.clear();
+    if (!g_exportMsg.empty())
+        ImGui::TextColored(g_exportErr ? kRed : kUl, "%s", g_exportMsg.c_str());
+    ImGui::Separator();
 
     ImGui::TextColored(col(0.80f, 0.87f, 1.00f), "MAC Scheduler Statistics");
     ImGui::SameLine();

@@ -13,6 +13,7 @@
 #include "stack/mac_nr/mac_config.h"
 #include "gui/stats/statistics_types.h"
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
+#include "stack/rlc_nr/rlc_config.h"
 
 namespace simstats {
 
@@ -136,6 +137,7 @@ void collect_impl(nr_model_t *model) {
         for (NR_UE_info_t **it = ueinfo.connected_ue_list; it && *it; ++it) {
             NR_UE_info_t *UE = *it;
             const NR_mac_stats_t &stats = UE->mac_stats;
+            const NR_UE_sched_ctrl_t &sc = UE->UE_sched_ctrl;
 
             // instantaneous (this slot)
             dl_inst += (double)stats.dl.current_bytes * 8.0;
@@ -153,6 +155,86 @@ void collect_impl(nr_model_t *model) {
                 u.dl_retx = sumRounds(stats.dl.rounds, 1, 7);
                 u.ul_tx   = sumRounds(stats.ul.rounds, 0, 7);
                 u.ul_retx = sumRounds(stats.ul.rounds, 1, 7);
+
+                // ---- deep MAC + RLC dump for the CSV export ---- //
+                simstats::MacRlcDetail &d = g.detail[n_ue];
+                d.rnti = UE->rnti;
+
+                // MAC counters (from scheduler-maintained cumulative stats)
+                d.dl_total_bits  = stats.dl.total_bytes * 8;
+                d.dl_sdu_bytes   = stats.dl.total_sdu_bytes;
+                for (int r = 0; r < 8; r++) d.dl_rounds[r] = stats.dl.rounds[r];
+                d.dl_errors      = stats.dl.errors;
+                d.dl_total_rbs   = stats.dl.total_rbs;
+                d.dl_retx_rbs    = stats.dl.total_rbs_retx;
+                d.dl_mac_sdu     = stats.dl.num_mac_sdu;
+                d.dl_mcs         = sc.dl_bler_stats.mcs;
+                d.dl_rb_alloc    = sc.sched_pdsch.rbSize;
+
+                d.ul_total_bits  = stats.ulsch_total_bytes_scheduled * 8;
+                d.ul_sdu_bytes   = stats.ul.total_sdu_bytes;
+                for (int r = 0; r < 8; r++) d.ul_rounds[r] = stats.ul.rounds[r];
+                d.ul_errors      = stats.ul.errors;
+                d.ul_total_rbs   = stats.ul.total_rbs;
+                d.ul_retx_rbs    = stats.ul.total_rbs_retx;
+                d.ul_mac_sdu     = stats.ul.num_mac_sdu;
+                d.ul_mcs         = sc.ul_bler_stats.mcs;
+                d.ulsch_dtx      = stats.ulsch_DTX;
+                d.pucch0_dtx     = stats.pucch0_DTX;
+
+                // gNB-side measurements
+                d.cumul_rsrp    = stats.cumul_rsrp;
+                d.num_rsrp_meas = stats.num_rsrp_meas;
+                d.pusch_snrx10  = stats.pusch_snrx10;
+                d.delta_mcs     = stats.deltaMCS;
+                d.nprb          = stats.NPRB;
+                d.dl_thr_ue     = UE->dl_thr_ue;
+                d.ul_thr_ue     = UE->ul_thr_ue;
+                std::memcpy(d.srs_stats, stats.srs_stats,
+                            sizeof(d.srs_stats) < sizeof(stats.srs_stats)
+                                ? sizeof(d.srs_stats) : sizeof(stats.srs_stats));
+
+                // ---- RLC: aggregate every counter over all active entities ----
+                if (UE->rlc_inst) {
+                    auto add = [](simstats::MacRlcDetail &dd, const nr_rlc_entity_t *e) {
+                        if (!e) return;
+                        const nr_rlc_statistics_t &s_ = e->stats;
+                        dd.rlc_entities++;
+                        dd.rlc_txpdu_pkts      += s_.txpdu_pkts;
+                        dd.rlc_txpdu_bytes     += s_.txpdu_bytes;
+                        dd.rlc_txpdu_dd_pkts   += s_.txpdu_dd_pkts;
+                        dd.rlc_txpdu_dd_bytes  += s_.txpdu_dd_bytes;
+                        dd.rlc_txpdu_retx_pkts += s_.txpdu_retx_pkts;
+                        dd.rlc_txpdu_retx_bytes+= s_.txpdu_retx_bytes;
+                        dd.rlc_txpdu_segmented += s_.txpdu_segmented;
+                        dd.rlc_txpdu_status_pkts += s_.txpdu_status_pkts;
+                        dd.rlc_txpdu_status_bytes+= s_.txpdu_status_bytes;
+                        dd.rlc_txbuf_occ_bytes += s_.txbuf_occ_bytes;
+                        dd.rlc_txbuf_occ_pkts  += s_.txbuf_occ_pkts;
+                        dd.rlc_rxpdu_pkts      += s_.rxpdu_pkts;
+                        dd.rlc_rxpdu_bytes     += s_.rxpdu_bytes;
+                        dd.rlc_rxpdu_dup_pkts  += s_.rxpdu_dup_pkts;
+                        dd.rlc_rxpdu_dup_bytes += s_.rxpdu_dup_bytes;
+                        dd.rlc_rxpdu_dd_pkts   += s_.rxpdu_dd_pkts;
+                        dd.rlc_rxpdu_dd_bytes  += s_.rxpdu_dd_bytes;
+                        dd.rlc_rxpdu_ow_pkts   += s_.rxpdu_ow_pkts;
+                        dd.rlc_rxpdu_ow_bytes  += s_.rxpdu_ow_bytes;
+                        dd.rlc_rxpdu_status_pkts+= s_.rxpdu_status_pkts;
+                        dd.rlc_rxpdu_status_bytes+= s_.rxpdu_status_bytes;
+                        dd.rlc_rxbuf_occ_bytes += s_.rxbuf_occ_bytes;
+                        dd.rlc_rxbuf_occ_pkts  += s_.rxbuf_occ_pkts;
+                        dd.rlc_txsdu_pkts      += s_.txsdu_pkts;
+                        dd.rlc_txsdu_bytes     += s_.txsdu_bytes;
+                        dd.rlc_rxsdu_pkts      += s_.rxsdu_pkts;
+                        dd.rlc_rxsdu_bytes     += s_.rxsdu_bytes;
+                        dd.rlc_rxsdu_dd_pkts   += s_.rxsdu_dd_pkts;
+                        dd.rlc_rxsdu_dd_bytes  += s_.rxsdu_dd_bytes;
+                    };
+                    for (int s_ = 0; s_ < MAX_SRBS_PER_INST; s_++)
+                        add(d, UE->rlc_inst->srb[s_]);
+                    for (int j = 0; j < MAX_DRBS_PER_INST; j++)
+                        add(d, UE->rlc_inst->drb[j]);
+                }
             }
 
             // ---------------------------------------------------------------
@@ -160,7 +242,6 @@ void collect_impl(nr_model_t *model) {
             // ---------------------------------------------------------------
             if (ntn_n < simstats::kMaxNtnUe) {
                 Snapshot::NtnUe &n = ntn_ue[ntn_n];
-                const NR_UE_sched_ctrl_t &sc = UE->UE_sched_ctrl;
                 const int t = (UE->uid >= 0 && UE->uid < simstats::kMaxNtnUe) ? (int)UE->uid : -1;
 
                 n.rnti = UE->rnti;
@@ -351,6 +432,7 @@ void collect_impl(nr_model_t *model) {
     }
 
     g.n_ue = (n_ue < kMaxUe) ? n_ue : kMaxUe;
+    g.n_detail = g.n_ue;
     g.dl_bits = cell_dl_bits;
     g.ul_bits = cell_ul_bits;
     g.dl_prb_used += dl_pr;
