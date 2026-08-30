@@ -163,7 +163,7 @@
             "force_UL256qam_off": false,
             "use_deltaMCS": true,
             "maxMIMO_layers": 4,
-            "disable_harq": false,
+            "disable_harq": true,
             "timer_config": {
                 "sr_ProhibitTimer": 64,
                 "sr_TransMax": 64,
