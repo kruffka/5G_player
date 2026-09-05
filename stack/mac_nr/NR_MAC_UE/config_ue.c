@@ -2053,7 +2053,7 @@ static void prepare_ue_sat_ta(const NR_PositionVelocity_r17_t *sat_pos, fapi_nr_
     vel_sat_90 = vel_sat;
   }
 
-  LOG_I(NR_MAC,
+  LOG_D(NR_MAC,
         "Satellite orbital radius %f m, pos_sat_0 = {%f, %f, %f}, pos_sat_90 = {%f, %f, %f}\n",
         radius,
         pos_sat.X,
@@ -2063,7 +2063,7 @@ static void prepare_ue_sat_ta(const NR_PositionVelocity_r17_t *sat_pos, fapi_nr_
         pos_sat_90.Y,
         pos_sat_90.Z);
 
-  LOG_I(NR_MAC,
+  LOG_D(NR_MAC,
         "Satellite velocity %f m/s, angular velocity = %e rad/ms, vel_sat_0 = {%f, %f, %f}, vel_sat_90 = {%f, %f, %f}\n",
         vel_mag,
         omega,
@@ -2127,7 +2127,7 @@ static void configure_ntn_ta(fapi_nr_ntn_config_t *ntn_ta,
     ntn_ta->N_common_ta_drift_variant = 0;
   }
 
-  LOG_I(NR_MAC,
+  LOG_D(NR_MAC,
         "NTN Config Rxd. Epoch HFN: %d, Epoch SFN: %d, Epoch Subframe: %d, k_offset: %ldms, "
         "N_Common_Ta: %fms, drift: %fµs/s, variant: %fµs/s²\n",
         ntn_ta->epoch_hfn,

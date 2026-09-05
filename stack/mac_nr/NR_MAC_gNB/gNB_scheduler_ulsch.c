@@ -167,7 +167,7 @@ static int estimate_ul_buffer_long_bsr(const NR_BSR_LONG *bsr)
     int idx = min(estim_idx, max);
     estim_size += get_long_bsr_value(idx);
 
-    LOG_I(NR_MAC, "LONG BSR LCGID/m %d/%d Index %d estim index %d size %d", n, m, rep_idx, estim_idx, estim_size);
+    LOG_D(NR_MAC, "LONG BSR LCGID/m %d/%d Index %d estim index %d size %d", n, m, rep_idx, estim_idx, estim_size);
     m++;
   }
   return estim_size;

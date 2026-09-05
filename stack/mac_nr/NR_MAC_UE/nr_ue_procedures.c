@@ -3823,7 +3823,7 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
         if (ta == 31) {
           LOG_D(NR_MAC, "[%d.%d] Received TA_COMMAND %u TAGID %u CC_id %d \n", frameP, slot, ta, tag, 0);
         }else{
-          LOG_I(NR_MAC, "[%d.%d] Received TA_COMMAND %u TAGID %u CC_id %d \n", frameP, slot, ta, tag, 0);
+          LOG_D(NR_MAC, "[%d.%d] Received TA_COMMAND %u TAGID %u CC_id %d \n", frameP, slot, ta, tag, 0);
         }
         break;
       case DL_SCH_LCID_CON_RES_ID:

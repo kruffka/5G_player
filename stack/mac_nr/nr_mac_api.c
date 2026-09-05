@@ -1454,27 +1454,33 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
 
 
 void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
-    LOG_I(NR_MAC, "[gNB counters][frame %d slot %d]\n"
-      "+--------------------------------+-----------------+\n"
-      "| Counter Name                   | Value           |\n"
-      "+--------------------------------+-----------------+\n"
-      "| SSB Scheduled                  | %15llu |\n"
-      "| PDCCH SIB1 Scheduled           | %15llu |\n"
-      "| PDSCH SIB1 Scheduled           | %15llu |\n"
-      "| PDCCH Other SIBs Scheduled     | %15llu |\n"
-      "| PDSCH Other SIBs Scheduled     | %15llu |\n"
-      "| PDCCH Others Scheduled         | %15llu |\n"
-      "| PDSCH Others Scheduled         | %15llu |\n"
-      "| PRACH Scheduled                | %15llu |\n"
-      "| PRACH Received                 | %15llu |\n"
-      "| PUSCH Scheduled                | %15llu |\n"
-      "| PUSCH ACK Received             | %15llu |\n"
-      "| PUSCH NACK Received            | %15llu |\n"
-      "| PUCCH Received                 | %15llu |\n"
-      "| HARQ Success                   | %15llu |\n"
-      "| HARQ Failed                    | %15llu |\n"
-      "| UEs Connected                  | %15llu |\n"
-      "+--------------------------------+-----------------+\n",
+    LOG_I(NR_MAC, "[gNB counters] frame %d slot %d\n"
+      "+----------------------------------+-----------------+\n"
+      "| Scheduling                       | Value           |\n"
+      "+----------------------------------+-----------------+\n"
+      "| SSB scheduled                    | %15llu |\n"
+      "| PDCCH SIB1 scheduled             | %15llu |\n"
+      "| PDSCH SIB1 scheduled             | %15llu |\n"
+      "| PDCCH other SIBs scheduled       | %15llu |\n"
+      "| PDSCH other SIBs scheduled       | %15llu |\n"
+      "| PDCCH other scheduled            | %15llu |\n"
+      "| PDSCH other scheduled            | %15llu |\n"
+      "+----------------------------------+-----------------+\n"
+      "| Uplink                           | Value           |\n"
+      "+----------------------------------+-----------------+\n"
+      "| PRACH scheduled                  | %15llu |\n"
+      "| PRACH received                   | %15llu |\n"
+      "| PUSCH scheduled                  | %15llu |\n"
+      "| PUSCH ACK received               | %15llu |\n"
+      "| PUSCH NACK received              | %15llu |\n"
+      "| PUCCH received                   | %15llu |\n"
+      "+----------------------------------+-----------------+\n"
+      "| HARQ                             | Value           |\n"
+      "+----------------------------------+-----------------+\n"
+      "| Successful                       | %15llu |\n"
+      "| Failed                           | %15llu |\n"
+      "| Connected UEs                    | %15llu |\n"
+      "+----------------------------------+-----------------+\n",
       gNB->tx_frame, gNB->tx_slot,
       (unsigned long long)gNB->counters.nof_ssb_scheduled,
       (unsigned long long)gNB->counters.nof_pdcch_sib1_scheduled,
@@ -1502,8 +1508,10 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
    * сброса счётчиков, см. timestamp_last_reset_ms), а не мгновенное
    * значение из сигмоиды. */
   LOG_I(NR_MAC,
-        "\n UE ID | SINR DL | BLER DL | SINR UL | BLER UL\n"
-        " ------+---------+---------+---------+--------\n");
+      "\n[UE radio quality]\n"
+      "+--------+---------+---------+---------+---------+\n"
+      "| UE ID  | SINR DL | BLER DL | SINR UL | BLER UL |\n"
+      "+--------+---------+---------+---------+---------+\n");
   UE_iterator(gNB->UE_info.connected_ue_list, UE) {
     const uint32_t uid = UE->uid;
     if (uid >= MAX_MOBILES_PER_GNB)
@@ -1515,9 +1523,10 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     const double bler_ul = s->ul_nof_bler_total_blocks
         ? (double)s->ul_nof_bler_error_blocks / (double)s->ul_nof_bler_total_blocks
         : 0.0;
-    LOG_I(NR_MAC, "  %4u | %7.2f | %7.3f | %7.2f | %7.3f\n",
+    LOG_I(NR_MAC, "| %6u | %7.2f | %7.3f | %7.2f | %7.3f |\n",
           UE->rnti, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul);
   }
+  LOG_I(NR_MAC, "+--------+---------+---------+---------+---------+\n");
 
   uint64_t dl_rbs = 0;
   uint64_t ul_rbs = 0;
@@ -1575,17 +1584,19 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   const double avg_delay_us = delivered_sdus ? delay_us_sum / delivered_sdus : 0.0;
 
   LOG_I(NR_MAC,
-        "\n RLC counters (all connected UEs)\n"
-        " -------------------------------+-----------------\n"
-        "| Resource utilization DL U       | %15.4f |\n"
-        "| Resource utilization UL U       | %15.4f |\n"
-        "| Retransmission resource rho     | %15.4f |\n"
-        "| t-PollRetransmit expiries       | %15llu |\n"
-        "| TX window stall share           | %15.4f |\n"
-        "| Average RLC SDU delay (us)       | %15.2f |\n"
-        "| STATUS PDU bytes received in UL | %15llu |\n"
-        "| RLF events (max RLC retx)       | %15llu |\n"
-        " -------------------------------+-----------------\n",
+      "\n[RLC counters] all connected UEs\n"
+      "+----------------------------------+-----------------+\n"
+      "| Metric                           | Value           |\n"
+      "+----------------------------------+-----------------+\n"
+      "| DL resource utilization          | %15.4f |\n"
+      "| UL resource utilization          | %15.4f |\n"
+      "| Retransmission resource rho      | %15.4f |\n"
+      "| t-PollRetransmit expiries        | %15llu |\n"
+      "| TX window stall share            | %15.4f |\n"
+      "| Average RLC SDU delay (us)        | %15.2f |\n"
+      "| STATUS PDU bytes received in UL  | %15llu |\n"
+      "| RLF events (max RLC retx)        | %15llu |\n"
+      "+----------------------------------+-----------------+\n",
         dl_util, ul_util, retx_share,
         (unsigned long long)poll_expiries, window_stall_share, avg_delay_us,
         (unsigned long long)status_ul_bytes, (unsigned long long)rlf_events);
@@ -1696,7 +1707,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
                     *(unsigned long long *)pdcch_pdu->dci_pdu->Payload);
   }
 
-  if ((gNB->tx_frame % 10) == 0 && gNB->tx_slot == 0) {
+  if ((gNB->tx_frame % 100) == 0 && gNB->tx_slot == 0) {
     print_gnb_counters_table(gNB);
   }
 

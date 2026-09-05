@@ -4,12 +4,12 @@
 //     sub-satellite point, orbital elements (from the gNB orbit propagator)
 //   * Chart 1: Doppler DL / UL [Hz]
 //   * Chart 2: SINR [dB] / RSRP [dBm] / RSSI [dB]
-//   * Chart 3: polar sky plot (azimuth / elevation trails per UE)
+//   * Chart 3: polar sky plot (azimuth / elevation history per UE)
 //   * Per-UE table: az/el, RSRP, RSSI, SINR, doppler, RTT, delay slots
 // Data is produced by sim_stats_collect.cc every simulation slot.
 //
-// Расширенная версия: добавлены CQI, MCS (DL), BLER DL/UL, RB, Dop UL,
-// локальные графики высоты орбиты, азимута и элевации.
+// Расширенная версия: добавлены CQI, MCS (DL), BLER DL/UL, RB, Doppler RX/TX,
+// история положения UE на skyplot.
 
 #include "imgui.h"
 #include <cmath>
@@ -46,6 +46,14 @@ static inline float ringAt(const float *ring, const Snapshot &s, int k) {
     return ring[idx];
 }
 
+static inline float ntnHistoryAt(const float *ring, const Snapshot &s, int k) {
+    if (s.ntn_history_n <= 0) return 0.0f;
+    const int idx = (s.ntn_history_n < simstats::kMaxNtnHistory)
+                        ? k
+                        : (s.ntn_history_head + k) % simstats::kMaxNtnHistory;
+    return ring[idx];
+}
+
 // last non-zero sample of a ring (0 when empty)
 static float ringLast(const float *ring, const Snapshot &s) {
     for (int k = s.n - 1; k >= 0; k--) {
@@ -67,7 +75,8 @@ struct Series {
 
 static void drawRollingChart(const char *id, const Snapshot &s,
                              const Series *series, int n_series,
-                             const char *y_hint, float height) {
+                             const char *y_hint, float height,
+                             bool long_history = false) {
     ImGui::BeginChild(id, ImVec2(0.0f, height), true,
                       ImGuiWindowFlags_NoScrollbar);
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -82,11 +91,16 @@ static void drawRollingChart(const char *id, const Snapshot &s,
     const float y0 = p0.y + padT, y1 = p0.y + sz.y - padB;
     if (x1 - x0 < 20.0f || y1 - y0 < 10.0f) { ImGui::EndChild(); return; }
 
+    const int sample_count = long_history ? s.ntn_history_n : s.n;
+    const auto sampleAt = [&](const float *ring, int k) {
+        return long_history ? ntnHistoryAt(ring, s, k) : ringAt(ring, s, k);
+    };
+
     float vmin = 0.0f, vmax = 1.0f;
     bool have = false;
     for (int si = 0; si < n_series; si++) {
-        for (int k = 0; k < s.n; k++) {
-            const float v = ringAt(series[si].ring, s, k);
+        for (int k = 0; k < sample_count; k++) {
+            const float v = sampleAt(series[si].ring, k);
             if (!have) { vmin = vmax = v; have = true; }
             vmin = std::min(vmin, v);
             vmax = std::max(vmax, v);
@@ -110,12 +124,12 @@ static void drawRollingChart(const char *id, const Snapshot &s,
         dl->AddLine(ImVec2(gx, y0), ImVec2(gx, y1), kGridCol);
     }
 
-    if (s.n >= 2) {
-        const int pts = std::max(s.n, 2);
+    if (sample_count >= 2) {
+        const int pts = std::max(sample_count, 2);
         for (int si = 0; si < n_series; si++) {
             ImVec2 prev(0, 0);
-            for (int k = 0; k < s.n; k++) {
-                const float v = ringAt(series[si].ring, s, k);
+            for (int k = 0; k < sample_count; k++) {
+                const float v = sampleAt(series[si].ring, k);
                 const float fx = x0 + (x1 - x0) * ((float)k / (float)(pts - 1));
                 const float fy = y1 - (y1 - y0) * ((v - vmin) / (vmax - vmin));
                 const ImVec2 cur(fx, fy);
@@ -128,26 +142,28 @@ static void drawRollingChart(const char *id, const Snapshot &s,
     }
 
     // Tooltip при наведении
-    if (s.n >= 2 && ImGui::IsMouseHoveringRect(ImVec2(x0, y0), ImVec2(x1, y1), false)) {
+    if (sample_count >= 2 && ImGui::IsMouseHoveringRect(ImVec2(x0, y0), ImVec2(x1, y1), false)) {
         const ImVec2 mouse = ImGui::GetIO().MousePos;
         const float frac = (mouse.x - x0) / (x1 - x0);
-        int idx = (int)std::round(frac * (s.n - 1));
+        int idx = (int)std::round(frac * (sample_count - 1));
         if (idx < 0) idx = 0;
-        if (idx >= s.n) idx = s.n - 1;
+        if (idx >= sample_count) idx = sample_count - 1;
 
-        const float sampleX = x0 + (x1 - x0) * ((float)idx / (float)(s.n - 1));
+        const float sampleX = x0 + (x1 - x0) * ((float)idx / (float)(sample_count - 1));
         dl->AddLine(ImVec2(sampleX, y0), ImVec2(sampleX, y1), IM_COL32(255, 255, 255, 70));
 
         for (int si = 0; si < n_series; si++) {
-            const float v = ringAt(series[si].ring, s, idx);
+            const float v = sampleAt(series[si].ring, idx);
             const float y = y1 - (y1 - y0) * ((v - vmin) / (vmax - vmin));
             dl->AddCircleFilled(ImVec2(sampleX, y), 3.5f, series[si].color);
         }
 
         char tip[512];
-        int offset = std::snprintf(tip, sizeof(tip), "Sample %d / %d\n", idx, s.n - 1);
+        int offset = std::snprintf(tip, sizeof(tip), "%s %d / %d\n",
+                                    long_history ? "Second" : "Sample",
+                                    idx, sample_count - 1);
         for (int si = 0; si < n_series && offset < (int)sizeof(tip); si++) {
-            const float v = ringAt(series[si].ring, s, idx);
+            const float v = sampleAt(series[si].ring, idx);
             offset += std::snprintf(tip + offset, sizeof(tip) - offset,
                                     "%s: %.4g\n", series[si].label, v);
         }
@@ -382,11 +398,22 @@ static void drawPolarSky(const Snapshot &s, float size, int selected_ue) {
         IM_COL32( 70, 255, 170,255), IM_COL32(255,  90, 180,255),
         IM_COL32(160, 220, 255,255), IM_COL32(230, 180, 255,255)};
 
+    float closest_dist2 = 1.0e30f;
+    int closest_ue = -1;
+    int closest_sample = -1;
+    float closest_az = 0.0f;
+    float closest_el = 0.0f;
+    ImVec2 closest_point(0.0f, 0.0f);
+
     for (int u = 0; u < s.ntn_n_ue && u < kMaxNtnUe; u++) {
         if (selected_ue >= 0 && u != selected_ue) continue;
         const ImU32 col = ue_colors[u];
         ImVec2 prev(0, 0);
         bool have_prev = false;
+        ImVec2 first(0, 0);
+        ImVec2 last(0, 0);
+        int first_sample = -1;
+        int last_sample = -1;
         for (int k = 0; k < s.n; k++) {
             const float az = ringAt(s.ntn_az[u], s, k);
             const float el = ringAt(s.ntn_el[u], s, k);
@@ -395,19 +422,99 @@ static void drawPolarSky(const Snapshot &s, float size, int selected_ue) {
             const float rad = az * float(M_PI) / 180.0f;
             const ImVec2 cur(c.x + std::sin(rad) * rr, c.y - std::cos(rad) * rr);
             if (have_prev) dl->AddLine(prev, cur, col, 1.6f);
+            const int age = s.n - 1 - k;
+            const int alpha = 35 + (220 * (s.n - age)) / std::max(s.n, 1);
+            dl->AddCircleFilled(cur, 1.8f, IM_COL32(255, 255, 255, alpha));
+            if (first_sample < 0) { first = cur; first_sample = k; }
             prev = cur;
+            last = cur;
+            last_sample = k;
             have_prev = true;
+
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            const float dx = mouse.x - cur.x;
+            const float dy = mouse.y - cur.y;
+            const float dist2 = dx * dx + dy * dy;
+            if (dist2 < closest_dist2) {
+                closest_dist2 = dist2;
+                closest_ue = u;
+                closest_sample = k;
+                closest_az = az;
+                closest_el = el;
+                closest_point = cur;
+            }
         }
-        for (int k = s.n - 1; k >= 0; k--) {
-            const float el = ringAt(s.ntn_el[u], s, k);
-            if (el < 0.0f) continue;
-            const float az  = ringAt(s.ntn_az[u], s, k);
-            const float rr  = R * (90.0f - el) / 90.0f;
-            const float rad = az * float(M_PI) / 180.0f;
-            dl->AddCircleFilled(ImVec2(c.x + std::sin(rad) * rr,
-                                       c.y - std::cos(rad) * rr), 4.0f, col);
-            break;
+        if (first_sample >= 0) {
+            dl->AddCircleFilled(first, 3.0f, IM_COL32(255, 255, 255, 190));
+            dl->AddCircle(last, 5.0f, col, 16, 2.0f);
+            dl->AddCircleFilled(last, 3.5f, col);
         }
+        if (last_sample > first_sample && last_sample >= 1) {
+            const float prev_el = ringAt(s.ntn_el[u], s, last_sample - 1);
+            const float prev_az = ringAt(s.ntn_az[u], s, last_sample - 1);
+            if (prev_el >= 0.0f) {
+                const float prev_rr = R * (90.0f - prev_el) / 90.0f;
+                const float prev_rad = prev_az * float(M_PI) / 180.0f;
+                const ImVec2 prev_point(c.x + std::sin(prev_rad) * prev_rr,
+                                        c.y - std::cos(prev_rad) * prev_rr);
+                const ImVec2 direction(last.x - prev_point.x, last.y - prev_point.y);
+                const float length = std::sqrt(direction.x * direction.x +
+                                               direction.y * direction.y);
+                if (length > 1.0f) {
+                    const ImVec2 unit(direction.x / length, direction.y / length);
+                    const ImVec2 side(-unit.y, unit.x);
+                    const ImVec2 tip(last.x, last.y);
+                    dl->AddTriangleFilled(tip,
+                                          ImVec2(tip.x - unit.x * 8.0f + side.x * 4.0f,
+                                                 tip.y - unit.y * 8.0f + side.y * 4.0f),
+                                          ImVec2(tip.x - unit.x * 8.0f - side.x * 4.0f,
+                                                 tip.y - unit.y * 8.0f - side.y * 4.0f), col);
+                }
+            }
+        }
+    }
+    if (closest_ue >= 0 && closest_dist2 <= 12.0f * 12.0f &&
+        ImGui::IsMouseHoveringRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), false)) {
+        const int age = s.n - 1 - closest_sample;
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        const float card_w = 190.0f;
+        const float card_h = 82.0f;
+        const float gap = 14.0f;
+        float card_x = mouse.x + gap;
+        float card_y = mouse.y + gap;
+        if (card_x + card_w > p0.x + sz.x) card_x = mouse.x - card_w - gap;
+        if (card_y + card_h > p0.y + sz.y) card_y = mouse.y - card_h - gap;
+        card_x = std::max(card_x, p0.x + 6.0f);
+        card_y = std::max(card_y, p0.y + 6.0f);
+
+        const ImVec2 card_min(card_x, card_y);
+        const ImVec2 card_max(card_x + card_w, card_y + card_h);
+        dl->AddCircle(closest_point, 9.0f, IM_COL32(255, 255, 255, 220), 20, 2.0f);
+        dl->AddLine(ImVec2(closest_point.x - 13.0f, closest_point.y),
+                    ImVec2(closest_point.x + 13.0f, closest_point.y),
+                    IM_COL32(255, 255, 255, 110), 1.0f);
+        dl->AddLine(ImVec2(closest_point.x, closest_point.y - 13.0f),
+                    ImVec2(closest_point.x, closest_point.y + 13.0f),
+                    IM_COL32(255, 255, 255, 110), 1.0f);
+        dl->AddRectFilled(card_min, card_max, IM_COL32(14, 18, 27, 245), 7.0f);
+        dl->AddRect(card_min, card_max, IM_COL32(110, 190, 255, 220), 7.0f, 0, 1.0f);
+        dl->AddRectFilled(card_min, ImVec2(card_min.x + 4.0f, card_max.y),
+                          ue_colors[closest_ue], 3.0f);
+
+        char title[64];
+        std::snprintf(title, sizeof(title), "UE %d  |  %s", closest_ue,
+                      age == 0 ? "CURRENT" : "HISTORY");
+        dl->AddText(ImVec2(card_min.x + 14.0f, card_min.y + 8.0f),
+                    IM_COL32(235, 245, 255, 255), title);
+        char values[128];
+        std::snprintf(values, sizeof(values), "AZ  %6.1f deg   EL  %6.1f deg",
+                      closest_az, closest_el);
+        dl->AddText(ImVec2(card_min.x + 14.0f, card_min.y + 30.0f),
+                    IM_COL32(180, 205, 225, 255), values);
+        std::snprintf(values, sizeof(values), "sample %d / %d   age %d",
+                      closest_sample, s.n - 1, age);
+        dl->AddText(ImVec2(card_min.x + 14.0f, card_min.y + 52.0f),
+                    IM_COL32(135, 155, 180, 255), values);
     }
     ImGui::EndChild();
 }
@@ -418,9 +525,6 @@ static void ephemerisRow(const char *k, const char *v) {
     ImGui::TextUnformatted(v);
 }
 
-// ---------------------------------------------------------------------------
-// Обновление локальной истории для графиков высоты, азимута и элевации
-// ---------------------------------------------------------------------------
 }  // namespace
 
 void RenderNTN_Metrics_Tab() {
@@ -458,7 +562,9 @@ void RenderNTN_Metrics_Tab() {
     ImGui::TextColored(kCyan,   "RTT (2-way prop):      %.3f ms", rtt);
     ImGui::TextColored(kBlue,   "One-way propagation:   %.3f ms", rtt * 0.5f);
     ImGui::TextColored(kAmber,  "k_offset (MAC delay):  %u slots", s.ntn.k_offset);
-    ImGui::TextColored(kGreen,  "Doppler DL:            %+.1f Hz", dop_dl);
+    const float dop_ul = ringLast(s.ntn_doppler_ul, s);
+    ImGui::TextColored(kGreen,  "Doppler TX / DL:       %+.1f Hz", dop_dl);
+    ImGui::TextColored(kOrange, "Doppler RX / UL:       %+.1f Hz", dop_ul);
     ImGui::TextColored(kViolet, "SINR / RSRP:           %.1f dB / %.1f dBm", sinr, rsrp);
     ImGui::TextColored(kGrey,   "Active NTN UEs:        %d", s.ntn_n_ue);
     if (ue_count > 0) {
@@ -519,11 +625,23 @@ void RenderNTN_Metrics_Tab() {
     ImGui::Separator();
 
     // ---------------- Charts (существующие) ----------------
-    ImGui::TextColored(kBlue, "Doppler DL / UL [Hz]");
+    ImGui::TextColored(kBlue, "Doppler TX / RX (DL / UL) [Hz]");
     const Series sr_doppler[] = {
-        {s.ntn_doppler_dl, "Doppler DL", ImGui::ColorConvertFloat4ToU32(kGreen)},
-        {s.ntn_doppler_ul, "Doppler UL", ImGui::ColorConvertFloat4ToU32(kOrange)}};
+        {s.ntn_doppler_dl, "TX / DL", ImGui::ColorConvertFloat4ToU32(kGreen)},
+        {s.ntn_doppler_ul, "RX / UL", ImGui::ColorConvertFloat4ToU32(kOrange)}};
     drawRollingChart("chart_doppler", s, sr_doppler, 2, "Hz", 150.0f);
+
+    ImGui::TextColored(kBlue, "NTN propagation and Doppler history (last 5 min)");
+    const Series sr_history_doppler[] = {
+        {s.ntn_history_doppler_dl, "TX / DL", ImGui::ColorConvertFloat4ToU32(kGreen)},
+        {s.ntn_history_doppler_ul, "RX / UL", ImGui::ColorConvertFloat4ToU32(kOrange)}};
+    drawRollingChart("chart_doppler_history", s, sr_history_doppler, 2,
+                     "Hz", 170.0f, true);
+
+    const Series sr_history_rtt[] = {
+        {s.ntn_history_prop_ms, "One-way propagation", ImGui::ColorConvertFloat4ToU32(kCyan)}};
+    drawRollingChart("chart_propagation_history", s, sr_history_rtt, 1,
+                     "ms", 150.0f, true);
 
     ImGui::TextColored(kBlue, "SINR / RSRP / RSSI");
     const Series sr_radio[] = {
@@ -536,26 +654,6 @@ void RenderNTN_Metrics_Tab() {
     const Series sr_rtt[] = {
         {s.ntn_rtt_ms, "RTT ms", ImGui::ColorConvertFloat4ToU32(kCyan)}};
     drawRollingChart("chart_rtt", s, sr_rtt, 1, "ms", 120.0f);
-
-    ImGui::Separator();
-
-    // ---------------- Объединённый график: высота, азимут, элевация ----------------
-    ImGui::TextColored(kBlue, "Orbit altitude & average angles (dual axis)");
-    if (s.n >= 2) {
-        Series left_series[] = {
-            {s.ntn_alt_km, "Altitude km", ImGui::ColorConvertFloat4ToU32(kOrange)}
-        };
-        Series right_series[] = {
-            {s.ntn_az_avg, "Azimuth deg", ImGui::ColorConvertFloat4ToU32(kGreen)},
-            {s.ntn_el_avg, "Elevation deg", ImGui::ColorConvertFloat4ToU32(kViolet)}
-        };
-        drawDualAxisChart("chart_alt_az_el", s,
-                          left_series, 1,
-                          right_series, 2,
-                          "km", "deg", 200.0f);
-    } else {
-        ImGui::TextColored(kGrey, "No local history data yet");
-    }
 
     ImGui::Separator();
 

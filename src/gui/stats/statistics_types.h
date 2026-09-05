@@ -10,6 +10,7 @@ namespace simstats {
 // Max UEs and ring samples the collector/GUI allocate.
 constexpr int kMaxUe = 256;
 constexpr int kMaxSamples = 260;
+constexpr int kMaxNtnHistory = 300; // one sample per second, approximately five minutes
 
 // NTN tab: max UEs tracked per-slot and DL HARQ processes shown in the heatmap.
 constexpr int kMaxNtnUe = 16;
@@ -243,6 +244,14 @@ struct Snapshot {
     // Az/El history for the polar sky plot (per-UE ring, same slot cursor `head`).
     float ntn_az[kMaxNtnUe][kMaxSamples];   // azimuth [deg]
     float ntn_el[kMaxNtnUe][kMaxSamples];   // elevation [deg]
+
+    // Low-rate NTN history for readable long-window charts.
+    int   ntn_history_n = 0;
+    int   ntn_history_head = 0;
+    float ntn_history_time_s[kMaxNtnHistory];
+    float ntn_history_prop_ms[kMaxNtnHistory];
+    float ntn_history_doppler_dl[kMaxNtnHistory];
+    float ntn_history_doppler_ul[kMaxNtnHistory];
 };
 
 // Public API (implemented in src/sim/sim_stats_collect.cc).

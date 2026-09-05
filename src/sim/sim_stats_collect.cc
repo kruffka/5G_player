@@ -23,6 +23,8 @@ struct Storage {
     std::mutex m;
     Snapshot s;
     int idx = 0;
+    int ntn_history_idx = 0;
+    double ntn_history_last_s = -1.0;
 
     // --- persistent per-UE tracking state for NTN derived metrics ---
     struct NtnTrack {
@@ -80,6 +82,28 @@ void computeAzEl(double sx_km, double sy_km, double sz_km,
     if (*az_deg < 0.0) *az_deg += 360.0;
     const double rng = std::sqrt(en * en + nn * nn + up * up);
     *el_deg = (rng > 0.0) ? std::asin(up / rng) * 180.0 / M_PI : -90.0;
+}
+
+double computeRangeRateMs(double sx_km, double sy_km, double sz_km,
+                          double svx_kms, double svy_kms, double svz_kms,
+                          double ue_lat_deg, double ue_lon_deg, double ue_alt_km) {
+    const double lat = ue_lat_deg * M_PI / 180.0;
+    const double lon = ue_lon_deg * M_PI / 180.0;
+    const double re = 6378.137;
+    const double f = 1.0 / 298.257223563;
+    const double e2 = f * (2.0 - f);
+    const double sin_lat = std::sin(lat);
+    const double cos_lat = std::cos(lat);
+    const double N = re / std::sqrt(1.0 - e2 * sin_lat * sin_lat);
+    const double ux = (N + ue_alt_km) * cos_lat * std::cos(lon);
+    const double uy = (N + ue_alt_km) * cos_lat * std::sin(lon);
+    const double uz = (N * (1.0 - e2) + ue_alt_km) * sin_lat;
+    const double dx = sx_km - ux;
+    const double dy = sy_km - uy;
+    const double dz = sz_km - uz;
+    const double range_km = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (range_km <= 0.0) return 0.0;
+    return (svx_kms * dx + svy_kms * dy + svz_kms * dz) / range_km * 1000.0;
 }
 
 void collect_impl(nr_model_t *model) {
@@ -326,24 +350,54 @@ void collect_impl(nr_model_t *model) {
                         n.az_deg = (float)az_v;
                         n.el_deg = (float)el_v;
                     }
+                    double range_rate = 0.0;
+                    bool have_range_rate = false;
+                    if (gn < num_gNBs && model->gNBs[gn]) {
+                        const nr_gnb_t &g0 = *model->gNBs[gn];
+                        double ue_lat = 0.0, ue_lon = 0.0, ue_alt = 0.0;
+                        if (ch->mac_link.active) {
+                            ue_lat = ch->mac_link.ue_lat_deg;
+                            ue_lon = ch->mac_link.ue_lon_deg;
+                            ue_alt = ch->mac_link.ue_alt_km;
+                        } else if (UE->uid >= 0 && UE->uid < num_ue_ch && model->cfg->UEs) {
+                            ue_lat = model->cfg->UEs[UE->uid].latitude;
+                            ue_lon = model->cfg->UEs[UE->uid].longitude;
+                        }
+                        range_rate = computeRangeRateMs(
+                            g0.x_ecef, g0.y_ecef, g0.z_ecef,
+                            g0.vx_ecef, g0.vy_ecef, g0.vz_ecef,
+                            ue_lat, ue_lon, ue_alt);
+                        have_range_rate = true;
+                    }
+                    if (t >= 0 && st.tr[t].prev_dist_t_ms >= 0.0 &&
+                        dist > 0.0 && st.tr[t].prev_dist_m > 0.0) {
+                        const double dts = (now_ms - st.tr[t].prev_dist_t_ms) / 1000.0;
+                        if (dts > 0.0) {
+                            // Prefer the ECEF velocity above; use distance
+                            // delta only when no satellite state is available.
+                            if (!have_range_rate) {
+                                range_rate = (dist - st.tr[t].prev_dist_m) / dts;
+                                have_range_rate = true;
+                            }
+                        }
+                    }
+                    const double fc_dl = ch->dl.p.carrier_freq_hz > 0.0
+                                             ? ch->dl.p.carrier_freq_hz : 2.0e9;
+                    const double fc_ul = ch->ul.p.carrier_freq_hz > 0.0
+                                             ? ch->ul.p.carrier_freq_hz : fc_dl;
                     if (ch->dl.doppler_hz != 0.0) {
                         n.doppler_hz = (float)ch->dl.doppler_hz;     // PHY-mode measurement
-                    } else if (t >= 0 && st.tr[t].prev_dist_t_ms >= 0.0 &&
-                               dist > 0.0 && st.tr[t].prev_dist_m > 0.0) {
-                        // MAC-mode: estimate doppler from the range rate
-                        const double fc = (ch->dl.p.carrier_freq_hz > 0.0)
-                                              ? ch->dl.p.carrier_freq_hz : 2.0e9; // S-band fallback
-                        const double dts = (now_ms - st.tr[t].prev_dist_t_ms) / 1000.0;
-                        if (dts > 0.0)
-                            n.doppler_hz = (float)(-(dist - st.tr[t].prev_dist_m) / dts * fc / c_light);
+                    } else if (have_range_rate) {
+                        // MAC-mode: estimate TX Doppler from the range rate.
+                        n.doppler_hz = (float)(-range_rate * fc_dl / c_light);
                     }
                     n.doppler_dl_hz = n.doppler_hz;
                     if (ch->ul.doppler_hz != 0.0) {
                         n.doppler_ul_hz = (float)ch->ul.doppler_hz;
+                    } else if (have_range_rate) {
+                        // RX Doppler uses the UL carrier when it differs from DL.
+                        n.doppler_ul_hz = (float)(-range_rate * fc_ul / c_light);
                     } else {
-                        // UL and DL share the same propagation range rate;
-                        // their carrier frequencies may differ, but the model
-                        // uses the same carrier when no UL PHY estimate exists.
                         n.doppler_ul_hz = n.doppler_dl_hz;
                     }
                     if (t >= 0) {
@@ -678,6 +732,22 @@ void collect_impl(nr_model_t *model) {
     g.ntn_stall[i]      = ntn_stall_v;
     g.ntn_diff_delay[i] = g.ntn.diff_delay_ms;
     g.ntn_rtt_ms[i]     = ntn_rtt_v;
+
+    // Keep a readable one-sample-per-second history for the long NTN charts.
+    const double sim_time_s = (double)model->tick * slot_s;
+    if (st.ntn_history_last_s < 0.0 ||
+        sim_time_s - st.ntn_history_last_s >= 1.0) {
+        const int hi = st.ntn_history_idx;
+        g.ntn_history_time_s[hi] = (float)sim_time_s;
+        g.ntn_history_prop_ms[hi] = ntn_rtt_v * 0.5f;
+        g.ntn_history_doppler_dl[hi] = ntn_dopdl_v;
+        g.ntn_history_doppler_ul[hi] = ntn_dopul_v;
+        st.ntn_history_idx = (st.ntn_history_idx + 1) % kMaxNtnHistory;
+        g.ntn_history_head = st.ntn_history_idx;
+        if (g.ntn_history_n < kMaxNtnHistory) g.ntn_history_n++;
+        st.ntn_history_last_s = sim_time_s;
+    }
+
     st.idx = (st.idx + 1) % kMaxSamples;
     g.head = st.idx;                       // expose ring read cursor to the GUI
     if (g.n < kMaxSamples) g.n++;
@@ -688,12 +758,11 @@ void collect_impl(nr_model_t *model) {
     if (ulM > g.peak_ul_mbps) g.peak_ul_mbps = ulM;
 
     // ---------- periodic console dump (matches the requested format) ----------
-    // Slot-based period (sim runs are short in wall-clock, so seconds-based
-    // dumping may never fire). Prints roughly every `SLOTS_PER_PRINT` slots.
-    static const std::uint64_t SLOTS_PER_PRINT = 2000;
+    // Use simulation time so the interval stays stable across numerologies.
+    static const double STATS_PRINT_PERIOD_S = 1.0;
     static long last_print_bucket_ = 0;  // skips the near-empty pre-connection dump
 
-    const long bucket = (long)(g.ticks / SLOTS_PER_PRINT);
+    const long bucket = (long)((double)g.ticks * slot_s / STATS_PRINT_PERIOD_S);
     if (bucket > last_print_bucket_) {
         last_print_bucket_ = bucket;
 
