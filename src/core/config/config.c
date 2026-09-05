@@ -65,6 +65,13 @@ static int opt_int(cJSON *obj, const char *key, int deflt) {
     return deflt;
 }
 
+static double opt_double(cJSON *obj, const char *key, double deflt) {
+    cJSON *j = obj ? cJSON_GetObjectItem(obj, key) : NULL;
+    if (j && cJSON_IsNumber(j))
+        return j->valuedouble;
+    return deflt;
+}
+
 rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     rlc_entity_conf_t *entity = (rlc_entity_conf_t*)calloc(1, sizeof(rlc_entity_conf_t));
     if (!entity) return NULL;
@@ -94,6 +101,14 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     /* Динамические таймеры RLC AM — опционально, по умолчанию выключено. */
     cJSON *dyn = cJSON_GetObjectItem(entity_json, "dynamic_timers");
     entity->dynamic_timers = (dyn && cJSON_IsTrue(dyn));
+    entity->status_prohibit_alpha = opt_double(entity_json, "status_prohibit_alpha", 0.5);
+    if (entity->status_prohibit_alpha < 0.3) entity->status_prohibit_alpha = 0.3;
+    if (entity->status_prohibit_alpha > 0.7) entity->status_prohibit_alpha = 0.7;
+    entity->delta_pr_ms = opt_double(entity_json, "delta_pr_ms", 5.0);
+    entity->delta_ry_ms = opt_double(entity_json, "delta_ry_ms", 5.0);
+    entity->t_proc_ms = opt_double(entity_json, "t_proc_ms", 0.0);
+    entity->t_sched_ul_ms = opt_double(entity_json, "t_sched_ul_ms", 0.0);
+    entity->t_grant_ms = opt_double(entity_json, "t_grant_ms", 0.0);
     entity->t_reassembly_min       = opt_int(entity_json, "t_reassembly_min", -1);
     entity->t_reassembly_max       = opt_int(entity_json, "t_reassembly_max", -1);
     entity->t_poll_retransmit_min  = opt_int(entity_json, "t_poll_retransmit_min", -1);
@@ -785,6 +800,12 @@ void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
         cJSON_AddTrueToObject(root, "dynamic_timers");
     else
         cJSON_AddFalseToObject(root, "dynamic_timers");
+    cJSON_AddNumberToObject(root, "status_prohibit_alpha", entity->status_prohibit_alpha);
+    cJSON_AddNumberToObject(root, "delta_pr_ms", entity->delta_pr_ms);
+    cJSON_AddNumberToObject(root, "delta_ry_ms", entity->delta_ry_ms);
+    cJSON_AddNumberToObject(root, "t_proc_ms", entity->t_proc_ms);
+    cJSON_AddNumberToObject(root, "t_sched_ul_ms", entity->t_sched_ul_ms);
+    cJSON_AddNumberToObject(root, "t_grant_ms", entity->t_grant_ms);
     cJSON_AddNumberToObject(root, "t_reassembly_min", entity->t_reassembly_min);
     cJSON_AddNumberToObject(root, "t_reassembly_max", entity->t_reassembly_max);
     cJSON_AddNumberToObject(root, "t_poll_retransmit_min", entity->t_poll_retransmit_min);

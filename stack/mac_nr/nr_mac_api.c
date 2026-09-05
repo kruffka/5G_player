@@ -1529,20 +1529,20 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   uint64_t rlf_events = 0;
   uint64_t delivered_sdus = 0;
   double delay_us_sum = 0.0;
-  UE_iterator(gNB->UE_info.connected_ue_list, UE) {
-    dl_rbs += UE->mac_stats.dl.total_rbs;
-    ul_rbs += UE->mac_stats.ul.total_rbs;
-    dl_retx_rbs += UE->mac_stats.dl.total_rbs_retx;
-    ul_retx_rbs += UE->mac_stats.ul.total_rbs_retx;
-    if (!UE->rlc_inst)
+  UE_iterator(gNB->UE_info.connected_ue_list, RLC_UE) {
+    dl_rbs += RLC_UE->mac_stats.dl.total_rbs;
+    ul_rbs += RLC_UE->mac_stats.ul.total_rbs;
+    dl_retx_rbs += RLC_UE->mac_stats.dl.total_rbs_retx;
+    ul_retx_rbs += RLC_UE->mac_stats.ul.total_rbs_retx;
+    if (!RLC_UE->rlc_inst)
       continue;
 
     nr_rlc_entity_t *entities[MAX_SRBS_PER_INST + MAX_DRBS_PER_INST];
     int entity_count = 0;
     for (int i = 0; i < MAX_SRBS_PER_INST; i++)
-      entities[entity_count++] = UE->rlc_inst->srb[i];
+      entities[entity_count++] = RLC_UE->rlc_inst->srb[i];
     for (int i = 0; i < MAX_DRBS_PER_INST; i++)
-      entities[entity_count++] = UE->rlc_inst->drb[i];
+      entities[entity_count++] = RLC_UE->rlc_inst->drb[i];
     for (int i = 0; i < entity_count; i++) {
       const nr_rlc_entity_t *entity = entities[i];
       if (!entity)
@@ -1562,8 +1562,8 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   const double elapsed_ms = gNB->frame_structure.numb_slots_frame > 0
                                 ? 10.0 * elapsed_slots / gNB->frame_structure.numb_slots_frame
                                 : 0.0;
-  const uint64_t dl_prbs_per_slot = gNB->mac_config ? gNB->mac_config->dl_carrierBandwidth : MAX_BWP_SIZE;
-  const uint64_t ul_prbs_per_slot = gNB->mac_config ? gNB->mac_config->ul_carrierBandwidth : MAX_BWP_SIZE;
+  const uint64_t dl_prbs_per_slot = gNB->mac_config ? gNB->mac_config->scc.dl_carrierBandwidth : MAX_BWP_SIZE;
+  const uint64_t ul_prbs_per_slot = gNB->mac_config ? gNB->mac_config->scc.ul_carrierBandwidth : MAX_BWP_SIZE;
   const double dl_util = elapsed_slots && dl_prbs_per_slot
                            ? (double)dl_rbs / (elapsed_slots * dl_prbs_per_slot) : 0.0;
   const double ul_util = elapsed_slots && ul_prbs_per_slot

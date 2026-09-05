@@ -1085,9 +1085,8 @@ void nr_model_tick(nr_model_t *model) {
         }
 
         /* RTT-зависимая адаптация таймеров RLC AM (опция dynamic_timers в
-         * rlc_config). Вызываем для всех активных линков: для динамических —
-         * при каждом изменении delay_slots, для статических — один раз (далее
-         * nr_rlc_am_adapt_timers сам отсекает вызовы при неизменном RTT).
+         * rlc_config). Вызываем для всех активных линков; динамическая сущность
+         * сама ограничивает обновление периодом 1 с и применяет гистерезис.
          * Адаптируем RLC и на стороне UE (ue->stack.rlc), и на стороне gNB
          * (per-UE rlc_inst из MAC connected_ue_list). */
         if (model->channel) {

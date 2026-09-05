@@ -21,11 +21,15 @@
 
 #include "nr_rlc_entity.h"
 
+#include <math.h>
 #include <stdlib.h>
 
 #include "nr_rlc_entity_am.h"
 #include "nr_rlc_entity_um.h"
 #include "nr_rlc_entity_tm.h"
+
+#include "nr_rlc_configuration.h"
+
 
 #include "log.h"
 
@@ -275,6 +279,12 @@ void nr_rlc_entity_am_reconfigure(nr_rlc_entity_t *_entity,
  * адаптируется (остаётся на статическом значении из конфига). */
 void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
                                         bool enable,
+                                        double status_prohibit_alpha,
+                                        double delta_pr_ms,
+                                        double delta_ry_ms,
+                                        double t_proc_ms,
+                                        double t_sched_ul_ms,
+                                        double t_grant_ms,
                                         int reasm_min, int reasm_max,
                                         int poll_min,  int poll_max,
                                         int sp_min,    int sp_max)
@@ -283,6 +293,12 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
   if (!entity)
     return;
   entity->dynamic_timers           = enable;
+  entity->status_prohibit_alpha = status_prohibit_alpha;
+  entity->delta_pr_ms = delta_pr_ms;
+  entity->delta_ry_ms = delta_ry_ms;
+  entity->t_proc_ms = t_proc_ms;
+  entity->t_sched_ul_ms = t_sched_ul_ms;
+  entity->t_grant_ms = t_grant_ms;
   entity->t_reassembly_min       = reasm_min;
   entity->t_reassembly_max       = reasm_max;
   entity->t_poll_retransmit_min  = poll_min;
@@ -290,25 +306,63 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
   entity->t_status_prohibit_min  = sp_min;
   entity->t_status_prohibit_max  = sp_max;
   entity->last_rtt_ms             = -1.0; /* применить на первом вызове */
+  entity->last_timer_update_ms    = 0;
+  entity->timer_update_initialized = false;
 }
 
-/* Линейная адаптация таймера в диапазоне [min,max] из RTT (мс):
- *   new = round( a * RTT + b ),  зажато в [min,max].
- * Возвращает статическое значение, если диапазон не задан. */
-static int adapt_timer_from_rtt(int cur, double rtt_ms, int mn, int mx,
-                                double a, double b)
+static int nearest_timer_value(double target_ms, int current_ms,
+                               const int *values, int value_count,
+                               int mn, int mx, bool *valid)
 {
-  if (mn < 0 || mx < 0)
-    return cur;                       /* не адаптируем этот таймер */
-  int v = (int)(a * rtt_ms + b + 0.5);
-  if (v < mn) v = mn;
-  if (v > mx) v = mx;
-  return v;
+  *valid = false;
+  if (mn < 0 || mx < 0 || mn > mx)
+    return current_ms;
+
+  int best = current_ms;
+  double best_distance = 0.0;
+  for (int i = 0; i < value_count; i++) {
+    if (values[i] < mn || values[i] > mx)
+      continue;
+    const double distance = fabs((double)values[i] - target_ms);
+    if (!*valid || distance < best_distance) {
+      best = values[i];
+      best_distance = distance;
+      *valid = true;
+    }
+  }
+  return best;
 }
 
-/* Пересчёт таймеров RLC AM из текущего RTT (мс). Ранги берутся из конфига.
- * Функция ничего не делает, если сущность не создана, динамические таймеры
- * выключены или RTT не изменился с прошлого вызова. */
+static int apply_timer_target(int current_ms, double target_ms,
+                              const int *values, int value_count,
+                              int mn, int mx)
+{
+  bool target_valid;
+  const int target_ms_legal = nearest_timer_value(target_ms, current_ms,
+                                                  values, value_count,
+                                                  mn, mx, &target_valid);
+  if (!target_valid)
+    return current_ms;
+
+  bool current_valid = false;
+  int steps = 0;
+  for (int i = 0; i < value_count; i++) {
+    if (values[i] == current_ms)
+      current_valid = true;
+    if (values[i] >= mn && values[i] <= mx &&
+        values[i] >= (current_ms < target_ms_legal ? current_ms : target_ms_legal) &&
+        values[i] <= (current_ms < target_ms_legal ? target_ms_legal : current_ms))
+      steps++;
+  }
+
+  /* Hysteresis: one adjacent 38.331 value is not enough to reconfigure. */
+  if (current_valid && steps > 0 && steps <= 2)
+    return current_ms;
+  return target_ms_legal;
+}
+
+/* Recalculate RLC AM timers from RTT. Updates are sampled at Tupd=1 s,
+ * quantized to TS 38.331 values, and do not touch already running timers. */
 void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
 {
   nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
@@ -316,31 +370,43 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
     return;
   if (rtt_ms < 0.0)
     rtt_ms = 0.0;
-  if (entity->last_rtt_ms == rtt_ms)
+  const uint64_t now_ms = entity->common.set_time ? entity->t_current : 0;
+  if (entity->timer_update_initialized &&
+      now_ms < entity->last_timer_update_ms + 1000)
     return;
 
-  /* Эмпирические коэффициенты (RTT-нормируемые, см. работу):
-   *  t-Reassembly ~ покрывает приход повторной передачи после NACK,
-   *  t-PollRetransmit ~ RTT + запас, t-StatusProhibit ~ половина RTT. */
-  const int reasm = adapt_timer_from_rtt(entity->t_reassembly,
-                                         rtt_ms,
-                                         entity->t_reassembly_min,
-                                         entity->t_reassembly_max,
-                                         0.35, 1.0);
-  const int poll  = adapt_timer_from_rtt(entity->t_poll_retransmit,
-                                         rtt_ms,
-                                         entity->t_poll_retransmit_min,
-                                         entity->t_poll_retransmit_max,
-                                         0.80, 2.0);
-  const int sp    = adapt_timer_from_rtt(entity->t_status_prohibit,
-                                         rtt_ms,
-                                         entity->t_status_prohibit_min,
-                                         entity->t_status_prohibit_max,
-                                         0.50, 0.0);
+  static const int poll_values[] = {VALUES_NR_RLC_T_POLL_RETRANSMIT};
+  static const int reassembly_values[] = {VALUES_NR_RLC_T_REASSEMBLY};
+  static const int status_values[] = {VALUES_NR_RLC_T_STATUS_PROHIBIT};
 
-  entity->t_reassembly       = reasm;
-  entity->t_poll_retransmit  = poll;
-  entity->t_status_prohibit  = sp;
+  /* Target equations (13)-(15), in milliseconds. */
+  const double status_prohibit_target = entity->status_prohibit_alpha * rtt_ms;
+  const double poll_retransmit_target = rtt_ms + entity->t_proc_ms
+                                      + entity->t_sched_ul_ms
+                                      + status_prohibit_target
+                                      + entity->delta_pr_ms;
+  const double reassembly_target = entity->t_grant_ms + entity->delta_ry_ms;
+  const int reasm = apply_timer_target(entity->t_reassembly,
+                                       reassembly_target,
+                                       reassembly_values, INT_LIST_SIZE(VALUES_NR_RLC_T_REASSEMBLY),
+                                       entity->t_reassembly_min, entity->t_reassembly_max);
+  const int poll  = apply_timer_target(entity->t_poll_retransmit,
+                                       poll_retransmit_target,
+                                       poll_values, INT_LIST_SIZE(VALUES_NR_RLC_T_POLL_RETRANSMIT),
+                                       entity->t_poll_retransmit_min, entity->t_poll_retransmit_max);
+  const int sp    = apply_timer_target(entity->t_status_prohibit,
+                                       status_prohibit_target,
+                                       status_values, INT_LIST_SIZE(VALUES_NR_RLC_T_STATUS_PROHIBIT),
+                                       entity->t_status_prohibit_min, entity->t_status_prohibit_max);
+
+  if (reasm != entity->t_reassembly)
+    entity->t_reassembly = reasm;
+  if (poll != entity->t_poll_retransmit)
+    entity->t_poll_retransmit = poll;
+  if (sp != entity->t_status_prohibit)
+    entity->t_status_prohibit = sp;
+  entity->last_timer_update_ms = now_ms;
+  entity->timer_update_initialized = true;
   entity->last_rtt_ms        = rtt_ms;
 
   LOG_D(RLC, "RLC AM dynamic timers: RTT=%.2fms -> t_Reassembly=%dms "

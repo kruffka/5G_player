@@ -44,6 +44,12 @@ typedef struct {
    * last_rtt_ms - последний применённый RTT (анти-трепет: не переписываем
    * таймеры, если RTT не изменился). */
   bool   dynamic_timers;
+  double status_prohibit_alpha;
+  double delta_pr_ms;
+  double delta_ry_ms;
+  double t_proc_ms;
+  double t_sched_ul_ms;
+  double t_grant_ms;
   int    t_reassembly_min;
   int    t_reassembly_max;
   int    t_poll_retransmit_min;
@@ -51,6 +57,8 @@ typedef struct {
   int    t_status_prohibit_min;
   int    t_status_prohibit_max;
   double last_rtt_ms;
+  uint64_t last_timer_update_ms;
+  bool timer_update_initialized;
 
   int sn_modulus;
   int window_size;

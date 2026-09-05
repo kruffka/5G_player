@@ -201,6 +201,12 @@ void nr_rlc_entity_am_reconfigure(nr_rlc_entity_t *_entity,
  * изменился. */
 void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
                                         bool enable,
+                                        double status_prohibit_alpha,
+                                        double delta_pr_ms,
+                                        double delta_ry_ms,
+                                        double t_proc_ms,
+                                        double t_sched_ul_ms,
+                                        double t_grant_ms,
                                         int reasm_min, int reasm_max,
                                         int poll_min,  int poll_max,
                                         int sp_min,    int sp_max);

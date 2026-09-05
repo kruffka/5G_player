@@ -46,16 +46,23 @@ typedef struct rlc_entity_conf_s {
     /* ================================================================
      * Динамическая (RTT-зависимая) адаптация таймеров RLC AM.
      *
-     * Если dynamic_timers == true, таймеры t_Reassembly / t_PollRetransmit /
-     * t_StatusProhibit пересчитываются из текущего RTT (2*delay_slots) и
-     * ограничиваются диапазонами [_min, _max] (в мс). Если для какого-то
-     * таймера диапазон не задан (_min < 0 ИЛИ _max < 0), этот таймер НЕ
-     * адаптируется и остаётся на статическом значении из конфига.
+    * Если dynamic_timers == true, таймеры t_Reassembly / t_PollRetransmit /
+    * t_StatusProhibit пересчитываются из RTT с периодом 1 с, округляются к
+    * допустимым значениям TS 38.331 и ограничиваются диапазонами [_min, _max]
+    * (в мс). Изменение на один соседний шаг подавляется гистерезисом. Если
+    * для какого-то таймера диапазон не задан (_min < 0 ИЛИ _max < 0), этот
+    * таймер НЕ адаптируется и остаётся на статическом значении из конфига.
      *
      * При dynamic_timers == false (по умолчанию) поведение не меняется —
      * используются статические значения таймеров как раньше.
      * ================================================================ */
     bool dynamic_timers;
+    double status_prohibit_alpha;
+    double delta_pr_ms;
+    double delta_ry_ms;
+    double t_proc_ms;
+    double t_sched_ul_ms;
+    double t_grant_ms;
     int t_reassembly_min;
     int t_reassembly_max;
     int t_poll_retransmit_min;
