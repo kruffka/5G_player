@@ -39,6 +39,19 @@ typedef struct {
   int max_retx_threshold;
   int sn_field_length;
 
+  /* Динамическая (RTT-зависимая) адаптация таймеров. См. rlc_entity_conf_t.
+   * Ранги [_min,_max] в мс; _min<0 или _max<0 = не адаптировать этот таймер.
+   * last_rtt_ms - последний применённый RTT (анти-трепет: не переписываем
+   * таймеры, если RTT не изменился). */
+  bool   dynamic_timers;
+  int    t_reassembly_min;
+  int    t_reassembly_max;
+  int    t_poll_retransmit_min;
+  int    t_poll_retransmit_max;
+  int    t_status_prohibit_min;
+  int    t_status_prohibit_max;
+  double last_rtt_ms;
+
   int sn_modulus;
   int window_size;
 

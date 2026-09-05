@@ -567,6 +567,9 @@ typedef struct {
   /// UE-estimated maximum MCS (from CSI-RS)
   uint8_t dl_max_mcs;
   uint8_t dl_min_mcs;
+  /// UE-estimated minimum/maximum MCS for UL (per-UE cap, mirrors dl_max/dL_min_mcs)
+  uint8_t ul_max_mcs;
+  uint8_t ul_min_mcs;
 
   /// For UL synchronization: store last UL scheduling grant
   frame_t last_ul_frame;

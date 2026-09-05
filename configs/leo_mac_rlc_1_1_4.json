@@ -337,6 +337,8 @@
                 },
                 "num_dlharq": 32,
                 "num_ulharq": 32,
+                "dl_harq_rounds": 8,
+                "ul_harq_rounds": 8,
                 "nb_bfw": [2, 2],
                 "bw_list": [10, 20, 40],
                 "num_agg_level_candidates": [0, 0, 5, 2, 1],
@@ -353,7 +355,7 @@
                     "intraFreqReselectionRedCap_r17": 1
                 },
                 "do_SINR": true,
-                "cellSpecificKoffset_r17": 10,
+                "cellSpecificKoffset_r17": 0,
                 "ntn_delay_mode": "dynamic",
                 "ntn_ephemeris": {
                     "kmac_r17": 1,

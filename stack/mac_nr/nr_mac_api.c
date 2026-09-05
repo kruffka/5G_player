@@ -709,16 +709,14 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   NR_bler_options_t *dl_bler_options = &mac->dl_bler;
   NR_bler_options_t *ul_bler_options = &mac->ul_bler;
 
-  if (0) //disable_harq)
-    dl_bler_options->harq_round_max = 1;
-  else 
-    dl_bler_options->harq_round_max = 4; // todo config
-  if (0) //disable_harq)
-    ul_bler_options->harq_round_max = 1;
-  else
-    ul_bler_options->harq_round_max = 4;// todo config
+  /* Количество раундов HARQ (попыток внутри одного процесса). Источник:
+   * конфиг (dl_harq_rounds/ul_harq_rounds, дефолт 4). При disable_harq
+   * (NTN: обратная связь HARQ на MAC выключена) ретрансмиссий нет ->
+   * ровно 1 раунд. NB: harq_round_max ограничен 8 (массив rounds[8]). */
+  dl_bler_options->harq_round_max = mac_cfg->disable_harq ? 1 : (uint8_t)mac_cfg->dl_harq_rounds;
+  ul_bler_options->harq_round_max = mac_cfg->disable_harq ? 1 : (uint8_t)mac_cfg->ul_harq_rounds;
 
-    dl_bler_options->upper = 0.35;
+  dl_bler_options->upper = 0.35;
     dl_bler_options->lower = 0.15;
     dl_bler_options->min_mcs = 0;
     dl_bler_options->max_mcs = 28;

@@ -1096,7 +1096,15 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
                                                 max_retx_reached, (void *)rlc,
                                                 rlc_cfg->srb[i]->t_poll_retransmit, rlc_cfg->srb[i]->t_reassembly, rlc_cfg->srb[i]->t_status_prohibit,
                                                 rlc_cfg->srb[i]->poll_pdu, rlc_cfg->srb[i]->poll_byte, rlc_cfg->srb[i]->max_retx_threshold,
-                                                rlc_cfg->srb[i]->sn_field_length);        
+                                                rlc_cfg->srb[i]->sn_field_length);
+        nr_rlc_am_configure_dynamic_timers(rlc->srb[i],
+                                           rlc_cfg->srb[i]->dynamic_timers,
+                                           rlc_cfg->srb[i]->t_reassembly_min,
+                                           rlc_cfg->srb[i]->t_reassembly_max,
+                                           rlc_cfg->srb[i]->t_poll_retransmit_min,
+                                           rlc_cfg->srb[i]->t_poll_retransmit_max,
+                                           rlc_cfg->srb[i]->t_status_prohibit_min,
+                                           rlc_cfg->srb[i]->t_status_prohibit_max);
       break;
       case RLC_MODE_UM:
          rlc->srb[i] = new_nr_rlc_entity_um(rlc_cfg->srb[i]->rx_maxsize, rlc_cfg->srb[i]->tx_maxsize,
@@ -1129,7 +1137,15 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
                                                 max_retx_reached, (void *)rlc,
                                                 rlc_cfg->drb[i]->t_poll_retransmit, rlc_cfg->drb[i]->t_reassembly, rlc_cfg->drb[i]->t_status_prohibit,
                                                 rlc_cfg->drb[i]->poll_pdu, rlc_cfg->drb[i]->poll_byte, rlc_cfg->drb[i]->max_retx_threshold,
-                                                rlc_cfg->drb[i]->sn_field_length);        
+                                                rlc_cfg->drb[i]->sn_field_length);
+        nr_rlc_am_configure_dynamic_timers(rlc->drb[i],
+                                           rlc_cfg->drb[i]->dynamic_timers,
+                                           rlc_cfg->drb[i]->t_reassembly_min,
+                                           rlc_cfg->drb[i]->t_reassembly_max,
+                                           rlc_cfg->drb[i]->t_poll_retransmit_min,
+                                           rlc_cfg->drb[i]->t_poll_retransmit_max,
+                                           rlc_cfg->drb[i]->t_status_prohibit_min,
+                                           rlc_cfg->drb[i]->t_status_prohibit_max);
       break;
       case RLC_MODE_UM:
          rlc->drb[i] = new_nr_rlc_entity_um(rlc_cfg->drb[i]->rx_maxsize, rlc_cfg->drb[i]->tx_maxsize,
@@ -1150,6 +1166,21 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
   }
 
   return rlc;
+}
+
+/* Адаптировать таймеры ВСЕХ AM-сущностей (SRB+DRB) инстанса RLC к текущему
+ * RTT (мс). Сущности с выключенной динамикой игнорируются -> статические
+ * таймеры не трогаются. Вызывается моделью при изменении delay_slots. */
+void nr_rlc_adapt_am_timers(nr_rlc_t *rlc, double rtt_ms)
+{
+  if (!rlc)
+    return;
+  for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+    if (rlc->srb[i] && rlc->srb[i]->stats.mode == NR_RLC_AM)
+      nr_rlc_am_adapt_timers(rlc->srb[i], rtt_ms);
+  for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+    if (rlc->drb[i] && rlc->drb[i]->stats.mode == NR_RLC_AM)
+      nr_rlc_am_adapt_timers(rlc->drb[i], rtt_ms);
 }
 
 static char message[] = "Message to the other RLC AM entity";

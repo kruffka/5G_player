@@ -65,6 +65,8 @@ struct MacRlcDetail {
     float ul_thr_ue   = 0.0f;            // EWMA UL throughput (bytes / slot)
     float dl_bler     = 0.0f;            // LIVE DL BLER (scheduler dl_bler_stats.bler EWMA)
     float ul_bler     = 0.0f;            // LIVE UL BLER (scheduler ul_bler_stats.bler EWMA)
+    double dl_bps_live = 0.0;            // LIVE DL throughput (bits/s), own EWMA over slots
+    double ul_bps_live = 0.0;            // LIVE UL throughput (bits/s), same EWMA
     char srs_stats[50] = {0};            // SRS usage / reporting string
 
     // ---- RLC (aggregated over all active SRB + DRB entities) ----

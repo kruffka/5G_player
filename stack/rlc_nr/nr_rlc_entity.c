@@ -268,3 +268,82 @@ void nr_rlc_entity_am_reconfigure(nr_rlc_entity_t *_entity,
   if (sn_field_length)
     entity->sn_field_length = *sn_field_length;
 }
+
+/* Конфигурация динамических (RTT-зависимых) таймеров RLC AM. Вызывается при
+ * создании сущности из rlc_entity_conf_t. Диапазоны в мс. Диапазон, в котором
+ * _min < 0 или _max < 0, считается не заданным -> соответствующий таймер не
+ * адаптируется (остаётся на статическом значении из конфига). */
+void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
+                                        bool enable,
+                                        int reasm_min, int reasm_max,
+                                        int poll_min,  int poll_max,
+                                        int sp_min,    int sp_max)
+{
+  nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
+  if (!entity)
+    return;
+  entity->dynamic_timers           = enable;
+  entity->t_reassembly_min       = reasm_min;
+  entity->t_reassembly_max       = reasm_max;
+  entity->t_poll_retransmit_min  = poll_min;
+  entity->t_poll_retransmit_max  = poll_max;
+  entity->t_status_prohibit_min  = sp_min;
+  entity->t_status_prohibit_max  = sp_max;
+  entity->last_rtt_ms             = -1.0; /* применить на первом вызове */
+}
+
+/* Линейная адаптация таймера в диапазоне [min,max] из RTT (мс):
+ *   new = round( a * RTT + b ),  зажато в [min,max].
+ * Возвращает статическое значение, если диапазон не задан. */
+static int adapt_timer_from_rtt(int cur, double rtt_ms, int mn, int mx,
+                                double a, double b)
+{
+  if (mn < 0 || mx < 0)
+    return cur;                       /* не адаптируем этот таймер */
+  int v = (int)(a * rtt_ms + b + 0.5);
+  if (v < mn) v = mn;
+  if (v > mx) v = mx;
+  return v;
+}
+
+/* Пересчёт таймеров RLC AM из текущего RTT (мс). Ранги берутся из конфига.
+ * Функция ничего не делает, если сущность не создана, динамические таймеры
+ * выключены или RTT не изменился с прошлого вызова. */
+void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
+{
+  nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
+  if (!entity || !entity->dynamic_timers)
+    return;
+  if (rtt_ms < 0.0)
+    rtt_ms = 0.0;
+  if (entity->last_rtt_ms == rtt_ms)
+    return;
+
+  /* Эмпирические коэффициенты (RTT-нормируемые, см. работу):
+   *  t-Reassembly ~ покрывает приход повторной передачи после NACK,
+   *  t-PollRetransmit ~ RTT + запас, t-StatusProhibit ~ половина RTT. */
+  const int reasm = adapt_timer_from_rtt(entity->t_reassembly,
+                                         rtt_ms,
+                                         entity->t_reassembly_min,
+                                         entity->t_reassembly_max,
+                                         0.35, 1.0);
+  const int poll  = adapt_timer_from_rtt(entity->t_poll_retransmit,
+                                         rtt_ms,
+                                         entity->t_poll_retransmit_min,
+                                         entity->t_poll_retransmit_max,
+                                         0.80, 2.0);
+  const int sp    = adapt_timer_from_rtt(entity->t_status_prohibit,
+                                         rtt_ms,
+                                         entity->t_status_prohibit_min,
+                                         entity->t_status_prohibit_max,
+                                         0.50, 0.0);
+
+  entity->t_reassembly       = reasm;
+  entity->t_poll_retransmit  = poll;
+  entity->t_status_prohibit  = sp;
+  entity->last_rtt_ms        = rtt_ms;
+
+  LOG_D(RLC, "RLC AM dynamic timers: RTT=%.2fms -> t_Reassembly=%dms "
+             "t_PollRetransmit=%dms t_StatusProhibit=%dms\n",
+        rtt_ms, reasm, poll, sp);
+}

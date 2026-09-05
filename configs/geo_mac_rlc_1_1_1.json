@@ -178,6 +178,8 @@
             },
             "num_dlharq": 32,
             "num_ulharq": 32,
+            "dl_harq_rounds": 8,
+            "ul_harq_rounds": 8,
             "nb_bfw": [2, 2],
             "bw_list": [10, 20, 40],
             "num_agg_level_candidates": [0, 0, 5, 2, 1],

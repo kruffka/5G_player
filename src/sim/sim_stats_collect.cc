@@ -192,6 +192,17 @@ void collect_impl(nr_model_t *model) {
                 d.ul_thr_ue     = UE->ul_thr_ue;
                 d.dl_bler       = sc.dl_bler_stats.bler;   // live BLER (MCS-adaptation EWMA)
                 d.ul_bler       = sc.ul_bler_stats.bler;
+                // Live throughput: own EWMA over the instantaneous per-slot bits.
+                // Same update cadence for DL and UL (unlike the scheduler's
+                // dl_thr_ue / ul_thr_ue, which update on different slots and
+                // therefore skew UL above DL). Persists in the snapshot slot.
+                if (slot_s > 0.0) {
+                    const float a          = 0.10f;
+                    const double instDlBps = (double)stats.dl.current_bytes * 8.0 / slot_s;
+                    const double instUlBps = (double)stats.ul.current_bytes * 8.0 / slot_s;
+                    d.dl_bps_live = (1.0 - a) * d.dl_bps_live + a * instDlBps;
+                    d.ul_bps_live = (1.0 - a) * d.ul_bps_live + a * instUlBps;
+                }
                 std::memcpy(d.srs_stats, stats.srs_stats,
                             sizeof(d.srs_stats) < sizeof(stats.srs_stats)
                                 ? sizeof(d.srs_stats) : sizeof(stats.srs_stats));

@@ -191,6 +191,18 @@ void nr_rlc_entity_am_reconfigure(nr_rlc_entity_t *_entity,
                                   int max_retx_threshold,
                                   int *sn_field_length);
 
+/* Динамическая (RTT-зависимая) адаптация таймеров RLC AM.
+ * configure_... задаёт флаг и диапазоны (мс) для каждого таймера; диапазон с
+ * _min<0 или _max<0 не адаптируется. adapt_... пересчитывает таймеры из
+ * текущего RTT (мс); ничего не делает, если динамика отключена или RTT не
+ * изменился. */
+void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
+                                        bool enable,
+                                        int reasm_min, int reasm_max,
+                                        int poll_min,  int poll_max,
+                                        int sp_min,    int sp_max);
+void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms);
+
 
 
 typedef void (*rlf_handler_t)(int rnti);

@@ -183,9 +183,16 @@ typedef struct mac_config_s {
     bool use_deltaMCS;
     int maxMIMO_layers;
     bool disable_harq;
+    int ul_min_mcs;
+    int ul_max_mcs;
     nr_mac_timers_t timer_config;
     int num_dlharq;
     int num_ulharq;
+    /// Число раундов HARQ (попыток внутри одного процесса). Дефолт 4.
+    /// Максимум 8 - ограничено массивом rounds[8] в статистике MAC.
+    /// При disable_harq принудительно становится 1 (без ретрансмиссий).
+    int dl_harq_rounds;
+    int ul_harq_rounds;
     /// beamforming weight matrix size
     int nb_bfw[2];
     int32_t *bw_list;

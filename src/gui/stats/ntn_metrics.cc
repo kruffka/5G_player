@@ -120,7 +120,7 @@ static void drawRollingChart(const char *id, const Snapshot &s,
             }
         }
     } else {
-        dl->AddText(ImVec2(x0 + 4.0f, y0 + 4.0f), IM_COL32_WHITE, "Waiting for data...");
+        dl->AddText(ImVec2(x0 + 4.0f, y0 + 4.0f), IM_COL32_WHITE, "No data yet");
     }
 
     float lx = x0 + 4.0f;
@@ -231,50 +231,37 @@ static void ephemerisRow(const char *k, const char *v) {
 void RenderNTN_Metrics_Tab() {
     const Snapshot s = simstats::getSnapshot();
 
-    // --- Проверка: данные ещё не собирались ---
-    if (s.n == 0) {
-        ImGui::TextColored(kRed, "No simulation data collected yet.");
-        ImGui::TextWrapped("The NTN metrics tab will populate once the simulator starts producing statistics.");
-        return;
-    }
+    // Отладочная информация
+    ImGui::TextColored(kGrey, "Debug: s.n = %d, ntn_n_ue = %d", s.n, s.ntn_n_ue);
+    ImGui::Separator();
 
-    // ---------------- KPI row ----------------
+    // Оборачиваем всё в прокручиваемую область
+    ImGui::BeginChild("NTN_Metrics_ScrollArea", ImVec2(0, 0), false,
+                      ImGuiWindowFlags_AlwaysVerticalScrollbar);
+
+    // ---------------- KPI row (простой текст) ----------------
     const float rtt    = ringLast(s.ntn_rtt_ms, s);
     const float dop_dl = ringLast(s.ntn_doppler_dl, s);
     const float sinr   = ringLast(s.ntn_sinr, s);
     const float rsrp   = ringLast(s.ntn_rsrp_dbm, s);
 
-    char v0[40], v1[40], v2[40], v3[40], v4[48];
-    std::snprintf(v0, sizeof(v0), "%.3f ms", rtt);
-    std::snprintf(v1, sizeof(v1), "%.3f ms", rtt * 0.5f);
-    std::snprintf(v2, sizeof(v2), "%u slots", s.ntn.k_offset);
-    std::snprintf(v3, sizeof(v3), "%+.1f Hz", dop_dl);
-    std::snprintf(v4, sizeof(v4), "%.1f dB / %.1f dBm", sinr, rsrp);
+    ImGui::TextColored(kCyan,   "RTT (2-way prop):      %.3f ms", rtt);
+    ImGui::TextColored(kBlue,   "One-way propagation:   %.3f ms", rtt * 0.5f);
+    ImGui::TextColored(kAmber,  "k_offset (MAC delay):  %u slots", s.ntn.k_offset);
+    ImGui::TextColored(kGreen,  "Doppler DL:            %+.1f Hz", dop_dl);
+    ImGui::TextColored(kViolet, "SINR / RSRP:           %.1f dB / %.1f dBm", sinr, rsrp);
 
-    struct Kpi { const char *label; const char *value; ImVec4 col; };
-    const Kpi kpis[5] = {
-        {"RTT (2-way prop)",      v0, kCyan},
-        {"One-way propagation",  v1, kBlue},
-        {"k_offset (MAC delay)", v2, kAmber},
-        {"Doppler DL",           v3, kGreen},
-        {"SINR / RSRP",          v4, kViolet}};
+    ImGui::Separator();
+    ImGui::TextColored(kGrey, "Debug: KPI done");
 
-    const float avail = ImGui::GetContentRegionAvail().x;
-    const float cw = (avail - 4.0f * 8.0f) / 5.0f;
-    for (int i = 0; i < 5; i++) {
-        ImGui::BeginChild(kpis[i].label, ImVec2(cw, 52.0f), true,
-                          ImGuiWindowFlags_NoScrollbar);
-        ImGui::TextColored(kGrey, "%s", kpis[i].label);
-        ImGui::TextColored(kpis[i].col, "%s", kpis[i].value);
-        ImGui::EndChild();
-        if (i < 4) ImGui::SameLine(0.0f, 8.0f);
-    }
+    // ---------------- Ephemeris (always visible) ----------------
+    ImGui::TextColored(kBlue, "Satellite ephemeris (gNB orbit propagator)");
+    ImGui::Separator();
 
-    // ---------------- Ephemeris ----------------
-    if (ImGui::CollapsingHeader("Satellite ephemeris (gNB orbit propagator)",
-                                ImGuiTreeNodeFlags_DefaultOpen)) {
-        const simstats::Snapshot::NtnCell &n = s.ntn;
-        char b[8][128];
+    const simstats::Snapshot::NtnCell &n = s.ntn;
+    char b[8][128];
+
+    if (s.n > 0) {
         std::snprintf(b[0], sizeof(b[0]), "{%.1f, %.1f, %.1f} km",
                       n.sat_x_km, n.sat_y_km, n.sat_z_km);
         std::snprintf(b[1], sizeof(b[1]), "{%.3f, %.3f, %.3f} km/s",
@@ -291,57 +278,61 @@ void RenderNTN_Metrics_Tab() {
                       n.orb_epoch_s, n.orb_mean_motion);
         std::snprintf(b[7], sizeof(b[7]), "t = %.3f s, MAC delay: %s, k_offset = %u slots",
                       n.sim_time_s, n.dynamic_delay ? "dynamic" : "static", n.k_offset);
-
-        if (ImGui::BeginTable("eph", 2, ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableNextColumn();
-            ephemerisRow("Position (ECEF):", b[0]);
-            ephemerisRow("Velocity (ECEF):", b[1]);
-            ephemerisRow("Orbital radius:", b[2]);
-            ephemerisRow("Sub-satellite:", b[3]);
-            ImGui::TableNextColumn();
-            ephemerisRow("Elements:", b[4]);
-            ephemerisRow("Orientation:", b[5]);
-            ephemerisRow("Epoch:", b[6]);
-            ephemerisRow("Sim:", b[7]);
-            ImGui::EndTable();
-        }
+    } else {
+        for (int i = 0; i < 8; ++i)
+            std::snprintf(b[i], sizeof(b[i]), "—");
     }
 
-    // ---------------- charts ----------------
-    if (ImGui::CollapsingHeader("Doppler DL / UL [Hz]", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const Series sr[] = {
-            {s.ntn_doppler_dl, "Doppler DL", ImGui::ColorConvertFloat4ToU32(kGreen)},
-            {s.ntn_doppler_ul, "Doppler UL", ImGui::ColorConvertFloat4ToU32(kOrange)}};
-        drawRollingChart("chart_doppler", s, sr, 2, "Hz", 150.0f);
-    }
-    if (ImGui::CollapsingHeader("SINR / RSRP / RSSI", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const Series sr[] = {
-            {s.ntn_sinr,     "SINR dB",  ImGui::ColorConvertFloat4ToU32(kBlue)},
-            {s.ntn_rsrp_dbm, "RSRP dBm", ImGui::ColorConvertFloat4ToU32(kViolet)},
-            {s.ntn_rssi_db,  "RSSI dB",  ImGui::ColorConvertFloat4ToU32(kAmber)}};
-        drawRollingChart("chart_radio", s, sr, 3, "dB / dBm", 150.0f);
-    }
-    if (ImGui::CollapsingHeader("RTT / propagation delay [ms]",
-                                ImGuiTreeNodeFlags_DefaultOpen)) {
-        const Series sr[] = {
-            {s.ntn_rtt_ms, "RTT ms", ImGui::ColorConvertFloat4ToU32(kCyan)}};
-        drawRollingChart("chart_rtt", s, sr, 1, "ms", 120.0f);
+    if (ImGui::BeginTable("eph", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableNextColumn();
+        ephemerisRow("Position (ECEF):", b[0]);
+        ephemerisRow("Velocity (ECEF):", b[1]);
+        ephemerisRow("Orbital radius:", b[2]);
+        ephemerisRow("Sub-satellite:", b[3]);
+        ImGui::TableNextColumn();
+        ephemerisRow("Elements:", b[4]);
+        ephemerisRow("Orientation:", b[5]);
+        ephemerisRow("Epoch:", b[6]);
+        ephemerisRow("Sim:", b[7]);
+        ImGui::EndTable();
     }
 
-    // ---------------- polar sky plot ----------------
-    if (ImGui::CollapsingHeader("Satellite visibility (az / el)",
-                                ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (s.ntn_n_ue == 0) {
-            ImGui::TextColored(kRed, "No NTN UEs connected.");
-        } else {
-            const float size = std::min(ImGui::GetContentRegionAvail().x, 380.0f);
-            drawPolarSky(s, size);
-        }
-    }
+    ImGui::Separator();
+    ImGui::TextColored(kGrey, "Debug: Ephemeris done");
 
-    // ---------------- per-UE table ----------------
-    if (s.ntn_n_ue > 0 &&
-        ImGui::BeginTable("ntn_ue", 9,
+    // ---------------- Charts (always visible) ----------------
+    ImGui::TextColored(kBlue, "Doppler DL / UL [Hz]");
+    const Series sr_doppler[] = {
+        {s.ntn_doppler_dl, "Doppler DL", ImGui::ColorConvertFloat4ToU32(kGreen)},
+        {s.ntn_doppler_ul, "Doppler UL", ImGui::ColorConvertFloat4ToU32(kOrange)}};
+    drawRollingChart("chart_doppler", s, sr_doppler, 2, "Hz", 150.0f);
+
+    ImGui::TextColored(kBlue, "SINR / RSRP / RSSI");
+    const Series sr_radio[] = {
+        {s.ntn_sinr,     "SINR dB",  ImGui::ColorConvertFloat4ToU32(kBlue)},
+        {s.ntn_rsrp_dbm, "RSRP dBm", ImGui::ColorConvertFloat4ToU32(kViolet)},
+        {s.ntn_rssi_db,  "RSSI dB",  ImGui::ColorConvertFloat4ToU32(kAmber)}};
+    drawRollingChart("chart_radio", s, sr_radio, 3, "dB / dBm", 150.0f);
+
+    ImGui::TextColored(kBlue, "RTT / propagation delay [ms]");
+    const Series sr_rtt[] = {
+        {s.ntn_rtt_ms, "RTT ms", ImGui::ColorConvertFloat4ToU32(kCyan)}};
+    drawRollingChart("chart_rtt", s, sr_rtt, 1, "ms", 120.0f);
+
+    ImGui::Separator();
+    ImGui::TextColored(kGrey, "Debug: Charts done");
+
+    // ---------------- Polar sky plot (always visible) ----------------
+    ImGui::TextColored(kBlue, "Satellite visibility (az / el)");
+    const float size = std::min(ImGui::GetContentRegionAvail().x, 380.0f);
+    drawPolarSky(s, size);
+
+    ImGui::Separator();
+    ImGui::TextColored(kGrey, "Debug: Polar done");
+
+    // ---------------- Per-UE table (always visible) ----------------
+    ImGui::TextColored(kBlue, "Per-UE NTN metrics");
+    if (ImGui::BeginTable("ntn_ue", 9,
                           ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders |
                           ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY,
                           ImVec2(0.0f, 240.0f))) {
@@ -356,22 +347,35 @@ void RenderNTN_Metrics_Tab() {
         ImGui::TableSetupColumn("RTT [ms]");
         ImGui::TableSetupColumn("Delay [slots]");
         ImGui::TableHeadersRow();
-        for (int u = 0; u < s.ntn_n_ue && u < kMaxNtnUe; u++) {
-            const simstats::Snapshot::NtnUe &n = s.ntn_ue[u];
+
+        if (s.ntn_n_ue == 0) {
             ImGui::TableNextRow();
-            ImGui::TableNextColumn(); ImGui::Text("0x%04x", n.rnti);
-            ImGui::TableNextColumn(); ImGui::Text("%.1f", n.az_deg);
-            ImGui::TableNextColumn();
-            ImGui::TextColored(n.el_deg > 10.0f ? kGreen
-                               : (n.el_deg > 0.0f ? kAmber : kRed),
-                               "%.1f", n.el_deg);
-            ImGui::TableNextColumn(); ImGui::Text("%.1f", n.rsrp_dbm);
-            ImGui::TableNextColumn(); ImGui::Text("%.1f", n.rssi_db);
-            ImGui::TableNextColumn(); ImGui::Text("%.1f", n.sinr_db);
-            ImGui::TableNextColumn(); ImGui::Text("%+.1f", n.doppler_dl_hz);
-            ImGui::TableNextColumn(); ImGui::Text("%.3f", n.rtt_ms);
-            ImGui::TableNextColumn(); ImGui::Text("%d", n.delay_slots);
+            for (int col = 0; col < 9; ++col) {
+                ImGui::TableNextColumn();
+                ImGui::TextColored(kGrey, "—");
+            }
+        } else {
+            for (int u = 0; u < s.ntn_n_ue && u < kMaxNtnUe; u++) {
+                const simstats::Snapshot::NtnUe &n = s.ntn_ue[u];
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn(); ImGui::Text("0x%04x", n.rnti);
+                ImGui::TableNextColumn(); ImGui::Text("%.1f", n.az_deg);
+                ImGui::TableNextColumn();
+                ImGui::TextColored(n.el_deg > 10.0f ? kGreen
+                                   : (n.el_deg > 0.0f ? kAmber : kRed),
+                                   "%.1f", n.el_deg);
+                ImGui::TableNextColumn(); ImGui::Text("%.1f", n.rsrp_dbm);
+                ImGui::TableNextColumn(); ImGui::Text("%.1f", n.rssi_db);
+                ImGui::TableNextColumn(); ImGui::Text("%.1f", n.sinr_db);
+                ImGui::TableNextColumn(); ImGui::Text("%+.1f", n.doppler_dl_hz);
+                ImGui::TableNextColumn(); ImGui::Text("%.3f", n.rtt_ms);
+                ImGui::TableNextColumn(); ImGui::Text("%d", n.delay_slots);
+            }
         }
         ImGui::EndTable();
     }
+
+    ImGui::TextColored(kGrey, "Debug: Table done");
+
+    ImGui::EndChild(); // конец прокручиваемой области
 }

@@ -9,6 +9,7 @@
 #include "model.h"
 #include "stack/mac_nr/resource_grid_if.h"
 #include "ntn_channel.h"
+#include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h" /* find_nr_UE() */
 
 /* Description of one per-UE job submitted to the thread pool. Kept at the top
@@ -1036,6 +1037,31 @@ void nr_model_tick(nr_model_t *model) {
                     // Точное (в слотах) значение koffset для стека gNB
                     if (old_slots != ml->delay_slots && model->gNBs[g]->stack.mac)
                         model->gNBs[g]->stack.mac->cellSpecificKoffset_slots = ml->delay_slots;
+                }
+            }
+        }
+
+        /* RTT-зависимая адаптация таймеров RLC AM (опция dynamic_timers в
+         * rlc_config). Вызываем для всех активных линков: для динамических —
+         * при каждом изменении delay_slots, для статических — один раз (далее
+         * nr_rlc_am_adapt_timers сам отсекает вызовы при неизменном RTT).
+         * Адаптируем RLC и на стороне UE (ue->stack.rlc), и на стороне gNB
+         * (per-UE rlc_inst из MAC connected_ue_list). */
+        if (model->channel) {
+            for (int u = 0; u < model->cfg->num_UEs; u++) {
+                ntn_mac_link_t *mlu = &model->channel[g][u].mac_link;
+                if (!ntn_mac_link_active(mlu))
+                    continue;
+                double rtt_ms = 2.0 * (double)mlu->delay_slots
+                              * mlu->slot_duration_s * 1000.0;
+                if (model->UEs[u]->stack.rlc)
+                    nr_rlc_adapt_am_timers(model->UEs[u]->stack.rlc, rtt_ms);
+                if (gNB->stack.mac && model->UEs[u]->stack.mac) {
+                    NR_UE_info_t *nrUE =
+                        find_nr_UE(&gNB->stack.mac->UE_info,
+                                   model->UEs[u]->stack.mac->crnti);
+                    if (nrUE && nrUE->rlc_inst)
+                        nr_rlc_adapt_am_timers(nrUE->rlc_inst, rtt_ms);
                 }
             }
         }

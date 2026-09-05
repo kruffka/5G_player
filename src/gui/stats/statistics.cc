@@ -357,14 +357,13 @@ static double blerFromRounds(const std::uint64_t r[8]) {
 static void liveCellMetrics(const Snapshot& s,
                             double* dlBpsOut, double* ulBpsOut,
                             double* dlBlerOut, double* ulBlerOut) {
-    const double slotS = s.slot_seconds > 0.0 ? s.slot_seconds : 1.0;
     const int nd = (s.n_detail < kMaxUe) ? s.n_detail : kMaxUe;
     double dlBps = 0.0, ulBps = 0.0, dlBl = 0.0, ulBl = 0.0;
     int nDl = 0, nUl = 0;
     for (int i = 0; i < nd; i++) {
         const MacRlcDetail &d = s.detail[i];
-        dlBps += (double)d.dl_thr_ue * 8.0 / slotS;
-        ulBps += (double)d.ul_thr_ue * 8.0 / slotS;
+        dlBps += d.dl_bps_live;
+        ulBps += d.ul_bps_live;
         if (d.dl_bler > 0.0f) { dlBl += d.dl_bler; nDl++; }
         if (d.ul_bler > 0.0f) { ulBl += d.ul_bler; nUl++; }
     }
@@ -418,7 +417,7 @@ static void writePerUeCsv(const Snapshot& s, const std::string& path) {
           << d.ulsch_dtx << ',' << d.pucch0_dtx << ',' << d.cumul_rsrp << ','
           << d.num_rsrp_meas << ',' << (double)d.pusch_snrx10 / 10.0 << ','
           << d.delta_mcs << ',' << d.nprb << ','
-          << d.dl_thr_ue / 1e6 << ',' << d.ul_thr_ue / 1e6 << ','
+          << d.dl_bps_live / 1e6 << ',' << d.ul_bps_live / 1e6 << ','
           << '"' << srs << "\","
           << d.rlc_entities << ','
           << d.rlc_txpdu_pkts << ',' << d.rlc_txpdu_bytes << ','
@@ -502,8 +501,7 @@ static void RenderNTN_MAC_TabImpl() {
     double dlBlerCell = 0.0, ulBlerCell = 0.0;
     liveCellMetrics(s, &cellDlBps, &cellUlBps, &dlBlerCell, &ulBlerCell);
 
-    // ---- per-UE vectors (live EWMA from the scheduler) ----
-    const double slotS = s.slot_seconds > 0.0 ? s.slot_seconds : 1.0;
+    // ---- per-UE vectors (live EWMA from the collector) ----
     const int nd = (s.n_detail < kMaxUe) ? s.n_detail : kMaxUe;
     std::vector<double> ueDlBits(s.n_ue), ueUlBits(s.n_ue);
     std::vector<double> ueDlBler(s.n_ue), ueUlBler(s.n_ue);
@@ -516,8 +514,8 @@ static void RenderNTN_MAC_TabImpl() {
         const MacRlcDetail &d = (i < nd) ? s.detail[i] : s.detail[0];
         ueDlBler[i] = d.dl_bler;
         ueUlBler[i] = d.ul_bler;
-        ueDlRate[i] = (double)d.dl_thr_ue * 8.0 / slotS;
-        ueUlRate[i] = (double)d.ul_thr_ue * 8.0 / slotS;
+        ueDlRate[i] = d.dl_bps_live;
+        ueUlRate[i] = d.ul_bps_live;
     }
 
     // ---- per-direction summary ----

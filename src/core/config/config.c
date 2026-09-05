@@ -55,6 +55,14 @@ rlc_mode_e parse_rlc_mode(const cJSON *mode_item) {
     }
 }
 
+/* Вспомогательный доступ к опциональному int-полю JSON (default, если нет). */
+static int opt_int(cJSON *obj, const char *key, int deflt) {
+    cJSON *j = obj ? cJSON_GetObjectItem(obj, key) : NULL;
+    if (j && cJSON_IsNumber(j))
+        return j->valueint;
+    return deflt;
+}
+
 rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     rlc_entity_conf_t *entity = (rlc_entity_conf_t*)calloc(1, sizeof(rlc_entity_conf_t));
     if (!entity) return NULL;
@@ -80,6 +88,16 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
         default:
             break;
     }
+
+    /* Динамические таймеры RLC AM — опционально, по умолчанию выключено. */
+    cJSON *dyn = cJSON_GetObjectItem(entity_json, "dynamic_timers");
+    entity->dynamic_timers = (dyn && cJSON_IsTrue(dyn));
+    entity->t_reassembly_min       = opt_int(entity_json, "t_reassembly_min", -1);
+    entity->t_reassembly_max       = opt_int(entity_json, "t_reassembly_max", -1);
+    entity->t_poll_retransmit_min  = opt_int(entity_json, "t_poll_retransmit_min", -1);
+    entity->t_poll_retransmit_max  = opt_int(entity_json, "t_poll_retransmit_max", -1);
+    entity->t_status_prohibit_min  = opt_int(entity_json, "t_status_prohibit_min", -1);
+    entity->t_status_prohibit_max  = opt_int(entity_json, "t_status_prohibit_max", -1);
     return entity;
 }
 
@@ -380,6 +398,16 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->disable_harq = GET_INT("disable_harq");
     mac->num_dlharq = GET_INT("num_dlharq");
     mac->num_ulharq = GET_INT("num_ulharq");
+    /* Число раундов HARQ (попыток внутри процесса), дефолт 4. Максимум
+     * 8 - ограничено массивом rounds[8] в статистике MAC (nr_mac_gNB.h).
+     * При disable_harq значение принудительно обнуляется в
+     * new_nr_gnb_mac_entity() до 1 (без ретрансмиссий). */
+    mac->dl_harq_rounds = GET_INT("dl_harq_rounds");
+    if (mac->dl_harq_rounds < 1)      mac->dl_harq_rounds = 4;
+    else if (mac->dl_harq_rounds > 8) mac->dl_harq_rounds = 8;
+    mac->ul_harq_rounds = GET_INT("ul_harq_rounds");
+    if (mac->ul_harq_rounds < 1)      mac->ul_harq_rounds = 4;
+    else if (mac->ul_harq_rounds > 8) mac->ul_harq_rounds = 8;
     mac->do_SINR = GET_INT("do_SINR");
     mac->cellSpecificKoffset_r17 = GET_INT("cellSpecificKoffset_r17");
     {
@@ -599,6 +627,18 @@ void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
             cJSON_AddStringToObject(root, "mode", "??");
             break;
     }
+
+    /* Динамические таймеры RLC AM (см. rlc_entity_conf_t). */
+    if (entity->dynamic_timers)
+        cJSON_AddTrueToObject(root, "dynamic_timers");
+    else
+        cJSON_AddFalseToObject(root, "dynamic_timers");
+    cJSON_AddNumberToObject(root, "t_reassembly_min", entity->t_reassembly_min);
+    cJSON_AddNumberToObject(root, "t_reassembly_max", entity->t_reassembly_max);
+    cJSON_AddNumberToObject(root, "t_poll_retransmit_min", entity->t_poll_retransmit_min);
+    cJSON_AddNumberToObject(root, "t_poll_retransmit_max", entity->t_poll_retransmit_max);
+    cJSON_AddNumberToObject(root, "t_status_prohibit_min", entity->t_status_prohibit_min);
+    cJSON_AddNumberToObject(root, "t_status_prohibit_max", entity->t_status_prohibit_max);
 }
 
 void write_rlc_cfg(rlc_config_t *rlc_config, cJSON *root) {
@@ -803,6 +843,8 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  disable_harq: %s\n", config->disable_harq ? "true" : "false");
     printf("  num_dlharq: %d\n", config->num_dlharq);
     printf("  num_ulharq: %d\n", config->num_ulharq);
+    printf("  dl_harq_rounds: %d\n", config->dl_harq_rounds);
+    printf("  ul_harq_rounds: %d\n", config->ul_harq_rounds);
     printf("  do_SINR: %s\n", config->do_SINR ? "true" : "false");
     printf("\n");
 

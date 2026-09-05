@@ -31,6 +31,10 @@ void rlc_rx_tick(void *, void *, size_t);
 
 void rlc_sdu_arrival_tick(nr_rlc_t *rlc);
 
+/* Адаптация таймеров всех AM-сущностей инстанса RLC к текущему RTT (мс).
+ * Трогает только сущности с включённой динамикой (dynamic_timers). */
+void nr_rlc_adapt_am_timers(nr_rlc_t *rlc, double rtt_ms);
+
 nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg);
 
 void print_nr_rlc_entity_stats(const char* title, const nr_rlc_statistics_t* stats);
