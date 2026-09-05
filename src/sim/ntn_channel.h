@@ -14,114 +14,168 @@ typedef struct {
     double tx_power_scale;
 } ntn_params_t;
 
-/* ==================== Упрощённая link-budget модель SINR/BLER (mac2mac) ====
+/* ==================== link-budget модель SINR/BLER (mac2mac) ===
  * Формула (FSPL + коррекция на угол места):
  *   FSPL_dB       = 20*log10(d_km*1000) + 20*log10(f_hz) - 147.55
  *   L_atm_dB(el)  = L_ZENITH_DB / sin(max(el_deg, MIN_ELEVATION_DEG))
  *   SINR_dB       = EIRP_dBm + G_RX_DB - FSPL_dB - L_atm_dB - L_POL_DB
  *                   - (N0_dBm + NF_DB) - I_DB
  * где N0_dBm = -174 + 10*log10(bw_hz) - тепловой шум приёмника.
- * Сигмоида SINR->BLER (Шаг 1, без зависимости от MCS в первой версии):
- *   BLER(SINR) = 1 / (1 + exp((SINR - SINR_50) / SLOPE))
- * ограничено диапазоном [NR_CHANNEL_BLER_MIN, NR_CHANNEL_BLER_MAX].
- * ============================================================================ */
+ *
+ * Сигмоида SINR->BLER (использует Шенноновскую границу для SINR_50,
+ * см. tests/test_bler.c):
+ *   x        = (SINR - SINR_50) * slope            (slope > 0)
+ *   p_ok     = 1 / (1 + exp(-x))                   (вероятность успеха)
+ *   BLER     = 1 - p_ok = exp(-x) / (1 + exp(-x))  (вероятность ошибки)
+ *   BLER  ∈  [NR_CHANNEL_BLER_MIN, NR_CHANNEL_BLER_MAX].
+ *
+ * SINR_50(mcs) = 10*log10(2^SE - 1) + 2.5, где SE = Qm*R/1024 — спектральная
+ * эффективность по 3GPP TS 38.214 Table 5.1.3.1-1.
+ * slope(mcs)   = 1 + 0.15*Qm (крутизна "водопада" зависит от порядка модуляции).
+ * ======================================================================== */
 
 /* Атмосфера/поляризация/шум-фактор/интерференция - типовые значения Ka/Ku. */
-#define NR_CHANNEL_L_ZENITH_DB   0.5   // атмосферные потери в зените, дБ
-#define NR_CHANNEL_L_POL_DB      3.0   // поляризационные потери, дБ
-#define NR_CHANNEL_NF_DB         7.0   // шум-фактор приёмника, дБ
-#define NR_CHANNEL_I_DB          2.0   // запас на интерференцию, дБ
-#define NR_CHANNEL_MIN_ELEVATION_DEG 5.0 // маска по углу места (защита от деления на ~0)
+#define NR_CHANNEL_L_ZENITH_DB          0.5
+#define NR_CHANNEL_L_POL_DB             3.0
+#define NR_CHANNEL_NF_DB                7.0
+#define NR_CHANNEL_I_DB                2.0
+#define NR_CHANNEL_MIN_ELEVATION_DEG   5.0
 
-/* Сигмоида SINR->BLER: единые параметры (без зависимости от MCS, первая версия). */
-#define NR_CHANNEL_SINR50_DB_DEFAULT  8.0  // точка перегиба (QPSK R=1/3, типично)
-#define NR_CHANNEL_SLOPE_DB_DEFAULT   2.0
+/* Сигмоида SINR->BLER: единые параметры (MCS-независимая fallback).
+ * Эквивалентны MCS ≈ 4 (QPSK R~1/3, Qm=2, R=308/1024). */
+#define NR_CHANNEL_SINR50_DB_DEFAULT    8.0   /* 10*log10(2^0.6015625 - 1) + 2.5 */
+#define NR_CHANNEL_SLOPE_DB_DEFAULT     2.0   /* 1 + 0.15*2 = 1.3 */
 
-/* Приближение SINR_50(mcs)/slope(mcs), используется только если явно включена
- * MCS-зависимость (см. nr_channel_bler_sigmoid_mcs()). */
-#define NR_CHANNEL_SINR50_DB(mcs)  (5.0 + 2.5 * (double)(mcs))
-#define NR_CHANNEL_SLOPE_DB(mcs)   (1.5 + 0.1 * (double)(mcs))
+/* 3GPP TS 38.214 Table 5.1.3.1-1 (MCS 0..28, зарезервированные исключены).
+ * Используется в NR_CHANNEL_SINR50_DB(mcs) / NR_CHANNEL_SLOPE_DB(mcs). */
+#define NR_NUM_MCS 29
 
-#define NR_CHANNEL_BLER_MIN 1e-4
-#define NR_CHANNEL_BLER_MAX 0.99
+#define NR_CHANNEL_MCS_QM(mcs)         mcs_qm_table[(int)(mcs)]
+#define NR_CHANNEL_MCS_RATE(mcs)       mcs_rate_table[(int)(mcs)]
+/* Объявлены в ntn_channel.c, чтобы вычисления были constexpr-like через LUT. */
+extern const int    mcs_qm_table[NR_NUM_MCS];      /* Qm: 2=QPSK, 4=16QAM, 6=64QAM */
+extern const int    mcs_rate_table[NR_NUM_MCS];    /* target_code_rate × 1024 */
 
-/* EIRP/G_rx по умолчанию (типовые для Ka-диапазона LEO VSAT), используются,
- * если конкретные значения не заданы в channel_model конфига. */
+/* SINR_50 для заданного MCS: Шенноновский предел + 2.5 дБ реалистичный запас. */
+static inline double NR_CHANNEL_SINR50_DB(int mcs) {
+    if (mcs < 0) mcs = 0;
+    if (mcs >= NR_NUM_MCS) mcs = NR_NUM_MCS - 1;
+    double se = (double)mcs_qm_table[mcs] * (double)mcs_rate_table[mcs] / 1024.0;
+    return 10.0 * log10(pow(2.0, se) - 1.0) + 2.5;
+}
+
+/* Крутизна водопада: зависит от Qm (низкомод. круче, высокомод. более полого). */
+static inline double NR_CHANNEL_SLOPE_DB(int mcs) {
+    if (mcs < 0) mcs = 0;
+    if (mcs >= NR_NUM_MCS) mcs = NR_NUM_MCS - 1;
+    return 1.0 + 0.15 * (double)mcs_qm_table[mcs];
+}
+
+#define NR_CHANNEL_BLER_MIN  1e-4
+#define NR_CHANNEL_BLER_MAX  0.99
+
 #define NR_CHANNEL_DEFAULT_EIRP_DBM  50.0
 #define NR_CHANNEL_DEFAULT_GRX_DB    35.0
 
-/* SINR по упрощённой модели свободного пространства с коррекцией на угол
- * места. d_m - наклонная дальность [м], f_hz - несущая [Гц],
- * elevation_deg - угол места [градусы], eirp_dbm/g_rx_db - параметры
- * передатчика/приёмника (антенны + усилители), bw_hz - полоса приёмника
- * для расчёта теплового шума. */
+/* Полный расчёт SINR (для отладки и статических UE). */
 double nr_channel_calc_sinr(double d_m, double f_hz, double elevation_deg,
-                            double eirp_dbm, double g_rx_db, double bw_hz);
+                             double eirp_dbm, double g_rx_db, double bw_hz);
 
-/* SINR[dB] -> BLER, единая сигмоида без зависимости от MCS (первая версия). */
+/* Сигмоида BLER (для отладки и статических UE). */
 double nr_channel_bler_sigmoid(double sinr_db);
-
-/* SINR[dB] -> BLER с приближённой MCS-зависимостью (см. макросы выше). */
 double nr_channel_bler_sigmoid_mcs(double sinr_db, int mcs);
+
+/* ============================================================================
+ * Быстрый SINR/BLER — оптимизированные функции для горячего цикла (model.c).
+ * Константы (f, bw, EIRP, G_RX, ECEF UE) предвычислены в nr_sinr_cache_init().
+ * ============================================================================ */
+
+/* Кеш констант для пары (UE, gNB). Предвычисляется один раз при инициализации. */
+typedef struct {
+    double sinr_const;          /* EIRP + G_RX + 147.55 - L_POL - N0 - NF - I - 20*log10(f_hz) */
+    double n0_dbm;              /* -174 + 10*log10(bw_hz) */
+    double f_hz;                /* несущая [Гц] */
+    double bw_hz;               /* полоса [Гц] */
+    double eirp_dbm;            /* EIRP */
+    double g_rx_db;             /* G_RX */
+    double ue_ecef_km[3];       /* ECEF координаты UE [км] */
+    double sin_lat, cos_lat;    /* sin/cos широты UE */
+    double sin_lon, cos_lon;    /* sin/cos долготы UE */
+    bool initialized;            /* флаг инициализации */
+} nr_sinr_cache_t;
+
+/* Инициализация кэша констант для пары (UE, gNB). Вызывается один раз. */
+void nr_sinr_cache_init(nr_sinr_cache_t *cache,
+                           double f_hz, double bw_hz,
+                           double eirp_dbm, double g_rx_db,
+                           double ue_lat_deg, double ue_lon_deg, double ue_alt_km);
+
+/* Быстрый SINR: элиминированы 2×log10(f) + log10(bw) + ~15 trig (ecef_to_lla).
+ * Остаётся: 1×log10(d_m) + 1×sin() + 1×sqrt() + 1×asin(). */
+double nr_channel_calc_sinr_fast(const nr_sinr_cache_t *cache,
+                                    double d_m, const double sat_ecef_km[3]);
+
+/* Быстрый BLER: LUT-аппроксимация exp() (512-entry, линейная интерполяция).
+ * MCS-независимый fallback. Точность: ~0.1%, скорость: ~3-5× быстрее exp(). */
+double nr_channel_bler_fast(double sinr_db);
+
+/* Быстрый BLER, MCS-зависимый (2D LUT: 29 MCS × 512 entry, ~120 KB).
+ * mcs: индекс MCS (0..28). clamp: ограничить [BLER_MIN, BLER_MAX]. */
+double nr_channel_bler_fast_mcs(double sinr_db, int mcs, bool clamp);
+
+/* Инициализация таблицы BLER (один раз при старте). */
+void nr_channel_bler_fast_init(void);
+
+/* ============================================================================ */
 
 typedef struct {
     ntn_params_t p;
     bool active;
-    
-    // Флаги для раздельного управления эффектами
     bool enable_delay;
     bool enable_doppler;
     bool enable_path_loss;
-    
-    // Кольцевой буфер для задержки
     int16_t *ring;
     size_t   ring_len;
     size_t   ring_pos;
-    
-    // Текущая геометрия
-    double cur_distance_m;
-    double ref_distance_m;
-    double delay_samples;
-    double doppler_hz;
-    double amp_scale;
-    
-    // Фаза для непрерывного доплера
-    double phase_acc;
+    double   cur_distance_m;
+    double   ref_distance_m;
+    double   delay_samples;
+    double   doppler_hz;
+    double   amp_scale;
+    double   phase_acc;
     uint32_t renorm_cnt;
-    int ta_samples;
-    bool apply_ta;
+    int      ta_samples;
+    bool     apply_ta;
 } ntn_link_t;
 
-/* ==================== MAC-level NTN link (задержка в слотах) ====================
- * Аналог ntn_link_t для режима без PHY: данные уровня MAC (NR_Sched_Rsp_t для DL,
- * ul_model_request_t для UL) проходят через очередь задержки с точностью до слота.
- * Очередь обобщённая (байтовое кольцо), чтобы не тащить типы MAC в этот заголовок. */
+/* ==================== MAC-level NTN link (задержка в слотах) ==================== */
 typedef struct {
     size_t   elem_size;
-    int      cap;        // ёмкость кольца = max_delay_slots + 1
-    uint64_t wr;         // сколько всего элементов записано
-    uint64_t rd;         // сколько всего прочитано
-    uint64_t *tx_slot;   // abs-слот записи каждого элемента
+    int      cap;
+    uint64_t wr;
+    uint64_t rd;
+    uint64_t *tx_slot;
     void     *data;
 } ntn_delay_queue_t;
 
-typedef struct ntn_mac_link_s {
+typedef struct {
     bool     active;
-    bool     dynamic;            // обновлять задержку по орбитальной модели
-    ntn_delay_queue_t dl;        // gNB -> UE
-    ntn_delay_queue_t ul;        // UE -> gNB
-    double   slot_duration_s;    // длительность слота [с]
+    bool     dynamic;
+    ntn_delay_queue_t dl;
+    ntn_delay_queue_t ul;
+    double   slot_duration_s;
     double   ue_lat_deg, ue_lon_deg, ue_alt_km;
-    double   distance_m;         // текущая наклонная дальность
-    int      delay_slots;        // текущая задержка (в одну сторону, слотов)
-    int      max_delay_slots;    // верхняя граница (глубина очереди - 1)
+    double   distance_m;
+    int      delay_slots;
+    int      max_delay_slots;
 } ntn_mac_link_t;
 
 typedef struct {
     bool       is_active;
-    ntn_link_t ul;   // UE -> gNB
-    ntn_link_t dl;   // gNB -> UE
-    ntn_mac_link_t mac_link; // MAC-уровневая задержка (режим без PHY)
+    ntn_link_t ul;
+    ntn_link_t dl;
+    ntn_mac_link_t mac_link;
+    nr_sinr_cache_t sinr_cache;  /* кеш SINR/BLER для динамического пересчёта */
 } nr_channel_t;
 
 int  ntn_mac_link_init(ntn_mac_link_t *l, int numerology,

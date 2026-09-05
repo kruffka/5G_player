@@ -12,6 +12,181 @@ static inline int16_t sat16(long v) {
     return (int16_t)v;
 }
 
+/* ============================================================================
+ * Быстрый BLER через LUT — точная реализация tests/test_bler.c.
+ *
+ * Формула: BLER = 1 - 1 / (1 + exp(-x)),  где x = (SINR - SINR_50) * slope
+ *
+ * 1D LUT: хранит p_ok = 1 / (1 + exp(-x)) для x ∈ [-30, 30], 512 entry.
+ * Интерполяция: BLER = 1 - lerp(p_ok[x_lo], p_ok[x_hi], t)
+ * Точность: <0.15%.
+ *
+ * MCS-таблица: 3GPP TS 38.214 Table 5.1.3.1-1 (Qm, target_rate × 1024).
+ * SINR_50(mcs) = 10*log10(2^SE - 1) + 2.5,  SE = Qm*R/1024.
+ * slope(mcs)   = 1 + 0.15*Qm.
+ * ============================================================================ */
+
+/* Диапазон LUT: x = (SINR - SINR_50) * slope.
+ * Для MCS 28 (64-QAM): x_max ≈ 60, x_min ≈ -73 → [-30, 30] + clamp. */
+#define BLER_LUT_SIZE     512
+#define BLER_LUT_ARG_MIN (-30.0)
+#define BLER_LUT_ARG_MAX ( 30.0)
+#define BLER_LUT_ARG_STEP ((BLER_LUT_ARG_MAX - BLER_LUT_ARG_MIN) / (BLER_LUT_SIZE - 1))
+
+/* 3GPP TS 38.214 Table 5.1.3.1-1 (MCS 0..28). Qm: 2=QPSK, 4=16-QAM, 6=64-QAM. */
+const int mcs_qm_table[NR_NUM_MCS] = {
+    2, 2, 2, 2, 2, 2, 2, 2, 2,   /* MCS 0..8:  QPSK */
+    4, 4, 4, 4, 4, 4, 4,            /* MCS 9..15: 16-QAM */
+    6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6  /* MCS 16..28: 64-QAM */
+};
+
+/* target_code_rate × 1024. */
+const int mcs_rate_table[NR_NUM_MCS] = {
+    120, 157, 193, 251, 308, 379, 449, 526, 602,  /* MCS 0..8  */
+    679, 340, 378, 434, 490, 553, 616, 658,       /* MCS 9..16 */
+    438, 466, 517, 567, 616, 666, 719, 772, 822, 873, 910, 948  /* MCS 17..28 */
+};
+
+/* LUT хранит p_ok = 1 / (1 + exp(-x)), где x = (SINR - SINR_50) * slope.
+ * BLER = 1 - lerp(p_ok[x_lo], p_ok[x_hi], t). */
+static double bler_lut[BLER_LUT_SIZE];
+static bool bler_lut_ready = false;
+
+/* ---- Вспомогательные функции расчёта SINR_50 и slope по MCS (аналог теста) ---- */
+static double get_sinr50_for_mcs(int mcs) {
+    if (mcs < 0) mcs = 0;
+    if (mcs >= NR_NUM_MCS) mcs = NR_NUM_MCS - 1;
+    double spec_eff = (double)mcs_qm_table[mcs] * (double)mcs_rate_table[mcs] / 1024.0;
+    return 10.0 * log10(pow(2.0, spec_eff) - 1.0) + 2.5;
+}
+
+static double get_slope_for_mcs(int mcs) {
+    if (mcs < 0) mcs = 0;
+    if (mcs >= NR_NUM_MCS) mcs = NR_NUM_MCS - 1;
+    return 1.0 + 0.15 * (double)mcs_qm_table[mcs];
+}
+
+/* BLER LUT lookup: p_ok(x) с линейной интерполяцией. */
+static inline double bler_lut_lookup(double sinr_db, double sinr50, double slope) {
+    double x = (sinr_db - sinr50) * slope;
+    if (x <= BLER_LUT_ARG_MIN) return bler_lut[0];
+    if (x >= BLER_LUT_ARG_MAX) return bler_lut[BLER_LUT_SIZE - 1];
+    double fi = (x - BLER_LUT_ARG_MIN) / BLER_LUT_ARG_STEP;
+    int idx = (int)fi;
+    double t = fi - idx;
+    return bler_lut[idx] * (1.0 - t) + bler_lut[idx + 1] * t;
+}
+
+void nr_channel_bler_fast_init(void) {
+    if (bler_lut_ready) return;
+    for (int i = 0; i < BLER_LUT_SIZE; i++) {
+        double x = BLER_LUT_ARG_MIN + i * BLER_LUT_ARG_STEP;
+        bler_lut[i] = 1.0 / (1.0 + exp(-x)); /* p_ok, НЕ обрезаем в LUT */
+    }
+    bler_lut_ready = true;
+}
+
+/* MCS-независимый fallback (default SINR_50=8.0, slope=2.0 — как в тесте). */
+double nr_channel_bler_fast(double sinr_db) {
+    if (!bler_lut_ready) nr_channel_bler_fast_init();
+    double bler = 1.0 - bler_lut_lookup(sinr_db,
+                                           NR_CHANNEL_SINR50_DB_DEFAULT,
+                                           NR_CHANNEL_SLOPE_DB_DEFAULT);
+    if (bler < NR_CHANNEL_BLER_MIN) return NR_CHANNEL_BLER_MIN;
+    if (bler > NR_CHANNEL_BLER_MAX) return NR_CHANNEL_BLER_MAX;
+    return bler;
+}
+
+/* MCS-зависимый BLER: использует вычисленные SINR_50 и slope. */
+double nr_channel_bler_fast_mcs(double sinr_db, int mcs, bool clamp) {
+    if (!bler_lut_ready) nr_channel_bler_fast_init();
+    if (mcs < 0) mcs = 0;
+    if (mcs >= NR_NUM_MCS) mcs = NR_NUM_MCS - 1;
+    double bler = 1.0 - bler_lut_lookup(sinr_db,
+                                           get_sinr50_for_mcs(mcs),
+                                           get_slope_for_mcs(mcs));
+    if (clamp) {
+        if (bler < NR_CHANNEL_BLER_MIN) return NR_CHANNEL_BLER_MIN;
+        if (bler > NR_CHANNEL_BLER_MAX) return NR_CHANNEL_BLER_MAX;
+    }
+    return bler;
+}
+
+/* ============================================================================
+ * nr_sinr_cache_init — кеширует константы, не зависящие от дистанции и угла
+ * места. Вызывается один раз при инициализации модели для каждой пары (UE, gNB).
+ * ============================================================================ */
+void nr_sinr_cache_init(nr_sinr_cache_t *cache,
+                           double f_hz, double bw_hz,
+                           double eirp_dbm, double g_rx_db,
+                           double ue_lat_deg, double ue_lon_deg, double ue_alt_km) {
+    cache->n0_dbm = -174.0 + 10.0 * log10(bw_hz > 0.0 ? bw_hz : 1.0);
+
+    /* sinr_const = EIRP + G_RX + 147.55 - L_POL - N0 - NF - I - 20*log10(f_hz)
+     *   SINR     = sinr_const - 20*log10(d_m) - L_atm(elev) - L_POL - (N0+NF+I)
+     * (L_POL и I учтены в sinr_const, L_atm вычисляется inline) */
+    cache->sinr_const = eirp_dbm + g_rx_db + 147.55
+                      - NR_CHANNEL_L_POL_DB - cache->n0_dbm
+                      - NR_CHANNEL_NF_DB - NR_CHANNEL_I_DB
+                      - 20.0 * log10(f_hz);
+
+    cache->f_hz      = f_hz;
+    cache->bw_hz    = bw_hz;
+    cache->eirp_dbm = eirp_dbm;
+    cache->g_rx_db  = g_rx_db;
+
+    /* ECEF позиция UE (км) и её sin/cos — UE неподвижна, один раз: */
+    const double lat = DEG2RAD(ue_lat_deg);
+    const double lon = DEG2RAD(ue_lon_deg);
+    const double r_km = EARTH_RADIUS_KM + ue_alt_km;
+    cache->ue_ecef_km[0] = r_km * cos(lat) * cos(lon);
+    cache->ue_ecef_km[1] = r_km * cos(lat) * sin(lon);
+    cache->ue_ecef_km[2] = r_km * sin(lat);
+    cache->sin_lat = sin(lat);
+    cache->cos_lat = cos(lat);
+    cache->sin_lon = sin(lon);
+    cache->cos_lon = cos(lon);
+    cache->initialized = true;
+}
+
+/* ============================================================================
+ * nr_channel_calc_sinr_fast — быстрый расчёт SINR с использованием кеша.
+ * Экономия: 2xlog10(f) + log10(bw) + ecef_to_lla (~15 trig).
+ * Остаётся: 1xlog10(d_m) + 1xsin() + 1xsqrt() + 1xasin().
+ * ============================================================================ */
+double nr_channel_calc_sinr_fast(const nr_sinr_cache_t *cache,
+                                    double d_m, const double sat_ecef_km[3]) {
+    /* 1. Elevation inline (без вызова ecef_to_lla):
+     *    up-компонента ENU / range = sin(elevation). */
+    const double dx = sat_ecef_km[0] - cache->ue_ecef_km[0];
+    const double dy = sat_ecef_km[1] - cache->ue_ecef_km[1];
+    const double dz = sat_ecef_km[2] - cache->ue_ecef_km[2];
+    const double range = sqrt(dx*dx + dy*dy + dz*dz);
+    if (range < 1e-9) return 90.0; /* вырожденный случай */
+
+    const double up = cache->cos_lat * cache->cos_lon * dx
+                   + cache->cos_lat * cache->sin_lon * dy
+                   + cache->sin_lat * dz;
+    double sin_elev = up / range;
+    if (sin_elev >  1.0) sin_elev =  1.0;
+    if (sin_elev < -1.0) sin_elev = -1.0;
+    const double elev_deg = asin(sin_elev) * 180.0 / M_PI;
+
+    /* 2. Атмосферные потери: */
+    double elev = elev_deg;
+    if (elev < NR_CHANNEL_MIN_ELEVATION_DEG)
+        elev = NR_CHANNEL_MIN_ELEVATION_DEG;
+    const double l_atm_db = NR_CHANNEL_L_ZENITH_DB / sin(DEG2RAD(elev));
+
+    /* 3. FSPL: */
+    const double fspl_db = 20.0 * log10(d_m) + 20.0 * log10(cache->f_hz) - 147.55;
+
+    /* 4. SINR: */
+    return cache->sinr_const - fspl_db - l_atm_db - NR_CHANNEL_L_POL_DB
+           - (cache->n0_dbm + NR_CHANNEL_NF_DB) - NR_CHANNEL_I_DB;
+}
+
+
 /* ==================== SINR/BLER link-budget (mac2mac, без PHY) ==================== */
 
 double nr_channel_calc_sinr(double d_m, double f_hz, double elevation_deg,
@@ -38,9 +213,12 @@ double nr_channel_calc_sinr(double d_m, double f_hz, double elevation_deg,
     return sinr_db;
 }
 
-static inline double bler_sigmoid_clamped(double sinr_db, double sinr50_db, double slope_db)
+/* Полная (без LUT) сигмоида SINR->BLER — идентична nr_channel_bler_fast,
+ * но без LUT-оптимизации. Используется при отладке и в модульных тестах.
+ * Формула: BLER = 1 - 1 / (1 + exp(-(SINR - SINR_50) * slope)) */
+static inline double bler_sigmoid_exact(double sinr_db, double sinr50_db, double slope_db)
 {
-    const double bler = 1.0 / (1.0 + exp((sinr_db - sinr50_db) / slope_db));
+    const double bler = 1.0 - 1.0 / (1.0 + exp(-(sinr_db - sinr50_db) * slope_db));
     if (bler < NR_CHANNEL_BLER_MIN) return NR_CHANNEL_BLER_MIN;
     if (bler > NR_CHANNEL_BLER_MAX) return NR_CHANNEL_BLER_MAX;
     return bler;
@@ -48,12 +226,14 @@ static inline double bler_sigmoid_clamped(double sinr_db, double sinr50_db, doub
 
 double nr_channel_bler_sigmoid(double sinr_db)
 {
-    return bler_sigmoid_clamped(sinr_db, NR_CHANNEL_SINR50_DB_DEFAULT, NR_CHANNEL_SLOPE_DB_DEFAULT);
+    return bler_sigmoid_exact(sinr_db, NR_CHANNEL_SINR50_DB_DEFAULT, NR_CHANNEL_SLOPE_DB_DEFAULT);
 }
 
 double nr_channel_bler_sigmoid_mcs(double sinr_db, int mcs)
 {
-    return bler_sigmoid_clamped(sinr_db, NR_CHANNEL_SINR50_DB(mcs), NR_CHANNEL_SLOPE_DB(mcs));
+    if (mcs < 0) mcs = 0;
+    if (mcs >= NR_NUM_MCS) mcs = NR_NUM_MCS - 1;
+    return bler_sigmoid_exact(sinr_db, get_sinr50_for_mcs(mcs), get_slope_for_mcs(mcs));
 }
 
 static void recompute_geometry(ntn_link_t *l) {

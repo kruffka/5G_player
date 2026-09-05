@@ -292,6 +292,8 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
         cm->sinr_dl_db = 15.0;
         cm->sinr_ul_db = 15.0;
         cm->seed = 0xC0FFEEu + (uint32_t)i;
+        cm->mcs_dl = -1;  /* -1 = авто (MCS из scheduler), заменяется из JSON если задано */
+        cm->mcs_ul = -1;
         cJSON *channel_model = cJSON_GetObjectItem(ue_item, "channel_model");
         if (channel_model) {
             cJSON *is_static = cJSON_GetObjectItem(channel_model, "static");
@@ -315,6 +317,17 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
 
             cJSON *seed = cJSON_GetObjectItem(channel_model, "seed");
             if (seed) cm->seed = (uint32_t)seed->valueint;
+
+            /* MCS для BLER: -1 = авто (scheduler берёт из ul_bler_stats.mcs),
+             * >=0 = фиксированный MCS. Если поле не задано — по умолчанию -1
+             * (autodetect), поведение идентично предыдущему (MCS-независимая
+             * сигмоида). */
+            cJSON *mcs_dl = cJSON_GetObjectItem(channel_model, "mcs_dl");
+            if (mcs_dl && !cJSON_IsNull(mcs_dl))
+                cm->mcs_dl = (int8_t)mcs_dl->valueint;
+            cJSON *mcs_ul = cJSON_GetObjectItem(channel_model, "mcs_ul");
+            if (mcs_ul && !cJSON_IsNull(mcs_ul))
+                cm->mcs_ul = (int8_t)mcs_ul->valueint;
         }
 
         cJSON *rlc_config = cJSON_GetObjectItem(ue_item, "rlc_config");

@@ -58,20 +58,40 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         ue->slots_per_frame = (1 << ue_cfg->mac->numerology) * NR_NUMBER_OF_SUBFRAMES_PER_FRAME;
 
         /* mac2mac TB/slot loss simulation: BLER init (статика/начало для
-         * динамики) + сидирование персистентных RNG на UE. */
+         * динамики) + сидирование персистентных RNG на UE.
+         * BLER = f(SINR, MCS): приоритет bler_dl > mcs_dl > default. */
         {
             nr_channel_model_cfg_t *cm = &ue_cfg->channel_model;
-            double dl_bler = cm->has_bler_dl ? cm->bler_dl : nr_channel_bler_sigmoid(cm->sinr_dl_db);
-            double ul_bler = cm->has_bler_ul ? cm->bler_ul : nr_channel_bler_sigmoid(cm->sinr_ul_db);
-            dl_bler = fmax(NR_CHANNEL_BLER_MIN, fmin(NR_CHANNEL_BLER_MAX, dl_bler));
-            ul_bler = fmax(NR_CHANNEL_BLER_MIN, fmin(NR_CHANNEL_BLER_MAX, ul_bler));
+
+            /* BLER DL: приоритет bler_dl > mcs_dl > default (fallback на MCS-independent LUT). */
+            double dl_bler;
+            if (cm->has_bler_dl) {
+                dl_bler = cm->bler_dl;
+            } else if (cm->mcs_dl >= 0) {
+                dl_bler = nr_channel_bler_fast_mcs(cm->sinr_dl_db, cm->mcs_dl, true);
+            } else {
+                dl_bler = nr_channel_bler_fast(cm->sinr_dl_db);
+            }
+
+            /* BLER UL: приоритет bler_ul > mcs_ul > default. */
+            double ul_bler;
+            if (cm->has_bler_ul) {
+                ul_bler = cm->bler_ul;
+            } else if (cm->mcs_ul >= 0) {
+                ul_bler = nr_channel_bler_fast_mcs(cm->sinr_ul_db, cm->mcs_ul, true);
+            } else {
+                ul_bler = nr_channel_bler_fast(cm->sinr_ul_db);
+            }
+
             ue->stack.mac->dl_bler = dl_bler;
             ue->stack.mac->ul_bler = ul_bler;
             drop_rng_seed(&ue->stack.mac->dl_drop_rng, cm->seed);
             drop_rng_seed(&ue->stack.mac->ul_drop_rng, cm->seed + 1);
-            LOG_I(UE_APP, "UE %d channel_model: %s dl_bler=%.4f (sinr_dl=%.1fdB) ul_bler=%.4f (sinr_ul=%.1fdB) seed=%u\n",
+            LOG_I(UE_APP, "UE %d channel_model: %s dl_bler=%.4f (sinr=%.1fdB MCS=%d) "
+                  "ul_bler=%.4f (sinr=%.1fdB MCS=%d) seed=%u\n",
                   ue_cfg->ue_id, cm->is_static ? "static" : "dynamic",
-                  dl_bler, cm->sinr_dl_db, ul_bler, cm->sinr_ul_db, cm->seed);
+                  dl_bler, cm->sinr_dl_db, cm->mcs_dl,
+                  ul_bler, cm->sinr_ul_db, cm->mcs_ul, cm->seed);
         }
     }
 

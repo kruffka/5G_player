@@ -234,3 +234,7 @@ add_subdirectory(${APP_DIR}/src)
 
 # examples
 add_subdirectory(${APP_DIR}/examples)
+
+# tests
+add_executable(test_bler ${APP_DIR}/tests/test_bler.c)
+target_link_libraries(test_bler sim)

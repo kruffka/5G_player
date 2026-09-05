@@ -22,6 +22,8 @@ typedef struct nr_channel_model_cfg_s {
     double   sinr_ul_db;
     double   bler_dl;
     double   bler_ul;
+    int8_t   mcs_dl;       // MCS для BLER DL: -1=auto (scheduler), >=0=фиксированный
+    int8_t   mcs_ul;       // MCS для BLER UL: -1=auto (scheduler), >=0=фиксированный
     uint32_t seed;         // база сида RNG потерь TB (DL: seed, UL: seed+1)
 } nr_channel_model_cfg_t;
 

@@ -77,32 +77,38 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
             if (d_m <= 0.0)
                 continue;
 
-            /* Угол места: ECEF gNB (спутник) относительно ECEF UE. UE ECEF
-             * приближённо считаем неподвижным на поверхности Земли (широта/
-             * долгота из конфига, альтитуда 0). */
-            double ue_lat = DEG2RAD(cfg->UEs[u].latitude);
-            double ue_lon = DEG2RAD(cfg->UEs[u].longitude);
-            double r_km = EARTH_RADIUS_KM;
-            double ue_ecef_km[3] = {
-                r_km * cos(ue_lat) * cos(ue_lon),
-                r_km * cos(ue_lat) * sin(ue_lon),
-                r_km * sin(ue_lat)
-            };
-            double sat_ecef_km[3] = {gNB->x_ecef, gNB->y_ecef, gNB->z_ecef};
-            double elevation_deg = compute_elevation_angle(sat_ecef_km, ue_ecef_km);
-
-            double f_hz = (double)(UE->stack.mac->dl_frequency ? UE->stack.mac->dl_frequency
-                                                                : cfg->UEs[u].mac->dl_CarrierFreq);
-            double bw_hz = (double)cfg->UEs[u].mac->N_RB_DL * 12.0
-                         * (double)(15000 << cfg->UEs[u].mac->numerology);
-
-            double sinr_dl_db = nr_channel_calc_sinr(d_m, f_hz, elevation_deg,
-                                                     NR_CHANNEL_DEFAULT_EIRP_DBM,
-                                                     NR_CHANNEL_DEFAULT_GRX_DB, bw_hz);
+            /* Быстрый SINR: кеш констант предвычислен в nr_model_init()
+             * (nr_sinr_cache_init) — 2×log10(f) + log10(bw) + ecef_to_lla
+             * (~15 тригонометрических) элиминированы. Остаётся 1×log10(d_m)
+             * + 1×sin() + 1×sqrt() + 1×asin(). */
+            const double sat_ecef_km[3] = {gNB->x_ecef, gNB->y_ecef, gNB->z_ecef};
+            double sinr_dl_db = nr_channel_calc_sinr_fast(&ch->sinr_cache,
+                                                          d_m, sat_ecef_km);
             double sinr_ul_db = sinr_dl_db; /* упрощение: тот же линк-бюджет для UL */
 
-            double dl_bler = nr_channel_bler_sigmoid(sinr_dl_db);
-            double ul_bler = nr_channel_bler_sigmoid(sinr_ul_db);
+            /* BLER (MCS-осведомлённый, если задан). Приоритет:
+             *   cm->mcs_dl >= 0 → nr_channel_bler_fast_mcs() (per-MCS 2D LUT)
+             *   cm->mcs_dl == -1 → nr_channel_bler_fast()    (1D LUT, MCS-независимый)
+             * Если UE подключён к gNB и scheduler уже выставил MCS — берём
+             * его из gNB->UE->UE_sched_ctrl, иначе используем mcs_dl из конфига. */
+            int mcs_dl_for_bler = cm->mcs_dl;
+            int mcs_ul_for_bler = cm->mcs_ul;
+            if (gNB->stack.mac && UE->stack.mac) {
+                NR_UE_info_t *nrUE_for_mcs =
+                    find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
+                if (nrUE_for_mcs) {
+                    if (mcs_dl_for_bler < 0)
+                        mcs_dl_for_bler = nrUE_for_mcs->UE_sched_ctrl.dl_bler_stats.mcs;
+                    if (mcs_ul_for_bler < 0)
+                        mcs_ul_for_bler = nrUE_for_mcs->UE_sched_ctrl.ul_bler_stats.mcs;
+                }
+            }
+            double dl_bler = (mcs_dl_for_bler >= 0)
+                ? nr_channel_bler_fast_mcs(sinr_dl_db, mcs_dl_for_bler, true)
+                : nr_channel_bler_fast(sinr_dl_db);
+            double ul_bler = (mcs_ul_for_bler >= 0)
+                ? nr_channel_bler_fast_mcs(sinr_ul_db, mcs_ul_for_bler, true)
+                : nr_channel_bler_fast(sinr_ul_db);
             UE->stack.mac->dl_bler = dl_bler;
             UE->stack.mac->ul_bler = ul_bler;
 
@@ -240,6 +246,10 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
     model->elapsed_time_s = 0;
     model->step_size = model->time_of_tick_s;
 
+    /* Инициализация LUT для быстрого BLER (nr_channel_bler_fast).
+     * Таблица 512-entry статическая, заполняется один раз. */
+    nr_channel_bler_fast_init();
+
     /* One empty DL rsp for channel warmup (counts only; allocated once). */
     model->mac_dl_scratch = calloc(1, main_item_size);
     if (!model->mac_dl_scratch) {
@@ -347,6 +357,19 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                     ntn_link_init(&ch->dl, &prm_dl);
                     if (ch->dl.delay_samples > max_delay_samples)
                         max_delay_samples = ch->dl.delay_samples;
+                    /* Кеш SINR для PHY-режима. */
+                    {
+                        double f_hz = (double)fp->dl_CarrierFreq;
+                        int scs = 15000 << fp->numerology_index;
+                        double bw_hz = (double)cfg->UEs[j].mac->N_RB_DL * 12.0 * scs;
+                        nr_sinr_cache_init(&ch->sinr_cache,
+                                           f_hz, bw_hz,
+                                           NR_CHANNEL_DEFAULT_EIRP_DBM,
+                                           NR_CHANNEL_DEFAULT_GRX_DB,
+                                           cfg->UEs[j].latitude,
+                                           cfg->UEs[j].longitude,
+                                           0.0);
+                    }
                 } else if (model->gNBs[i]->stack.mac && model->UEs[j]->stack.mac && mode > 0) {
                     /* MAC-level NTN delay (static/dynamic). Queues hold pointers only. */
                     gnb_mac_config_t *mac_cfg = mac_cfg0;
@@ -384,6 +407,26 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                     printf("==========================================\n\n");
                 }
                 ch->is_active = true;
+
+                /* Инициализация быстрого SINR-кеша для пары (gNB, UE).
+                 * Параметры линка (f, bw, EIRP, G_rx) не меняются во время
+                 * симуляции, поэтому вычисляем один раз. */
+                {
+                    /* Частота: для mac2mac берём dl_CarrierFreq из UE mac_config
+                     * (если PHY выключен). Для PHY-режима — из frame_parms. */
+                    double f_hz = (double)cfg->UEs[j].mac->dl_CarrierFreq;
+                    int numerology = mac_cfg0 ? mac_cfg0->numerology : cfg->UEs[j].mac->numerology;
+                    double bw_hz = (double)cfg->UEs[j].mac->N_RB_DL * 12.0
+                                 * (double)(15000 << numerology);
+                    nr_sinr_cache_init(&ch->sinr_cache,
+                                       f_hz, bw_hz,
+                                       NR_CHANNEL_DEFAULT_EIRP_DBM,
+                                       NR_CHANNEL_DEFAULT_GRX_DB,
+                                       cfg->UEs[j].latitude,
+                                       cfg->UEs[j].longitude,
+                                       0.0 /* UE на поверхности */);
+                }
+
                 printf("%d ", 1);
         }
         printf("\n");
