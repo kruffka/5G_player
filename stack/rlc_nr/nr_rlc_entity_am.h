@@ -82,6 +82,8 @@ typedef struct {
   uint64_t t_poll_retransmit_start;
   uint64_t t_reassembly_start;
   uint64_t t_status_prohibit_start;
+  uint64_t window_stall_last_update;
+  bool window_stall_active;
 
   /* rx management */
   nr_rlc_rx_manager_t *rx;

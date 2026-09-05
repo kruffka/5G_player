@@ -530,9 +530,11 @@ process_wait_list_head:
          * this is a problem.
          */
         if (cur_wait_list->sdu->retx_count
-              >= entity->max_retx_threshold * cur_wait_list->sdu->ref_count)
+              >= entity->max_retx_threshold * cur_wait_list->sdu->ref_count) {
+          entity->common.stats.rlf_events++;
           entity->common.max_retx_reached(entity->common.max_retx_reached_data,
                                           (nr_rlc_entity_t *)entity);
+        }
         /* update buffer status */
         entity->common.bstatus.retx_size += compute_pdu_header_size(entity, cur_wait_list)
                                             + cur_wait_list->size;
@@ -887,13 +889,28 @@ discard:
 
 static int is_window_stalling(nr_rlc_entity_am_t *entity)
 {
+  const uint64_t now = entity->t_current;
   /* we are stalling if tx_next is not:
    *   tx_next_ack <= tx_next < tx_next_ack + window_size
    */
-  return !(sn_compare_tx(entity, entity->tx_next_ack, entity->tx_next) <= 0 &&
-           sn_compare_tx(entity, entity->tx_next,
-                         (entity->tx_next_ack + entity->window_size) %
-                           entity->sn_modulus) < 0);
+  const int stalled = !(sn_compare_tx(entity, entity->tx_next_ack, entity->tx_next) <= 0 &&
+                        sn_compare_tx(entity, entity->tx_next,
+                                      (entity->tx_next_ack + entity->window_size) %
+                                        entity->sn_modulus) < 0);
+  if (stalled) {
+    if (!entity->window_stall_active) {
+      entity->window_stall_active = true;
+      entity->window_stall_last_update = now;
+    } else if (now > entity->window_stall_last_update) {
+      entity->common.stats.window_stall_ms += now - entity->window_stall_last_update;
+      entity->window_stall_last_update = now;
+    }
+  } else {
+    if (entity->window_stall_active && now > entity->window_stall_last_update)
+      entity->common.stats.window_stall_ms += now - entity->window_stall_last_update;
+    entity->window_stall_active = false;
+  }
+  return stalled;
 }
 
 static void include_poll(nr_rlc_entity_am_t *entity, char *buffer)
@@ -1881,6 +1898,7 @@ static void check_t_poll_retransmit(nr_rlc_entity_am_t *entity)
 
   /* stop timer */
   entity->t_poll_retransmit_start = 0;
+  entity->common.stats.t_poll_retransmit_expiries++;
 
   /* 38.322 5.3.3.4 says:
    *
@@ -1951,9 +1969,11 @@ static void check_t_poll_retransmit(nr_rlc_entity_am_t *entity)
    * Because of segmentation, we may report too early/too late, not
    * very clear. To refine if needed.
    */
-  if (sdu_retx_count >= entity->max_retx_threshold)
+  if (sdu_retx_count >= entity->max_retx_threshold) {
+    entity->common.stats.rlf_events++;
     entity->common.max_retx_reached(entity->common.max_retx_reached_data,
                                     (nr_rlc_entity_t *)entity);
+  }
 }
 
 static void check_t_reassembly(nr_rlc_entity_am_t *entity)

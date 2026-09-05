@@ -1518,6 +1518,77 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     LOG_I(NR_MAC, "  %4u | %7.2f | %7.3f | %7.2f | %7.3f\n",
           UE->rnti, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul);
   }
+
+  uint64_t dl_rbs = 0;
+  uint64_t ul_rbs = 0;
+  uint64_t dl_retx_rbs = 0;
+  uint64_t ul_retx_rbs = 0;
+  uint64_t poll_expiries = 0;
+  uint64_t window_stall_ms = 0;
+  uint64_t status_ul_bytes = 0;
+  uint64_t rlf_events = 0;
+  uint64_t delivered_sdus = 0;
+  double delay_us_sum = 0.0;
+  UE_iterator(gNB->UE_info.connected_ue_list, UE) {
+    dl_rbs += UE->mac_stats.dl.total_rbs;
+    ul_rbs += UE->mac_stats.ul.total_rbs;
+    dl_retx_rbs += UE->mac_stats.dl.total_rbs_retx;
+    ul_retx_rbs += UE->mac_stats.ul.total_rbs_retx;
+    if (!UE->rlc_inst)
+      continue;
+
+    nr_rlc_entity_t *entities[MAX_SRBS_PER_INST + MAX_DRBS_PER_INST];
+    int entity_count = 0;
+    for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+      entities[entity_count++] = UE->rlc_inst->srb[i];
+    for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+      entities[entity_count++] = UE->rlc_inst->drb[i];
+    for (int i = 0; i < entity_count; i++) {
+      const nr_rlc_entity_t *entity = entities[i];
+      if (!entity)
+        continue;
+      const nr_rlc_statistics_t *s = &entity->stats;
+      poll_expiries += s->t_poll_retransmit_expiries;
+      window_stall_ms += s->window_stall_ms;
+      status_ul_bytes += s->rxpdu_status_bytes;
+      rlf_events += s->rlf_events;
+      delivered_sdus += s->txsdu_pkts;
+      delay_us_sum += s->txsdu_avg_time_to_tx * s->txsdu_pkts;
+    }
+  }
+
+  const uint64_t elapsed_slots = (uint64_t)gNB->tx_frame * gNB->frame_structure.numb_slots_frame
+                                 + gNB->tx_slot + 1;
+  const double elapsed_ms = gNB->frame_structure.numb_slots_frame > 0
+                                ? 10.0 * elapsed_slots / gNB->frame_structure.numb_slots_frame
+                                : 0.0;
+  const uint64_t dl_prbs_per_slot = gNB->mac_config ? gNB->mac_config->dl_carrierBandwidth : MAX_BWP_SIZE;
+  const uint64_t ul_prbs_per_slot = gNB->mac_config ? gNB->mac_config->ul_carrierBandwidth : MAX_BWP_SIZE;
+  const double dl_util = elapsed_slots && dl_prbs_per_slot
+                           ? (double)dl_rbs / (elapsed_slots * dl_prbs_per_slot) : 0.0;
+  const double ul_util = elapsed_slots && ul_prbs_per_slot
+                           ? (double)ul_rbs / (elapsed_slots * ul_prbs_per_slot) : 0.0;
+  const uint64_t total_retx_rbs = dl_retx_rbs + ul_retx_rbs;
+  const uint64_t total_rbs = dl_rbs + ul_rbs;
+  const double retx_share = total_rbs ? (double)total_retx_rbs / total_rbs : 0.0;
+  const double window_stall_share = elapsed_ms ? (double)window_stall_ms / elapsed_ms : 0.0;
+  const double avg_delay_us = delivered_sdus ? delay_us_sum / delivered_sdus : 0.0;
+
+  LOG_I(NR_MAC,
+        "\n RLC counters (all connected UEs)\n"
+        " -------------------------------+-----------------\n"
+        "| Resource utilization DL U       | %15.4f |\n"
+        "| Resource utilization UL U       | %15.4f |\n"
+        "| Retransmission resource rho     | %15.4f |\n"
+        "| t-PollRetransmit expiries       | %15llu |\n"
+        "| TX window stall share           | %15.4f |\n"
+        "| Average RLC SDU delay (us)       | %15.2f |\n"
+        "| STATUS PDU bytes received in UL | %15llu |\n"
+        "| RLF events (max RLC retx)       | %15llu |\n"
+        " -------------------------------+-----------------\n",
+        dl_util, ul_util, retx_share,
+        (unsigned long long)poll_expiries, window_stall_share, avg_delay_us,
+        (unsigned long long)status_ul_bytes, (unsigned long long)rlf_events);
 }
 
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
