@@ -209,14 +209,6 @@ void SimulationController::simulationThread() {
             std::lock_guard<std::mutex> lock(mutex_);
             
             if (model_) {
-                // SIB19 эфемериды из орбиты конфига — до MAC scheduler в nr_model_tick
-                for (int i = 0; i < model_->cfg->num_gNBs; i++) {
-                    nr_gnb_t *gnb = model_->gNBs[i];
-                    if (gnb) {
-                        nr_gnb_update_sib19_ephemeris(gnb, sim_time_);
-                    }
-                }
-
                 nr_model_tick(model_);
                 ticks_completed_++;
                 sim_time_ += time_of_tick_s_;

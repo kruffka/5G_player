@@ -109,6 +109,36 @@ void* memory_pool_alloc(memory_pool_t *pool) {
     return item->data;
 }
 
+void* memory_pool_alloc_raw(memory_pool_t *pool) {
+    if (pool == NULL) {
+        return NULL;
+    }
+
+    pthread_mutex_lock(&pool->mutex);
+
+    if (pool->free_list == NULL) {
+        pthread_mutex_unlock(&pool->mutex);
+        return NULL;
+    }
+
+    pool_item_t *item = pool->free_list;
+    pool->free_list = item->next;
+    pool->used_count++;
+
+    pthread_mutex_unlock(&pool->mutex);
+    return item->data;
+}
+
+void* memory_pool_alloc_raw_unlocked(memory_pool_t *pool) {
+    if (pool == NULL || pool->free_list == NULL)
+        return NULL;
+
+    pool_item_t *item = pool->free_list;
+    pool->free_list = item->next;
+    pool->used_count++;
+    return item->data;
+}
+
 /**
  * Освобождение элемента и возврат в пул
  * 
@@ -154,6 +184,31 @@ int memory_pool_free(memory_pool_t *pool, void *ptr) {
     
     pthread_mutex_unlock(&pool->mutex);
     
+    return 0;
+}
+
+int memory_pool_free_unlocked(memory_pool_t *pool, void *ptr) {
+    if (pool == NULL || ptr == NULL)
+        return -1;
+
+    char *memory_start = (char *)pool->memory;
+    char *ptr_char = (char *)ptr;
+    if (ptr_char < memory_start ||
+        ptr_char >= memory_start + pool->pool_size * pool->item_size)
+        return -1;
+
+    size_t offset = (size_t)(ptr_char - memory_start);
+    if (offset % pool->item_size != 0)
+        return -1;
+
+    size_t index = offset / pool->item_size;
+    if (index >= pool->pool_size)
+        return -1;
+
+    pool_item_t *item = &pool->items[index];
+    item->next = pool->free_list;
+    pool->free_list = item;
+    pool->used_count--;
     return 0;
 }
 

@@ -57,6 +57,7 @@ typedef struct nr_gNB_s {
     
     // Предыдущие ECEF координаты [км] - для численного дифференцирования
     double prev_x_ecef, prev_y_ecef, prev_z_ecef;
+
 } nr_gnb_t;
 
 
@@ -74,5 +75,8 @@ void gnb_rx_tick(nr_gnb_t *gNB, void *data);
 
 // Обновить SIB19 positionVelocity-r17 из орбитальной модели (ECEF, epoch = текущий SFN/subframe)
 bool nr_gnb_update_sib19_ephemeris(nr_gnb_t *gnb, double time_sec);
+bool nr_gnb_update_sib19_ephemeris_state(nr_gnb_t *gnb,
+                                         double x_ecef, double y_ecef, double z_ecef,
+                                         double vx_ecef, double vy_ecef, double vz_ecef);
 
 #endif // _GNB_API_H_

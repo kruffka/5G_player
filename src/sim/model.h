@@ -34,6 +34,7 @@ typedef struct model_app_s {
     int frame;
     int slot;
     double step_size;
+    bool fast_mac_mode;          /* opt-in: SIM_FAST_MAC static MAC-only run */
     nr_model_dl_tick dl_tick;
     nr_model_ul_tick ul_tick;
     /* Pre-zeroed empty DL rsp for MAC-channel warmup (counts only updated). */

@@ -24,9 +24,9 @@ int main(int argc, char *argv[]) {
     LOG_I(TEST_MAC, "5G Player starting...\n");
     // std::string config_path = "/home/kruffka/5g_player/configs/leo_mac_rlc_1_1_4.json";
     // std::string config_path = "/home/kruffka/5g_player/configs/geo_mac_rlc_1_1_1.json";
-    // std::string config_path = "/home/kruffka/5g_player/configs/test_mac_rlc_1_1.json";
+    std::string config_path = "/home/kruffka/5g_player/configs/test_mac_rlc_1_1.json";
     // std::string config_path = "/home/kruffka/5g_player/configs/test_mac_rlc_1_10.json";
-    std::string config_path = "/home/kruffka/5g_player/configs/leo_mac_rlc_1_1_4_4cc_4beam.json";
+    // std::string config_path = "/home/kruffka/5g_player/configs/leo_mac_rlc_1_1_4_4cc_4beam.json";
     if (argc > 1) config_path = argv[1];
     // std::string config_path = "/home/kruffka/5g_player/configs/test_geo_1gnb_10ue.json";
 

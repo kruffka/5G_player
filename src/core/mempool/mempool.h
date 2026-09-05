@@ -41,6 +41,7 @@ int memory_pool_stats(memory_pool_t *pool, size_t *total_size,
  * @return 0 при успехе, -1 при ошибке
  */
 int memory_pool_free(memory_pool_t *pool, void *ptr);
+int memory_pool_free_unlocked(memory_pool_t *pool, void *ptr);
 
 /**
  * Выделение элемента из пула
@@ -49,6 +50,11 @@ int memory_pool_free(memory_pool_t *pool, void *ptr);
  * @return Указатель на данные элемента или NULL при ошибке
  */
 void* memory_pool_alloc(memory_pool_t *pool);
+
+/* Allocate an item without clearing its payload. The caller must initialize
+ * every field that it will read. */
+void* memory_pool_alloc_raw(memory_pool_t *pool);
+void* memory_pool_alloc_raw_unlocked(memory_pool_t *pool);
 
 /**
  * Освобождение пула памяти

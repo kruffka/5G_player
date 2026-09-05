@@ -146,6 +146,7 @@ static inline void nr_sched_rsp_clear_counts(NR_Sched_Rsp_t *rsp, int frame, int
     rsp->DL_req.SFN = frame;
     rsp->DL_req.Slot = slot;
     rsp->DL_req.dl_tti_request_body.nPDUs = 0;
+    rsp->DL_req.dl_tti_request_body.nGroup = 0;
     rsp->UL_dci_req.SFN = frame;
     rsp->UL_dci_req.Slot = slot;
     rsp->UL_dci_req.numPdus = 0;
@@ -155,6 +156,28 @@ static inline void nr_sched_rsp_clear_counts(NR_Sched_Rsp_t *rsp, int frame, int
     rsp->TX_req.SFN = frame;
     rsp->TX_req.Slot = slot;
     rsp->TX_req.Number_of_PDUs = 0;
+}
+
+static inline void *nr_model_pool_alloc_raw(nr_model_t *model, memory_pool_t *pool)
+{
+    return model->fast_mac_mode
+        ? memory_pool_alloc_raw_unlocked(pool)
+        : memory_pool_alloc_raw(pool);
+}
+
+static inline void *nr_model_pool_alloc(nr_model_t *model, memory_pool_t *pool)
+{
+    return model->fast_mac_mode
+        ? memory_pool_alloc_raw_unlocked(pool)
+        : memory_pool_alloc(pool);
+}
+
+static inline void nr_model_pool_free(nr_model_t *model, memory_pool_t *pool, void *ptr)
+{
+    if (model->fast_mac_mode)
+        memory_pool_free_unlocked(pool, ptr);
+    else
+        memory_pool_free(pool, ptr);
 }
 
 nr_model_t *nr_model_init(const char *cfg_filepath) {
@@ -441,6 +464,23 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         (void)max_delay_samples;
     }
 
+    model->fast_mac_mode = false;
+    const char *fast_mac_env = getenv("SIM_FAST_MAC");
+    if (fast_mac_env && fast_mac_env[0] == '1') {
+        model->fast_mac_mode = model->gNBs[0]->stack.phy == NULL;
+        for (int i = 0; model->fast_mac_mode && i < cfg->num_gNBs; i++) {
+            for (int j = 0; j < cfg->num_UEs; j++) {
+                if (model->channel[i][j].mac_link.dynamic ||
+                    !cfg->UEs[j].channel_model.is_static) {
+                    model->fast_mac_mode = false;
+                    break;
+                }
+            }
+        }
+        LOG_I(NR_MODEL, "Fast static MAC mode: %s\n",
+              model->fast_mac_mode ? "enabled" : "not applicable");
+    }
+
     /* Pool sizes from max MAC delay. pointer path: rsp lives in pool until
      * last UE has consumed the delayed envelope. */
     {
@@ -660,6 +700,15 @@ static void run_ue_jobs(nr_model_t *model, int count, void (*fn)(void *))
 
     int cap = (count < model->ue_jobs_cap) ? count : model->ue_jobs_cap;
 
+    if (cap == 1) {
+        ue_job_desc_t *jdcur = &jobs[0];
+        jdcur->model = model;
+        jdcur->u = 0;
+        jdcur->ans = NULL;
+        fn(jdcur);
+        return;
+    }
+
     /* Barrier round for THIS tick. join_task_ans() below blocks until the
      * last job called completed_task_ans(). */
     init_task_ans(ans, cap);
@@ -725,7 +774,8 @@ static void ue_dl_delivery_job(void *arg)
             ue_rx_tick((void *)UE, rsp);
         }
     }
-    completed_task_ans(job->ans);
+    if (job->ans)
+        completed_task_ans(job->ans);
 }
 
 /* Worker: per-UE UL traffic generation (RLC arrival + MAC TX scheduling).
@@ -741,7 +791,7 @@ static void ue_ul_output_job(void *arg)
 
     /* Each worker allocates from its own... but ul_pool is shared and already
      * mutex-protected, so parallel alloc/free stays correct. */
-    ul_model_request_t *ue_data = (ul_model_request_t *)memory_pool_alloc(&model->ul_pool);
+    ul_model_request_t *ue_data = (ul_model_request_t *)nr_model_pool_alloc_raw(model, &model->ul_pool);
     if (ue_data == NULL) {
         LOG_E(MODEL, "ul pool alloc\n");
         abort();
@@ -758,7 +808,8 @@ static void ue_ul_output_job(void *arg)
     /* Independent write: indexed by ue_id, no lock needed. */
     ((void **)model->ul_data)[u] = (void *)ue_data;
 
-    completed_task_ans(jd->ans);
+    if (jd->ans)
+        completed_task_ans(jd->ans);
 }
 
 static void nr_model_dl_tick_mac(nr_model_t *model) {
@@ -767,11 +818,24 @@ static void nr_model_dl_tick_mac(nr_model_t *model) {
     nr_model_config_t *cfg = model->cfg;
     int slot = model->slot;
     int frame = model->frame;
+    bool ue_has_active_channel[cfg->num_UEs];
+
+    for (int u = 0; u < cfg->num_UEs; u++) {
+        ue_has_active_channel[u] = false;
+        for (int g = 0; g < cfg->num_gNBs; g++) {
+            if (model->channel[g][u].is_active) {
+                ue_has_active_channel[u] = true;
+                break;
+            }
+        }
+    }
 
     for (int g = 0; g < cfg->num_gNBs; g++) {
         nr_gnb_t *gNB = model->gNBs[g];
-        NR_Sched_Rsp_t *gnb_data = memory_pool_alloc(&model->pool);
+        NR_Sched_Rsp_t *gnb_data = nr_model_pool_alloc_raw(model, &model->pool);
         if (!gnb_data) { LOG_E(MODEL, "pool alloc DL\n"); abort(); }
+
+        nr_sched_rsp_clear_counts(gnb_data, frame, slot);
 
         gnb_tx_tick(gNB, gnb_data);
 
@@ -782,7 +846,7 @@ static void nr_model_dl_tick_mac(nr_model_t *model) {
 
         nr_model_dl_envelope_t *env = NULL;
         if (n_subs > 0) {
-            env = (nr_model_dl_envelope_t *)memory_pool_alloc(&model->env_pool);
+            env = (nr_model_dl_envelope_t *)nr_model_pool_alloc(model, &model->env_pool);
             if (!env) { LOG_E(MODEL, "env pool alloc\n"); abort(); }
             env->rsp = gnb_data;
             env->frame = (uint32_t)frame;
@@ -800,19 +864,12 @@ static void nr_model_dl_tick_mac(nr_model_t *model) {
                 continue;
             }
 
-            bool has_active_channel = false;
-            for (int g2 = 0; g2 < cfg->num_gNBs; g2++) {
-                if (model->channel[g2][u].is_active) {
-                    has_active_channel = true;
-                    break;
-                }
-            }
-            if (!has_active_channel) continue;
+            if (!ue_has_active_channel[u]) continue;
             ue_rx_tick((void *)UE, gnb_data);
         }
 
         if (n_subs == 0)
-            memory_pool_free(&model->pool, gnb_data);
+            nr_model_pool_free(model, &model->pool, gnb_data);
     }
 
     /* Deliver delayed DL. One job per UE: each UE only reads its own channel
@@ -827,8 +884,8 @@ static void nr_model_dl_tick_mac(nr_model_t *model) {
     for (int i = 0; i < model->pending_free_n; i++) {
         nr_model_dl_envelope_t *env =
             ((nr_model_dl_envelope_t **)model->pending_free)[i];
-        memory_pool_free(&model->pool, env->rsp);
-        memory_pool_free(&model->env_pool, env);
+        nr_model_pool_free(model, &model->pool, env->rsp);
+        nr_model_pool_free(model, &model->env_pool, env);
     }
     model->pending_free_n = 0;
 }
@@ -837,6 +894,17 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
     if (!model->channel) return;
 
     nr_model_config_t *cfg = model->cfg;
+    bool gnb_has_active_channel[cfg->num_gNBs];
+
+    for (int g = 0; g < cfg->num_gNBs; g++) {
+        gnb_has_active_channel[g] = false;
+        for (int u = 0; u < cfg->num_UEs; u++) {
+            if (model->channel[g][u].is_active) {
+                gnb_has_active_channel[g] = true;
+                break;
+            }
+        }
+    }
 
     /* Phase A (parallel): generate UL traffic per UE.
      * Each worker executes the heavy RLC/MAC TX tick on its OWN UE and writes
@@ -861,19 +929,12 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
                 continue;
             }
 
-            bool has_active_channel = false;
-            for (int u2 = 0; u2 < cfg->num_UEs; u2++) {
-                if (model->channel[g][u2].is_active) {
-                    has_active_channel = true;
-                    break;
-                }
-            }
-            if (!has_active_channel) continue;
+            if (!gnb_has_active_channel[g]) continue;
             gnb_rx_tick(model->gNBs[g], ue_data);
         }
 
         if (!delayed)
-            memory_pool_free(&model->ul_pool, ue_data);
+            nr_model_pool_free(model, &model->ul_pool, ue_data);
         /* If delayed, ownership moves with the queue pointer; free on pop. */
     }
 
@@ -893,7 +954,7 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
                 req->SFN = gNB->frame_rx;
                 req->Slot = gNB->slot_rx;
                 gnb_rx_tick(gNB, req);
-                memory_pool_free(&model->ul_pool, req);
+                nr_model_pool_free(model, &model->ul_pool, req);
             } else {
                 /* Warmup / empty UL: tiny stack object, no heap memset of large PDUs. */
                 ul_model_request_t empty;
@@ -909,6 +970,87 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
         if (gNB->slot_rx == 0)
             gNB->frame_rx = (gNB->frame_rx + 1) % 1024;
     }
+}
+
+static void nr_model_tick_mac_fast_single(nr_model_t *model)
+{
+    nr_gnb_t *gNB = model->gNBs[0];
+    nr_ue_t *UE = model->UEs[0];
+    nr_channel_t *ch = &model->channel[0][0];
+
+    NR_Sched_Rsp_t *dl_data = nr_model_pool_alloc_raw(model, &model->pool);
+    if (!dl_data) abort();
+    nr_sched_rsp_clear_counts(dl_data, model->frame, model->slot);
+    gnb_tx_tick(gNB, dl_data);
+
+    if (!ntn_mac_link_active(&ch->mac_link)) {
+        ue_rx_tick((void *)UE, dl_data);
+        nr_model_pool_free(model, &model->pool, dl_data);
+    } else {
+        nr_model_dl_envelope_t *env =
+            (nr_model_dl_envelope_t *)nr_model_pool_alloc(model, &model->env_pool);
+        if (!env) abort();
+        env->rsp = dl_data;
+        env->frame = (uint32_t)model->frame;
+        env->slot = (uint32_t)model->slot;
+        env->refcnt = 1;
+        ntn_mac_dl_push(&ch->mac_link, &env, model->tick);
+
+        nr_model_dl_envelope_t *ready = NULL;
+        if (ntn_mac_dl_pop(&ch->mac_link, model->tick, &ready) && ready && ready->rsp) {
+            ready->rsp->frame = model->frame;
+            ready->rsp->slot = model->slot;
+            ready->rsp->DL_req.SFN = model->frame;
+            ready->rsp->DL_req.Slot = model->slot;
+            ready->rsp->UL_dci_req.SFN = model->frame;
+            ready->rsp->UL_dci_req.Slot = model->slot;
+            ue_rx_tick((void *)UE, ready->rsp);
+            nr_model_pool_free(model, &model->pool, ready->rsp);
+            nr_model_pool_free(model, &model->env_pool, ready);
+        } else {
+            nr_sched_rsp_clear_counts(model->mac_dl_scratch, model->frame, model->slot);
+            ue_rx_tick((void *)UE, model->mac_dl_scratch);
+        }
+    }
+
+    ul_model_request_t *ul_data =
+        (ul_model_request_t *)nr_model_pool_alloc_raw(model, &model->ul_pool);
+    if (!ul_data) abort();
+    ul_data->header = NRMODEL_MAGIC;
+    ul_data->nPDUs = 0;
+    ul_data->SFN = 0;
+    ul_data->Slot = 0;
+    ue_tx_tick((void *)UE, ul_data);
+
+    if (!ntn_mac_link_active(&ch->mac_link)) {
+        gnb_rx_tick(gNB, ul_data);
+        nr_model_pool_free(model, &model->ul_pool, ul_data);
+    } else {
+        ntn_mac_ul_push(&ch->mac_link, &ul_data, model->tick);
+        ul_model_request_t *ready = NULL;
+        if (ntn_mac_ul_pop(&ch->mac_link, model->tick, &ready) && ready) {
+            for (int p = 0; p < ready->nPDUs; p++) {
+                if (ready->ul_req_body[p].PDUType == NR_MODEL_MAC_UCI_IND_PDU)
+                    ready->ul_req_body[p].uci_ind.uci_list = &ready->uci_list_pdu[0];
+            }
+            ready->SFN = gNB->frame_rx;
+            ready->Slot = gNB->slot_rx;
+            gnb_rx_tick(gNB, ready);
+            nr_model_pool_free(model, &model->ul_pool, ready);
+        } else {
+            ul_model_request_t empty = {
+                .header = NRMODEL_MAGIC,
+                .nPDUs = 0,
+                .SFN = gNB->frame_rx,
+                .Slot = gNB->slot_rx
+            };
+            gnb_rx_tick(gNB, &empty);
+        }
+    }
+
+    gNB->slot_rx = (gNB->slot_rx + 1) % model->slots_per_frame;
+    if (gNB->slot_rx == 0)
+        gNB->frame_rx = (gNB->frame_rx + 1) % 1024;
 }
 
 static void nr_model_dl_tick_phy(nr_model_t *model) {
@@ -1047,7 +1189,7 @@ void nr_model_tick(nr_model_t *model) {
     }
 
     double time_sec = model->elapsed_time_s;
-    
+
     for (int g = 0; g < model->cfg->num_gNBs; g++) {
         nr_gnb_t *gNB = model->gNBs[g];
         orbital_elements_t *orb = &gNB->orbit;
@@ -1069,6 +1211,11 @@ void nr_model_tick(nr_model_t *model) {
         gNB->latitude = lat;
         gNB->longitude = lon;
         gNB->altitude_km = alt;
+
+        /* Keep SIB19 ahead of MAC scheduling without recalculating the orbit. */
+        nr_gnb_update_sib19_ephemeris_state(gNB,
+                            x_ecef, y_ecef, z_ecef,
+                            vx_ecef, vy_ecef, vz_ecef);
 
         // Динамическая NTN задержка на MAC-уровне: пересчёт по наклонной дальности
         if (model->channel) {

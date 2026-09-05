@@ -472,7 +472,7 @@ int main_gui(char *config_file_path) {
         return -1;
     }
     simulator.start();
-    // simulator.resume();
+    simulator.resume();
 
     // Основной цикл
     while (!glfwWindowShouldClose(window)) {

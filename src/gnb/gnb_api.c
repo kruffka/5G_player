@@ -107,13 +107,25 @@ bool nr_gnb_update_sib19_ephemeris(nr_gnb_t *gnb, double time_sec)
     if (!gnb || !gnb->stack.mac || !gnb->stack.mac->mac_config)
         return false;
 
-    nr_mac_gnb_t *mac = gnb->stack.mac;
-    gnb_mac_config_t *mac_cfg = mac->mac_config;
-
     double x_ecef, y_ecef, z_ecef, vx_ecef, vy_ecef, vz_ecef;
     calculate_satellite_ecef_state(&gnb->orbit, time_sec,
                                    &x_ecef, &y_ecef, &z_ecef,
                                    &vx_ecef, &vy_ecef, &vz_ecef);
+
+    return nr_gnb_update_sib19_ephemeris_state(gnb,
+                                               x_ecef, y_ecef, z_ecef,
+                                               vx_ecef, vy_ecef, vz_ecef);
+}
+
+bool nr_gnb_update_sib19_ephemeris_state(nr_gnb_t *gnb,
+                                         double x_ecef, double y_ecef, double z_ecef,
+                                         double vx_ecef, double vy_ecef, double vz_ecef)
+{
+    if (!gnb || !gnb->stack.mac || !gnb->stack.mac->mac_config)
+        return false;
+
+    nr_mac_gnb_t *mac = gnb->stack.mac;
+    gnb_mac_config_t *mac_cfg = mac->mac_config;
 
     sib19_ephemeris_encoded_t encoded = {0};
     ecef_to_sib19_ephemeris(x_ecef, y_ecef, z_ecef, vx_ecef, vy_ecef, vz_ecef, &encoded);
@@ -127,7 +139,6 @@ bool nr_gnb_update_sib19_ephemeris(nr_gnb_t *gnb, double time_sec)
 
     const int numerology = mac_cfg->numerology;
     const int slots_per_subframe = 1 << numerology;
-
     gnb_sat_position_update_t update = {0};
     update.sfn = gnb->frame_tx;
     update.subframe = gnb->slot_tx / slots_per_subframe;
