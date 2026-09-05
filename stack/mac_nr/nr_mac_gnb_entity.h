@@ -8,6 +8,8 @@
 typedef struct nr_mac_gnb_s {
     int id;
 
+    int num_cc; // число активных CC (1..MAX_NUM_CCs)
+
     pthread_mutex_t sched_lock;
 
     NR_COMMON_channels_t common_channels[NFAPI_CC_MAX];
@@ -15,7 +17,7 @@ typedef struct nr_mac_gnb_s {
     NR_sched_pdcch_t *sched_pdcch_otherSI;
     uint16_t cset0_bwp_start;
     uint16_t cset0_bwp_size;
-    NR_Type0_PDCCH_CSS_config_t type0_PDCCH_CSS_config[64];    
+    NR_Type0_PDCCH_CSS_config_t type0_PDCCH_CSS_config[NFAPI_CC_MAX][64]; 
     NR_beam_info_t beam_info;
     /// DL RB utilization per beam (0..1), updated by the DL scheduler each slot
     float beam_dl_load[MAX_NUM_BEAM_PERIODS];
@@ -271,6 +273,15 @@ typedef struct nr_mac_gnb_s {
 
     int default_dl_tda_idx;
 } nr_mac_gnb_t;
+
+/// Соответствие "луч -> компонентная несущая (сота)": beam i обслуживается CC (i % num_cc).
+/// При num_cc == 1 все лучи живут на единственной несущей (как раньше).
+static inline int beam_to_cc(const nr_mac_gnb_t *mac, int beam_idx)
+{
+    if (mac->num_cc <= 1)
+        return 0;
+    return beam_idx % mac->num_cc;
+}
 
 
 

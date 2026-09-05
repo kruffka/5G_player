@@ -777,7 +777,8 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
   // return current SSB order in the list of tranmitted SSBs
   int n_ssb = ssb_index_from_prach(nr_mac, frame, slot, preamble_index, freq_index, symbol);
   UE->UE_beam_index = get_fapi_beamforming_index(nr_mac, cc->ssb_index[n_ssb]);
-
+  /* Каждый луч обслуживает свою соту (CC): маппинг луч -> CC */
+  UE->UE_CC_id = UE->UE_beam_index % nr_mac->num_cc;
   NR_SCHED_UNLOCK(&nr_mac->sched_lock);
 }
 

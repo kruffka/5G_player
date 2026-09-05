@@ -1906,7 +1906,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       continue;
     }
     const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
-    uint16_t *rballoc_mask = &nr_mac->common_channels[0].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+    uint16_t *rballoc_mask = &nr_mac->common_channels[beam_to_cc(nr_mac, beam.idx)].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
     /* Check if retransmission is necessary */
     sched_pusch->ul_harq_pid = sched_ctrl->retrans_ul_harq.head;
@@ -2162,7 +2162,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     sched_pusch->dmrs_info = get_ul_dmrs_params(scc, current_BWP, &sched_pusch->tda_info, sched_pusch->nrOfLayers);
 
     const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
-    uint16_t *rballoc_mask = &nr_mac->common_channels[CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+    uint16_t *rballoc_mask = &nr_mac->common_channels[beam_to_cc(nr_mac, beam.idx)].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
     int rbStart = 0;
     const uint32_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
@@ -2389,13 +2389,16 @@ static bool nr_ulsch_preprocessor(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t sl
     return false;
 
   int num_beams = nr_mac->beam_info.beam_allocation ? nr_mac->beam_info.beams_per_period : 1;
-  int bw = scc->uplinkConfigCommon->frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
   int len[num_beams];
-  for (int i = 0; i < num_beams; i++)
-    len[i] = bw;
+  /* бюджет RB на луч = полоса CC (соты), в которой работает луч */
+  for (int i = 0; i < num_beams; i++) {
+    const int cc_i = beam_to_cc(nr_mac, i);
+    NR_ServingCellConfigCommon_t *scc_i = nr_mac->common_channels[cc_i].ServingCellConfigCommon;
+    len[i] = scc_i->uplinkConfigCommon->frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
+  }
 
   int average_agg_level = 4; // TODO find a better estimation
-  int max_sched_ues = bw / (average_agg_level * NR_NB_REG_PER_CCE);
+  int max_sched_ues = len[0] / (average_agg_level * NR_NB_REG_PER_CCE);
 
   // FAPI cannot handle more than MAX_DCI_CORESET DCIs
   max_sched_ues = min(max_sched_ues, MAX_DCI_CORESET);
@@ -2573,7 +2576,8 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
                                       sched_pusch->slot,
                                       nr_mac->frame_structure.numb_slots_frame,
                                       nr_mac->UL_tti_req_ahead_size);
-    nfapi_nr_ul_tti_request_t *future_ul_tti_req = &nr_mac->UL_tti_req_ahead[0][index];
+    nfapi_nr_ul_tti_request_t *future_ul_tti_req =
+        &nr_mac->UL_tti_req_ahead[beam_to_cc(nr_mac, UE->UE_beam_index)][index];
     if (future_ul_tti_req->SFN != sched_pusch->frame || future_ul_tti_req->Slot != sched_pusch->slot)
       LOG_W(NR_MAC,
             "%d.%d future UL_tti_req's frame.slot %d.%d does not match PUSCH %d.%d\n",

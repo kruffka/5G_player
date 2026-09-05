@@ -118,6 +118,8 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
 
   for (int CC_id = 0; CC_id < MAX_NUM_CCs; CC_id++) {
     NR_COMMON_channels_t *cc= &gNB->common_channels[CC_id];
+    if (!cc->mib || !cc->ServingCellConfigCommon)
+      continue; /* CC not configured */
     const NR_MIB_t *mib = cc->mib->message.choice.mib;
     NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
     const int slots_per_frame = gNB->frame_structure.numb_slots_frame;
@@ -184,7 +186,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
                 set_last_allocation_beam(&gNB->resourceGridData, beam.idx);
-                  get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
+                  get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[CC_id][i_ssb],
                                                         frameP,
                                                         mib,
                                                         slots_per_frame,
@@ -196,7 +198,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                                                         i_ssb,
                                                         ssb_frame_periodicity,
                                                         prb_offset);
-                  gNB->type0_PDCCH_CSS_config[i_ssb].active = true;
+                  gNB->type0_PDCCH_CSS_config[CC_id][i_ssb].active = true;
                 
               }
             }
@@ -225,7 +227,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
                 set_last_allocation_beam(&gNB->resourceGridData, beam.idx);
 
-                  get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
+                  get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[CC_id][i_ssb],
                                                         frameP,
                                                         mib,
                                                         slots_per_frame,
@@ -237,7 +239,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                                                         i_ssb,
                                                         ssb_frame_periodicity,
                                                         prb_offset);
-                  gNB->type0_PDCCH_CSS_config[i_ssb].active = true;
+                  gNB->type0_PDCCH_CSS_config[CC_id][i_ssb].active = true;
                 
               }
             }
@@ -266,7 +268,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
                 set_last_allocation_beam(&gNB->resourceGridData, beam.idx);
 
-                  get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[i_ssb],
+                  get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[CC_id][i_ssb],
                                                         frameP,
                                                         mib,
                                                         slots_per_frame,
@@ -278,7 +280,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                                                         i_ssb,
                                                         ssb_frame_periodicity,
                                                         prb_offset);
-                  gNB->type0_PDCCH_CSS_config[i_ssb].active = true;
+                  gNB->type0_PDCCH_CSS_config[CC_id][i_ssb].active = true;
                 
               }
             }
@@ -565,7 +567,7 @@ void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
 
   for (int i = 0; i < L_max; i++) {
 
-    NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &gNB_mac->type0_PDCCH_CSS_config[i];
+    NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &gNB_mac->type0_PDCCH_CSS_config[0][i];
 
     if((frameP % 2 == type0_PDCCH_CSS_config->sfn_c) &&
        (slotP == type0_PDCCH_CSS_config->n_0) &&
@@ -699,7 +701,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   if (cc->other_sib_bcch_length[payload_idx] == 0) {
     return;
   }
-  NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &gNB_mac->type0_PDCCH_CSS_config[cc->ssb_index[beam_index]];
+  NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &gNB_mac->type0_PDCCH_CSS_config[0][cc->ssb_index[beam_index]];
   AssertFatal(gNB_mac->sched_ctrlCommon, "sched_ctrlCommon is NULL\n");
   NR_PDSCH_ConfigCommon_t *pdsch_ConfigCommon = scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon->choice.setup;
   int time_domain_allocation = 1;

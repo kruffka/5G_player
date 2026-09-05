@@ -384,10 +384,14 @@ static void configure_ra_preamble(nr_mac_ue_t *mac)
           break;
         }
       }
-    } else { // for the contention-based Random Access preamble selection
+        } else { // for the contention-based Random Access preamble selection
       // TODO if at least one of the SSBs with SS-RSRP above rsrp-ThresholdSSB is available
       // else select any SSB
-      ssb = mac->mib_ssb;
+      /* Multi-beam / multi-CC: steer the UE onto the SSB that maps to its
+       * configured cell (cc_index == desired beam for beam-count <= 4). */
+      ssb = (mac->cc_index >= 0 && mac->cc_index < mac->ssb_list.nb_tx_ssb)
+                ? mac->cc_index
+                : mac->mib_ssb;
       config_preamble_index(mac);
     }
   } else { // 2-step RA
@@ -408,10 +412,12 @@ static void configure_ra_preamble(nr_mac_ue_t *mac)
           break;
         }
       }
-    } else { // for the contention-based Random Access Preamble selection
+        } else { // for the contention-based Random Access Preamble selection
       // TODO if at least one of the SSBs with SS-RSRP above msgA-RSRP-ThresholdSSB is available
       // else select any SSB
-      ssb = mac->mib_ssb;
+      ssb = (mac->cc_index >= 0 && mac->cc_index < mac->ssb_list.nb_tx_ssb)
+                ? mac->cc_index
+                : mac->mib_ssb;
       config_preamble_index(mac);
     }
   }

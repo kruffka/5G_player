@@ -70,9 +70,12 @@ typedef struct nr_mac_ue_s {
     uint16_t crnti;
     /// RA configuration
     RA_config_t ra;
-    /// SSB index from MIB decoding
+        /// SSB index from MIB decoding
     uint8_t mib_ssb;
     uint32_t mib_additional_bits;
+    /// Cell/CC (beam) the UE attaches to. 0 = CC0.
+    /// Used to steer RA preamble selection toward a specific beam/CC.
+    int cc_index;
     int mib_frame;
     NR_TDD_UL_DL_ConfigCommon_t *tdd_UL_DL_ConfigurationCommon;
     NR_UL_TIME_ALIGNMENT_t ul_time_alignment;

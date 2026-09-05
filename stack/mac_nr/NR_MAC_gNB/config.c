@@ -393,10 +393,11 @@ int get_ul_slot_offset(const frame_structure_t *fs, int idx, bool count_mixed)
 
 static void config_common(nr_mac_gnb_t *nrmac,
                           const gnb_mac_config_t *config,
-                          NR_ServingCellConfigCommon_t *scc)
+                          NR_ServingCellConfigCommon_t *scc,
+                          int cc_id)
 {
-  nfapi_nr_config_request_scf_t *cfg = &nrmac->config[0];
-  nrmac->common_channels[0].ServingCellConfigCommon = scc;
+  nfapi_nr_config_request_scf_t *cfg = &nrmac->config[cc_id];
+  nrmac->common_channels[cc_id].ServingCellConfigCommon = scc;
   // Carrier configuration
   struct NR_FrequencyInfoDL *frequencyInfoDL = scc->downlinkConfigCommon->frequencyInfoDL;
   frequency_range_t frequency_range = get_freq_range_from_band(*frequencyInfoDL->frequencyBandList.list.array[0]);
@@ -464,7 +465,7 @@ static void config_common(nr_mac_gnb_t *nrmac,
 
   NR_FreqBandIndicatorNR_t band = *frequencyInfoDL->frequencyBandList.list.array[0];
   frame_type_t frame_type = get_frame_type(band, *scc->ssbSubcarrierSpacing);
-  nrmac->common_channels[0].frame_type = frame_type;
+  nrmac->common_channels[cc_id].frame_type = frame_type;
 
   // Cell configuration
   cfg->cell_config.phy_cell_id.value = *scc->physCellId;
@@ -813,32 +814,46 @@ void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config)
   const int size = n << (int)ceil(log2((NTN_gNB_Koffset + 13) / n + 1)); // 13 is upper limit for max_fb_time
   mac->vrb_map_UL_size = size;
 
+  /* Initialize beam information BEFORE allocating per-beam UL maps, so that
+   * beams_per_period is known and every beam of every configured CC gets its
+   * own vrb_map_UL. */
+  initialize_beam_information(&mac->beam_info, *scc->ssbSubcarrierSpacing, n);
+
   int num_beams = 1;
   if(mac->beam_info.beam_allocation)
     num_beams = mac->beam_info.beams_per_period;
-  for (int i = 0; i < num_beams; i++) {
-    mac->common_channels[0].vrb_map_UL[i] = calloc(size * MAX_BWP_SIZE, sizeof(uint32_t));
-    AssertFatal(mac->common_channels[0].vrb_map_UL[i],
-                "could not allocate memory for RC.mac[]->common_channels[0].vrb_map_UL[%d]\n", i);
+  /* Per-CC allocation: vrb_map (static in NR_COMMON_channels_t) and vrb_map_UL
+   * for every beam of every configured component carrier. */
+  for (int cc_id = 0; cc_id < mac->num_cc; cc_id++) {
+    for (int i = 0; i < num_beams; i++) {
+      mac->common_channels[cc_id].vrb_map_UL[i] = calloc(size * MAX_BWP_SIZE, sizeof(uint32_t));
+      AssertFatal(mac->common_channels[cc_id].vrb_map_UL[i],
+                  "could not allocate memory for common_channels[%d].vrb_map_UL[%d]\n", cc_id, i);
+    }
+    if (cc_id > 0) {
+      mac->UL_tti_req_ahead[cc_id] = calloc(size, sizeof(nfapi_nr_ul_tti_request_t));
+      AssertFatal(mac->UL_tti_req_ahead[cc_id],
+                  "could not allocate memory for UL_tti_req_ahead[%d]\n", cc_id);
+    }
   }
 
   mac->UL_tti_req_ahead_size = size;
   mac->UL_tti_req_ahead[0] = calloc(size, sizeof(nfapi_nr_ul_tti_request_t));
   AssertFatal(mac->UL_tti_req_ahead[0], "could not allocate memory for mac->UL_tti_req_ahead[0]\n");
 
-  initialize_beam_information(&mac->beam_info, *scc->ssbSubcarrierSpacing, n);
-
   LOG_D(NR_MAC, "Configuring common parameters from NR ServingCellConfig\n");
 
-  config_common(mac, config, scc);
-  fapi_beam_index_allocation(scc, mac);
+  for (int cc_id = 0; cc_id < mac->num_cc; cc_id++) {
+    config_common(mac, config, mac->common_channels[cc_id].ServingCellConfigCommon, cc_id);
+    fapi_beam_index_allocation(mac->common_channels[cc_id].ServingCellConfigCommon, mac);
 
-  if (NFAPI_MODE == NFAPI_MONOLITHIC) {
-    // nothing to be sent in the other cases
-    NR_PHY_Config_t phycfg = {.Mod_id = 0, .CC_id = 0, .cfg = &mac->config[0]};
-    if (mac->fapi && mac->phy_p) {
-      DevAssert(mac->fapi->NR_PHY_config_req);
-      mac->fapi->NR_PHY_config_req(mac->phy_p, &phycfg);
+    if (NFAPI_MODE == NFAPI_MONOLITHIC) {
+      // nothing to be sent in the other cases
+      NR_PHY_Config_t phycfg = {.Mod_id = 0, .CC_id = cc_id, .cfg = &mac->config[cc_id]};
+      if (mac->fapi && mac->phy_p) {
+        DevAssert(mac->fapi->NR_PHY_config_req);
+        mac->fapi->NR_PHY_config_req(mac->phy_p, &phycfg);
+      }
     }
   }
 
@@ -1035,12 +1050,16 @@ void prepare_du_configuration_update(nr_mac_gnb_t *mac,
 void nr_mac_configure_sib1(nr_mac_gnb_t *nrmac, const plmn_id_t *plmn, uint64_t cellID, int tac)
 {
 
-  NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
-  NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
-  NR_BCCH_DL_SCH_Message_t *sib1 = get_SIB1_NR(scc, plmn, cellID, tac, nrmac->mac_config);
-  cc->sib1 = sib1;
-  cc->sib1_bcch_length = encode_SIB_NR(sib1, cc->sib1_bcch_pdu, sizeof(cc->sib1_bcch_pdu));
-  AssertFatal(cc->sib1_bcch_length > 0, "could not encode SIB1\n");
+  /* SIB1 генерируется для каждой соты (CC): у каждой — свой cellID/PCI */
+  for (int cc_id = 0; cc_id < nrmac->num_cc; cc_id++) {
+    NR_COMMON_channels_t *cc = &nrmac->common_channels[cc_id];
+    NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
+    uint64_t cc_cell_id = (cc_id == 0) ? cellID : (cellID + cc_id);
+    NR_BCCH_DL_SCH_Message_t *sib1 = get_SIB1_NR(scc, plmn, cc_cell_id, tac, nrmac->mac_config);
+    cc->sib1 = sib1;
+    cc->sib1_bcch_length = encode_SIB_NR(sib1, cc->sib1_bcch_pdu, sizeof(cc->sib1_bcch_pdu));
+    AssertFatal(cc->sib1_bcch_length > 0, "could not encode SIB1 (CC%d)\n", cc_id);
+  }
 }
 
 // bool nr_mac_add_test_ue(nr_mac_gnb_t *nrmac, uint32_t rnti, NR_CellGroupConfig_t *CellGroup)

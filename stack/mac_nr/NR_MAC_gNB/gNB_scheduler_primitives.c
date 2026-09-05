@@ -2646,7 +2646,7 @@ void configure_UE_BWP(nr_mac_gnb_t *nr_mac,
                                                   sched_ctrl->coreset,
                                                   scc,
                                                   &dl_genericParameters,
-                                                  &nr_mac->type0_PDCCH_CSS_config[ssb_index]);
+                                                  &nr_mac->type0_PDCCH_CSS_config[0][ssb_index]);
 
     UL_BWP->dci_format = NR_UL_DCI_FORMAT_0_0;
     DL_BWP->dci_format = NR_DL_DCI_FORMAT_1_0;

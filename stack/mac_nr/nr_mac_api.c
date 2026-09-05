@@ -21,8 +21,9 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
     return NULL;
   }
 
-  mac->N_RB_DL = mac_cfg->N_RB_DL;
+    mac->N_RB_DL = mac_cfg->N_RB_DL;
   mac->numerology = mac_cfg->numerology;
+  mac->cc_index = mac_cfg->cc_index;
 
   mac->get_sib1 = true;
 
@@ -73,9 +74,10 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 /**
  * Allocate memory and initialize ServingCellConfigCommon struct members
  */
-void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc, gnb_mac_config_t *mac_cfg)
+void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc,
+                       NRconfig_servingCellConfigCommon_t *config,
+                       gnb_mac_config_t *mac_cfg)
 {
-  NRconfig_servingCellConfigCommon_t *config = &mac_cfg->scc;
   // NR_ServingCellConfigCommon
   ALLOC_AND_SET(scc, config, physCellId);
   ALLOC_AND_SET(scc, config, n_TimingAdvanceOffset);
@@ -539,10 +541,10 @@ void fix_scc(NR_ServingCellConfigCommon_t *scc, uint64_t ssbmap)
 }
 
 
-static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg)
+static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg, NRconfig_servingCellConfigCommon_t *cc_cfg)
 {
   NR_ServingCellConfigCommon_t *scc = calloc_or_fail(1, sizeof(*scc));
-  alloc_and_set_scc(scc, mac_cfg);
+  alloc_and_set_scc(scc, cc_cfg, mac_cfg);
 
   struct NR_FrequencyInfoDL *frequencyInfoDL = scc->downlinkConfigCommon->frequencyInfoDL;
   LOG_I(RRC,
@@ -731,8 +733,26 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->tag = calloc(1,sizeof(NR_TAG_t));
   mac->tag->tag_Id = 0;
   mac->tag->timeAlignmentTimer = NR_TimeAlignmentTimer_infinity;
-  mac->common_channels[0].ServingCellConfigCommon = get_scc_config(mac_cfg);
-  mac->common_channels[0].mib = get_new_MIB_NR(mac->common_channels[0].ServingCellConfigCommon);
+  /* Мульти-CC: каждый CC — независимая сота (свой SCC/MIB/PCI/частотный план).
+   * CC0 = mac_cfg->scc; дополнительные CC берутся из mac_cfg->scc_list. */
+  mac->num_cc = mac_cfg->num_cc > 0 ? mac_cfg->num_cc : 1;
+  if (mac->num_cc > MAX_NUM_CCs)
+    mac->num_cc = MAX_NUM_CCs;
+  for (int cc_id = 0; cc_id < mac->num_cc; cc_id++) {
+    NRconfig_servingCellConfigCommon_t *cc_cfg =
+        (cc_id == 0) ? &mac_cfg->scc : &mac_cfg->scc_list[cc_id];
+    mac->common_channels[cc_id].ServingCellConfigCommon = get_scc_config(mac_cfg, cc_cfg);
+    mac->common_channels[cc_id].mib =
+        get_new_MIB_NR(mac->common_channels[cc_id].ServingCellConfigCommon);
+    LOG_I(NR_MAC,
+          "CC%d configured: PCI %d, DL pointA %d, BW %d RB\n",
+          cc_id,
+          (int)*mac->common_channels[cc_id].ServingCellConfigCommon->physCellId,
+          (int)mac->common_channels[cc_id].ServingCellConfigCommon->downlinkConfigCommon
+              ->frequencyInfoDL->absoluteFrequencyPointA,
+          (int)mac->common_channels[cc_id].ServingCellConfigCommon->downlinkConfigCommon
+              ->frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth);
+  }
 
   f1ap_served_cell_info_t info = {};
   info.tac = malloc(sizeof(*info.tac));

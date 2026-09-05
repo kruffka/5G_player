@@ -460,8 +460,8 @@ static bool allocate_dl_retransmission(nr_mac_gnb_t *nr_mac,
                                        int current_harq_pid)
 {
 
-  int CC_id = 0;
-  const NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels->ServingCellConfigCommon;
+  int CC_id = beam_to_cc(nr_mac, beam_idx);
+  const NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels[CC_id].ServingCellConfigCommon;
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   NR_UE_DL_BWP_t *dl_bwp = &UE->current_DL_BWP;
   NR_UE_UL_BWP_t *ul_bwp = &UE->current_UL_BWP;
@@ -642,7 +642,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
   for (int i = 0; i < num_beams; i++)
     remainUEs[i] = max_num_ue;
   int curUE = 0;
-  int CC_id = 0;
+  int CC_id = 0; /* переназначается по лучу UE в цикле (луч -> CC) */
   int slots_per_frame = mac->frame_structure.numb_slots_frame;
 
   /* Loop UE_info->list to check retransmission */
@@ -777,6 +777,9 @@ static void pf_dl(nr_mac_gnb_t *mac,
       iterator++;
       continue;
     }
+
+    /* каждый луч работает в своей соте (CC) со своей ресурсной сеткой */
+    CC_id = beam_to_cc(mac, beam.idx);
 
     NR_sched_pdsch_t *sched_pdsch = &sched_ctrl->sched_pdsch;
     sched_pdsch->dl_harq_pid = sched_ctrl->available_dl_harq.head;
@@ -913,8 +916,12 @@ static void nr_dlsch_preprocessor(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
   int bw = scc->downlinkConfigCommon->frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
   int num_beams = mac->beam_info.beam_allocation ? mac->beam_info.beams_per_period : 1;
   int n_rb_sched[num_beams];
-  for (int i = 0; i < num_beams; i++)
-    n_rb_sched[i] = bw;
+  for (int i = 0; i < num_beams; i++) {
+    /* бюджет RB на луч = полная полоса соты (CC), в которой работает луч */
+    const int cc = beam_to_cc(mac, i);
+    NR_ServingCellConfigCommon_t *scc_cc = mac->common_channels[cc].ServingCellConfigCommon;
+    n_rb_sched[i] = scc_cc->downlinkConfigCommon->frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
+  }
 
   /* Retrieve amount of data to send for this UE */
   nr_store_dlsch_buffer(mac, frame, slot);
@@ -1057,8 +1064,7 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
 
   /* PREPROCESSOR */
   gNB_mac->pre_processor_dl(gNB_mac, frame, slot);
-  const int CC_id = 0;
-  NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[CC_id].ServingCellConfigCommon;
+  NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[0].ServingCellConfigCommon;
   NR_UEs_t *UE_info = &gNB_mac->UE_info;
   nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;
 
@@ -1089,8 +1095,8 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
       continue;
 
     const rnti_t rnti = UE->rnti;
-
-    /* POST processing */
+    /* CC (сота) UE определяется его лучом */
+    const int CC_id = beam_to_cc(gNB_mac, UE->UE_beam_index);
     const uint8_t nrOfLayers = sched_pdsch->nrOfLayers;
     const uint32_t TBS = sched_pdsch->tb_size;
     int8_t current_harq_pid = sched_pdsch->dl_harq_pid;

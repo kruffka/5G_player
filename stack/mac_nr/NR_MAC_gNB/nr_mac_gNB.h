@@ -717,6 +717,9 @@ typedef struct {
   measgap_config_t measgap_config;
   // UE selected beam index
   uint8_t UE_beam_index;
+  /// Component carrier (cell) this UE is served on: 0..num_cc-1.
+  /// Derived from the serving beam at RA: CC_id = beam % num_cc.
+  uint8_t UE_CC_id;
   float ul_thr_ue;
   float dl_thr_ue;
   long pdsch_HARQ_ACK_Codebook;

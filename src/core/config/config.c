@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <sys/stat.h>
 
+static void parse_serving_cell_config(cJSON* scc_json, NRconfig_servingCellConfigCommon_t* scc);
+
 bool is_valid_file_path(const char *path) {
     if (!path || !*path) {
         LOG_E(CONFIG, "Empty filepath\n");
@@ -135,6 +137,24 @@ phy_config_t *parse_phy_config(cJSON *phy_config)  {
     return phy;
 }
 
+/* Разбор массива component_carriers: массив объектов с тем же набором полей,
+ * что и "scc" (NRconfig_servingCellConfigCommon_t). Заполняет scc_list и
+ * возвращает число CC. Вызывать до обращения к элементам списка. */
+static int parse_component_carriers(cJSON *cc_json, NRconfig_servingCellConfigCommon_t scc_list[])
+{
+    if (!cc_json || !cJSON_IsArray(cc_json))
+        return 0;
+    int n = 0;
+    cJSON *item = NULL;
+    cJSON_ArrayForEach(item, cc_json) {
+        if (n >= MAX_CC_CONFIG)
+            break;
+        parse_serving_cell_config(item, &scc_list[n]);
+        n++;
+    }
+    return n;
+}
+
 ue_mac_config_t *parse_ue_mac_config(cJSON *mac_config) {
 
     ue_mac_config_t *mac = calloc(1, sizeof(ue_mac_config_t));
@@ -145,6 +165,75 @@ ue_mac_config_t *parse_ue_mac_config(cJSON *mac_config) {
     mac->dl_CarrierFreq = (uint64_t)cJSON_GetObjectItem(mac_config, "dl_CarrierFreq")->valuedouble;
     mac->N_RB_DL = cJSON_GetObjectItem(mac_config, "N_RB_DL")->valueint;
     mac->numerology = cJSON_GetObjectItem(mac_config, "numerology")->valueint;
+
+    /* Опционально: список component_carriers [{dl_CarrierFreq, N_RB_DL}, ...].
+     * Первый элемент по построению согласован с полями CC0 выше. */
+    {
+        cJSON *ccs = cJSON_GetObjectItem(mac_config, "component_carriers");
+        if (ccs && cJSON_IsArray(ccs)) {
+            int n = 0;
+            cJSON *item = NULL;
+            cJSON_ArrayForEach(item, ccs) {
+                if (n >= MAX_CC_CONFIG)
+                    break;
+                cJSON *j_f = cJSON_GetObjectItem(item, "dl_CarrierFreq");
+                cJSON *j_rb = cJSON_GetObjectItem(item, "N_RB_DL");
+                mac->dl_CarrierFreq_list[n] = j_f && cJSON_IsNumber(j_f) ? (uint64_t)j_f->valuedouble : mac->dl_CarrierFreq;
+                mac->N_RB_DL_list[n] = j_rb && cJSON_IsNumber(j_rb) ? j_rb->valueint : mac->N_RB_DL;
+                n++;
+            }
+            if (n == 0) {
+                mac->dl_CarrierFreq_list[0] = mac->dl_CarrierFreq;
+                mac->N_RB_DL_list[0] = mac->N_RB_DL;
+                n = 1;
+            }
+            mac->num_cc = n;
+        } else {
+            mac->dl_CarrierFreq_list[0] = mac->dl_CarrierFreq;
+            mac->N_RB_DL_list[0] = mac->N_RB_DL;
+            mac->num_cc = 1;
+        }
+        cJSON *j_cci = cJSON_GetObjectItem(mac_config, "cc_index");
+        mac->cc_index = (j_cci && cJSON_IsNumber(j_cci)) ? j_cci->valueint : 0;
+        if (mac->cc_index < 0)
+            mac->cc_index = 0;
+        if (mac->cc_index >= mac->num_cc)
+            mac->cc_index = mac->num_cc - 1;
+    }
+
+    /* Опциональная поддержка нескольких CC у UE:
+     * component_carriers: [{dl_CarrierFreq, N_RB_DL}, ...] (CC0 = dl_CarrierFreq/N_RB_DL).
+     * cc_index — сота (CC), к которой подключается UE (по умолчанию 0). */
+    mac->num_cc = 1;
+    mac->cc_index = 0;
+    mac->dl_CarrierFreq_list[0] = mac->dl_CarrierFreq;
+    mac->N_RB_DL_list[0] = mac->N_RB_DL;
+    {
+        cJSON *jcc = cJSON_GetObjectItem(mac_config, "component_carriers");
+        if (jcc && cJSON_IsArray(jcc)) {
+            int ncc = 0, idx = 0;
+            cJSON *item = NULL;
+            cJSON_ArrayForEach(item, jcc) {
+                if (idx >= MAX_CC_CONFIG) break;
+                if (!cJSON_IsObject(item)) { idx++; continue; }
+                cJSON *jf = cJSON_GetObjectItem(item, "dl_CarrierFreq");
+                cJSON *jb = cJSON_GetObjectItem(item, "N_RB_DL");
+                if (jf && cJSON_IsNumber(jf))
+                    mac->dl_CarrierFreq_list[idx] = (uint64_t)jf->valuedouble;
+                if (jb && cJSON_IsNumber(jb))
+                    mac->N_RB_DL_list[idx] = jb->valueint;
+                idx++;
+                ncc++;
+            }
+            if (ncc > 0)
+                mac->num_cc = ncc;
+        }
+        cJSON *jidx = cJSON_GetObjectItem(mac_config, "cc_index");
+        if (jidx && cJSON_IsNumber(jidx))
+            mac->cc_index = jidx->valueint;
+        if (mac->cc_index < 0 || mac->cc_index >= mac->num_cc)
+            mac->cc_index = 0;
+    }
 
     return mac;
 }
@@ -438,9 +527,59 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
 
     // Парсинг вложенных структур
     parse_serving_cell_config(cJSON_GetObjectItem(mac_config, "scc"), &mac->scc);
+    // Опционально: массив component_carriers (индексы 0..3) — независимые соты
+    {
+        NRconfig_servingCellConfigCommon_t tmp[MAX_CC_CONFIG] = {0};
+        int n = parse_component_carriers(cJSON_GetObjectItem(mac_config, "component_carriers"), tmp);
+        mac->num_cc = n > 0 ? n : 1;
+        for (int i = 0; i < mac->num_cc; i++)
+            mac->scc_list[i] = tmp[i];
+        if (n == 0)
+            mac->scc_list[0] = mac->scc;
+        else
+            mac->scc = mac->scc_list[0];
+        LOG_I(CONFIG, "gNB %u: num_cc = %d\n", mac->id, mac->num_cc);
+    }
     mac->num_additional_bwps = 1;
     mac->first_active_bwp = 1;
     mac->bwp_config[0] = (nr_bwp_config_t){.id = 1, .location_and_bw = PRBalloc_to_locationandbandwidth(mac->scc.dl_carrierBandwidth, 0), .scs = mac->numerology};
+
+    /* Опциональный массив component_carriers: [CC0(=scc), CC1, CC2, CC3].
+     * Каждый элемент — полноценный SCC-объект (своя сота: свой PCI/частоты).
+     * Если отсутствует — один CC (обратно совместимо). */
+    {
+        cJSON *cc_json = cJSON_GetObjectItem(mac_config, "component_carriers");
+        mac->num_cc = 1;
+        mac->scc_list[0] = mac->scc;
+        if (cc_json && cJSON_IsArray(cc_json)) {
+            int ncc = 0;
+            cJSON *item = NULL;
+            cJSON_ArrayForEach(item, cc_json) {
+                if (ncc >= MAX_CC_CONFIG) break;
+                if (!cJSON_IsObject(item)) continue;
+                if (ncc == 0) {
+                    /* Первый элемент массива переопределяет верхнеуровневый "scc",
+                     * если он там задан; иначе берётся верхнеуровневый scc. */
+                    if (cJSON_GetObjectItem(item, "physCellId") != NULL)
+                        parse_serving_cell_config(item, &mac->scc_list[0]);
+                } else {
+                    parse_serving_cell_config(item, &mac->scc_list[ncc]);
+                }
+                ncc++;
+            }
+            if (ncc > 0)
+                mac->num_cc = ncc;
+        }
+        /* Общие поля (bwp/numerology/...) наследуются от CC0 для остальных CC */
+        for (int i = 1; i < mac->num_cc; i++)
+            mac->scc_list[i].dl_carrierBandwidth = mac->scc_list[i].dl_carrierBandwidth
+                                                   ? mac->scc_list[i].dl_carrierBandwidth
+                                                   : mac->scc_list[0].dl_carrierBandwidth;
+        /* scc всегда является CC0 */
+        mac->scc = mac->scc_list[0];
+        LOG_I(CONFIG, "gNB %u: component_carriers parsed, final num_cc = %d\n", mac->id, mac->num_cc);
+    }
+    
     
 
     parse_pdsch_antenna_ports(cJSON_GetObjectItem(mac_config, "pdsch_AntennaPorts"), &mac->pdsch_AntennaPorts);

@@ -166,6 +166,9 @@ typedef struct {
     double time_s;     // время обслуживания, сек (-1 = всегда)
 } nr_beam_cell_config_t;
 
+/* Максимальное число компонентных несущих (CC) в конфигурации: один CC на луч/соту */
+#define MAX_CC_CONFIG 4
+
 typedef struct mac_config_s {
     uint32_t id;
     int numerology; // scs
@@ -173,6 +176,11 @@ typedef struct mac_config_s {
     int enable_TCI;
     nr_ptrs_config_t *ptrs_cfg; // TODO!
     NRconfig_servingCellConfigCommon_t scc;
+    /// Число компонентных несущих (1..MAX_CC_CONFIG). scc всегда является CC0.
+    int num_cc;
+    /// Дополнительные CC (scc_list[0] == scc). Каждый CC — независимая сота
+    /// со своим PCI и частотным планом.
+    NRconfig_servingCellConfigCommon_t scc_list[MAX_CC_CONFIG];
     int sib1_tda;
     nr_pdsch_AntennaPorts_t pdsch_AntennaPorts;
     int pusch_AntennaPorts;
@@ -235,6 +243,13 @@ typedef struct ue_mac_config_s {
 
     uint64_t dl_CarrierFreq;
     int N_RB_DL;
+    /// Число CC, известных UE (1..MAX_CC_CONFIG). dl_CarrierFreq/N_RB_DL — CC0.
+    int num_cc;
+    /// Частоты/полосы по CC (cc_list[i][0] == dl_CarrierFreq/N_RB_DL)
+    uint64_t dl_CarrierFreq_list[MAX_CC_CONFIG];
+    int N_RB_DL_list[MAX_CC_CONFIG];
+    /// Индекс соты (CC), к которой подключается UE: 0..num_cc-1 (по умолчанию 0)
+    int cc_index;
 } ue_mac_config_t;
 
 #endif // _MAC_CONFIG_H_

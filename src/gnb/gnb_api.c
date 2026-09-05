@@ -199,7 +199,7 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 
     // clear vrb_maps
     NR_COMMON_channels_t *cc = gNB->common_channels;
-    for (int CC_id = 0; CC_id < MAX_NUM_CCs; CC_id++) {
+    for (int CC_id = 0; CC_id < gNB->num_cc; CC_id++) {
         int num_beams = 1;
         if(gNB->beam_info.beam_allocation)
             num_beams = gNB->beam_info.beams_per_period;
@@ -341,12 +341,14 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 
     nr_schedule_pucch(gNB, frame, slot);
 
-    /* TODO: we copy from gNB->UL_tti_req_ahead[0][current_index], ie. CC_id == 0,
-    * is more than 1 CC supported?
-    */
-    AssertFatal(MAX_NUM_CCs == 1, "only 1 CC supported\n");
+    /* Copy UL_tti_req_ahead of all configured CCs into the (shared) sched_info
+     * UL_tti_req: last CC wins, which is fine for the model since each CC
+     * serves its own beam/cell and the consumer reads per-CC info from PDUs. */
     const int current_index = ul_buffer_index(frame, slot, slots_frame, gNB->UL_tti_req_ahead_size);
-    copy_ul_tti_req(&sched_info->UL_tti_req, &gNB->UL_tti_req_ahead[0][current_index]);
+    for (int CC_id = 0; CC_id < gNB->num_cc; CC_id++) {
+      if (gNB->UL_tti_req_ahead[CC_id])
+        copy_ul_tti_req(&sched_info->UL_tti_req, &gNB->UL_tti_req_ahead[CC_id][current_index]);
+    }
 
     NR_SCHED_UNLOCK(&gNB->sched_lock);
 }
