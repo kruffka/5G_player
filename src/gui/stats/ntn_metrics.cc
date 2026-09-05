@@ -15,7 +15,6 @@
 #include <cmath>
 #include <cstdio>
 #include <algorithm>
-#include <vector>
 
 #include "statistics_types.h"
 #include "ntn_metrics.h"
@@ -38,11 +37,7 @@ static const ImU32  kPlotBg   = IM_COL32(18, 22, 30, 200);
 static const ImU32  kGridCol  = IM_COL32(90, 100, 120, 70);
 static const ImU32  kAxisCol  = IM_COL32(140, 150, 170, 130);
 
-// Локальная история для графиков высоты, азимута и элевации
-static const int kLocalHistorySize = 300;
-static std::vector<float> g_altHistory;
-static std::vector<float> g_azHistory;
-static std::vector<float> g_elHistory;
+static int g_skyUe = -1; // -1 = all UEs
 
 // ring read: k = 0 is the oldest sample in the buffer
 static inline float ringAt(const float *ring, const Snapshot &s, int k) {
@@ -337,7 +332,7 @@ static void drawDualAxisChart(const char *id,
 // Polar sky plot: azimuth around the circle, elevation as radius
 // (90 deg = zenith = centre, 0 deg = horizon = rim). One coloured trail per UE.
 // ---------------------------------------------------------------------------
-static void drawPolarSky(const Snapshot &s, float size) {
+static void drawPolarSky(const Snapshot &s, float size, int selected_ue) {
     ImGui::BeginChild("polar_sky", ImVec2(size, size), true,
                       ImGuiWindowFlags_NoScrollbar);
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -388,6 +383,7 @@ static void drawPolarSky(const Snapshot &s, float size) {
         IM_COL32(160, 220, 255,255), IM_COL32(230, 180, 255,255)};
 
     for (int u = 0; u < s.ntn_n_ue && u < kMaxNtnUe; u++) {
+        if (selected_ue >= 0 && u != selected_ue) continue;
         const ImU32 col = ue_colors[u];
         ImVec2 prev(0, 0);
         bool have_prev = false;
@@ -425,47 +421,10 @@ static void ephemerisRow(const char *k, const char *v) {
 // ---------------------------------------------------------------------------
 // Обновление локальной истории для графиков высоты, азимута и элевации
 // ---------------------------------------------------------------------------
-static void updateLocalHistory(const Snapshot &s) {
-    if (s.n == 0) return;
-
-    // Высота орбиты
-    float alt = s.ntn.sat_alt_km;
-    g_altHistory.push_back(alt);
-    if (g_altHistory.size() > kLocalHistorySize)
-        g_altHistory.erase(g_altHistory.begin());
-
-    // Азимут и элевация: используем средние по всем UE или первый UE
-    if (s.ntn_n_ue > 0) {
-        float az_avg = 0.0f, el_avg = 0.0f;
-        int cnt = 0;
-        for (int u = 0; u < s.ntn_n_ue && u < kMaxNtnUe; u++) {
-            az_avg += s.ntn_ue[u].az_deg;
-            el_avg += s.ntn_ue[u].el_deg;
-            cnt++;
-        }
-        if (cnt > 0) {
-            az_avg /= cnt;
-            el_avg /= cnt;
-        }
-        g_azHistory.push_back(az_avg);
-        g_elHistory.push_back(el_avg);
-    } else {
-        g_azHistory.push_back(0.0f);
-        g_elHistory.push_back(0.0f);
-    }
-    if (g_azHistory.size() > kLocalHistorySize)
-        g_azHistory.erase(g_azHistory.begin());
-    if (g_elHistory.size() > kLocalHistorySize)
-        g_elHistory.erase(g_elHistory.begin());
-}
-
 }  // namespace
 
 void RenderNTN_Metrics_Tab() {
     const Snapshot s = simstats::getSnapshot();
-
-    // Обновляем локальную историю (только если есть данные)
-    updateLocalHistory(s);
 
     // Оборачиваем всё в прокручиваемую область
     ImGui::BeginChild("NTN_Metrics_ScrollArea", ImVec2(0, 0), false,
@@ -582,18 +541,15 @@ void RenderNTN_Metrics_Tab() {
 
     // ---------------- Объединённый график: высота, азимут, элевация ----------------
     ImGui::TextColored(kBlue, "Orbit altitude & average angles (dual axis)");
-    if (g_altHistory.size() >= 2) {
-        Snapshot tmp;
-        tmp.n = (int)g_altHistory.size();
-        tmp.head = 0;
+    if (s.n >= 2) {
         Series left_series[] = {
-            {g_altHistory.data(), "Altitude km", ImGui::ColorConvertFloat4ToU32(kOrange)}
+            {s.ntn_alt_km, "Altitude km", ImGui::ColorConvertFloat4ToU32(kOrange)}
         };
         Series right_series[] = {
-            {g_azHistory.data(), "Azimuth deg", ImGui::ColorConvertFloat4ToU32(kGreen)},
-            {g_elHistory.data(), "Elevation deg", ImGui::ColorConvertFloat4ToU32(kViolet)}
+            {s.ntn_az_avg, "Azimuth deg", ImGui::ColorConvertFloat4ToU32(kGreen)},
+            {s.ntn_el_avg, "Elevation deg", ImGui::ColorConvertFloat4ToU32(kViolet)}
         };
-        drawDualAxisChart("chart_alt_az_el", tmp,
+        drawDualAxisChart("chart_alt_az_el", s,
                           left_series, 1,
                           right_series, 2,
                           "km", "deg", 200.0f);
@@ -605,8 +561,22 @@ void RenderNTN_Metrics_Tab() {
 
     // ---------------- Polar sky plot ----------------
     ImGui::TextColored(kBlue, "Satellite visibility (az / el)");
+    if (s.ntn_n_ue > 0) {
+        const char *sky_label = g_skyUe < 0 ? "All UEs" : "Selected UE";
+        if (ImGui::BeginCombo("Skyplot UE", sky_label)) {
+            if (ImGui::Selectable("All UEs", g_skyUe == -1)) g_skyUe = -1;
+            for (int u = 0; u < s.ntn_n_ue && u < kMaxNtnUe; u++) {
+                char label[32];
+                std::snprintf(label, sizeof(label), "UE %d (0x%04x)", u,
+                              s.ntn_ue[u].rnti);
+                if (ImGui::Selectable(label, g_skyUe == u)) g_skyUe = u;
+            }
+            ImGui::EndCombo();
+        }
+        if (g_skyUe >= s.ntn_n_ue) g_skyUe = -1;
+    }
     const float size = std::min(ImGui::GetContentRegionAvail().x, 380.0f);
-    drawPolarSky(s, size);
+    drawPolarSky(s, size, g_skyUe);
 
     ImGui::Separator();
 

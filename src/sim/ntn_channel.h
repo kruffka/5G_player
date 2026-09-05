@@ -6,6 +6,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     double carrier_freq_hz;
     double sample_rate_hz;
@@ -192,5 +196,9 @@ bool ntn_mac_dl_push(ntn_mac_link_t *l, const void *pdu, uint64_t abs_slot);
 bool ntn_mac_dl_pop(ntn_mac_link_t *l, uint64_t cur_abs_slot, void *out);
 bool ntn_mac_ul_push(ntn_mac_link_t *l, const void *pdu, uint64_t abs_slot);
 bool ntn_mac_ul_pop(ntn_mac_link_t *l, uint64_t cur_abs_slot, void *out);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

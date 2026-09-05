@@ -236,6 +236,9 @@ struct Snapshot {
     float ntn_rssi_db[kMaxSamples];     // mean UL RSSI [dB]
     float ntn_doppler_dl[kMaxSamples];  // DL doppler [Hz]
     float ntn_doppler_ul[kMaxSamples];  // UL doppler [Hz]
+    float ntn_alt_km[kMaxSamples];      // satellite altitude [km]
+    float ntn_az_avg[kMaxSamples];      // mean UE azimuth [deg]
+    float ntn_el_avg[kMaxSamples];      // mean UE elevation [deg]
 
     // Az/El history for the polar sky plot (per-UE ring, same slot cursor `head`).
     float ntn_az[kMaxNtnUe][kMaxSamples];   // azimuth [deg]

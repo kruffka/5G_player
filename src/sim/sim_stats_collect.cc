@@ -261,6 +261,8 @@ void collect_impl(nr_model_t *model) {
                 n.active = true;
 
                 // ---- PHY: SINR / BLER (live) ----
+                // The PUSCH counter is not the NTN link SINR and can be stale
+                // in MAC mode. Use the same link-budget calculation as model.c.
                 n.sinr_db  = sc.pusch_snrx10 / 10.0f;
                 n.bler_dl  = sc.dl_bler_stats.bler;
                 n.bler_ul  = sc.ul_bler_stats.bler;
@@ -287,10 +289,23 @@ void collect_impl(nr_model_t *model) {
                 if (ch) {
                     const double dist = ch->mac_link.active ? ch->mac_link.distance_m
                                                             : ch->dl.cur_distance_m;
+                    if (dist > 0.0 && model->gNBs[gn]) {
+                        const double sat_ecef_km[3] = {
+                            model->gNBs[gn]->x_ecef, model->gNBs[gn]->y_ecef,
+                            model->gNBs[gn]->z_ecef};
+                        const double link_sinr = nr_channel_calc_sinr_fast(
+                            &ch->sinr_cache, dist, sat_ecef_km);
+                        n.sinr_db = (float)link_sinr;
+                        n.ssb_sinr_db = (float)link_sinr;
+                        // Convert the link-budget result to a stable signal
+                        // power estimate; cumul_rsrp is a raw PHY accumulator.
+                        n.rsrp_dbm = (float)(link_sinr + ch->sinr_cache.n0_dbm
+                                             + NR_CHANNEL_NF_DB + NR_CHANNEL_I_DB);
+                        n.rssi_db = n.rsrp_dbm;
+                    }
                     n.rtt_ms      = (float)(2.0 * dist / c_light * 1000.0);
                     n.ta_delay_us = (float)(dist / c_light * 1e6);   // one-way delay
                     n.delay_slots = ch->mac_link.active ? ch->mac_link.delay_slots : 0;
-                    n.doppler_dl_hz = n.doppler_hz;
                     n.doppler_ul_hz = (float)ch->ul.doppler_hz;
 
                     // ---- satellite az/el as seen from this UE ----
@@ -321,6 +336,15 @@ void collect_impl(nr_model_t *model) {
                         const double dts = (now_ms - st.tr[t].prev_dist_t_ms) / 1000.0;
                         if (dts > 0.0)
                             n.doppler_hz = (float)(-(dist - st.tr[t].prev_dist_m) / dts * fc / c_light);
+                    }
+                    n.doppler_dl_hz = n.doppler_hz;
+                    if (ch->ul.doppler_hz != 0.0) {
+                        n.doppler_ul_hz = (float)ch->ul.doppler_hz;
+                    } else {
+                        // UL and DL share the same propagation range rate;
+                        // their carrier frequencies may differ, but the model
+                        // uses the same carrier when no UL PHY estimate exists.
+                        n.doppler_ul_hz = n.doppler_dl_hz;
                     }
                     if (t >= 0) {
                         if (st.tr[t].prev_dist_t_ms >= 0.0 && dist > 0.0 && st.tr[t].prev_dist_m > 0.0) {
@@ -630,12 +654,19 @@ void collect_impl(nr_model_t *model) {
     g.ntn_rssi_db[i]    = ntn_rssi_v;
     g.ntn_doppler_dl[i] = ntn_dopdl_v;
     g.ntn_doppler_ul[i] = ntn_dopul_v;
+    g.ntn_alt_km[i]     = (float)g.ntn.sat_alt_km;
 
-    // Per-UE az/el history for the polar sky plot
+    float az_sum = 0.0f, el_sum = 0.0f;
+    int angle_count = 0;
     for (int u = 0; u < g.ntn_n_ue && u < simstats::kMaxNtnUe; u++) {
         g.ntn_az[u][i] = g.ntn_ue[u].az_deg;
         g.ntn_el[u][i] = g.ntn_ue[u].el_deg;
+        az_sum += g.ntn_ue[u].az_deg;
+        el_sum += g.ntn_ue[u].el_deg;
+        angle_count++;
     }
+    g.ntn_az_avg[i] = angle_count > 0 ? az_sum / angle_count : 0.0f;
+    g.ntn_el_avg[i] = angle_count > 0 ? el_sum / angle_count : 0.0f;
     g.ntn_mcs[i]        = ntn_mcs_avg;
     g.ntn_ta_val[i]     = ntn_ta_val;
     g.ntn_ta_drift[i]   = ntn_ta_dr;
