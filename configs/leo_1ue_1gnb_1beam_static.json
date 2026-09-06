@@ -53,10 +53,10 @@
         "inclination_deg": 56.0,
         "raan_deg": 8.302,
         "arg_perigee_deg": 0.0,
-        "mean_anomaly_deg": 80.545,
         "eccentricity": 0.001,
-        "initial_latitude": 55.0302,
-        "initial_longitude": 82.9204,
+        "mean_anomaly_deg": 64.83,
+        "initial_latitude": 48.62,
+        "initial_longitude": 58.17,
         "rlc_config": {
             "srb": {
                 "0": {

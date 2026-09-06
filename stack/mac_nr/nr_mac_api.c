@@ -1593,7 +1593,7 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       "| Retransmission resource rho      | %15.4f |\n"
       "| t-PollRetransmit expiries        | %15llu |\n"
       "| TX window stall share            | %15.4f |\n"
-      "| Average RLC SDU delay (us)        | %15.2f |\n"
+      "| Average RLC SDU delay (us)       | %15.2f |\n"
       "| STATUS PDU bytes received in UL  | %15llu |\n"
       "| RLF events (max RLC retx)        | %15llu |\n"
       "+----------------------------------+-----------------+\n",
