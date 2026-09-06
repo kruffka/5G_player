@@ -2930,7 +2930,22 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
   rlf_pending_cnt = 0;
   pthread_mutex_unlock(&rlf_pending_mutex);
 
-  for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i) {
+    /* Capture rlf_events from the UE's RLC entities *before* the UE is
+     * released. Once deleted_ue_data() frees the RLC entity, the per-UE
+     * rlf_events counter would be lost, making "RLF events (max RLC retx)"
+     * in print_gnb_counters_table() always read 0. */
+    NR_UE_info_t *UE = find_nr_UE(&mac->UE_info, local[i]);
+    if (UE && UE->rlc_inst) {
+      for (int s = 0; s < MAX_SRBS_PER_INST; s++)
+        if (UE->rlc_inst->srb[s])
+          mac->counters.rlf_events +=
+              UE->rlc_inst->srb[s]->stats.rlf_events;
+      for (int d = 0; d < MAX_DRBS_PER_INST; d++)
+        if (UE->rlc_inst->drb[d])
+          mac->counters.rlf_events +=
+              UE->rlc_inst->drb[d]->stats.rlf_events;
+    }
     LOG_W(NR_MAC, "UE %04x: releasing UE due to RLF (max RLC retx)\n", local[i]);
     nr_mac_release_ue(mac, local[i]);
   }

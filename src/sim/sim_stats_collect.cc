@@ -128,7 +128,8 @@ void collect_impl(nr_model_t *model) {
     int n_ue = 0;
     double cell_dl_bits = 0.0, cell_ul_bits = 0.0;
     std::uint64_t cell_dl_prb = 0, cell_ul_prb = 0;
-    std::uint64_t cell_dl_tx = 0, cell_dl_retx = 0, cell_ul_tx = 0, cell_ul_retx = 0;
+        std::uint64_t cell_dl_tx = 0, cell_dl_retx = 0, cell_ul_tx = 0, cell_ul_retx = 0;
+    std::uint64_t cell_rlf_events = 0;
 
     int dl_prb_total = 0, ul_prb_total = 0;
 
@@ -571,6 +572,11 @@ void collect_impl(nr_model_t *model) {
             cell_ul_retx += u.ul_retx;
             n_ue++;
         }
+
+        // gNB-level persistent RLF events (accumulated from UEs released
+        // due to RLF / max-RLC-retx — they no longer appear in
+        // connected_ue_list, so they can't be summed per-UE above).
+        cell_rlf_events += mac->counters.rlf_events;
     }
 
     g.n_ue = (n_ue < kMaxUe) ? n_ue : kMaxUe;
@@ -583,8 +589,9 @@ void collect_impl(nr_model_t *model) {
     g.ul_prb_total = ul_prb_total;
     g.cell_dl_tx = cell_dl_tx;
     g.cell_dl_retx = cell_dl_retx;
-    g.cell_ul_tx = cell_ul_tx;
+        g.cell_ul_tx = cell_ul_tx;
     g.cell_ul_retx = cell_ul_retx;
+    g.cell_rlf_events = cell_rlf_events;
     g.bw_hz = (double)((dl_prb_total > 0 ? dl_prb_total : 1) * 12) * scs_hz;
 
     // -----------------------------------------------------------------------

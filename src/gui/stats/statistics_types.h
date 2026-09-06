@@ -157,8 +157,9 @@ struct Snapshot {
     double ul_bits = 0.0;
     std::uint64_t dl_prb_used = 0;   // cumulative used PRBs DL
     std::uint64_t ul_prb_used = 0;   // cumulative used PRBs UL
-    std::uint64_t cell_dl_tx = 0, cell_dl_retx = 0;
+        std::uint64_t cell_dl_tx = 0, cell_dl_retx = 0;
     std::uint64_t cell_ul_tx = 0, cell_ul_retx = 0;
+    std::uint64_t cell_rlf_events = 0;  // RLF (max RLC retx) events, gNB-level persistent
 
     double peak_dl_mbps = 0.0;
     double peak_ul_mbps = 0.0;

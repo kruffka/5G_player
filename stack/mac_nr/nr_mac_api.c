@@ -1530,10 +1530,13 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   uint64_t ul_rbs = 0;
   uint64_t dl_retx_rbs = 0;
   uint64_t ul_retx_rbs = 0;
-  uint64_t poll_expiries = 0;
+    uint64_t poll_expiries = 0;
   uint64_t window_stall_ms = 0;
   uint64_t status_ul_bytes = 0;
-  uint64_t rlf_events = 0;
+  /* Start with the gNB-level persistent counter that has accumulated
+   * rlf_events from UEs already released due to RLF (their RLC entities
+   * are gone from connected_ue_list, so they can't be summed per-UE). */
+  uint64_t rlf_events = gNB->counters.rlf_events;
   uint64_t delivered_sdus = 0;
   double delay_us_sum = 0.0;
   UE_iterator(gNB->UE_info.connected_ue_list, RLC_UE) {

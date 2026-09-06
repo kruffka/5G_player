@@ -307,7 +307,8 @@ static void writeSummaryCsv(const Snapshot& s, const std::string& path) {
     f << "cell_dl_tx," << s.cell_dl_tx << '\n';
     f << "cell_dl_retx," << s.cell_dl_retx << '\n';
     f << "cell_ul_tx," << s.cell_ul_tx << '\n';
-    f << "cell_ul_retx," << s.cell_ul_retx << '\n';
+        f << "cell_ul_retx," << s.cell_ul_retx << '\n';
+    f << "cell_rlf_events," << s.cell_rlf_events << '\n';
     kv("cell_dl_bler", dlBler);
     kv("cell_ul_bler", ulBler);
     kv("cell_dl_mbps", dlBps / 1e6);

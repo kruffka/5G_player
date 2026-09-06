@@ -112,7 +112,13 @@ typedef struct nr_mac_gnb_s {
         uint64_t nof_harq_success;
         uint64_t nof_pusch_scheduled;
         uint64_t nof_pusch_ack_received;
-        uint64_t nof_pusch_nack_received;
+                uint64_t nof_pusch_nack_received;
+        /* Persistent gNB-level RLF events counter. Accumulates rlf_events
+         * from UEs that were released due to RLF (max RLC retx) and are no
+         * longer in the connected_ue_list. Without this, RLF stats from
+         * removed UEs are invisible because nr_mac_update_timers() (which
+         * releases them) runs before print_gnb_counters_table(). */
+        uint64_t rlf_events;
         // Метрики PDCCH (общие)
         uint64_t nof_dci_false_alarm; // Ошибки управления (PDCCH False Alarm)
 
