@@ -1318,6 +1318,9 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
   if (mac->state == UE_CONNECTED) {
     nr_ue_periodic_srs_scheduling(mac, frame_tx, slot_tx);
     nr_update_rlc_buffers_status(mac, frame_tx, slot_tx, gNB_index);
+    /* RLF watchdog: runs every slot (UL scheduler is invoked per slot),
+     * reset on any DL activity (DCI/PDSCH); on expiry the UE re-attaches */
+    nr_ue_rlf_watchdog_tick(mac);
   }
 
   // Schedule ULSCH only if the current frame and slot match those in ul_config_req

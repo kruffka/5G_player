@@ -1504,13 +1504,7 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       (unsigned long long)gNB->counters.nof_ues_connected
   );
 
-  //       UE->mac_stats.ul.total_bytes
-
-  /* mac2mac TB/slot loss simulation (SINR/BLER): per-UE DL/UL table.
-   * SINR - последнее измеренное значение (last_sinr_db / ul_last_sinr_db),
-   * BLER - накопленный за период наблюдения (error/total, с последнего
-   * сброса счётчиков, см. timestamp_last_reset_ms), а не мгновенное
-   * значение из сигмоиды. */
+  /* mac2mac TB/slot loss simulation (SINR/BLER): per-UE DL/UL table. */
   LOG_I(NR_MAC,
       "\n[UE radio quality]\n"
       "+--------+---------+---------+---------+---------+\n"
@@ -1584,8 +1578,13 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   const uint64_t total_retx_rbs = dl_retx_rbs + ul_retx_rbs;
   const uint64_t total_rbs = dl_rbs + ul_rbs;
   const double retx_share = total_rbs ? (double)total_retx_rbs / total_rbs : 0.0;
-  const double window_stall_share = elapsed_ms ? (double)window_stall_ms / elapsed_ms : 0.0;
+  
+  // Переводим долю простоя в проценты
+  const double window_stall_pct = elapsed_ms ? ((double)window_stall_ms / elapsed_ms) * 100.0 : 0.0;
   const double avg_delay_us = delivered_sdus ? delay_us_sum / delivered_sdus : 0.0;
+
+  // Считаем интенсивность срабатываний в секунду [1/с]
+  const double poll_rate = elapsed_ms > 0.0 ? ((double)poll_expiries / (elapsed_ms / 1000.0)) : 0.0;
 
   LOG_I(NR_MAC,
       "\n[RLC counters] all connected UEs\n"
@@ -1595,14 +1594,15 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       "| DL resource utilization          | %15.4f |\n"
       "| UL resource utilization          | %15.4f |\n"
       "| Retransmission resource rho      | %15.4f |\n"
-      "| t-PollRetransmit expiries        | %15llu |\n"
-      "| TX window stall share            | %15.4f |\n"
+      "| t-PollRetransmit expiries (total)| %15llu |\n"
+      "| t-PollRetransmit rate [1/s]      | %15.4f |\n"
+      "| TX window stall share [%%]        | %15.4f |\n"
       "| Average RLC SDU delay (us)       | %15.2f |\n"
       "| STATUS PDU bytes received in UL  | %15llu |\n"
       "| RLF events (max RLC retx)        | %15llu |\n"
       "+----------------------------------+-----------------+\n",
         dl_util, ul_util, retx_share,
-        (unsigned long long)poll_expiries, window_stall_share, avg_delay_us,
+        (unsigned long long)poll_expiries, poll_rate, window_stall_pct, avg_delay_us,
         (unsigned long long)status_ul_bytes, (unsigned long long)rlf_events);
 }
 
@@ -1614,6 +1614,13 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   // sched_info->DL_req.dl_tti_request_body.nPDUs = 0;
   // sched_info->TX_req.Number_of_PDUs = 0;
   gNB->resourceGridData.allocation_count = 0;
+
+  // Process RLF callbacks from RLC (max retx) and other MAC maintenance.
+  // nr_mac_update_timers() acquires sched_lock internally; it is safe to call
+  // here because gnb_rx_tick releases the lock before gnb_tx_tick().
+  NR_SCHED_LOCK(&gNB->sched_lock);
+  nr_mac_update_timers(gNB, gNB->tx_frame, gNB->tx_slot);
+  NR_SCHED_UNLOCK(&gNB->sched_lock);
 
   // clear_sched info
   gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, sched_info);

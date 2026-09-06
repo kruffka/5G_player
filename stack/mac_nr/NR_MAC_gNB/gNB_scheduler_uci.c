@@ -921,7 +921,7 @@ void handle_nr_uci_pucch_0_1(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, co
     if (UE)
       is_ra = true;
     else {
-      LOG_E(NR_MAC, "Unknown RNTI %04x in PUCCH UCI\n", uci_01->rnti);
+      LOG_D(NR_MAC, "Unknown RNTI (UE already released) %04x in PUCCH UCI\n", uci_01->rnti);
       NR_SCHED_UNLOCK(&nrmac->sched_lock);
       return;
     }
@@ -989,7 +989,7 @@ void handle_nr_uci_pucch_2_3_4(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, 
   NR_UE_info_t *UE = find_nr_UE(&nrmac->UE_info, uci_234->rnti);
   if (!UE) {
     NR_SCHED_UNLOCK(&nrmac->sched_lock);
-    LOG_E(NR_MAC, "%s(): unknown RNTI %04x in PUCCH UCI\n", __func__, uci_234->rnti);
+    LOG_D(NR_MAC, "%s(): unknown RNTI (UE already released) %04x in PUCCH UCI\n", __func__, uci_234->rnti);
     return;
   }
 
@@ -1059,7 +1059,7 @@ void handle_nr_uci_pusch(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, const 
     if (UE)
       is_ra = true;
     else {
-      LOG_E(NR_MAC, "Unknown RNTI %04x in PUSCH UCI\n", uci_pusch->rnti);
+      LOG_D(NR_MAC, "Unknown RNTI (UE already released) %04x in PUSCH UCI\n", uci_pusch->rnti);
       NR_SCHED_UNLOCK(&nrmac->sched_lock);
       return;
     }

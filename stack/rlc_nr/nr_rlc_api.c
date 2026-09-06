@@ -1007,9 +1007,17 @@ void sdu_successful_delivery(void *sdu_successful_delivery_data,
 
 void max_retx_reached(void *max_retx_reached_data,
                       struct nr_rlc_entity_t *entity) {
-  (void)max_retx_reached_data;
   (void)entity;
-  LOG_W(RLC, "Got max retx reached\n");
+  /* RLF (max RLC retransmissions): notify the owning MAC so it can release
+   * the UE context immediately instead of waiting for the UL failure timer.
+   * The handler is registered per-UE at UE creation on the gNB side. */
+  nr_rlc_t *rlc = (nr_rlc_t *)max_retx_reached_data;
+  if (rlc != NULL && rlc->rlf_handler != NULL && rlc->rnti != 0) {
+    LOG_W(RLC, "UE %04x: RLF detected (max RLC retx), notifying MAC\n", rlc->rnti);
+    rlc->rlf_handler(rlc->rnti, rlc->stack_p);
+  } else {
+    LOG_W(RLC, "Got max retx reached (no RLF handler registered)\n");
+  }
 }
 
 void print_nr_rlc_entity_stats(const char* title, const nr_rlc_statistics_t* stats) {

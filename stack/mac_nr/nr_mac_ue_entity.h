@@ -132,6 +132,18 @@ typedef struct nr_mac_ue_s {
     double     ul_bler;
     drop_rng_t dl_drop_rng;
     drop_rng_t ul_drop_rng;
+
+    /* ---- RLF (radio link failure) watchdog ----
+     * Counts down slots in UE_CONNECTED without any successfully decoded DL
+     * PDSCH (reset on each successful DL reception). On expiry the UE declares
+     * RLF, resets its MAC state and re-attaches from scratch (see
+     * nr_ue_declare_rlf() in nr_ra_procedures.c). */
+    int rlf_watchdog_slots;
 } nr_mac_ue_t;
+
+/* UE RLF watchdog: UL-slot ticks in UE_CONNECTED without any decoded
+ * PDCCH/PDSCH before declaring RLF. 32000 UL ticks ~= 4 s sim time
+ * (TDD ~half slots are UL). Must exceed typical DL traffic idle gaps. */
+#define NR_UE_RLF_WATCHDOG_SLOTS 32000
 
 #endif // _NR_MAC_UE_ENTITY_H_

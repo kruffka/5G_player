@@ -644,13 +644,45 @@ static NR_UE_info_t *get_existing_ra(nr_mac_gnb_t *nr_mac, uint16_t preamble_ind
   return NULL;
 }
 
+/** @brief Clean up stale RA entries from access_ue_list.
+ * Called when the list is full and we need to make room for a new RA procedure.
+ * Releases UEs with expired contention resolution timers. */
+static void cleanup_stale_ra_entries(nr_mac_gnb_t *nr_mac)
+{
+  NR_UEs_t *UE_info = &nr_mac->UE_info;
+  /* Try to clean up entries with expired timers */
+  for (int i = 0; i < NR_NB_RA_PROC_MAX; i++) {
+    NR_UE_info_t *UE = UE_info->access_ue_list[i];
+    if (!UE || !UE->ra)
+      continue;
+    NR_RA_t *ra = UE->ra;
+    /* Release UEs with expired contention resolution timer */
+    if (ra->ra_type == RA_4_STEP && ra->ra_state >= nrRA_WAIT_Msg3) {
+      if (ra->contention_resolution_timer == 0) {
+        LOG_W(NR_MAC, "Cleaning up stale RA entry: UE %04x (expired contention timer)\n", UE->rnti);
+        nr_release_ra_UE(nr_mac, UE->rnti);
+        /* list shifted, recheck this index */
+        i--;
+        continue;
+      }
+    }
+  }
+}
+
 /** @brief add UE to list of UEs doing RA.
  *
  * Remove with nr_release_ra_UE(). */
 bool add_new_UE_RA(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
 {
   DevAssert(UE->ra); // a UE in the acess_ue_list needs to have an RA process
-  return add_UE_to_list(NR_NB_RA_PROC_MAX, nr_mac->UE_info.access_ue_list, UE);
+  /* Try to add, if full - cleanup stale entries and retry */
+  if (!add_UE_to_list(NR_NB_RA_PROC_MAX, nr_mac->UE_info.access_ue_list, UE)) {
+    cleanup_stale_ra_entries(nr_mac);
+    if (!add_UE_to_list(NR_NB_RA_PROC_MAX, nr_mac->UE_info.access_ue_list, UE)) {
+      return false; /* still full after cleanup */
+    }
+  }
+  return true;
 }
 
 static uint8_t nr_get_msg3_tpc(uint32_t preamble_power)

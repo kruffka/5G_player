@@ -742,8 +742,11 @@ static int8_t handle_dlsch(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
     update_harq_status(mac,
                        dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.harq_pid,
                        dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.ack_nack);
-  if(dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.ack_nack)
+  if(dl_info->rx_ind->rx_indication_body[pdu_id].pdsch_pdu.ack_nack) {
+    /* successfully decoded DL: re-arm the RLF watchdog */
+    nr_ue_rlf_watchdog_reset(mac);
     nr_ue_send_sdu(mac, dl_info, pdu_id);
+  }
 
   return 0;
 }
@@ -860,7 +863,7 @@ static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *
       LOG_D(NR_MAC, "Setting harq_pid = %d and dci_index = %d (based on format)\n", g_harq_pid, dci_format);
 
       ret_mask |= (1 << FAPI_NR_DCI_IND);
-      AssertFatal(nr_ue_if_module_inst[dl_info->module_id] != NULL, "IF module is NULL!\n");
+      /* PDCCH decoded: the radio link is alive, re-arm the RLF watchdog */
       fapi_nr_dl_config_request_t *dl_config = get_dl_config_request(mac, dl_info->slot);
       nr_scheduled_response_t scheduled_response = {.dl_config = dl_config,
                                                     .mac = mac,

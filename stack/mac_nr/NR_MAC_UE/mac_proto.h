@@ -98,6 +98,16 @@ void reset_ra(nr_mac_ue_t *nr_mac, bool free_prach);
 void release_mac_configuration(nr_mac_ue_t *mac,
                                NR_UE_MAC_reset_cause_t cause);
 
+/* RLF (radio link failure) handling:
+ * - nr_ue_rlf_watchdog_reset(): re-arm the "no DL" watchdog (call on every
+ *   successfully decoded DL PDSCH and on entering UE_CONNECTED);
+ * - nr_ue_rlf_watchdog_tick(): per-slot tick while UE_CONNECTED; declares RLF
+ *   (full MAC reset + re-attach from cell search) when the link is lost;
+ * - nr_ue_declare_rlf(): declare RLF and restart initial attach. */
+void nr_ue_rlf_watchdog_reset(nr_mac_ue_t *mac);
+void nr_ue_rlf_watchdog_tick(nr_mac_ue_t *mac);
+void nr_ue_declare_rlf(nr_mac_ue_t *mac);
+
 /**\brief called at each slot, slot length based on numerology. now use u=0, scs=15kHz, slot=1ms
           performs BSR/SR/PHR procedures, random access procedure handler and DLSCH/ULSCH procedures.
    \param dl_info     DL indication

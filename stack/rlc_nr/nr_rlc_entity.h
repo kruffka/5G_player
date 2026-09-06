@@ -214,7 +214,7 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms);
 
 
 
-typedef void (*rlf_handler_t)(int rnti);
+typedef void (*rlf_handler_t)(int rnti, void *stack_p);
 
 typedef void (*srb0)(const void *stack_p,
                      void *UE_p,
@@ -245,6 +245,10 @@ typedef struct nr_rlc_s {
   traffic_mode_t mode[MAX_DRBS_PER_INST];
   rlc_stats_t stats;
   unsigned int id;
+  /* RNTI of the UE owning this RLC instance (gNB side). Used to notify the
+   * MAC via rlf_handler when RLC declares RLF (max retransmissions reached).
+   * 0 = not set (e.g. UE-side instances without RLF handling). */
+  int rnti;
 
 } nr_rlc_t;
 

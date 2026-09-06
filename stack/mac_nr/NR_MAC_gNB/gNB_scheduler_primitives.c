@@ -2222,6 +2222,15 @@ void delete_nr_ue_data(NR_UE_info_t *UE, NR_COMMON_channels_t *ccPtr, uid_alloca
   ASN_STRUCT_FREE(asn_DEF_NR_CellGroupConfig, UE->CellGroup);
   ASN_STRUCT_FREE(asn_DEF_NR_SpCellConfig, UE->reconfigSpCellConfig);
   ASN_STRUCT_FREE(asn_DEF_NR_UE_NR_Capability, UE->capability);
+  if (UE->rlc_inst) {
+    for (int i = 0; i < MAX_SRBS_PER_INST; ++i)
+      if (UE->rlc_inst->srb[i])
+        UE->rlc_inst->srb[i]->delete_entity(UE->rlc_inst->srb[i]);
+    for (int i = 0; i < MAX_DRBS_PER_INST; ++i)
+      if (UE->rlc_inst->drb[i])
+        UE->rlc_inst->drb[i]->delete_entity(UE->rlc_inst->drb[i]);
+    free_and_zero(UE->rlc_inst);
+  }
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   seq_arr_free(&sched_ctrl->lc_config, NULL);
   destroy_nr_list(&sched_ctrl->available_dl_harq);
@@ -2704,6 +2713,9 @@ NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rn
     UE->rlc_inst = new_nr_rlc_entity(rlc_cfg);
     UE->rlc_inst->srb0_recv_func = nr_rrc_gnb_proc_msg3_send_msg4;
     UE->rlc_inst->stack_p = stack_p;
+    /* RLF (max RLC retx) handling: register rnti + deferred release handler */
+    UE->rlc_inst->rnti = rnti;
+    UE->rlc_inst->rlf_handler = nr_mac_gnb_ue_rlf;
   } else {
     UE->rlc_inst = NULL;
   }
@@ -2875,10 +2887,53 @@ void mac_remove_nr_ue(nr_mac_gnb_t *nr_mac, rnti_t rnti)
   NR_SCHED_LOCK(&UE_info->mutex);
   NR_UE_info_t *UE = remove_UE_from_list(MAX_MOBILES_PER_GNB + 1, UE_info->connected_ue_list, rnti);
   NR_SCHED_UNLOCK(&UE_info->mutex);
-  if (UE)
+  if (UE) {
     delete_nr_ue_data(UE, nr_mac->common_channels, &UE_info->uid_allocator);
-  else
+    if (nr_mac->counters.nof_ues_connected > 0)
+      nr_mac->counters.nof_ues_connected--;
+  } else
     nr_release_ra_UE(nr_mac, rnti);
+}
+
+/* ---------------------------------------------------------------------------
+ * RLF (max RLC retransmissions) deferred UE release.
+ *
+ * The RLF callback is invoked from the RLC (typically while the scheduler
+ * lock is already held, e.g. during DL scheduling / UL processing), so we
+ * must not take the sched_lock there. Instead the rnti is queued and the UE
+ * is released from nr_mac_update_timers() (which runs under the lock).
+ * --------------------------------------------------------------------------- */
+#define RLF_PENDING_MAX 16
+static rnti_t rlf_pending_rntis[RLF_PENDING_MAX];
+static int rlf_pending_cnt = 0;
+static pthread_mutex_t rlf_pending_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+void nr_mac_gnb_ue_rlf(int rnti, void *stack_p)
+{
+  (void)stack_p;
+  pthread_mutex_lock(&rlf_pending_mutex);
+  if (rlf_pending_cnt < RLF_PENDING_MAX)
+    rlf_pending_rntis[rlf_pending_cnt++] = rnti;
+  else
+    LOG_W(NR_MAC, "RLF pending queue full, dropping RLF for UE %04x\n", rnti);
+  pthread_mutex_unlock(&rlf_pending_mutex);
+}
+
+static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
+{
+  rnti_t local[RLF_PENDING_MAX];
+  int n;
+  pthread_mutex_lock(&rlf_pending_mutex);
+  n = rlf_pending_cnt;
+  if (n > 0)
+    memcpy(local, rlf_pending_rntis, n * sizeof(rnti_t));
+  rlf_pending_cnt = 0;
+  pthread_mutex_unlock(&rlf_pending_mutex);
+
+  for (int i = 0; i < n; ++i) {
+    LOG_W(NR_MAC, "UE %04x: releasing UE due to RLF (max RLC retx)\n", local[i]);
+    nr_mac_release_ue(mac, local[i]);
+  }
 }
 
 // all values passed to this function are in dB x10
@@ -3340,6 +3395,9 @@ void nr_mac_update_timers(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
 
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
   NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
+
+  /* release UEs whose RLC declared RLF (max retx) since the last slot */
+  nr_mac_process_pending_rlf(mac);
 
   NR_UEs_t *UE_info = &mac->UE_info;
   UE_iterator(UE_info->connected_ue_list, UE) {

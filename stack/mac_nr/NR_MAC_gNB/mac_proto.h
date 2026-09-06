@@ -481,6 +481,9 @@ void nr_mac_trigger_release_timer(NR_UE_sched_ctrl_t *sched_ctrl, NR_SubcarrierS
 bool nr_mac_check_release(NR_UE_sched_ctrl_t *sched_ctrl, int rnti);
 void nr_mac_trigger_release_complete(nr_mac_gnb_t *mac, int rnti);
 void nr_mac_release_ue(nr_mac_gnb_t *mac, int rnti);
+/* RLF handler registered on per-UE RLC instance: queues a deferred release,
+ * executed under the scheduler lock in nr_mac_update_timers() */
+void nr_mac_gnb_ue_rlf(int rnti, void *stack_p);
 bool nr_mac_request_release_ue(const nr_mac_gnb_t *nrmac, int rnti);
 
 void nr_mac_trigger_ul_failure(NR_UE_sched_ctrl_t *sched_ctrl, NR_SubcarrierSpacing_t subcarrier_spacing);

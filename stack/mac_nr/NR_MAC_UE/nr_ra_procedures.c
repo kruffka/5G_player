@@ -1161,6 +1161,7 @@ void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot)
   ra->ra_state = nrRA_SUCCEEDED;
   mac->state = UE_CONNECTED;
   free_and_zero(ra->Msg3_buffer);
+  nr_ue_rlf_watchdog_reset(mac); /* (re)arm the RLF watchdog for the new connection */
   // nr_mac_rrc_ra_ind(mac->ue_id, true); // rrc timers
 }
 
@@ -1235,6 +1236,49 @@ void trigger_MAC_UE_RA(nr_mac_ue_t *mac, dci_pdu_rel15_t *pdcch_order)
   }
 }
 
+
+void nr_ue_declare_rlf(nr_mac_ue_t *mac)
+{
+  LOG_W(MAC, "UE %d: RLF declared (radio link lost), re-attaching from scratch\n", mac->id);
+  /* full MAC reset (38.321 5.12) and back to cell search; the gNB releases
+   * the old UE context upon RLF, so a fresh initial attach is performed:
+   * UE_NOT_SYNC -> MIB -> SIB1 -> RA (RRCSetupRequest) */
+  reset_ra(mac, true);
+  reset_mac_inst(mac);
+  nr_ue_reset_sync_state(mac);
+  /* suspend all RBs except SRB0 until the new attach reconfigures them */
+  for (int j = 0; j < mac->lc_ordered_list.count; j++) {
+    nr_lcordered_info_t *lc = mac->lc_ordered_list.array[j];
+    if (lc->rb.type == NR_LCID_SRB && lc->rb.choice.srb_id == 0)
+      continue;
+    lc->rb_suspended = true;
+  }
+  mac->crnti = 0;
+  mac->msg3_C_RNTI = false;
+  mac->state = UE_NOT_SYNC;
+  mac->ra.ra_state = nrRA_UE_IDLE;
+  mac->rlf_watchdog_slots = NR_UE_RLF_WATCHDOG_SLOTS;
+}
+
+void nr_ue_rlf_watchdog_reset(nr_mac_ue_t *mac)
+{
+  mac->rlf_watchdog_slots = NR_UE_RLF_WATCHDOG_SLOTS;
+}
+
+void nr_ue_rlf_watchdog_tick(nr_mac_ue_t *mac)
+{
+  if (mac->state != UE_CONNECTED)
+    return;
+  /* lazy init (e.g. phy-test/sim setups entering CONNECTED directly) */
+  if (mac->rlf_watchdog_slots <= 0) {
+    mac->rlf_watchdog_slots = NR_UE_RLF_WATCHDOG_SLOTS;
+    return;
+  }
+  if (--mac->rlf_watchdog_slots == 0) {
+    LOG_D(MAC, "UE %d: RLF watchdog expired\n", mac->id);
+    nr_ue_declare_rlf(mac);
+  }
+}
 
 void reset_ra(nr_mac_ue_t *nr_mac, bool free_prach)
 {
