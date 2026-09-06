@@ -123,8 +123,9 @@ void nr_sinr_cache_init(nr_sinr_cache_t *cache,
     cache->n0_dbm = -174.0 + 10.0 * log10(bw_hz > 0.0 ? bw_hz : 1.0);
 
     /* sinr_const = EIRP + G_RX + 147.55 - L_POL - N0 - NF - I - 20*log10(f_hz)
-     *   SINR     = sinr_const - 20*log10(d_m) - L_atm(elev) - L_POL - (N0+NF+I)
-     * (L_POL и I учтены в sinr_const, L_atm вычисляется inline) */
+     *   SINR     = sinr_const - 20*log10(d_m) - L_atm(elev)
+     * (все постоянные потери включены в sinr_const)
+     */
     cache->sinr_const = eirp_dbm + g_rx_db + 147.55
                       - NR_CHANNEL_L_POL_DB - cache->n0_dbm
                       - NR_CHANNEL_NF_DB - NR_CHANNEL_I_DB
@@ -156,6 +157,9 @@ void nr_sinr_cache_init(nr_sinr_cache_t *cache,
  * ============================================================================ */
 double nr_channel_calc_sinr_fast(const nr_sinr_cache_t *cache,
                                     double d_m, const double sat_ecef_km[3]) {
+    if (d_m < 1.0)
+        d_m = 1.0;
+
     /* 1. Elevation inline (без вызова ecef_to_lla):
      *    up-компонента ENU / range = sin(elevation). */
     const double dx = sat_ecef_km[0] - cache->ue_ecef_km[0];
@@ -178,12 +182,10 @@ double nr_channel_calc_sinr_fast(const nr_sinr_cache_t *cache,
         elev = NR_CHANNEL_MIN_ELEVATION_DEG;
     const double l_atm_db = NR_CHANNEL_L_ZENITH_DB / sin(DEG2RAD(elev));
 
-    /* 3. FSPL: */
-    const double fspl_db = 20.0 * log10(d_m) + 20.0 * log10(cache->f_hz) - 147.55;
-
-    /* 4. SINR: */
-    return cache->sinr_const - fspl_db - l_atm_db - NR_CHANNEL_L_POL_DB
-           - (cache->n0_dbm + NR_CHANNEL_NF_DB) - NR_CHANNEL_I_DB;
+    /* 3. SINR: все постоянные члены уже в sinr_const, добавляем только
+     *    зависимость от расстояния и атмосферы.
+     */
+    return cache->sinr_const - 20.0 * log10(d_m) - l_atm_db;
 }
 
 

@@ -1833,7 +1833,10 @@ static bool allocate_ul_retransmission(nr_mac_gnb_t *nr_mac,
   n_rb_sched -= sched_pusch->rbSize;
   for (int rb = 0; rb < sched_ctrl->sched_pusch.rbSize; rb++)
     rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart + bwpStart] |= SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
-  fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols, sched_pusch->slot);
+  fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols,
+                        ul_buffer_index(sched_pusch->frame, sched_pusch->slot,
+                                        nr_mac->frame_structure.numb_slots_frame,
+                                        nr_mac->vrb_map_UL_size));
   nr_mac->counters.nof_pusch_scheduled++;
   return true;
 }
@@ -2074,7 +2077,10 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       n_rb_sched[beam.idx] -= sched_pusch->rbSize;
       for (int rb = 0; rb < sched_ctrl->sched_pusch.rbSize; rb++)
         rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart + bwpStart] |= slbitmap;
-      fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols, sched_pusch->slot);
+      fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols,
+                ul_buffer_index(sched_pusch->frame, sched_pusch->slot,
+                    nr_mac->frame_structure.numb_slots_frame,
+                    nr_mac->vrb_map_UL_size));
       set_last_allocation_beam(&nr_mac->resourceGridData, beam.idx);
       nr_mac->counters.nof_pusch_scheduled++;
 
@@ -2260,7 +2266,10 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     n_rb_sched[beam.idx] -= sched_pusch->rbSize;
     for (int rb = 0; rb < sched_ctrl->sched_pusch.rbSize; rb++)
       rballoc_mask[rb + sched_ctrl->sched_pusch.rbStart + bwpStart] |= slbitmap;
-    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, iterator->UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols, sched_pusch->slot);
+    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, iterator->UE->rnti, bwpStart + sched_ctrl->sched_pusch.rbStart, sched_ctrl->sched_pusch.rbSize, sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols,
+                ul_buffer_index(sched_pusch->frame, sched_pusch->slot,
+                        nr_mac->frame_structure.numb_slots_frame,
+                        nr_mac->vrb_map_UL_size));
     set_last_allocation_beam(&nr_mac->resourceGridData, beam.idx);
     nr_mac->counters.nof_pusch_scheduled++;
     /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
@@ -2466,13 +2475,14 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
   NR_UEs_t *UE_info = &nr_mac->UE_info;
   UE_iterator(UE_info->connected_ue_list, UE) {
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
+
+    UE->mac_stats.ul.current_bytes = 0;
+    UE->mac_stats.ul.current_rbs = 0;
+
     if (sched_ctrl->ul_failure)
       continue;
 
     NR_UE_UL_BWP_t *current_BWP = &UE->current_UL_BWP;
-
-    UE->mac_stats.ul.current_bytes = 0;
-    UE->mac_stats.ul.current_rbs = 0;
 
     /* dynamic PUSCH values (RB alloc, MCS, hence R, Qm, TBS) that change in
      * every TTI are pre-populated by the preprocessor and used below */

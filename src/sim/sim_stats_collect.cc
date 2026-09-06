@@ -34,6 +34,7 @@ struct Storage {
         double   prev_t_ms = -1.0;      // previous collection time (TA drift)
         int16_t  prev_ta = 0;           // previous TA value
         std::uint64_t prev_rlc_retx = 0, prev_rlc_dd = 0, prev_rlc_ow = 0;
+        std::uint64_t prev_rlc_window_stall_ms = 0;
         double   prev_rlc_t_ms = -1.0;
         std::uint64_t prev_dl_total = 0, prev_ul_total = 0; // cumulative scheduled bytes
         double   prev_thr_t_ms = -1.0;      // previous throughput-sample time
@@ -163,11 +164,29 @@ void collect_impl(nr_model_t *model) {
             const NR_mac_stats_t &stats = UE->mac_stats;
             const NR_UE_sched_ctrl_t &sc = UE->UE_sched_ctrl;
 
-            // instantaneous (this slot)
-            dl_inst += (double)stats.dl.current_bytes * 8.0;
-            ul_inst += (double)stats.ul.current_bytes * 8.0;
-            dl_pr   += stats.dl.current_rbs;
-            ul_pr   += stats.ul.current_rbs;
+            // instantaneous (this slot).
+            //
+            // current_bytes / current_rbs are *per-slot* values written by
+            // nr_schedule_ue_spec (DL) and nr_schedule_ulsch (UL) and are
+            // *not* reset by the schedulers between slots. If a UE was
+            // scheduled in a previous slot, its current_bytes would still
+            // be non-zero in slots where the schedulers don't run (e.g. UL
+            // slots for DL scheduling, or DL slots that don't schedule this
+            // UE), and the stats collector would sum the same value over
+            // many slots, grossly overcounting throughput. Reset them
+            // *after* reading so each value is counted exactly once.
+            const uint32_t dl_cur_bytes = stats.dl.current_bytes;
+            const uint32_t ul_cur_bytes = stats.ul.current_bytes;
+            const uint32_t dl_cur_rbs   = stats.dl.current_rbs;
+            const uint32_t ul_cur_rbs   = stats.ul.current_rbs;
+            dl_inst += (double)dl_cur_bytes * 8.0;
+            ul_inst += (double)ul_cur_bytes * 8.0;
+            dl_pr   += dl_cur_rbs;
+            ul_pr   += ul_cur_rbs;
+            UE->mac_stats.dl.current_bytes = 0;
+            UE->mac_stats.ul.current_bytes = 0;
+            UE->mac_stats.dl.current_rbs   = 0;
+            UE->mac_stats.ul.current_rbs   = 0;
 
             // cumulative per UE (running totals maintained by the schedulers)
             UePerf &u = g.ue[n_ue < kMaxUe ? n_ue : kMaxUe - 1];
@@ -182,6 +201,11 @@ void collect_impl(nr_model_t *model) {
 
                 // ---- deep MAC + RLC dump for the CSV export ---- //
                 simstats::MacRlcDetail &d = g.detail[n_ue];
+                const double prev_dl_bps_live = d.dl_bps_live;
+                const double prev_ul_bps_live = d.ul_bps_live;
+                d = simstats::MacRlcDetail{};
+                d.dl_bps_live = prev_dl_bps_live;
+                d.ul_bps_live = prev_ul_bps_live;
                 d.rnti = UE->rnti;
 
                 // MAC counters (from scheduler-maintained cumulative stats)
@@ -222,8 +246,8 @@ void collect_impl(nr_model_t *model) {
                 // therefore skew UL above DL). Persists in the snapshot slot.
                 if (slot_s > 0.0) {
                     const float a          = 0.10f;
-                    const double instDlBps = (double)stats.dl.current_bytes * 8.0 / slot_s;
-                    const double instUlBps = (double)stats.ul.current_bytes * 8.0 / slot_s;
+                    const double instDlBps = (double)dl_cur_bytes * 8.0 / slot_s;
+                    const double instUlBps = (double)ul_cur_bytes * 8.0 / slot_s;
                     d.dl_bps_live = (1.0 - a) * d.dl_bps_live + a * instDlBps;
                     d.ul_bps_live = (1.0 - a) * d.ul_bps_live + a * instUlBps;
                 }
@@ -239,6 +263,10 @@ void collect_impl(nr_model_t *model) {
                         dd.rlc_entities++;
                         dd.rlc_txpdu_pkts      += s_.txpdu_pkts;
                         dd.rlc_txpdu_bytes     += s_.txpdu_bytes;
+                        dd.rlc_txpdu_wt_ms     += s_.txpdu_wt_ms;
+                        dd.rlc_window_stall_ms += s_.window_stall_ms;
+                        dd.rlc_t_poll_retx_expiries += s_.t_poll_retransmit_expiries;
+                        dd.rlc_rlf_events      += s_.rlf_events;
                         dd.rlc_txpdu_dd_pkts   += s_.txpdu_dd_pkts;
                         dd.rlc_txpdu_dd_bytes  += s_.txpdu_dd_bytes;
                         dd.rlc_txpdu_retx_pkts += s_.txpdu_retx_pkts;
@@ -262,6 +290,8 @@ void collect_impl(nr_model_t *model) {
                         dd.rlc_rxbuf_occ_pkts  += s_.rxbuf_occ_pkts;
                         dd.rlc_txsdu_pkts      += s_.txsdu_pkts;
                         dd.rlc_txsdu_bytes     += s_.txsdu_bytes;
+                        dd.rlc_txsdu_avg_time_to_tx_us += s_.txsdu_avg_time_to_tx;
+                        dd.rlc_txsdu_wt_us = std::max<std::uint64_t>(dd.rlc_txsdu_wt_us, s_.txsdu_wt_us);
                         dd.rlc_rxsdu_pkts      += s_.rxsdu_pkts;
                         dd.rlc_rxsdu_bytes     += s_.rxsdu_bytes;
                         dd.rlc_rxsdu_dd_pkts   += s_.rxsdu_dd_pkts;
@@ -271,6 +301,8 @@ void collect_impl(nr_model_t *model) {
                         add(d, UE->rlc_inst->srb[s_]);
                     for (int j = 0; j < MAX_DRBS_PER_INST; j++)
                         add(d, UE->rlc_inst->drb[j]);
+                    if (d.rlc_entities > 0)
+                        d.rlc_txsdu_avg_time_to_tx_us /= d.rlc_entities;
                 }
             }
 
@@ -456,7 +488,9 @@ void collect_impl(nr_model_t *model) {
                 n.backlog_kb = (float)((double)sc.num_total_bytes / 1024.0);
 
                 // ---- RLC (aggregate over active DRB entities) + event rates ----
-                std::uint64_t retx = 0, ddp = 0, ow = 0, txpdu = 0;
+                std::uint64_t retx = 0, ddp = 0, ow = 0, txpdu = 0, window_stall_ms = 0;
+                double delivery_delay_us = 0.0;
+                std::uint32_t hol_delay_us = 0, rlc_entities = 0;
                 std::uint32_t txb = 0;
                 if (UE->rlc_inst) {
                     for (int j = 0; j < MAX_DRBS_PER_INST; j++) {
@@ -467,11 +501,19 @@ void collect_impl(nr_model_t *model) {
                         ow    += e->stats.rxpdu_ow_pkts;
                         txpdu += e->stats.txpdu_pkts;
                         txb   += e->stats.txbuf_occ_bytes;
+                        window_stall_ms += e->stats.window_stall_ms;
+                        delivery_delay_us += e->stats.txsdu_avg_time_to_tx;
+                        hol_delay_us = std::max(hol_delay_us, e->stats.txsdu_wt_us);
+                        rlc_entities++;
                     }
                 }
                 n.rlc_retx_pkts    = retx;
                 n.rlc_discard_pkts = ddp;
                 n.rlc_ow_pkts      = ow;
+                n.rlc_window_stall_ms = window_stall_ms;
+                n.rlc_delivery_delay_us = rlc_entities > 0
+                                             ? (float)(delivery_delay_us / rlc_entities) : 0.0f;
+                n.rlc_hol_delay_us = (float)hol_delay_us;
                 n.rlc_txbuf_bytes  = txb;
                 if (t >= 0) {
                     Storage::NtnTrack &trk = st.tr[t];
@@ -481,9 +523,18 @@ void collect_impl(nr_model_t *model) {
                             n.rlc_tx_rate    = (float)((double)(txpdu - trk.prev_txpdu) / dts);
                             const std::uint64_t dow = (ow >= trk.prev_ow) ? ow - trk.prev_ow : 0;
                             const std::uint64_t ddd = (ddp >= trk.prev_rlc_dd) ? ddp - trk.prev_rlc_dd : 0;
+                            const std::uint64_t drx = (retx >= trk.prev_rlc_retx) ? retx - trk.prev_rlc_retx : 0;
+                            const std::uint64_t dstall = (window_stall_ms >= trk.prev_rlc_window_stall_ms)
+                                                           ? window_stall_ms - trk.prev_rlc_window_stall_ms : 0;
                             n.rlc_stall_rate = (float)((double)(dow + ddd) / dts);
+                            n.rlc_retx_rate = (float)((double)drx / dts);
+                            n.rlc_discard_rate = (float)((double)ddd / dts);
+                            n.rlc_ow_rate = (float)((double)dow / dts);
+                            n.rlc_window_idle_fraction = (float)std::min(1.0, (double)dstall / (dts * 1000.0));
                         }
                     }
+                    trk.prev_rlc_retx = retx;
+                    trk.prev_rlc_window_stall_ms = window_stall_ms;
                     trk.prev_txpdu     = (std::uint32_t)std::min<std::uint64_t>(txpdu, UINT32_MAX);
                     trk.prev_ow        = (std::uint32_t)std::min<std::uint64_t>(ow, UINT32_MAX);
                     trk.prev_rlc_dd    = ddp;
@@ -742,9 +793,110 @@ void collect_impl(nr_model_t *model) {
         g.ntn_history_prop_ms[hi] = ntn_rtt_v * 0.5f;
         g.ntn_history_doppler_dl[hi] = ntn_dopdl_v;
         g.ntn_history_doppler_ul[hi] = ntn_dopul_v;
+        CellHistorySample &ch = g.cell_history[hi];
+        ch.time_s = sim_time_s;
+        ch.dl_mbps = (float)dlM;
+        ch.ul_mbps = (float)ulM;
+        ch.bler_dl = g.cell_dl_tx ? (float)((double)g.cell_dl_retx / g.cell_dl_tx) : 0.0f;
+        ch.bler_ul = g.cell_ul_tx ? (float)((double)g.cell_ul_retx / g.cell_ul_tx) : 0.0f;
+        ch.prb_dl_fraction = pd;
+        ch.prb_ul_fraction = pu;
+        ch.se_dl_bps_hz = g.ntn.se_dl;
+        ch.se_ul_bps_hz = g.ntn.se_ul;
+        ch.jain_dl = g.ntn.jain;
+        ch.rtt_ms = ntn_rtt_v;
+        ch.min_rtt_ms = g.ntn.min_rtt_ms;
+        ch.max_rtt_ms = g.ntn.max_rtt_ms;
+        ch.sat_alt_km = (float)g.ntn.sat_alt_km;
+        ch.rlc_retx_rate_pkts_s = g.ntn.rlc_retx_rate;
+        ch.rlc_discard_rate_pkts_s = g.ntn.rlc_discard_rate;
+        float az_hist = 0.0f, el_hist = 0.0f, delivery_hist = 0.0f, hol_hist = 0.0f;
+        float tx_rate_hist = 0.0f, retx_rate_hist = 0.0f, discard_rate_hist = 0.0f, ow_rate_hist = 0.0f;
+        float idle_hist = 0.0f;
+        int hist_count = 0;
+        for (int u = 0; u < ntn_n && u < kMaxHistoryUe; u++) {
+            const Snapshot::NtnUe &n = ntn_ue[u];
+            UeHistorySample &h = g.ue_history[hi][u];
+            h.rnti = n.rnti;
+            h.rtt_ms = n.rtt_ms;
+            h.bler_dl = n.bler_dl;
+            h.bler_ul = n.bler_ul;
+            h.az_deg = n.az_deg;
+            h.el_deg = n.el_deg;
+            h.sat_alt_km = (float)g.ntn.sat_alt_km;
+            h.dl_mbps = n.dl_thr_mbps;
+            h.ul_mbps = n.ul_thr_mbps;
+            h.sr_grant_delay_ms = n.sr_grant_delay_ms;
+            h.sched_gap_ms = n.sched_gap_ms;
+            h.delivery_delay_us = n.rlc_delivery_delay_us;
+            h.hol_delay_us = n.rlc_hol_delay_us;
+            h.window_idle_fraction = n.rlc_window_idle_fraction;
+            h.rlc_tx_rate_pkts_s = n.rlc_tx_rate;
+            h.rlc_retx_rate_pkts_s = n.rlc_retx_rate;
+            h.rlc_discard_rate_pkts_s = n.rlc_discard_rate;
+            h.rlc_ow_rate_pkts_s = n.rlc_ow_rate;
+            h.rlc_retx_pkts = n.rlc_retx_pkts;
+            h.rlc_discard_pkts = n.rlc_discard_pkts;
+            h.rlc_ow_pkts = n.rlc_ow_pkts;
+            h.rlc_txbuf_occ_bytes = n.rlc_txbuf_bytes;
+            for (int d = 0; d < g.n_detail && d < kMaxUe; d++) {
+                if (g.detail[d].rnti != n.rnti) continue;
+                const MacRlcDetail &md = g.detail[d];
+                h.rlc_txpdu_pkts = md.rlc_txpdu_pkts;
+                h.rlc_txpdu_bytes = md.rlc_txpdu_bytes;
+                h.rlc_txpdu_dd_pkts = md.rlc_txpdu_dd_pkts;
+                h.rlc_txpdu_dd_bytes = md.rlc_txpdu_dd_bytes;
+                h.rlc_txpdu_retx_bytes = md.rlc_txpdu_retx_bytes;
+                h.rlc_txpdu_segmented = md.rlc_txpdu_segmented;
+                h.rlc_txpdu_status_pkts = md.rlc_txpdu_status_pkts;
+                h.rlc_txpdu_status_bytes = md.rlc_txpdu_status_bytes;
+                h.rlc_txbuf_occ_bytes = md.rlc_txbuf_occ_bytes;
+                h.rlc_rxbuf_occ_bytes = md.rlc_rxbuf_occ_bytes;
+                h.rlc_rxpdu_pkts = md.rlc_rxpdu_pkts;
+                h.rlc_rxpdu_bytes = md.rlc_rxpdu_bytes;
+                h.rlc_rxpdu_dup_pkts = md.rlc_rxpdu_dup_pkts;
+                h.rlc_rxpdu_dup_bytes = md.rlc_rxpdu_dup_bytes;
+                h.rlc_rxpdu_dd_pkts = md.rlc_rxpdu_dd_pkts;
+                h.rlc_rxpdu_dd_bytes = md.rlc_rxpdu_dd_bytes;
+                h.rlc_rxpdu_ow_bytes = md.rlc_rxpdu_ow_bytes;
+                h.rlc_rxpdu_status_pkts = md.rlc_rxpdu_status_pkts;
+                h.rlc_rxpdu_status_bytes = md.rlc_rxpdu_status_bytes;
+                h.rlc_txsdu_pkts = md.rlc_txsdu_pkts;
+                h.rlc_txsdu_bytes = md.rlc_txsdu_bytes;
+                h.rlc_rxsdu_pkts = md.rlc_rxsdu_pkts;
+                h.rlc_rxsdu_bytes = md.rlc_rxsdu_bytes;
+                h.rlc_rxsdu_dd_pkts = md.rlc_rxsdu_dd_pkts;
+                h.rlc_rxsdu_dd_bytes = md.rlc_rxsdu_dd_bytes;
+                break;
+            }
+            delivery_hist += h.delivery_delay_us;
+            hol_hist += h.hol_delay_us;
+            tx_rate_hist += h.rlc_tx_rate_pkts_s;
+            retx_rate_hist += h.rlc_retx_rate_pkts_s;
+            discard_rate_hist += h.rlc_discard_rate_pkts_s;
+            ow_rate_hist += h.rlc_ow_rate_pkts_s;
+            idle_hist += h.window_idle_fraction;
+            az_hist += h.az_deg;
+            el_hist += h.el_deg;
+            hist_count++;
+        }
+        g.ue_history_n[hi] = (std::uint8_t)hist_count;
+        if (hist_count > 0) {
+            ch.az_deg = az_hist / hist_count;
+            ch.el_deg = el_hist / hist_count;
+            ch.delivery_delay_us = delivery_hist / hist_count;
+            ch.hol_delay_us = hol_hist / hist_count;
+            ch.rlc_tx_rate_pkts_s = tx_rate_hist;
+            ch.rlc_retx_rate_pkts_s = retx_rate_hist;
+            ch.rlc_discard_rate_pkts_s = discard_rate_hist;
+            ch.rlc_ow_rate_pkts_s = ow_rate_hist;
+            ch.window_idle_fraction = idle_hist / hist_count;
+        }
         st.ntn_history_idx = (st.ntn_history_idx + 1) % kMaxNtnHistory;
         g.ntn_history_head = st.ntn_history_idx;
         if (g.ntn_history_n < kMaxNtnHistory) g.ntn_history_n++;
+        g.history_head = st.ntn_history_idx;
+        g.history_n = g.ntn_history_n;
         st.ntn_history_last_s = sim_time_s;
     }
 

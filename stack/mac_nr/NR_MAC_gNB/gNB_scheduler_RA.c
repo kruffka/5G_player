@@ -551,7 +551,10 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, frame_t frameP, slot_t slotP)
                  start_symb,
                  N_t_slot * N_dur,
                  cc);
-        fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PRACH, 0x0, bwp_start + rach_ConfigGeneric->msg1_FrequencyStart, n_ra_rb * fdm, start_symb, N_t_slot * N_dur, slotP + i);
+        fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PRACH, 0x0, bwp_start + rach_ConfigGeneric->msg1_FrequencyStart, n_ra_rb * fdm, start_symb, N_t_slot * N_dur,
+                  ul_buffer_index(frameP, slotP + i,
+                      slots_frame,
+                      mac->vrb_map_UL_size));
       }
       mac->counters.nof_prach_scheduled++;
     }
@@ -995,7 +998,10 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
     for (int rb = 0; rb < ra->msg3_nb_rb; rb++) {
       vrb_map_UL[rbStart + sched_pusch.bwp_info.bwpStart + rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols);
     }
-    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, rbStart + sched_pusch.bwp_info.bwpStart, ra->msg3_nb_rb, tda_info.startSymbolIndex,  tda_info.nrOfSymbols, sched_slot);
+    fill_resourceGridData(&nr_mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, rbStart + sched_pusch.bwp_info.bwpStart, ra->msg3_nb_rb, tda_info.startSymbolIndex, tda_info.nrOfSymbols,
+                ul_buffer_index(sched_frame, sched_slot,
+                        nr_mac->frame_structure.numb_slots_frame,
+                        nr_mac->vrb_map_UL_size));
     nr_mac->counters.nof_pusch_scheduled++;
 
     // Restart RA contention resolution timer in Msg3 retransmission slot (current slot + K2)
@@ -1161,7 +1167,10 @@ static void nr_add_msg3(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slo
                 ra->Msg3_slot);
     vrb_map_UL[i + ra->msg3_first_rb + ra->msg3_bwp_start] |= mask;
   }
-  fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, ra->msg3_first_rb + ra->msg3_bwp_start, ra->msg3_nb_rb, ra->msg3_startsymb, ra->msg3_nbSymb, ra->Msg3_slot);
+  fill_resourceGridData(&mac->resourceGridData, 0, CHANNEL_PUSCH, UE->rnti, ra->msg3_first_rb + ra->msg3_bwp_start, ra->msg3_nb_rb, ra->msg3_startsymb, ra->msg3_nbSymb,
+                        ul_buffer_index(ra->Msg3_frame, ra->Msg3_slot,
+                                        slots_frame,
+                                        mac->vrb_map_UL_size));
   mac->counters.nof_pusch_scheduled++;
 
   LOG_D(NR_MAC, "UE %04x: %d.%d RA is active, Msg3 in (%d,%d)\n", UE->rnti, frameP, slotP, ra->Msg3_frame, ra->Msg3_slot);

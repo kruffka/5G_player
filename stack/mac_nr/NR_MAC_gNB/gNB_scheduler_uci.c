@@ -361,7 +361,10 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
           int pucch_start_sym = 0;
           int pucch_num_syms = 0;
           bitmap_to_SL(mask, &pucch_start_sym, &pucch_num_syms);
-          fill_resourceGridData(&nrmac->resourceGridData, 0, CHANNEL_PUCCH, UE->rnti, bwp_start + start, len, pucch_start_sym, pucch_num_syms, sched_slot);
+          fill_resourceGridData(&nrmac->resourceGridData, 0, CHANNEL_PUCCH, UE->rnti, bwp_start + start, len, pucch_start_sym, pucch_num_syms,
+                                ul_buffer_index(sched_frame, sched_slot,
+                                                nrmac->frame_structure.numb_slots_frame,
+                                                nrmac->vrb_map_UL_size));
         }
 
       }
@@ -1166,7 +1169,9 @@ static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_
                             bwp_start + pucch->prb_start,// Начальный RB
                             pucch_num_rb,                // Высота (1 RB)
                             pucch->start_symb,           // Начальный символ
-                            1, pucch->ul_slot);                          // Длительность (1 символ)
+                            1, ul_buffer_index(pucch->frame, pucch->ul_slot,
+                                                nrmac->frame_structure.numb_slots_frame,
+                                                nrmac->vrb_map_UL_size));
 
       fill_resourceGridData(&nrmac->resourceGridData, 
                             0,                           // is_dl = 0 (Uplink)
@@ -1175,7 +1180,9 @@ static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_
                             bwp_start + pucch->second_hop_prb, // Второй RB
                             pucch_num_rb,                // Высота (1 RB)
                             pucch->start_symb + 1,       // Начальный символ второго хопа
-                            1, pucch->ul_slot);                          // Длительность (1 символ)
+                            1, ul_buffer_index(pucch->frame, pucch->ul_slot,
+                                                nrmac->frame_structure.numb_slots_frame,
+                                                nrmac->vrb_map_UL_size));
   } 
   else {
       // Без прыжков: один непрерывный блок на всю длительность (1 или 2 символа)
@@ -1186,7 +1193,10 @@ static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_
                             bwp_start + pucch->prb_start,// Начальный RB
                             pucch_num_rb,                // Высота (1 RB)
                             pucch->start_symb,           // Начальный символ
-                            pucch->nr_of_symb, pucch->ul_slot);          // Длительность (1 или 2 символа)
+                            pucch->nr_of_symb,
+                            ul_buffer_index(pucch->frame, pucch->ul_slot,
+                                            nrmac->frame_structure.numb_slots_frame,
+                                            nrmac->vrb_map_UL_size));
   }
 
 }

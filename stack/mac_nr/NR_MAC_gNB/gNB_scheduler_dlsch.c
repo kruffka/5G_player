@@ -1075,13 +1075,13 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
     NR_UE_DL_BWP_t *current_BWP = &UE->current_DL_BWP;
 
+    UE->mac_stats.dl.current_bytes = 0;
+    UE->mac_stats.dl.current_rbs = 0;
+
     if (sched_ctrl->ul_failure)
       continue;
 
     NR_sched_pdsch_t *sched_pdsch = &sched_ctrl->sched_pdsch;
-    UE->mac_stats.dl.current_bytes = 0;
-    UE->mac_stats.dl.current_rbs = 0;
-
     /* update TA and set ta_apply every 100 frames.
      * Possible improvement: take the periodicity from input file.
      * If such UE is not scheduled now, it will be by the preprocessor later.

@@ -474,7 +474,7 @@ static void nr_configure_srs(nr_mac_gnb_t *nrmac,
   uint64_t mask = SL_to_bitmap(srs_pdu->time_start_position, srs_pdu->num_symbols);
   for (int i = 0; i < srs_pdu->bwp_size; ++i)
     vrb_map_UL[i + srs_pdu->bwp_start] |= mask;
-  fill_resourceGridData(&nrmac->resourceGridData, 0, CHANNEL_SRS, UE->rnti, srs_pdu->bwp_start, srs_pdu->bwp_size, srs_pdu->time_start_position, srs_pdu->num_symbols, slot);
+  fill_resourceGridData(&nrmac->resourceGridData, 0, CHANNEL_SRS, UE->rnti, srs_pdu->bwp_start, srs_pdu->bwp_size, srs_pdu->time_start_position, srs_pdu->num_symbols, buffer_index);
 }
 
 static void nr_fill_nfapi_srs(nr_mac_gnb_t *nrmac,

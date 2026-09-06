@@ -385,6 +385,7 @@ static void writePerUeCsv(const Snapshot& s, const std::string& path) {
          "ulsch_dtx,pucch0_dtx,cumul_rsrp,num_rsrp_meas,pusch_sinr_db,delta_mcs,nprb,"
          "dl_thr_mbps,ul_thr_mbps,srs_stats,"
          "rlc_entities,"
+         "txpdu_wt_ms,window_stall_ms,t_poll_retransmit_expiries,rlf_events,txsdu_avg_time_to_tx_us,txsdu_wt_us,"
          "txpdu_pkts,txpdu_bytes,txpdu_dd_pkts,txpdu_dd_bytes,txpdu_retx_pkts,txpdu_retx_bytes,"
          "txpdu_segmented,txpdu_status_pkts,txpdu_status_bytes,txbuf_occ_bytes,txbuf_occ_pkts,"
          "rxpdu_pkts,rxpdu_bytes,rxpdu_dup_pkts,rxpdu_dup_bytes,rxpdu_dd_pkts,rxpdu_dd_bytes,"
@@ -419,7 +420,9 @@ static void writePerUeCsv(const Snapshot& s, const std::string& path) {
           << d.delta_mcs << ',' << d.nprb << ','
           << d.dl_bps_live / 1e6 << ',' << d.ul_bps_live / 1e6 << ','
           << '"' << srs << "\","
-          << d.rlc_entities << ','
+          << d.rlc_entities << ',' << d.rlc_txpdu_wt_ms << ',' << d.rlc_window_stall_ms << ','
+          << d.rlc_t_poll_retx_expiries << ',' << d.rlc_rlf_events << ','
+          << d.rlc_txsdu_avg_time_to_tx_us << ',' << d.rlc_txsdu_wt_us << ','
           << d.rlc_txpdu_pkts << ',' << d.rlc_txpdu_bytes << ','
           << d.rlc_txpdu_dd_pkts << ',' << d.rlc_txpdu_dd_bytes << ','
           << d.rlc_txpdu_retx_pkts << ',' << d.rlc_txpdu_retx_bytes << ','
@@ -437,9 +440,83 @@ static void writePerUeCsv(const Snapshot& s, const std::string& path) {
     }
 }
 
+static int historyIndex(const Snapshot& s, int row) {
+    return (s.history_n < simstats::kMaxNtnHistory)
+               ? row : (s.history_head + row) % simstats::kMaxNtnHistory;
+}
+
+static bool writeCellHistoryCsv(const Snapshot& s, const std::string& path) {
+    std::ofstream f(path);
+    if (!f.is_open()) return false;
+    f << "time_s,dl_mbps,ul_mbps,bler_dl,bler_ul,prb_dl_fraction,prb_ul_fraction,"
+         "se_dl_bps_hz,se_ul_bps_hz,jain_dl,rtt_ms,min_rtt_ms,max_rtt_ms,az_deg,el_deg,sat_alt_km,"
+         "delivery_delay_us,hol_delay_us,window_idle_fraction,rlc_tx_rate_pkts_s,"
+         "rlc_retx_rate_pkts_s,rlc_discard_rate_pkts_s,rlc_ow_rate_pkts_s,"
+         "rlc_retx_pkts,rlc_discard_pkts,rlc_ow_pkts\n";
+    for (int row = 0; row < s.history_n; row++) {
+        const simstats::CellHistorySample& h = s.cell_history[historyIndex(s, row)];
+        f << h.time_s << ',' << h.dl_mbps << ',' << h.ul_mbps << ','
+          << h.bler_dl << ',' << h.bler_ul << ',' << h.prb_dl_fraction << ',' << h.prb_ul_fraction << ','
+          << h.se_dl_bps_hz << ',' << h.se_ul_bps_hz << ',' << h.jain_dl << ','
+          << h.rtt_ms << ',' << h.min_rtt_ms << ',' << h.max_rtt_ms << ','
+          << h.az_deg << ',' << h.el_deg << ',' << h.sat_alt_km << ','
+          << h.delivery_delay_us << ',' << h.hol_delay_us << ',' << h.window_idle_fraction << ','
+          << h.rlc_tx_rate_pkts_s << ',' << h.rlc_retx_rate_pkts_s << ','
+          << h.rlc_discard_rate_pkts_s << ',' << h.rlc_ow_rate_pkts_s << ','
+          << h.rlc_retx_pkts << ',' << h.rlc_discard_pkts << ',' << h.rlc_ow_pkts << '\n';
+    }
+    return true;
+}
+
+static bool writeUeHistoryCsv(const Snapshot& s, const std::string& path) {
+    std::ofstream f(path);
+    if (!f.is_open()) return false;
+    f << "time_s,rnti,rtt_ms,bler_dl,bler_ul,az_deg,el_deg,sat_alt_km,dl_mbps,ul_mbps,"
+         "sr_grant_delay_ms,sched_gap_ms,delivery_delay_us,hol_delay_us,window_idle_fraction,"
+         "rlc_tx_rate_pkts_s,rlc_retx_rate_pkts_s,rlc_discard_rate_pkts_s,rlc_ow_rate_pkts_s,"
+         "rlc_retx_pkts,rlc_discard_pkts,rlc_ow_pkts,rlc_txpdu_pkts,rlc_txpdu_bytes,"
+         "rlc_txpdu_dd_pkts,rlc_txpdu_dd_bytes,rlc_txpdu_retx_bytes,rlc_txpdu_segmented,"
+         "rlc_txpdu_status_pkts,rlc_txpdu_status_bytes,rlc_txbuf_occ_bytes,rlc_rxbuf_occ_bytes,"
+         "rlc_rxpdu_pkts,rlc_rxpdu_bytes,rlc_rxpdu_dup_pkts,rlc_rxpdu_dup_bytes,"
+         "rlc_rxpdu_dd_pkts,rlc_rxpdu_dd_bytes,rlc_rxpdu_ow_bytes,rlc_rxpdu_status_pkts,"
+         "rlc_rxpdu_status_bytes,rlc_txsdu_pkts,rlc_txsdu_bytes,rlc_rxsdu_pkts,rlc_rxsdu_bytes,"
+         "rlc_rxsdu_dd_pkts,rlc_rxsdu_dd_bytes\n";
+    for (int row = 0; row < s.history_n; row++) {
+        const int hi = historyIndex(s, row);
+        const float time_s = s.cell_history[hi].time_s;
+        for (int u = 0; u < s.ue_history_n[hi] && u < simstats::kMaxHistoryUe; u++) {
+            const simstats::UeHistorySample& h = s.ue_history[hi][u];
+            f << time_s << ",0x" << std::hex << h.rnti << std::dec << ','
+              << h.rtt_ms << ',' << h.bler_dl << ',' << h.bler_ul << ','
+              << h.az_deg << ',' << h.el_deg << ',' << h.sat_alt_km << ','
+              << h.dl_mbps << ',' << h.ul_mbps << ',' << h.sr_grant_delay_ms << ','
+              << h.sched_gap_ms << ',' << h.delivery_delay_us << ',' << h.hol_delay_us << ','
+              << h.window_idle_fraction << ',' << h.rlc_tx_rate_pkts_s << ','
+              << h.rlc_retx_rate_pkts_s << ',' << h.rlc_discard_rate_pkts_s << ','
+              << h.rlc_ow_rate_pkts_s << ',' << h.rlc_retx_pkts << ','
+              << h.rlc_discard_pkts << ',' << h.rlc_ow_pkts << ','
+              << h.rlc_txpdu_pkts << ',' << h.rlc_txpdu_bytes << ','
+              << h.rlc_txpdu_dd_pkts << ',' << h.rlc_txpdu_dd_bytes << ','
+              << h.rlc_txpdu_retx_bytes << ',' << h.rlc_txpdu_segmented << ','
+              << h.rlc_txpdu_status_pkts << ',' << h.rlc_txpdu_status_bytes << ','
+              << h.rlc_txbuf_occ_bytes << ',' << h.rlc_rxbuf_occ_bytes << ','
+              << h.rlc_rxpdu_pkts << ',' << h.rlc_rxpdu_bytes << ','
+              << h.rlc_rxpdu_dup_pkts << ',' << h.rlc_rxpdu_dup_bytes << ','
+              << h.rlc_rxpdu_dd_pkts << ',' << h.rlc_rxpdu_dd_bytes << ','
+              << h.rlc_rxpdu_ow_bytes << ',' << h.rlc_rxpdu_status_pkts << ','
+              << h.rlc_rxpdu_status_bytes << ',' << h.rlc_txsdu_pkts << ','
+              << h.rlc_txsdu_bytes << ',' << h.rlc_rxsdu_pkts << ','
+              << h.rlc_rxsdu_bytes << ',' << h.rlc_rxsdu_dd_pkts << ','
+              << h.rlc_rxsdu_dd_bytes << '\n';
+        }
+    }
+    return true;
+}
+
 // <dir>/stats_export_<ts>_summary.csv + _per_ue.csv. Returns false if a file
 // could not be opened. The two output paths are filled in on success.
-static bool exportStatsCsv(std::string& outSummaryPath, std::string& outPerUePath) {
+static bool exportStatsCsv(std::string& outSummaryPath, std::string& outPerUePath,
+                           std::string& outCellHistoryPath, std::string& outUeHistoryPath) {
     const Snapshot s = simstats::getSnapshot();
 
     char ts[32];
@@ -448,10 +525,13 @@ static bool exportStatsCsv(std::string& outSummaryPath, std::string& outPerUePat
     const std::string base = std::string("stats_export_") + ts;
     outSummaryPath = base + "_summary.csv";
     outPerUePath   = base + "_per_ue.csv";
+    outCellHistoryPath = base + "_cell_history_1s.csv";
+    outUeHistoryPath = base + "_ue_history_1s.csv";
 
     writeSummaryCsv(s, outSummaryPath);
     writePerUeCsv(s, outPerUePath);
-    return true;
+    return writeCellHistoryCsv(s, outCellHistoryPath) &&
+           writeUeHistoryCsv(s, outUeHistoryPath);
 }
 
 // ---------------------------------------------------------------------------
@@ -466,9 +546,9 @@ static void RenderNTN_MAC_TabImpl() {
     static std::string g_exportMsg;
     static bool       g_exportErr = false;
     if (ImGui::Button("Export all stats to CSV (MAC + RLC)")) {
-        std::string a, b;
-        if (exportStatsCsv(a, b)) {
-            g_exportMsg = "Saved: " + a + "  and  " + b;
+        std::string a, b, c, d;
+        if (exportStatsCsv(a, b, c, d)) {
+            g_exportMsg = "Saved: " + a + ", " + b + ", " + c + ", " + d;
             g_exportErr = false;
         } else {
             g_exportMsg = "Export failed — could not open the output files.";

@@ -15,6 +15,7 @@ constexpr int kMaxNtnHistory = 300; // one sample per second, approximately five
 // NTN tab: max UEs tracked per-slot and DL HARQ processes shown in the heatmap.
 constexpr int kMaxNtnUe = 16;
 constexpr int kMaxHarqProc = 16;
+constexpr int kMaxHistoryUe = kMaxNtnUe;
 
 // Accumulated per-UE performance, extracted from the MAC scheduler counters.
 struct UePerf {
@@ -74,6 +75,8 @@ struct MacRlcDetail {
     std::uint32_t rlc_entities = 0;      // number of active RLC entities summed
     // TX
     std::uint64_t rlc_txpdu_pkts  = 0, rlc_txpdu_bytes  = 0;
+    std::uint64_t rlc_txpdu_wt_ms = 0, rlc_window_stall_ms = 0;
+    std::uint64_t rlc_t_poll_retx_expiries = 0, rlc_rlf_events = 0;
     std::uint64_t rlc_txpdu_dd_pkts = 0, rlc_txpdu_dd_bytes = 0;
     std::uint64_t rlc_txpdu_retx_pkts = 0, rlc_txpdu_retx_bytes = 0;
     std::uint64_t rlc_txpdu_segmented = 0;
@@ -88,8 +91,50 @@ struct MacRlcDetail {
     std::uint64_t rlc_rxbuf_occ_bytes = 0, rlc_rxbuf_occ_pkts = 0;
     // SDU
     std::uint64_t rlc_txsdu_pkts = 0, rlc_txsdu_bytes = 0;
+    double rlc_txsdu_avg_time_to_tx_us = 0.0;
+    std::uint64_t rlc_txsdu_wt_us = 0;
     std::uint64_t rlc_rxsdu_pkts = 0, rlc_rxsdu_bytes = 0;
     std::uint64_t rlc_rxsdu_dd_pkts = 0, rlc_rxsdu_dd_bytes = 0;
+};
+
+struct UeHistorySample {
+    std::uint32_t rnti = 0;
+    float rtt_ms = 0.0f, bler_dl = 0.0f, bler_ul = 0.0f;
+    float az_deg = 0.0f, el_deg = 0.0f, sat_alt_km = 0.0f;
+    float dl_mbps = 0.0f, ul_mbps = 0.0f;
+    float sr_grant_delay_ms = 0.0f, sched_gap_ms = 0.0f;
+    float delivery_delay_us = 0.0f, hol_delay_us = 0.0f;
+    float window_idle_fraction = 0.0f;
+    float rlc_tx_rate_pkts_s = 0.0f, rlc_retx_rate_pkts_s = 0.0f;
+    float rlc_discard_rate_pkts_s = 0.0f, rlc_ow_rate_pkts_s = 0.0f;
+    std::uint64_t rlc_retx_pkts = 0, rlc_discard_pkts = 0, rlc_ow_pkts = 0;
+    std::uint64_t rlc_txpdu_pkts = 0, rlc_txpdu_bytes = 0;
+    std::uint64_t rlc_txpdu_dd_pkts = 0, rlc_txpdu_dd_bytes = 0;
+    std::uint64_t rlc_txpdu_retx_bytes = 0, rlc_txpdu_segmented = 0;
+    std::uint64_t rlc_txpdu_status_pkts = 0, rlc_txpdu_status_bytes = 0;
+    std::uint64_t rlc_txbuf_occ_bytes = 0, rlc_rxbuf_occ_bytes = 0;
+    std::uint64_t rlc_rxpdu_pkts = 0, rlc_rxpdu_bytes = 0;
+    std::uint64_t rlc_rxpdu_dup_pkts = 0, rlc_rxpdu_dup_bytes = 0;
+    std::uint64_t rlc_rxpdu_dd_pkts = 0, rlc_rxpdu_dd_bytes = 0;
+    std::uint64_t rlc_rxpdu_ow_bytes = 0, rlc_rxpdu_status_pkts = 0, rlc_rxpdu_status_bytes = 0;
+    std::uint64_t rlc_txsdu_pkts = 0, rlc_txsdu_bytes = 0;
+    std::uint64_t rlc_rxsdu_pkts = 0, rlc_rxsdu_bytes = 0;
+    std::uint64_t rlc_rxsdu_dd_pkts = 0, rlc_rxsdu_dd_bytes = 0;
+};
+
+struct CellHistorySample {
+    double time_s = 0.0;
+    float dl_mbps = 0.0f, ul_mbps = 0.0f;
+    float bler_dl = 0.0f, bler_ul = 0.0f;
+    float prb_dl_fraction = 0.0f, prb_ul_fraction = 0.0f;
+    float se_dl_bps_hz = 0.0f, se_ul_bps_hz = 0.0f, jain_dl = 1.0f;
+    float rtt_ms = 0.0f, min_rtt_ms = 0.0f, max_rtt_ms = 0.0f;
+    float az_deg = 0.0f, el_deg = 0.0f, sat_alt_km = 0.0f;
+    float delivery_delay_us = 0.0f, hol_delay_us = 0.0f;
+    float window_idle_fraction = 0.0f;
+    float rlc_retx_rate_pkts_s = 0.0f, rlc_discard_rate_pkts_s = 0.0f;
+    float rlc_ow_rate_pkts_s = 0.0f, rlc_tx_rate_pkts_s = 0.0f;
+    std::uint64_t rlc_retx_pkts = 0, rlc_discard_pkts = 0, rlc_ow_pkts = 0;
 };
 
 struct Snapshot {
@@ -174,9 +219,16 @@ struct Snapshot {
         std::uint64_t rlc_retx_pkts = 0;    // AM retransmissions
         std::uint64_t rlc_discard_pkts = 0; // dropped / discarded (discard timer)
         std::uint64_t rlc_ow_pkts = 0;      // rx out-of-window (stalling indicator)
+        std::uint64_t rlc_window_stall_ms = 0;
+        float rlc_delivery_delay_us = 0.0f; // average SDU-to-MAC delay
+        float rlc_hol_delay_us = 0.0f;      // current head-of-line delay
         std::uint32_t rlc_txbuf_bytes = 0;  // current tx buffer occupancy
         float rlc_tx_rate = 0.0f;           // RLC PDU tx rate [pkts/s] (delta-based)
         float rlc_stall_rate = 0.0f;        // out-of-window + discard rate [pkts/s]
+        float rlc_retx_rate = 0.0f;
+        float rlc_discard_rate = 0.0f;
+        float rlc_ow_rate = 0.0f;
+        float rlc_window_idle_fraction = 0.0f;
 
         // Instantaneous throughput
         float dl_thr_mbps = 0.0f;
@@ -252,6 +304,13 @@ struct Snapshot {
     float ntn_history_prop_ms[kMaxNtnHistory];
     float ntn_history_doppler_dl[kMaxNtnHistory];
     float ntn_history_doppler_ul[kMaxNtnHistory];
+
+    // One row per simulation second for long-running CSV analysis.
+    int history_n = 0;
+    int history_head = 0;
+    CellHistorySample cell_history[kMaxNtnHistory];
+    UeHistorySample ue_history[kMaxNtnHistory][kMaxHistoryUe];
+    std::uint8_t ue_history_n[kMaxNtnHistory] = {0};
 };
 
 // Public API (implemented in src/sim/sim_stats_collect.cc).

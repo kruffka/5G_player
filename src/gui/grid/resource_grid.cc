@@ -100,11 +100,13 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
     ntn_current_ta_ = current_timing_advance;
     
     ClearSlot(frame, slot, 1);
+    ClearSlot(frame, ul_future_slot, 0);
 
     if (data == NULL) {
         return;
     }
-    int slot_cleared = false;
+    std::vector<int> cleared_ul_slots;
+    cleared_ul_slots.push_back(ul_future_slot);
     for (int i = 0; i < data->allocation_count; ++i) {
         const NRAllocation *alloc = &data->allocations[i];
         
@@ -160,13 +162,13 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
 
             SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_dl_, alloc->beam);
         } else {
-            slot_cleared = true;
-            ClearSlot(frame, alloc->slot, 0);
             // Uplink (UL) с учетом сдвига Timing Advance (если он применяется к координате символа)
-            // int ta_sym_start = sym_start + current_timing_advance;
-            // int ta_sym_end   = sym_end + current_timing_advance;
+            if (std::find(cleared_ul_slots.begin(), cleared_ul_slots.end(), alloc->slot) == cleared_ul_slots.end()) {
+                ClearSlot(frame, alloc->slot, 0);
+                cleared_ul_slots.push_back(alloc->slot);
+            }
             int sym_start = alloc->slot * nof_symbols_per_slot + alloc->start_sym;
-            int sym_end   = alloc->slot * nof_symbols_per_slot + alloc->start_sym + alloc->num_sym - 1; // Включающий индекс конца по оси X
+            int sym_end = alloc->slot * nof_symbols_per_slot + alloc->start_sym + alloc->num_sym - 1; // Включающий индекс конца по оси X
             // printf("[slot %d] sched slot %d (type %d)\n", slot, alloc->slot, alloc->type);
             if (sym_start >= ul_frame_symbols_) continue;
             if (sym_end >= ul_frame_symbols_) {
@@ -176,14 +178,11 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
             SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_ul_, alloc->beam);
         }
     }
-    if (!slot_cleared) {
-        ClearSlot(frame, ul_future_slot, 0);
-    }
 }
 
 void NRResourceGrid::AllocateSSB(int frame, int start_rb, int abs_sym, int beam) {
     if (start_rb + 20 > num_rbs_) return;
-    
+
     SetAllocation(frame, start_rb + 5, start_rb + 15, abs_sym, abs_sym, SSB_ID, PSS_COLOR, NR_GRID_PSS_TYPE, grid_dl_, beam);
     SetAllocation(frame, start_rb, start_rb + 20, abs_sym + 1, abs_sym + 1, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_, beam);
     SetAllocation(frame, start_rb, start_rb + 3, abs_sym + 2, abs_sym + 2, SSB_ID, PBCH_COLOR, NR_GRID_PBCH_TYPE, grid_dl_, beam);
@@ -279,9 +278,7 @@ void NRResourceGrid::ClearAllocation(int frame, int start_rb, int end_rb, int st
     int max_sym = grid[0].size();
     for (int i = start_rb; i <= end_rb && i < num_rbs_; ++i) {
         for (int j = start_sym; j <= end_sym && j < max_sym; ++j) {
-            if (grid[i][j].frame != frame) {
-                grid[i][j] = {i * max_sym + j, false, -1, -1, 0, 0};
-            }
+            grid[i][j] = {i * max_sym + j, false, -1, -1, 0, 0};
         }
     }
 }
@@ -737,7 +734,9 @@ void NRResourceGrid::DrawStatistics() {
         ImGui::Text("  koffset_UL: %d slots (%d symbols)", ntn_koffset_ul_slots_, ntn_koffset_ul_slots_ * nof_symbols_per_slot);
         ImGui::Text("  Current TA: %d symbols", ntn_current_ta_);
         ImGui::Text("  DL Frame Size: %d symbols (1 frame)", dl_frame_symbols_);
-        ImGui::Text("  UL Frame Size: %d symbols (%d + koffset)", ul_frame_symbols_, dl_frame_symbols_, ntn_koffset_ul_slots_ * nof_symbols_per_slot);
+        ImGui::Text("  UL Frame Size: %d symbols (%d + %d koffset symbols)",
+                ul_frame_symbols_, dl_frame_symbols_,
+                ntn_koffset_ul_slots_ * nof_symbols_per_slot);
         
         int ta_overhead_symbols = std::abs(ntn_current_ta_);
         int ta_overhead_blocks = num_rbs_ * ta_overhead_symbols;

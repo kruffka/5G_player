@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <math.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,7 +49,7 @@ typedef struct {
 /* Сигмоида SINR->BLER: единые параметры (MCS-независимая fallback).
  * Эквивалентны MCS ≈ 4 (QPSK R~1/3, Qm=2, R=308/1024). */
 #define NR_CHANNEL_SINR50_DB_DEFAULT    8.0   /* 10*log10(2^0.6015625 - 1) + 2.5 */
-#define NR_CHANNEL_SLOPE_DB_DEFAULT     2.0   /* 1 + 0.15*2 = 1.3 */
+#define NR_CHANNEL_SLOPE_DB_DEFAULT     2.0
 
 /* 3GPP TS 38.214 Table 5.1.3.1-1 (MCS 0..28, зарезервированные исключены).
  * Используется в NR_CHANNEL_SINR50_DB(mcs) / NR_CHANNEL_SLOPE_DB(mcs). */
