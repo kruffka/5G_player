@@ -103,7 +103,7 @@ bool SimulationController::initialize(const std::string& config_path) {
         }
         ntn_map->initialize(gnbs, ues);
         ntn_map->setH3GridEnabled(true);
-        ntn_map->setGroundTrackEnabled(false);
+        ntn_map->setGroundTrackEnabled(true);
         ntn_map->setH3Resolution(3);
     }
 

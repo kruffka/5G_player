@@ -22,13 +22,9 @@ int sf_ahead=4;
 
 int main(int argc, char *argv[]) {
     LOG_I(TEST_MAC, "5G Player starting...\n");
-    std::string config_path = "/home/kruffka/5g_player/configs/leo_mac_rlc_1_1_1.json";
-    // std::string config_path = "/home/kruffka/5g_player/configs/geo_mac_rlc_1_1_1.json";
-    // std::string config_path = "/home/kruffka/5g_player/configs/test_mac_rlc_1_1.json";
-    // std::string config_path = "/home/kruffka/5g_player/configs/test_mac_rlc_1_10.json";
-    // std::string config_path = "/home/kruffka/5g_player/configs/leo_mac_rlc_1_1_4_4cc_4beam.json";
+    std::string config_path = "/home/kruffka/5g_player/configs/leo_1ue_1gnb_1beam_static.json";
+
     if (argc > 1) config_path = argv[1];
-    // std::string config_path = "/home/kruffka/5g_player/configs/test_geo_1gnb_10ue.json";
 
 #ifdef ENABLE_GUI
     // Запуск GUI (неблокирующий)

@@ -252,6 +252,7 @@
             },
             "do_SINR": true,
             "cellSpecificKoffset_r17": 10,
+            "ntn_delay_mode": "static",
             "ntn_ephemeris": {
                 "positionX_r17": 6971000,
                 "positionY_r17": 0,
