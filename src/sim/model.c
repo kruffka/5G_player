@@ -1246,7 +1246,9 @@ void nr_model_tick(nr_model_t *model) {
         if (model->channel) {
             for (int u = 0; u < model->cfg->num_UEs; u++) {
                 ntn_mac_link_t *ml = &model->channel[g][u].mac_link;
-                if (ntn_mac_link_active(ml) && ml->dynamic) {
+                if (ntn_mac_link_active(ml)) {
+                    /* Расстояние обновляем всегда (геометрия меняется даже в
+                     * static-режиме), пересчёт delay_slots — только в dynamic. */
                     int old_slots = ml->delay_slots;
                     ntn_mac_link_update_distance(ml, x_ecef, y_ecef, z_ecef);
                     // Точное (в слотах) значение koffset для стека gNB

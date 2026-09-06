@@ -509,7 +509,7 @@ void ntn_mac_link_set_ue_position(ntn_mac_link_t *l, double lat_deg, double lon_
  * Возвращает текущую задержку в слотах. */
 int ntn_mac_link_update_distance(ntn_mac_link_t *l,
                                  double sat_x_km, double sat_y_km, double sat_z_km) {
-    if (!l || !l->active || !l->dynamic) return l ? l->delay_slots : 0;
+    if (!l || !l->active) return l ? l->delay_slots : 0;
 
     double lat = DEG2RAD(l->ue_lat_deg);
     double lon = DEG2RAD(l->ue_lon_deg);
@@ -522,6 +522,12 @@ int ntn_mac_link_update_distance(ntn_mac_link_t *l,
     double dy = sat_y_km - ue_y;
     double dz = sat_z_km - ue_z;
     l->distance_m = sqrt(dx * dx + dy * dy + dz * dz) * 1000.0;
+
+    /* Геометрия (distance_m) обновляется всегда — спутник движется и в
+     * static-режиме, и SINR/BLER/логи должны это отражать. Замороженной
+     * в static-режиме остаётся только задержка в слотах. */
+    if (!l->dynamic)
+        return l->delay_slots;
 
     /* Округление до слота ВВЕРХ (ceil): никогда не доставляем раньше реальной
      * задержки распространения. Согласовано с инициализацией (см. ntn_mac_link_init). */
