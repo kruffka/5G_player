@@ -2206,7 +2206,7 @@ void nr_schedule_RA(nr_mac_gnb_t *mac,
         LOG_D(NR_MAC, "UE %04x frame.slot %d.%d RA state: %d\n", UE->rnti, frameP, slotP, ra->ra_state);
 
       // Check RA Contention Resolution timer (TODO check this procedure)
-      if (ra->ra_type == RA_4_STEP && ra->ra_state > nrRA_WAIT_Msg3) {
+      if (ra->ra_type == RA_4_STEP && ra->ra_state >= nrRA_WAIT_Msg3) {
         ra->contention_resolution_timer--;
         if (ra->contention_resolution_timer == 0) {
           LOG_W(NR_MAC, "(%d.%d) RA Contention Resolution timer expired for UE 0x%04x, RA procedure failed...\n", frameP, slotP, UE->rnti);
@@ -2215,6 +2215,29 @@ void nr_schedule_RA(nr_mac_gnb_t *mac,
             requested = nr_mac_request_release_ue(mac, UE->rnti);
           if (!requested)
             nr_release_ra_UE(mac, UE->rnti);
+          continue;
+        }
+      }
+
+      // A UE that misses Msg2 never sends Msg3, so the contention resolution
+      // timer is not started for this state. Release the stale RA context
+      // once the RAR response window has elapsed.
+      if (ra->ra_type == RA_4_STEP && ra->ra_state == nrRA_Msg2) {
+        NR_COMMON_channels_t *cc = &mac->common_channels[CC_id];
+        NR_RACH_ConfigCommon_t *rach_config =
+            cc->ServingCellConfigCommon->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup;
+        if (!msg2_in_response_window(ra->preamble_frame,
+                                     ra->preamble_slot,
+                                     mac->frame_structure.numb_slots_frame,
+                                     rach_config->rach_ConfigGeneric.ra_ResponseWindow,
+                                     frameP,
+                                     slotP)) {
+          LOG_W(NR_MAC,
+                "(%d.%d) RA ResponseWindow expired for UE 0x%04x, RA procedure failed...\n",
+                frameP,
+                slotP,
+                UE->rnti);
+          nr_release_ra_UE(mac, UE->rnti);
           continue;
         }
       }
