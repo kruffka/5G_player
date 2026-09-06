@@ -122,6 +122,7 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
             LOG_I(TEST, "elev = %.2lf, d_m = %lf, one-way = %.3lf ms, RTT = %.3lf ms, SINR = %.2lf, dl_bler = %.2lf, ul_bler = %.2lf, mcs dl/ul = %d/%d\n",
                   ch->sinr_cache.elev_deg, d_m, one_way_ms, rtt_ms,
                   sinr_dl_db, dl_bler, ul_bler, mcs_dl_for_bler, mcs_ul_for_bler);
+#if 1
             // ----- HARQ статистика -----
             const double T_slot_ms = 0.125;      // 125 мкс для μ=3
             const double T_proc_ms = 0.125;      // примерно равно длительности слота
@@ -135,6 +136,7 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
 
             LOG_I(HARQ, "elev=%.2lf RTT=%.3lfms N_req=%.0lf n_harq=%.3lf idle_slots=%.0lf idle=%.1lf%%\n",
                 ch->sinr_cache.elev_deg, rtt_ms, N_HARQ_req, n_harq, idle_slots, idle_percent);
+#endif
             /* Отражаем актуальный SINR/BLER в счётчиках gNB для этого UE
              * (используется print_gnb_counters_table()). UE ещё может быть
              * не подключён (RA в процессе) - UE->uid валиден только после
