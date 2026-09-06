@@ -585,6 +585,11 @@ typedef struct {
   NR_bler_stats_t dl_bler_stats;
   NR_bler_stats_t ul_bler_stats;
 
+  /// Последний MCS, реально назначенный планировщиком для этого UE
+  /// (обновляется в момент назначения, персистентен между TTI; -1 = ещё не было)
+  int8_t last_mcs_dl;
+  int8_t last_mcs_ul;
+
   uint16_t ta_frame;
   int16_t ta_update;
   bool ta_apply;
@@ -666,6 +671,7 @@ typedef struct NR_bler_options {
   uint8_t min_mcs;
   uint8_t max_mcs;
   uint8_t harq_round_max;
+  bool adaptive_mcs;  /* true = адаптивная MCS по BLER включена, false = фикс MCS */
 } NR_bler_options_t;
 
 typedef struct nr_mac_rrc_ul_if_s {

@@ -513,6 +513,20 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->use_deltaMCS = GET_INT("use_deltaMCS");
     mac->maxMIMO_layers = GET_INT("maxMIMO_layers");
     mac->disable_harq = GET_INT("disable_harq");
+    /* Границы MCS для индивидуальных UE (клампятся в планировщике):
+     * по умолчанию dl/ul max = 16, min = 0. */
+    mac->dl_min_mcs = GET_INT("dl_min_mcs");
+    if (mac->dl_min_mcs < 0)  mac->dl_min_mcs = 0;
+    else if (mac->dl_min_mcs > 28) mac->dl_min_mcs = 28;
+    mac->dl_max_mcs = GET_INT("dl_max_mcs");
+    if (mac->dl_max_mcs <= 0) mac->dl_max_mcs = 16;
+    else if (mac->dl_max_mcs > 28) mac->dl_max_mcs = 28;
+    mac->ul_min_mcs = GET_INT("ul_min_mcs");
+    if (mac->ul_min_mcs < 0)  mac->ul_min_mcs = 0;
+    else if (mac->ul_min_mcs > 28) mac->ul_min_mcs = 28;
+    mac->ul_max_mcs = GET_INT("ul_max_mcs");
+    if (mac->ul_max_mcs <= 0) mac->ul_max_mcs = 16;
+    else if (mac->ul_max_mcs > 28) mac->ul_max_mcs = 28;
     mac->num_dlharq = GET_INT("num_dlharq");
     mac->num_ulharq = GET_INT("num_ulharq");
     /* Число раундов HARQ (попыток внутри процесса), дефолт 4. Максимум
@@ -525,6 +539,17 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->ul_harq_rounds = GET_INT("ul_harq_rounds");
     if (mac->ul_harq_rounds < 1)      mac->ul_harq_rounds = 4;
     else if (mac->ul_harq_rounds > 8) mac->ul_harq_rounds = 8;
+    /* Адаптивная MCS по BLER: отдельные опции для DL и UL. По умолчанию
+     * (ключ отсутствует) — включена, если не disable_harq (сохраняет прежнее
+     * поведение, где адаптивность включалась при harq_round_max > 1). */
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "adaptive_mcs_dl");
+        mac->adaptive_mcs_dl = _j ? (_j->valueint != 0) : (!mac->disable_harq);
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "adaptive_mcs_ul");
+        mac->adaptive_mcs_ul = _j ? (_j->valueint != 0) : (!mac->disable_harq);
+    }
     mac->do_SINR = GET_INT("do_SINR");
     mac->cellSpecificKoffset_r17 = GET_INT("cellSpecificKoffset_r17");
     {
@@ -1018,6 +1043,12 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  num_ulharq: %d\n", config->num_ulharq);
     printf("  dl_harq_rounds: %d\n", config->dl_harq_rounds);
     printf("  ul_harq_rounds: %d\n", config->ul_harq_rounds);
+    printf("  adaptive_mcs_dl: %s\n", config->adaptive_mcs_dl ? "true" : "false");
+    printf("  adaptive_mcs_ul: %s\n", config->adaptive_mcs_ul ? "true" : "false");
+    printf("  dl_min_mcs: %d\n", config->dl_min_mcs);
+    printf("  dl_max_mcs: %d\n", config->dl_max_mcs);
+    printf("  ul_min_mcs: %d\n", config->ul_min_mcs);
+    printf("  ul_max_mcs: %d\n", config->ul_max_mcs);
     printf("  do_SINR: %s\n", config->do_SINR ? "true" : "false");
     printf("\n");
 

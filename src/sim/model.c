@@ -86,21 +86,27 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                                                           d_m, sat_ecef_km);
             double sinr_ul_db = sinr_dl_db; /* упрощение: тот же линк-бюджет для UL */
 
-            /* BLER (MCS-осведомлённый, если задан). Приоритет:
-             *   cm->mcs_dl >= 0 → nr_channel_bler_fast_mcs() (per-MCS 2D LUT)
-             *   cm->mcs_dl == -1 → nr_channel_bler_fast()    (1D LUT, MCS-независимый)
-             * Если UE подключён к gNB и scheduler уже выставил MCS — берём
-             * его из gNB->UE->UE_sched_ctrl, иначе используем mcs_dl из конфига. */
+            /* BLER (MCS-осведомлённый). Приоритет:
+             *   - если в конфиге mcs_dl >= 0 (задан явно) — используем его;
+             *   - иначе берём персистентный last_mcs_dl/ul планировщика
+             *     (обновляется в gNB_scheduler_dlsch/ulsch в момент
+             *     назначения MCS, переживает memset текущего TTI).
+             *   - если планировщик ещё ни разу не назначил (last < 0) — падаем на
+             *     MCS-независимую LUT (nr_channel_bler_fast). */
             int mcs_dl_for_bler = cm->mcs_dl;
             int mcs_ul_for_bler = cm->mcs_ul;
             if (gNB->stack.mac && UE->stack.mac) {
                 NR_UE_info_t *nrUE_for_mcs =
                     find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
                 if (nrUE_for_mcs) {
+                    /* Персистентный «последний MCS» планировщика: он
+                     * обновляется в gNB_scheduler_dlsch/ulsch в момент
+                     * реального назначения и переживает memset текущего TTI. */
+                    const NR_UE_sched_ctrl_t *sc = &nrUE_for_mcs->UE_sched_ctrl;
                     if (mcs_dl_for_bler < 0)
-                        mcs_dl_for_bler = nrUE_for_mcs->UE_sched_ctrl.dl_bler_stats.mcs;
+                        mcs_dl_for_bler = sc->last_mcs_dl;
                     if (mcs_ul_for_bler < 0)
-                        mcs_ul_for_bler = nrUE_for_mcs->UE_sched_ctrl.ul_bler_stats.mcs;
+                        mcs_ul_for_bler = sc->last_mcs_ul;
                 }
             }
             double dl_bler = (mcs_dl_for_bler >= 0)
@@ -111,7 +117,24 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                 : nr_channel_bler_fast(sinr_ul_db);
             UE->stack.mac->dl_bler = dl_bler;
             UE->stack.mac->ul_bler = ul_bler;
+            const double one_way_ms = (d_m / C_LIGHT) * 1000.0;
+            const double rtt_ms    = 2.0 * one_way_ms;
+            LOG_I(TEST, "elev = %.2lf, d_m = %lf, one-way = %.3lf ms, RTT = %.3lf ms, SINR = %.2lf, dl_bler = %.2lf, ul_bler = %.2lf, mcs dl/ul = %d/%d\n",
+                  ch->sinr_cache.elev_deg, d_m, one_way_ms, rtt_ms,
+                  sinr_dl_db, dl_bler, ul_bler, mcs_dl_for_bler, mcs_ul_for_bler);
+            // ----- HARQ статистика -----
+            const double T_slot_ms = 0.125;      // 125 мкс для μ=3
+            const double T_proc_ms = 0.125;      // примерно равно длительности слота
+            const int    K1 = 16;                 // задержка PUCCH в слотах
+            const int    N_HARQ_max = 32;        // максимум HARQ-процессов
 
+            double N_HARQ_req = ceil((rtt_ms + T_proc_ms) / T_slot_ms) + K1;
+            double n_harq = min(1.0, N_HARQ_max / N_HARQ_req);
+            double idle_slots = N_HARQ_req - min(N_HARQ_req, (double)N_HARQ_max);
+            double idle_percent = (1.0 - n_harq) * 100.0;
+
+            LOG_I(HARQ, "elev=%.2lf RTT=%.3lfms N_req=%.0lf n_harq=%.3lf idle_slots=%.0lf idle=%.1lf%%\n",
+                ch->sinr_cache.elev_deg, rtt_ms, N_HARQ_req, n_harq, idle_slots, idle_percent);
             /* Отражаем актуальный SINR/BLER в счётчиках gNB для этого UE
              * (используется print_gnb_counters_table()). UE ещё может быть
              * не подключён (RA в процессе) - UE->uid валиден только после

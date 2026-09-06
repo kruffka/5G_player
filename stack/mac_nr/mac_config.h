@@ -191,6 +191,9 @@ typedef struct mac_config_s {
     bool use_deltaMCS;
     int maxMIMO_layers;
     bool disable_harq;
+    /// Границы MCS для индивидуальных UE (планировщик), из конфига
+    int dl_min_mcs;
+    int dl_max_mcs;
     int ul_min_mcs;
     int ul_max_mcs;
     nr_mac_timers_t timer_config;
@@ -201,6 +204,12 @@ typedef struct mac_config_s {
     /// При disable_harq принудительно становится 1 (без ретрансмиссий).
     int dl_harq_rounds;
     int ul_harq_rounds;
+    /// Вкл/выкл адаптивной MCS по BLER (отдельно для DL и UL).
+    /// Только эти флаги управляют адаптивной MCS в планировщике (не зависят
+    /// от harq_round_max / disable_harq). По умолчанию (нет в конфиге) —
+    /// включена, если не disable_harq (сохраняет прежнее поведение).
+    bool adaptive_mcs_dl;
+    bool adaptive_mcs_ul;
     /// beamforming weight matrix size
     int nb_bfw[2];
     int32_t *bw_list;

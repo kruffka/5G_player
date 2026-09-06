@@ -454,6 +454,10 @@
             "initial_latitude": 55.0302,
             "initial_longitude": 82.9204,
             "mac_config": {
+                "dl_min_mcs": 0,
+                "dl_max_mcs": 16,
+                "ul_min_mcs": 0,
+                "ul_max_mcs": 16,
                 "id": 12345,
                 "numerology": 3,
                 "minRXTXTIME": 6,

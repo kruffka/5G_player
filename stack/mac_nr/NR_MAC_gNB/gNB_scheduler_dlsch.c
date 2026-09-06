@@ -704,7 +704,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
       const NR_bler_options_t *bo = &mac->dl_bler;
       const int max_mcs_table = current_BWP->mcsTableIdx == 1 ? 27 : 28;
       const int max_mcs = min(sched_ctrl->dl_max_mcs, max_mcs_table);
-      if (bo->harq_round_max == 1) {
+      if (!bo->adaptive_mcs) {
         sched_pdsch->mcs = min(bo->max_mcs, max_mcs);
         sched_ctrl->dl_bler_stats.mcs = sched_pdsch->mcs;
       } else {
@@ -713,6 +713,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
       if (sched_pdsch->mcs < sched_ctrl->dl_min_mcs) {
         sched_pdsch->mcs = sched_ctrl->dl_min_mcs;
       }
+      sched_ctrl->last_mcs_dl = sched_pdsch->mcs;
       sched_pdsch->nrOfLayers = get_dl_nrOfLayers(sched_ctrl, current_BWP->dci_format);
       sched_pdsch->pm_index =
           get_pm_index(mac, UE, current_BWP->dci_format, sched_pdsch->nrOfLayers, mac->radio_config.pdsch_AntennaPorts.XP);

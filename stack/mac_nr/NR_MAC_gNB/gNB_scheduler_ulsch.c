@@ -1971,14 +1971,19 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
 
     const NR_bler_options_t *bo = &nr_mac->ul_bler;
     const int max_mcs_table = (current_BWP->mcs_table == 0 || current_BWP->mcs_table == 2) ? 28 : 27;
-    const int max_mcs = min(bo->max_mcs, max_mcs_table); /* no per-user maximum MCS yet */
-    if (bo->harq_round_max == 1) {
+    const int max_mcs = min(sched_ctrl->ul_max_mcs, max_mcs_table); /* no per-user maximum MCS yet */
+    if (!bo->adaptive_mcs) {
       sched_pusch->mcs = max_mcs;
+      sched_ctrl->last_mcs_ul = sched_pusch->mcs;
       sched_ctrl->ul_bler_stats.mcs = sched_pusch->mcs;
     } else {
       sched_pusch->mcs = get_mcs_from_bler(bo, stats, &sched_ctrl->ul_bler_stats, max_mcs, frame);
       LOG_D(NR_MAC, "%d.%d starting mcs %d bler %f\n", frame, slot, sched_pusch->mcs, sched_ctrl->ul_bler_stats.bler);
     }
+    if (sched_pusch->mcs < sched_ctrl->ul_min_mcs) {
+      sched_pusch->mcs = sched_ctrl->ul_min_mcs;
+    }
+    sched_ctrl->last_mcs_ul = sched_pusch->mcs;
     /* Schedule UE on SR or UL inactivity and no data (otherwise, will be scheduled
      * based on data to transmit) */
     if (B == 0 && do_sched) {

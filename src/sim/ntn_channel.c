@@ -27,7 +27,7 @@ static inline int16_t sat16(long v) {
  * ============================================================================ */
 
 /* Диапазон LUT: x = (SINR - SINR_50) * slope.
- * Для MCS 28 (64-QAM): x_max ≈ 60, x_min ≈ -73 → [-30, 30] + clamp. */
+ * Для MCS 28 (64-QAM): x_max ≈ 60, x_min ≈ -73 => [-30, 30] + clamp. */
 #define BLER_LUT_SIZE     512
 #define BLER_LUT_ARG_MIN (-30.0)
 #define BLER_LUT_ARG_MAX ( 30.0)
@@ -155,7 +155,7 @@ void nr_sinr_cache_init(nr_sinr_cache_t *cache,
  * Экономия: 2xlog10(f) + log10(bw) + ecef_to_lla (~15 trig).
  * Остаётся: 1xlog10(d_m) + 1xsin() + 1xsqrt() + 1xasin().
  * ============================================================================ */
-double nr_channel_calc_sinr_fast(const nr_sinr_cache_t *cache,
+double nr_channel_calc_sinr_fast(nr_sinr_cache_t *cache,
                                     double d_m, const double sat_ecef_km[3]) {
     if (d_m < 1.0)
         d_m = 1.0;
@@ -180,6 +180,7 @@ double nr_channel_calc_sinr_fast(const nr_sinr_cache_t *cache,
     double elev = elev_deg;
     if (elev < NR_CHANNEL_MIN_ELEVATION_DEG)
         elev = NR_CHANNEL_MIN_ELEVATION_DEG;
+    cache->elev_deg = elev_deg;
     const double l_atm_db = NR_CHANNEL_L_ZENITH_DB / sin(DEG2RAD(elev));
 
     /* 3. SINR: все постоянные члены уже в sinr_const, добавляем только

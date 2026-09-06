@@ -761,7 +761,7 @@ NR_pusch_dmrs_t get_ul_dmrs_params(const NR_ServingCellConfigCommon_t *scc,
   return dmrs;
 }
 
-#define BLER_UPDATE_FRAME 2
+#define BLER_UPDATE_FRAME 10
 #define BLER_FILTER 0.9f
 int get_mcs_from_bler(const NR_bler_options_t *bler_options,
                       const NR_mac_dir_stats_t *stats,
@@ -2710,6 +2710,8 @@ NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rn
   /* set illegal time domain allocation to force recomputation of all fields */
   sched_ctrl->sched_pdsch.time_domain_allocation = -1;
   sched_ctrl->sched_pusch.time_domain_allocation = -1;
+  sched_ctrl->last_mcs_dl = -1;
+  sched_ctrl->last_mcs_ul = -1;
 
   /* Set default BWPs */
   AssertFatal(UE->sc_info.n_ul_bwp <= NR_MAX_NUM_BWP, "uplinkBWP_ToAddModList has %d BWP!\n", UE->sc_info.n_ul_bwp);
@@ -2783,8 +2785,11 @@ bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
   }
 
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
-  sched_ctrl->dl_max_mcs = 16; /* do not limit MCS for individual UEs */
-  sched_ctrl->dl_min_mcs = 0; // в config надо занести
+  const gnb_mac_config_t *mac_cfg = nr_mac->mac_config;
+  sched_ctrl->dl_max_mcs = mac_cfg ? mac_cfg->dl_max_mcs : 28;
+  sched_ctrl->dl_min_mcs = mac_cfg ? mac_cfg->dl_min_mcs : 0;
+  sched_ctrl->ul_max_mcs = mac_cfg ? mac_cfg->ul_max_mcs : 28;
+  sched_ctrl->ul_min_mcs = mac_cfg ? mac_cfg->ul_min_mcs : 0;
   sched_ctrl->sched_srs.frame = -1;
   sched_ctrl->sched_srs.slot = -1;
   sched_ctrl->pdcch_cl_adjust = 0;

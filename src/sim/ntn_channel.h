@@ -79,7 +79,11 @@ static inline double NR_CHANNEL_SLOPE_DB(int mcs) {
 #define NR_CHANNEL_BLER_MIN  1e-4
 #define NR_CHANNEL_BLER_MAX  0.99
 
-#define NR_CHANNEL_DEFAULT_EIRP_DBM  50.0
+/* EIRP спутникового луча (Ka-band, точечная антенна) ~78 дБм (~48 дБВт).
+ * Старое 50 дБм (=100 Вт) — это EIRP терминала, а не спутника: при FSPL на
+ * LEO-дистанции (600-2000 км, ~19 ГГц) оно давало принятый сигнал ниже шума
+ * и, как следствие, отрицательный SINR и BLER, прибитый к максимуму 0.99. */
+#define NR_CHANNEL_DEFAULT_EIRP_DBM  78.0
 #define NR_CHANNEL_DEFAULT_GRX_DB    35.0
 
 /* Полный расчёт SINR (для отладки и статических UE). */
@@ -106,6 +110,7 @@ typedef struct {
     double ue_ecef_km[3];       /* ECEF координаты UE [км] */
     double sin_lat, cos_lat;    /* sin/cos широты UE */
     double sin_lon, cos_lon;    /* sin/cos долготы UE */
+    double elev_deg;
     bool initialized;            /* флаг инициализации */
 } nr_sinr_cache_t;
 
@@ -117,7 +122,7 @@ void nr_sinr_cache_init(nr_sinr_cache_t *cache,
 
 /* Быстрый SINR: элиминированы 2×log10(f) + log10(bw) + ~15 trig (ecef_to_lla).
  * Остаётся: 1×log10(d_m) + 1×sin() + 1×sqrt() + 1×asin(). */
-double nr_channel_calc_sinr_fast(const nr_sinr_cache_t *cache,
+double nr_channel_calc_sinr_fast(nr_sinr_cache_t *cache,
                                     double d_m, const double sat_ecef_km[3]);
 
 /* Быстрый BLER: LUT-аппроксимация exp() (512-entry, линейная интерполяция).
