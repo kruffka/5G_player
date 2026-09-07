@@ -84,7 +84,7 @@ static inline double NR_CHANNEL_SLOPE_DB(int mcs) {
 /* EIRP спутникового луча (Ka-band, точечная антенна). 78 дБм (48 дБВт) при
  * G_RX = 35 дБи давало на краю зоны видимости (угол места ~10°, LEO 600 км,
  * d ~ 1940 км) SINR ~ +8.5 дБ, в зените около 20 дБ */
-#define NR_CHANNEL_DEFAULT_EIRP_DBM  70.0
+#define NR_CHANNEL_DEFAULT_EIRP_DBM  65.0
 #define NR_CHANNEL_DEFAULT_GRX_DB    35.0
 
 /* Полный расчёт SINR (для отладки и статических UE). */

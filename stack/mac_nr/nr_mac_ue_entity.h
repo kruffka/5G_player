@@ -139,11 +139,24 @@ typedef struct nr_mac_ue_s {
      * RLF, resets its MAC state and re-attaches from scratch (see
      * nr_ue_declare_rlf() in nr_ra_procedures.c). */
     int rlf_watchdog_slots;
+    /* Сконфигурированный таймаут (в слотах): на него пере-армируется
+     * rlf_watchdog_slots. Выставляется при создании MAC (конфиг UE
+     * rlf_watchdog_slots, 0 = NR_UE_RLF_WATCHDOG_SLOTS). */
+    int rlf_watchdog_timeout_slots;
 } nr_mac_ue_t;
 
 /* UE RLF watchdog: UL-slot ticks in UE_CONNECTED without any decoded
- * PDCCH/PDSCH before declaring RLF. 32000 UL ticks ~= 4 s sim time
- * (TDD ~half slots are UL). Must exceed typical DL traffic idle gaps. */
-#define NR_UE_RLF_WATCHDOG_SLOTS 32000
+ * PDCCH/PDSCH before declaring RLF. 8000 UL ticks ~= 1 s sim time
+ * (TDD ~half slots are UL) — matches the configured T310 (1000 ms) and
+ * is still far above the ~50-slot NTN propagation delay, so it does not
+ * fire spuriously during normal scheduling gaps. */
+#define NR_UE_RLF_WATCHDOG_SLOTS 8000
+
+/* Сконфигурированный таймаут watchdog (слоты), дефолт — макрос выше. */
+static inline int nr_ue_rlf_watchdog_timeout(const nr_mac_ue_t *mac) {
+  return mac->rlf_watchdog_timeout_slots > 0
+             ? mac->rlf_watchdog_timeout_slots
+             : NR_UE_RLF_WATCHDOG_SLOTS;
+}
 
 #endif // _NR_MAC_UE_ENTITY_H_

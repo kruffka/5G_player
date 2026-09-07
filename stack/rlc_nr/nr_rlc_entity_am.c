@@ -336,6 +336,13 @@ static void process_control_pdu(nr_rlc_entity_am_t *entity,
   nr_rlc_sdu_segment_t *new_retransmit_list;
   nr_rlc_sdu_segment_t head_retransmit_list;
   int cmp;
+  /* SDU, для которого retx_count уже увеличен при обработке ЭТОГО STATUS-а.
+   * retx_count семантически = «число раундов ретрансляции SDU» (по спецификации
+   * 38.322 это число ретрансмиссий RLC SDU), а не число потерянных сегментов:
+   * один STATUS, NACK-ающий несколько сегментов одного SDU, — это один раунд.
+   * Без дедупликации большой (многосегментный) SDU набирает retx_count по
+   * сегментам и упирается в max_retx_threshold даже при редких потерях. */
+  nr_rlc_sdu_t *status_retx_sdu = NULL;
 
   /* validate the control PDU: read it, check the values of ACK and NACKs */
 
@@ -536,21 +543,22 @@ process_wait_list_head:
         cur_wait_list->next = NULL;
         new_retransmit_list->next = cur_wait_list;
         new_retransmit_list = cur_wait_list;
-        /* increase retx count. Don't care about segmentation, so maybe we
-         * increase too much.
-         */
-        cur_wait_list->sdu->retx_count++;
+        /* Один раунд ретрансляции на SDU на один принятый STATUS: NACK на
+         * несколько сегментов одного SDU не должен увеличивать retx_count
+         * несколько раз (иначе многосегментный SDU расходует порог RLF на
+         * потерях отдельных сегментов даже при низком BLER). */
+        if (cur_wait_list->sdu != status_retx_sdu) {
+          cur_wait_list->sdu->retx_count++;
+          status_retx_sdu = cur_wait_list->sdu;
+        }
         /* report max RETX reached for all retx_count >= max_retx_threshold
          * (specs say to report if retx_count == max_retx_threshold).
          * Upper layers should react (radio link failure), so no big deal.
-         * We deal with segmentation by requiring
-         * retx_count >= max_retx_threshold * number of segments.
-         * We may report max RETX reached too late/early. To be refined if
-         * this is a problem.
-         */
+         * retx_count теперь считается по «раундам» (см. выше), поэтому порог
+         * один и тот же и для NACK-, и для poll-пути. */
         if (!entity->rlf_reported
             && cur_wait_list->sdu->retx_count
-              >= entity->max_retx_threshold * cur_wait_list->sdu->ref_count) {
+              >= entity->max_retx_threshold) {
           entity->rlf_reported = true; /* один отчёт на эпизод (см. header) */
           entity->common.stats.rlf_events++;
           entity->common.max_retx_reached(entity->common.max_retx_reached_data,

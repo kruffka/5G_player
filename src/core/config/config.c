@@ -250,6 +250,14 @@ ue_mac_config_t *parse_ue_mac_config(cJSON *mac_config) {
             mac->cc_index = 0;
     }
 
+    /* UE RLF watchdog (слоты без успешного DL до RLF/re-attach).
+     * Опционально; 0/отсутствие = дефолт NR_UE_RLF_WATCHDOG_SLOTS. */
+    {
+        cJSON *jwd = cJSON_GetObjectItem(mac_config, "rlf_watchdog_slots");
+        mac->rlf_watchdog_slots = (jwd && cJSON_IsNumber(jwd) && jwd->valueint > 0)
+                                      ? jwd->valueint : 0;
+    }
+
     return mac;
 }
 static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
@@ -549,6 +557,22 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     {
         cJSON *_j = cJSON_GetObjectItem(mac_config, "adaptive_mcs_ul");
         mac->adaptive_mcs_ul = _j ? (_j->valueint != 0) : (!mac->disable_harq);
+    }
+    /* Целевая полоса BLER первой попытки для адаптивной MCS. Ключи опциональны;
+     * -1 (не задано) = дефолты в new_nr_gnb_mac_entity() (зависят от
+     * disable_harq: без HARQ — [0.02, 0.08], иначе legacy [0.15, 0.35]). */
+    mac->dl_bler_lower = -1.0f;
+    mac->dl_bler_upper = -1.0f;
+    mac->ul_bler_lower = -1.0f;
+    mac->ul_bler_upper = -1.0f;
+    {
+        #define GET_FLT(key) ({ cJSON *_j = cJSON_GetObjectItem(mac_config, key); \
+                                (_j && cJSON_IsNumber(_j)) ? (float)_j->valuedouble : -1.0f; })
+        mac->dl_bler_lower = GET_FLT("dl_bler_lower");
+        mac->dl_bler_upper = GET_FLT("dl_bler_upper");
+        mac->ul_bler_lower = GET_FLT("ul_bler_lower");
+        mac->ul_bler_upper = GET_FLT("ul_bler_upper");
+        #undef GET_FLT
     }
     mac->do_SINR = GET_INT("do_SINR");
     mac->cellSpecificKoffset_r17 = GET_INT("cellSpecificKoffset_r17");

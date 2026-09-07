@@ -122,6 +122,7 @@ public:
     void updateUEs(const std::vector<UserEquipment>& ues);    
     void updateSatellitePosition(int sat_id, double lat, double lon, double alt);
     void updateUEPosition(int ue_id, double lat, double lon);
+    void updateUEConnection(int ue_id, bool connected);
     void updateCellLoad(int sat_id, int cell_id, double load);
     void tick(double delta_time);
     void setPaused(bool paused) { is_paused_ = paused; }

@@ -240,17 +240,25 @@ void SimulationController::simulationThread() {
                     }
                 }
                     
-                    // Обновляем позиции UE
-                    // for (int i = 0; i < model_->cfg->num_UEs; i++) {
-                    //     nr_ue_t* ue = model_->UEs[i];
-                    //     if (ue) {
-                    //         ntn_map->updateUEPosition(
-                    //             ue->ue_id,
-                    //             ue->latitude,
-                    //             ue->longitude
-                    //         );
-                    //     }
-                    // }
+                    // Обновляем позиции UE и статус подключения на карте.
+                    // Координаты UE берём из конфига (UE в симуляции статичны),
+                    // а статус — из MAC-стейта (UE_CONNECTED после завершения RA).
+                    if (ntn_map) {
+                        for (int i = 0; i < model_->cfg->num_UEs; i++) {
+                            nr_ue_t* ue = model_->UEs[i];
+                            if (ue) {
+                                ntn_map->updateUEPosition(
+                                    ue->ue_id,
+                                    model_->cfg->UEs[i].latitude,
+                                    model_->cfg->UEs[i].longitude
+                                );
+                                const bool connected =
+                                    ue->stack.mac &&
+                                    ue->stack.mac->state == UE_CONNECTED;
+                                ntn_map->updateUEConnection(ue->ue_id, connected);
+                            }
+                        }
+                    }
                                 
                 // Пошаговый режим
                 if (step_mode_ || target_tick_ == ticks_completed_) {

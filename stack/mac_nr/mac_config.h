@@ -210,6 +210,17 @@ typedef struct mac_config_s {
     /// включена, если не disable_harq (сохраняет прежнее поведение).
     bool adaptive_mcs_dl;
     bool adaptive_mcs_ul;
+    /// Целевая полоса BLER первой попытки для адаптивной MCS (доли 0..1).
+    /// Задаётся в JSON ключами dl_bler_lower/dl_bler_upper/ul_bler_lower/
+    /// ul_bler_upper (по отдельности). Значение < 0 = не задано, тогда:
+    ///   disable_harq: [0.02, 0.08] — HARQ-ретраксов нет, RLC должен успевать
+    ///                  добивать потери сам, высокая первая-попытка BLER
+    ///                  (старые [0.15, 0.35]) приводит к ложному RLF;
+    ///   HARQ включён:  legacy [0.15, 0.35].
+    float dl_bler_lower;
+    float dl_bler_upper;
+    float ul_bler_lower;
+    float ul_bler_upper;
     /// beamforming weight matrix size
     int nb_bfw[2];
     int32_t *bw_list;
@@ -259,6 +270,10 @@ typedef struct ue_mac_config_s {
     int N_RB_DL_list[MAX_CC_CONFIG];
     /// Индекс соты (CC), к которой подключается UE: 0..num_cc-1 (по умолчанию 0)
     int cc_index;
+    /// UE RLF watchdog: сколько слотов без успешного DL (PDCCH/PDSCH) в
+    /// UE_CONNECTED ждать до объявления RLF/re-attach. 0 = дефолт
+    /// NR_UE_RLF_WATCHDOG_SLOTS (8000). Ключ в JSON: rlf_watchdog_slots.
+    int rlf_watchdog_slots;
 } ue_mac_config_t;
 
 #endif // _MAC_CONFIG_H_

@@ -107,6 +107,21 @@ double computeRangeRateMs(double sx_km, double sy_km, double sz_km,
     return (svx_kms * dx + svy_kms * dy + svz_kms * dz) / range_km * 1000.0;
 }
 
+// Model UE index that owns the given gNB C-RNTI, or -1.
+// The channel array and the UE config are indexed by the *model* UE index,
+// NOT by the gNB-internal uid: the uid is handed out by the RA machinery and,
+// after an RLF -> re-attach, may be any free slot (0..MAX_MOBILES_PER_GNB-1),
+// while the physical UE keeps its own model index. The model itself binds the
+// two sides the same way (see nr_model_tick: find_nr_UE(...crnti)).
+int modelUeIndexForRnti(nr_model_t *model, std::uint32_t rnti) {
+    if (!model || !model->cfg || !model->UEs) return -1;
+    for (int u = 0; u < model->cfg->num_UEs; u++) {
+        const nr_ue_t *ue = model->UEs[u];
+        if (ue && ue->stack.mac && ue->stack.mac->crnti == rnti) return u;
+    }
+    return -1;
+}
+
 void collect_impl(nr_model_t *model) {
     const int num_gNBs = (model && model->cfg) ? model->cfg->num_gNBs : 0;
     if (num_gNBs <= 0) return;
@@ -314,6 +329,17 @@ void collect_impl(nr_model_t *model) {
                 Snapshot::NtnUe &n = ntn_ue[ntn_n];
                 const int t = (UE->uid >= 0 && UE->uid < simstats::kMaxNtnUe) ? (int)UE->uid : -1;
 
+                // The per-UE channel / UE-config are indexed by the *model* UE
+                // index. A gNB uid is NOT usable for that after RLF + re-attach:
+                // the RA machinery hands out any free uid slot (0..MAX_...), so
+                // the reconnected UE may get uid != its model index and the old
+                // `model->channel[gn][uid]` lookup then points to a wrong (or no)
+                // channel and every channel-derived metric breaks. Bind by RNTI,
+                // exactly as the model does (find_nr_UE(...crnti)).
+                int ch_ue = modelUeIndexForRnti(model, UE->rnti);
+                if (ch_ue < 0 && (int)UE->uid >= 0 && (int)UE->uid < num_ue_ch)
+                    ch_ue = (int)UE->uid;   // pre-attach / test-mode fallback
+
                 n.rnti = UE->rnti;
                 n.active = true;
 
@@ -341,8 +367,8 @@ void collect_impl(nr_model_t *model) {
 
                 // ---- NTN channel model: distance / RTT / doppler / TA drift ----
                 nr_channel_t *ch = (gn < num_gNBs && model->channel && model->channel[gn] &&
-                                    UE->uid >= 0 && UE->uid < num_ue_ch)
-                                       ? &model->channel[gn][UE->uid] : NULL;
+                                    ch_ue >= 0 && ch_ue < num_ue_ch)
+                                       ? &model->channel[gn][ch_ue] : NULL;
                 if (ch) {
                     const double dist = ch->mac_link.active ? ch->mac_link.distance_m
                                                             : ch->dl.cur_distance_m;
@@ -373,9 +399,9 @@ void collect_impl(nr_model_t *model) {
                             ue_lat = ch->mac_link.ue_lat_deg;
                             ue_lon = ch->mac_link.ue_lon_deg;
                             ue_alt = ch->mac_link.ue_alt_km;
-                        } else if (UE->uid >= 0 && UE->uid < num_ue_ch && model->cfg->UEs) {
-                            ue_lat = model->cfg->UEs[UE->uid].latitude;
-                            ue_lon = model->cfg->UEs[UE->uid].longitude;
+                        } else if (ch_ue >= 0 && ch_ue < num_ue_ch && model->cfg->UEs) {
+                            ue_lat = model->cfg->UEs[ch_ue].latitude;
+                            ue_lon = model->cfg->UEs[ch_ue].longitude;
                         }
                         double az_v = 0.0, el_v = -90.0;
                         computeAzEl(g0.x_ecef, g0.y_ecef, g0.z_ecef,
@@ -392,9 +418,9 @@ void collect_impl(nr_model_t *model) {
                             ue_lat = ch->mac_link.ue_lat_deg;
                             ue_lon = ch->mac_link.ue_lon_deg;
                             ue_alt = ch->mac_link.ue_alt_km;
-                        } else if (UE->uid >= 0 && UE->uid < num_ue_ch && model->cfg->UEs) {
-                            ue_lat = model->cfg->UEs[UE->uid].latitude;
-                            ue_lon = model->cfg->UEs[UE->uid].longitude;
+                        } else if (ch_ue >= 0 && ch_ue < num_ue_ch && model->cfg->UEs) {
+                            ue_lat = model->cfg->UEs[ch_ue].latitude;
+                            ue_lon = model->cfg->UEs[ch_ue].longitude;
                         }
                         range_rate = computeRangeRateMs(
                             g0.x_ecef, g0.y_ecef, g0.z_ecef,

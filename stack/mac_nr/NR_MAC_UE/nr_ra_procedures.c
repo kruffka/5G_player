@@ -1278,12 +1278,12 @@ void nr_ue_declare_rlf(nr_mac_ue_t *mac)
   mac->msg3_C_RNTI = false;
   mac->state = UE_NOT_SYNC;
   mac->ra.ra_state = nrRA_UE_IDLE;
-  mac->rlf_watchdog_slots = NR_UE_RLF_WATCHDOG_SLOTS;
+  mac->rlf_watchdog_slots = nr_ue_rlf_watchdog_timeout(mac);
 }
 
 void nr_ue_rlf_watchdog_reset(nr_mac_ue_t *mac)
 {
-  mac->rlf_watchdog_slots = NR_UE_RLF_WATCHDOG_SLOTS;
+  mac->rlf_watchdog_slots = nr_ue_rlf_watchdog_timeout(mac);
 }
 
 void nr_ue_rlf_watchdog_tick(nr_mac_ue_t *mac)
@@ -1292,7 +1292,7 @@ void nr_ue_rlf_watchdog_tick(nr_mac_ue_t *mac)
     return;
   /* lazy init (e.g. phy-test/sim setups entering CONNECTED directly) */
   if (mac->rlf_watchdog_slots <= 0) {
-    mac->rlf_watchdog_slots = NR_UE_RLF_WATCHDOG_SLOTS;
+    mac->rlf_watchdog_slots = nr_ue_rlf_watchdog_timeout(mac);
     return;
   }
   if (--mac->rlf_watchdog_slots == 0) {

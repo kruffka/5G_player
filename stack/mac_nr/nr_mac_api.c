@@ -38,6 +38,11 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 
 
   mac->id = mac_cfg->id;
+  /* UE RLF watchdog: таймаут «нет успешного DL» из конфига (слоты). 0 = дефолт
+   * NR_UE_RLF_WATCHDOG_SLOTS (сохраняет прежнее поведение). */
+  mac->rlf_watchdog_timeout_slots =
+      mac_cfg->rlf_watchdog_slots > 0 ? mac_cfg->rlf_watchdog_slots
+                                      : NR_UE_RLF_WATCHDOG_SLOTS;
   /* Non-standard: HARQ process count override from the JSON config
    * (num_dlharq/num_ulharq), must match the gNB. 0 = use RRC IEs.
    * Applied before any CellGroup is decoded, so the first DCI
@@ -722,14 +727,41 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   dl_bler_options->adaptive_mcs = mac_cfg->adaptive_mcs_dl;
   ul_bler_options->adaptive_mcs = mac_cfg->adaptive_mcs_ul;
 
-  dl_bler_options->upper = 0.35;
-    dl_bler_options->lower = 0.15;
-    dl_bler_options->min_mcs = 0;
-    dl_bler_options->max_mcs = 28;
-    ul_bler_options->upper = 0.35;
-    ul_bler_options->lower = 0.15;
-    ul_bler_options->min_mcs = 0;
-    ul_bler_options->max_mcs = 28;
+  /* Целевая полоса BLER первой попытки для адаптивной MCS.
+   * disable_harq: ретраксов HARQ нет, поэтому первая-попытка BLER 15..35%
+   * (legacy дефолт ниже) перекладывает все потери TB на RLC AM, и на трафике
+   * RLC не успевает — head-of-line SDU набирает max_retx_threshold за ~секунду,
+   * что выглядит как «ложный RLF» даже при хорошем SINR. Поэтому без HARQ
+   * дефолт [0.02, 0.08]; с HARQ — legacy [0.15, 0.35]. Конфиг может перекрыть
+   * каждое значение ключами dl_bler_lower/dl_bler_upper/ul_bler_lower/
+   * ul_bler_upper в mac_config gNB. */
+  const float dl_def_lower = mac_cfg->disable_harq ? 0.02f : 0.15f;
+  const float dl_def_upper = mac_cfg->disable_harq ? 0.08f : 0.35f;
+  const float ul_def_lower = mac_cfg->disable_harq ? 0.02f : 0.15f;
+  const float ul_def_upper = mac_cfg->disable_harq ? 0.08f : 0.35f;
+
+  dl_bler_options->lower = mac_cfg->dl_bler_lower >= 0.0f ? mac_cfg->dl_bler_lower : dl_def_lower;
+  dl_bler_options->upper = mac_cfg->dl_bler_upper >= 0.0f ? mac_cfg->dl_bler_upper : dl_def_upper;
+  if (dl_bler_options->upper < dl_bler_options->lower) {
+    dl_bler_options->lower = dl_def_lower;
+    dl_bler_options->upper = dl_def_upper;
+  }
+  dl_bler_options->min_mcs = 0;
+  dl_bler_options->max_mcs = 28;
+  ul_bler_options->lower = mac_cfg->ul_bler_lower >= 0.0f ? mac_cfg->ul_bler_lower : ul_def_lower;
+  ul_bler_options->upper = mac_cfg->ul_bler_upper >= 0.0f ? mac_cfg->ul_bler_upper : ul_def_upper;
+  if (ul_bler_options->upper < ul_bler_options->lower) {
+    ul_bler_options->lower = ul_def_lower;
+    ul_bler_options->upper = ul_def_upper;
+  }
+  ul_bler_options->min_mcs = 0;
+  ul_bler_options->max_mcs = 28;
+  LOG_I(GNB_APP,
+        "MCS adaptation BLER target: DL [%.3f, %.3f], UL [%.3f, %.3f] "
+        "(disable_harq=%d)\n",
+        dl_bler_options->lower, dl_bler_options->upper,
+        ul_bler_options->lower, ul_bler_options->upper,
+        mac_cfg->disable_harq ? 1 : 0);
 
   mac->ulsch_max_frame_inactivity = 1;
   RCconfig_nr_macrlc(mac, mac_cfg);

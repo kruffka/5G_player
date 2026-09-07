@@ -83,6 +83,16 @@ void NTN_MapVisualizer::updateUEPosition(int ue_id, double lat, double lon) {
     }
 }
 
+void NTN_MapVisualizer::updateUEConnection(int ue_id, bool connected) {
+    std::lock_guard<std::mutex> lock(data_mutex_);
+    for (auto& ue : ues_) {
+        if (ue.id == ue_id) {
+            ue.is_connected = connected;
+            break;
+        }
+    }
+}
+
 // void NTN_MapVisualizer::tick(double dleta_time) {
 //     std::lock_guard<std::mutex> lock(data_mutex_);
 //     if (is_paused_) return;
