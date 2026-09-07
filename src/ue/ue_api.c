@@ -59,28 +59,30 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
 
         /* mac2mac TB/slot loss simulation: BLER init (статика/начало для
          * динамики) + сидирование персистентных RNG на UE.
-         * BLER = f(SINR, MCS): приоритет bler_dl > mcs_dl > default. */
+         * BLER = f(SINR, MCS): приоритет bler_dl > mcs_dl > default(MCS 0).
+         * MCS 0 = стартовый MCS планировщика (dl/ul_min_mcs): до первого
+         * назначения MCS модель считает BLER по самому устойчивому MCS, а не
+         * по MCS-независимой LUT (SINR_50=8 дБ, при откалиброванном ~1 дБ
+         * SINR на краю зоны она давала BLER=0.99 и блокировала подключение). */
         {
             nr_channel_model_cfg_t *cm = &ue_cfg->channel_model;
 
-            /* BLER DL: приоритет bler_dl > mcs_dl > default (fallback на MCS-independent LUT). */
+            /* BLER DL: приоритет bler_dl > mcs_dl > default (MCS 0). */
             double dl_bler;
             if (cm->has_bler_dl) {
                 dl_bler = cm->bler_dl;
-            } else if (cm->mcs_dl >= 0) {
-                dl_bler = nr_channel_bler_fast_mcs(cm->sinr_dl_db, cm->mcs_dl, true);
             } else {
-                dl_bler = nr_channel_bler_fast(cm->sinr_dl_db);
+                const int mcs = cm->mcs_dl >= 0 ? cm->mcs_dl : 0;
+                dl_bler = nr_channel_bler_fast_mcs(cm->sinr_dl_db, mcs, true);
             }
 
-            /* BLER UL: приоритет bler_ul > mcs_ul > default. */
+            /* BLER UL: приоритет bler_ul > mcs_ul > default (MCS 0). */
             double ul_bler;
             if (cm->has_bler_ul) {
                 ul_bler = cm->bler_ul;
-            } else if (cm->mcs_ul >= 0) {
-                ul_bler = nr_channel_bler_fast_mcs(cm->sinr_ul_db, cm->mcs_ul, true);
             } else {
-                ul_bler = nr_channel_bler_fast(cm->sinr_ul_db);
+                const int mcs = cm->mcs_ul >= 0 ? cm->mcs_ul : 0;
+                ul_bler = nr_channel_bler_fast_mcs(cm->sinr_ul_db, mcs, true);
             }
 
             ue->stack.mac->dl_bler = dl_bler;

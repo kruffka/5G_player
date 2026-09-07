@@ -767,7 +767,8 @@ int get_mcs_from_bler(const NR_bler_options_t *bler_options,
                       const NR_mac_dir_stats_t *stats,
                       NR_bler_stats_t *bler_stats,
                       int max_mcs,
-                      frame_t frame)
+                      frame_t frame,
+                      double channel_bler)
 {
   int diff = frame - bler_stats->last_frame;
   if (diff < 0) // wrap around
@@ -780,20 +781,56 @@ int get_mcs_from_bler(const NR_bler_options_t *bler_options,
 
   // last update is longer than x frames ago
   const int num_dl_sched = (int)(stats->rounds[0] - bler_stats->rounds[0]);
-  const int num_dl_retx = (int)(stats->rounds[1] - bler_stats->rounds[1]);
-  const float bler_window = num_dl_sched > 0 ? (float) num_dl_retx / num_dl_sched : bler_stats->bler;
+
+  /* Число НЕуспешных с первой попытки TB за окно.
+   *  - HARQ-ретрансмиссии включены (harq_round_max > 1): TB, не принятый с
+   *    первой попытки, уходит в retrans_dl_harq и при следующей передаче
+   *    инкрементирует stats->rounds[1]. rounds[1]/rounds[0] = BLER первой
+   *    попытки.
+   *  - HARQ выключен (harq_round_max == 1, disable_harq): NACK сразу
+   *    прерывает процесс (abort_nr_dl_harq, stats->errors++), rounds[1] НЕ
+   *    растёт. В этом режиме ошибки и есть мера BLER (см. тж.
+   *    handle_nr_ul_harq для UL при disable_harq). */
+  uint64_t fail_cur, fail_last;
+  float bler_window;
+  if (bler_options->harq_round_max > 1) {
+    fail_cur  = stats->rounds[1];
+    fail_last = bler_stats->rounds[1];
+    const int num_dl_retx = (int)(fail_cur - fail_last);
+    bler_window = num_dl_sched > 0 ? (float)num_dl_retx / num_dl_sched : bler_stats->bler;
+  } else {
+    /* disable_harq (harq_round_max == 1): HARQ-фидбека нет, rounds/errors
+     * всегда нулевые, поэтому BLER измерять из них нельзя. Используем BLER
+     * канала, который пересчитывает модель (src/sim/model.c) из SINR/MCS.
+     * Без фильтра: модель и так пересчитывается с большим периодом, иначе
+     * медленный EWMA-фильтр заставляет MCS «проскакивать» в зону высокого
+     * BLER до того, как успеет среагировать. */
+    fail_cur  = stats->errors;
+    fail_last = bler_stats->errors;
+    bler_window = (float)channel_bler;
+    bler_stats->bler = bler_window;
+    goto update_mcs;
+  }
   bler_stats->bler = BLER_FILTER * bler_stats->bler + (1 - BLER_FILTER) * bler_window;
+
+update_mcs:
 
   int new_mcs = old_mcs;
   if (bler_stats->bler < bler_options->lower && old_mcs < max_mcs && num_dl_sched > 3)
     new_mcs += 1;
-  else if (bler_stats->bler > bler_options->upper || num_dl_sched <= 3) // above threshold or no activity
+  else if (num_dl_sched <= 3) // no activity, statistics unreliable
     new_mcs -= 1;
+  else if (bler_stats->bler > bler_options->upper) {
+    /* above threshold: снижаем тем быстрее, чем хуже BLER — чтобы успеть до
+     * исчерпания RLC-ретрансмиссий (RLF) при резком ухудшении канала */
+    new_mcs -= 1 + (bler_stats->bler > 0.50f) + (bler_stats->bler > 0.80f);
+  }
   // else we are within threshold boundaries
 
   new_mcs = max(new_mcs, bler_options->min_mcs);
   bler_stats->last_frame = frame;
   bler_stats->mcs = new_mcs;
+  bler_stats->errors = stats->errors;
   memcpy(bler_stats->rounds, stats->rounds, sizeof(stats->rounds));
   LOG_D(MAC, "frame %4d MCS %d -> %d (num_dl_sched %d, num_dl_retx %d, BLER wnd %.3f avg %.6f)\n",
         frame, old_mcs, new_mcs, num_dl_sched, num_dl_retx, bler_window, bler_stats->bler);
@@ -2693,6 +2730,7 @@ static void init_bler_stats(const NR_bler_options_t *bler_options, NR_bler_stats
   bler_stats->last_frame = frame;
   bler_stats->mcs = bler_options->min_mcs;
   bler_stats->bler = (float)(bler_options->lower + bler_options->upper) / 2.0f;
+  bler_stats->errors = 0;
 }
 
 /* @brief returns a new UE allocated instance.
@@ -2724,6 +2762,10 @@ NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rn
   sched_ctrl->sched_pusch.time_domain_allocation = -1;
   sched_ctrl->last_mcs_dl = -1;
   sched_ctrl->last_mcs_ul = -1;
+  /* Консервативное начальное значение BLER канала: до первого пересчёта
+   * моделью не даём MCS-адаптации слепо разгоняться при disable_harq. */
+  sched_ctrl->channel_bler_dl = 0.5;
+  sched_ctrl->channel_bler_ul = 0.5;
 
   /* Set default BWPs */
   AssertFatal(UE->sc_info.n_ul_bwp <= NR_MAX_NUM_BWP, "uplinkBWP_ToAddModList has %d BWP!\n", UE->sc_info.n_ul_bwp);

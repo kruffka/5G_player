@@ -443,6 +443,11 @@ typedef struct NR_bler_stats {
   float bler;
   uint8_t mcs;
   uint64_t rounds[8];
+  /* Снимок UE->mac_stats.<dir>.errors на момент последнего обновления AMC.
+   * Нужен, когда HARQ-ретрансмиссии выключены (harq_round_max == 1 /
+   * disable_harq): NACK сразу прерывает процесс и НЕ инкрементирует rounds[1],
+   * поэтому BLER меряется по макро-ошибкам (errors), а не по retx-раундам. */
+  uint64_t errors;
 } NR_bler_stats_t;
 
 //
@@ -589,6 +594,12 @@ typedef struct {
   /// (обновляется в момент назначения, персистентен между TTI; -1 = ещё не было)
   int8_t last_mcs_dl;
   int8_t last_mcs_ul;
+
+  /// BLER канала (модель SINR->BLER), присылаемый моделью из src/sim/model.c.
+  /// Используется планировщиком для MCS-адаптации при disable_harq, когда
+  /// HARQ-статистика (rounds/errors) недоступна и всегда равна нулю.
+  double channel_bler_dl;
+  double channel_bler_ul;
 
   uint16_t ta_frame;
   int16_t ta_update;
@@ -932,6 +943,15 @@ typedef struct gNB_MAC_INST_s {
   mac_stats_t mac_stats;
   uint64_t num_scheduled_prach_rx;
 } gNB_MAC_INST;
+
+// Generate a default RRCSetup message for test mode
+static inline uint32_t nr_generate_default_rrc_setup(uint8_t *buf, uint32_t max_size, rnti_t rnti)
+{
+    // Minimal RRCSetup for test mode - no actual config needed
+    if (max_size < 4) return 0;
+    memset(buf, 0, max_size);
+    return 64; // Return minimal valid size
+}
 
 #endif /*__LAYER2_NR_MAC_GNB_H__ */
 /** @}*/

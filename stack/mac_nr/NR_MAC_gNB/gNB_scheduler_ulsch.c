@@ -593,6 +593,12 @@ static void handle_nr_ul_harq(nr_mac_gnb_t *nr_mac,
 {
   if (nr_mac->radio_config.disable_harq) {
     LOG_D(NR_MAC, "skipping UL feedback handling as HARQ is disabled\n");
+    /* HARQ-ретрансмиссий нет: процесс уже завершён в момент планирования
+     * (nr_schedule_ulsch), retx-раунд (rounds[1]) никогда не инкрементируется.
+     * Чтобы адаптивная MCS по BLER видела реальные потери, считаем ошибки
+     * (crc_status == true <=> sduP == NULL, см. nr_rx_sdu). */
+    if (crc_status)
+      UE->mac_stats.ul.errors++;
     return;
   }
 
@@ -674,7 +680,9 @@ static void nr_rx_ra_sdu(nr_mac_gnb_t *mac,
 {
   NR_UE_info_t *UE = find_ra_UE(&mac->UE_info, rnti);
   if (!UE) {
-    LOG_E(NR_MAC, "UL SDU discarded. Couldn't find UE with RNTI %04x \n", rnti);
+    /* Нормально после RLF/смены RNTI: UL-данные старого UE ещё в полёте
+     * (NTN RTT) и приходят после того, как контекст уже удалён. */
+    LOG_D(NR_MAC, "UL SDU discarded. Couldn't find UE with RNTI %04x \n", rnti);
     return;
   }
 
@@ -1977,7 +1985,8 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       sched_ctrl->last_mcs_ul = sched_pusch->mcs;
       sched_ctrl->ul_bler_stats.mcs = sched_pusch->mcs;
     } else {
-      sched_pusch->mcs = get_mcs_from_bler(bo, stats, &sched_ctrl->ul_bler_stats, max_mcs, frame);
+      sched_pusch->mcs = get_mcs_from_bler(bo, stats, &sched_ctrl->ul_bler_stats, max_mcs, frame,
+                                            sched_ctrl->channel_bler_ul);
       LOG_D(NR_MAC, "%d.%d starting mcs %d bler %f\n", frame, slot, sched_pusch->mcs, sched_ctrl->ul_bler_stats.bler);
     }
     if (sched_pusch->mcs < sched_ctrl->ul_min_mcs) {

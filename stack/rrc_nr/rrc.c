@@ -9,6 +9,7 @@
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
 #include "gnb/gnb_api.h"
 #include "ue/ue_api.h"
+#include "stack/mac_nr/NR_MAC_gNB/nr_radio_config.h"
 #include "stack/mac_nr/NR_MAC_UE/mac_proto.h"
 
 bool print_asn1 = false;

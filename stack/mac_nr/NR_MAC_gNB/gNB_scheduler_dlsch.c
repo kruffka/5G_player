@@ -708,7 +708,8 @@ static void pf_dl(nr_mac_gnb_t *mac,
         sched_pdsch->mcs = min(bo->max_mcs, max_mcs);
         sched_ctrl->dl_bler_stats.mcs = sched_pdsch->mcs;
       } else {
-        sched_pdsch->mcs = get_mcs_from_bler(bo, stats, &sched_ctrl->dl_bler_stats, max_mcs, frame);
+        sched_pdsch->mcs = get_mcs_from_bler(bo, stats, &sched_ctrl->dl_bler_stats, max_mcs, frame,
+                                             sched_ctrl->channel_bler_dl);
       }
       if (sched_pdsch->mcs < sched_ctrl->dl_min_mcs) {
         sched_pdsch->mcs = sched_ctrl->dl_min_mcs;

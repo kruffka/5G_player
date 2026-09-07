@@ -2901,6 +2901,20 @@ void release_ul_BWP(nr_mac_ue_t *mac, int index)
 
 static void configure_BWPs(nr_mac_ue_t *mac, NR_ServingCellConfig_t *scd)
 {
+  /* A CellGroupConfig is always applied as a full configuration here
+   * (RRCSetup on (re)attach). Release dedicated BWPs left over from a
+   * previous connection before installing the new one, so that a re-attach
+   * after RLF is configured from scratch exactly like the first attach
+   * (initial BWP 0 from SIB1 stays untouched).  This runs in the DL/RRC
+   * context (unlike nr_ue_declare_rlf(), which runs in the UL thread), so
+   * freeing the structures here is safe. */
+  for (int i = mac->dl_BWPs.count - 1; i > 0; i--)
+    release_dl_BWP(mac, i);
+  for (int i = mac->ul_BWPs.count - 1; i > 0; i--)
+    release_ul_BWP(mac, i);
+  mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
+  mac->current_UL_BWP = get_ul_bwp_structure(mac, 0, false);
+
   configure_dedicated_BWP_dl(mac, 0, scd->initialDownlinkBWP);
   if (scd->downlinkBWP_ToReleaseList) {
     for (int i = 0; i < scd->downlinkBWP_ToReleaseList->list.count; i++) {

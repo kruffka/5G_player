@@ -42,6 +42,12 @@ typedef struct nr_rlc_sdu_t {
    * transmission is used for statistics
    */
   uint64_t time_of_arrival;  /* unit microsecond */
+
+  /* Время (в мс, RLC t_current) последней ретрансляции SDU. Используется,
+   * чтобы не считать «устаревшие» NACK, которые уже были в пути при большой
+   * NTN-задержке, за новые ретрансмиссии (иначе retx_count раздувается и
+   * случается ложный RLF). */
+  uint64_t last_retx_time_ms;
 } nr_rlc_sdu_t;
 
 typedef struct nr_rlc_sdu_segment_t {

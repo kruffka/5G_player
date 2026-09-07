@@ -86,12 +86,18 @@ typedef struct {
   uint64_t t_log_buffer_full;
   int      sdu_rejected;
 
-  /* timers (stores the TTI of activation, 0 means not active) */
+  /* Timers (stores the TTI of activation, 0 means not active) */
   uint64_t t_poll_retransmit_start;
   uint64_t t_reassembly_start;
   uint64_t t_status_prohibit_start;
   uint64_t window_stall_last_update;
   bool window_stall_active;
+
+  /* RLF по исчерпанию ретрансмиссий: докладываем верхнему уровню один раз на
+   * "эпизод" (сброс при re-establishment), а не для каждого SDU, дошедшего до
+   * max_retx_threshold. Иначе лог заваливается повторными max-retx событиями и
+   * счётчик rlf_events многократно завышается для одного и того же сбоя. */
+  bool rlf_reported;
 
   /* rx management */
   nr_rlc_rx_manager_t *rx;

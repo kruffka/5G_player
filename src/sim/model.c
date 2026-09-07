@@ -90,13 +90,18 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
              *   - если в конфиге mcs_dl >= 0 (задан явно) — используем его;
              *   - иначе берём персистентный last_mcs_dl/ul планировщика
              *     (обновляется в gNB_scheduler_dlsch/ulsch в момент
-             *     назначения MCS, переживает memset текущего TTI).
-             *   - если планировщик ещё ни разу не назначил (last < 0) — падаем на
-             *     MCS-независимую LUT (nr_channel_bler_fast). */
+             *     назначения MCS, переживает memset текущего TTI);
+             *   - если планировщик ещё ни разу не назначил (last < 0), а также
+             *     во время RA (UE ещё без C-RNTI) — падаем на MCS 0 (стартовый
+             *     MCS планировщика = dl/ul_min_mcs). MCS-независимая LUT с
+             *     SINR_50=8 дБ больше не используется: после калибровки
+             *     линк-бюджета рабочий SINR на краю зоны видимости ~ -2..+3 дБ,
+             *     и она давала BLER=0.99 на этапе подключения. */
             int mcs_dl_for_bler = cm->mcs_dl;
             int mcs_ul_for_bler = cm->mcs_ul;
+            NR_UE_info_t *nrUE_for_mcs = NULL;
             if (gNB->stack.mac && UE->stack.mac) {
-                NR_UE_info_t *nrUE_for_mcs =
+                nrUE_for_mcs =
                     find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
                 if (nrUE_for_mcs) {
                     /* Персистентный «последний MCS» планировщика: он
@@ -109,14 +114,23 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                         mcs_ul_for_bler = sc->last_mcs_ul;
                 }
             }
-            double dl_bler = (mcs_dl_for_bler >= 0)
-                ? nr_channel_bler_fast_mcs(sinr_dl_db, mcs_dl_for_bler, true)
-                : nr_channel_bler_fast(sinr_dl_db);
-            double ul_bler = (mcs_ul_for_bler >= 0)
-                ? nr_channel_bler_fast_mcs(sinr_ul_db, mcs_ul_for_bler, true)
-                : nr_channel_bler_fast(sinr_ul_db);
+            if (mcs_dl_for_bler < 0)
+                mcs_dl_for_bler = 0; /* стартовый MCS планировщика */
+            if (mcs_ul_for_bler < 0)
+                mcs_ul_for_bler = 0; /* стартовый MCS планировщика */
+            double dl_bler = nr_channel_bler_fast_mcs(sinr_dl_db, mcs_dl_for_bler, true);
+            double ul_bler = nr_channel_bler_fast_mcs(sinr_ul_db, mcs_ul_for_bler, true);
             UE->stack.mac->dl_bler = dl_bler;
             UE->stack.mac->ul_bler = ul_bler;
+
+            /* Пробрасываем BLER канала в планировщик gNB: при disable_harq
+             * HARQ-статистика отсутствует, и MCS-адаптация опирается на это
+             * значение (см. get_mcs_from_bler). */
+            if (nrUE_for_mcs) {
+                nrUE_for_mcs->UE_sched_ctrl.channel_bler_dl = dl_bler;
+                nrUE_for_mcs->UE_sched_ctrl.channel_bler_ul = ul_bler;
+            }
+
             const double one_way_ms = (d_m / C_LIGHT) * 1000.0;
             const double rtt_ms    = 2.0 * one_way_ms;
             LOG_I(TEST, "elev = %.2lf, d_m = %lf, one-way = %.3lf ms, RTT = %.3lf ms, SINR = %.2lf, dl_bler = %.2lf, ul_bler = %.2lf, mcs dl/ul = %d/%d\n",

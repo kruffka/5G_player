@@ -923,7 +923,11 @@ static int nr_ue_process_dci_dl_10(nr_mac_ue_t *mac,
   }
 
   if (rnti_type != TYPE_RA_RNTI_ && rnti_type != TYPE_SI_RNTI_) {
-    if (!get_FeedbackDisabled(mac->sc_info.downlinkHARQ_FeedbackDisabled_r17, dci->harq_pid.val)) {
+    /* Msg4 PDSCH (addressed by TC-RNTI) always requires HARQ-ACK feedback;
+     * downlinkHARQ-FeedbackDisabled (a leftover of the previous connection
+     * if it was not cleared on RLF) must not suppress the Msg4 ACK. */
+    const bool tc_rnti_msg4 = (rnti_type == TYPE_TC_RNTI_);
+    if (tc_rnti_msg4 || !get_FeedbackDisabled(mac->sc_info.downlinkHARQ_FeedbackDisabled_r17, dci->harq_pid.val)) {
       feedback_ti = 1 + dci->pdsch_to_harq_feedback_timing_indicator.val + ntn_ue_koffset;
       AssertFatal(feedback_ti >= GET_DURATION_RX_TO_TX(&mac->phy_config.config_req.ntn_config, dlsch_pdu->SubcarrierSpacing),
                   "PDSCH to HARQ feedback time (%d) needs to be higher than DURATION_RX_TO_TX (%ld).\n",
@@ -2527,7 +2531,7 @@ static int8_t nr_ue_get_SR(nr_mac_ue_t*mac, frame_t frame, slot_t slot, NR_Sched
 
   LOG_D(NR_MAC,
         "[UE %d] Frame %d slot %d SR %s for ID %ld, timer %d\n",
-        mac->ue_id,
+        mac->id,
         frame,
         slot,
         sr_info->pending ? "pending" : "not pending",
@@ -2543,7 +2547,7 @@ static int8_t nr_ue_get_SR(nr_mac_ue_t*mac, frame_t frame, slot_t slot, NR_Sched
     // start the sr-prohibittimer
     nr_timer_start(&sr_info->prohibitTimer);
     LOG_D(NR_MAC, "[UE %d] Frame %d slot %d instruct the physical layer to signal the SR (counter/sr_TransMax %d/%d)\n",
-          mac->ue_id,
+          mac->id,
           frame,
           slot,
           sr_info->counter,
@@ -4060,7 +4064,7 @@ static void handle_rar_reception(nr_mac_ue_t *mac, NR_MAC_RAR *rar, frame_t fram
         "[%d.%d]: [UE %d] Received RAR with t_alloc %d f_alloc %d ta_command %d mcs %d freq_hopping %d tpc_command %d\n",
         frame,
         slot,
-        mac->ue_id,
+        mac->id,
         rar_grant.Msg3_t_alloc,
         rar_grant.Msg3_f_alloc,
         ta_command,

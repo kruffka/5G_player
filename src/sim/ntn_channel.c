@@ -33,11 +33,19 @@ static inline int16_t sat16(long v) {
 #define BLER_LUT_ARG_MAX ( 30.0)
 #define BLER_LUT_ARG_STEP ((BLER_LUT_ARG_MAX - BLER_LUT_ARG_MIN) / (BLER_LUT_SIZE - 1))
 
-/* 3GPP TS 38.214 Table 5.1.3.1-1 (MCS 0..28). Qm: 2=QPSK, 4=16-QAM, 6=64-QAM. */
+/* 3GPP TS 38.214 Table 5.1.3.1-1 (MCS 0..28). Qm: 2=QPSK, 4=16-QAM, 6=64-QAM.
+ * ВНИМАНИЕ: границы модуляции сдвинуты на 1 относительно mcs_rate_table ниже.
+ * Индексы соответствуют реальной таблице 38.214 (и nr_mac_common.c Table_51311):
+ *   QPSK    = MCS 0..9   (код. скорость в т.ч. 679/1024 на MCS 9),
+ *   16-QAM  = MCS 10..16 (340..658),
+ *   64-QAM  = MCS 17..28 (438..948).
+ * При сдвинутом на единицу Qm MCS 9 получал Qm=4 при rate=679 (SE=2.65 вм. 1.33),
+ * из-за чего SINR_50(9) прыгал с ~3.5 дБ (MCS 8) до ~9.7 дБ и BLER "взрывался"
+ * с ~0 до 0.5/0.99 на шаге AMC 8->9. */
 const int mcs_qm_table[NR_NUM_MCS] = {
-    2, 2, 2, 2, 2, 2, 2, 2, 2,   /* MCS 0..8:  QPSK */
-    4, 4, 4, 4, 4, 4, 4,            /* MCS 9..15: 16-QAM */
-    6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6  /* MCS 16..28: 64-QAM */
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2,  /* MCS 0..9:   QPSK */
+    4, 4, 4, 4, 4, 4, 4,             /* MCS 10..16: 16-QAM */
+    6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6  /* MCS 17..28: 64-QAM */
 };
 
 /* target_code_rate × 1024. */

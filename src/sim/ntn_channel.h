@@ -52,6 +52,8 @@ typedef struct {
 #define NR_CHANNEL_SLOPE_DB_DEFAULT     2.0
 
 /* 3GPP TS 38.214 Table 5.1.3.1-1 (MCS 0..28, зарезервированные исключены).
+ * Границы модуляции СОВПАДАЮТ с mcs_rate_table (см. ntn_channel.c):
+ *   QPSK = 0..9, 16-QAM = 10..16, 64-QAM = 17..28.
  * Используется в NR_CHANNEL_SINR50_DB(mcs) / NR_CHANNEL_SLOPE_DB(mcs). */
 #define NR_NUM_MCS 29
 
@@ -79,11 +81,10 @@ static inline double NR_CHANNEL_SLOPE_DB(int mcs) {
 #define NR_CHANNEL_BLER_MIN  1e-4
 #define NR_CHANNEL_BLER_MAX  0.99
 
-/* EIRP спутникового луча (Ka-band, точечная антенна) ~78 дБм (~48 дБВт).
- * Старое 50 дБм (=100 Вт) — это EIRP терминала, а не спутника: при FSPL на
- * LEO-дистанции (600-2000 км, ~19 ГГц) оно давало принятый сигнал ниже шума
- * и, как следствие, отрицательный SINR и BLER, прибитый к максимуму 0.99. */
-#define NR_CHANNEL_DEFAULT_EIRP_DBM  78.0
+/* EIRP спутникового луча (Ka-band, точечная антенна). 78 дБм (48 дБВт) при
+ * G_RX = 35 дБи давало на краю зоны видимости (угол места ~10°, LEO 600 км,
+ * d ~ 1940 км) SINR ~ +8.5 дБ, в зените около 20 дБ */
+#define NR_CHANNEL_DEFAULT_EIRP_DBM  70.0
 #define NR_CHANNEL_DEFAULT_GRX_DB    35.0
 
 /* Полный расчёт SINR (для отладки и статических UE). */

@@ -1242,10 +1242,31 @@ void nr_ue_declare_rlf(nr_mac_ue_t *mac)
   LOG_W(MAC, "UE %d: RLF declared (radio link lost), re-attaching from scratch\n", mac->id);
   /* full MAC reset (38.321 5.12) and back to cell search; the gNB releases
    * the old UE context upon RLF, so a fresh initial attach is performed:
-   * UE_NOT_SYNC -> MIB -> SIB1 -> RA (RRCSetupRequest) */
+   * UE_NOT_SYNC -> MIB -> SIB1 -> RA (RRCSetupRequest). */
   reset_ra(mac, true);
   reset_mac_inst(mac);
   nr_ue_reset_sync_state(mac);
+
+  /* Note: we intentionally do NOT free the dedicated (post-RRCSetup)
+   * configuration here.  nr_ue_declare_rlf() runs from the UL scheduler
+   * thread while the DL thread may still be using the same structures
+   * (si_SchedInfo, BWP/PUCCH config, ...).  The stale dedicated BWPs are
+   * released later, synchronously in the DL context, when the next
+   * RRCSetup/CellGroupConfig is applied (see configure_BWPs()). */
+  nr_ue_mac_default_configs(mac);
+
+  /* back to the initial BWP for the next (re)attach */
+  mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
+  mac->current_UL_BWP = get_ul_bwp_structure(mac, 0, false);
+  if (mac->current_DL_BWP) {
+    mac->sc_info.initial_dl_BWPSize = mac->current_DL_BWP->BWPSize;
+    mac->sc_info.initial_dl_BWPStart = mac->current_DL_BWP->BWPStart;
+  }
+  if (mac->current_UL_BWP) {
+    mac->sc_info.initial_ul_BWPSize = mac->current_UL_BWP->BWPSize;
+    mac->sc_info.initial_ul_BWPStart = mac->current_UL_BWP->BWPStart;
+  }
+
   /* suspend all RBs except SRB0 until the new attach reconfigures them */
   for (int j = 0; j < mac->lc_ordered_list.count; j++) {
     nr_lcordered_info_t *lc = mac->lc_ordered_list.array[j];
@@ -1285,6 +1306,8 @@ void reset_ra(nr_mac_ue_t *nr_mac, bool free_prach)
   RA_config_t *ra = &nr_mac->ra;
   // if (ra->rach_ConfigDedicated)
     // asn1cFreeStruc(asn_DEF_NR_RACH_ConfigDedicated, ra->rach_ConfigDedicated);
+  /* drop any Msg4/MsgB HARQ-ACK PUCCH prepared for the previous RA attempt */
+  free_and_zero(ra->ra_pucch);
   memset(ra, 0, sizeof(RA_config_t));
 
   if (!free_prach)

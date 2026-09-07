@@ -646,20 +646,53 @@ static NR_UE_info_t *get_existing_ra(nr_mac_gnb_t *nr_mac, uint16_t preamble_ind
 
 /** @brief Clean up stale RA entries from access_ue_list.
  * Called when the list is full and we need to make room for a new RA procedure.
- * Releases UEs with expired contention resolution timers. */
+ * Releases UEs with expired contention resolution timers and response windows. */
+/* Forward declarations */
+int get_response_window(e_NR_RACH_ConfigGeneric__ra_ResponseWindow response_window);
+bool msg2_in_response_window(int rach_frame,
+                             int rach_slot,
+                             int n_slots_frame,
+                             long rrc_ra_ResponseWindow,
+                             int current_frame,
+                             int current_slot);
+
 static void cleanup_stale_ra_entries(nr_mac_gnb_t *nr_mac)
 {
   NR_UEs_t *UE_info = &nr_mac->UE_info;
+  int current_frame = nr_mac->tx_frame;
+  int current_slot = nr_mac->tx_slot;
+  int n_slots_frame = nr_mac->frame_structure.numb_slots_frame;
+  
   /* Try to clean up entries with expired timers */
   for (int i = 0; i < NR_NB_RA_PROC_MAX; i++) {
     NR_UE_info_t *UE = UE_info->access_ue_list[i];
     if (!UE || !UE->ra)
       continue;
     NR_RA_t *ra = UE->ra;
+    
     /* Release UEs with expired contention resolution timer */
     if (ra->ra_type == RA_4_STEP && ra->ra_state >= nrRA_WAIT_Msg3) {
       if (ra->contention_resolution_timer == 0) {
         LOG_W(NR_MAC, "Cleaning up stale RA entry: UE %04x (expired contention timer)\n", UE->rnti);
+        nr_release_ra_UE(nr_mac, UE->rnti);
+        /* list shifted, recheck this index */
+        i--;
+        continue;
+      }
+    }
+    
+    /* Release UEs in Msg2 state that have exceeded the response window */
+    if (ra->ra_type == RA_4_STEP && ra->ra_state == nrRA_Msg2) {
+      NR_COMMON_channels_t *cc = &nr_mac->common_channels[0];
+      NR_RACH_ConfigCommon_t *rach_config =
+          cc->ServingCellConfigCommon->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup;
+      if (!msg2_in_response_window(ra->preamble_frame,
+                                   ra->preamble_slot,
+                                   n_slots_frame,
+                                   rach_config->rach_ConfigGeneric.ra_ResponseWindow,
+                                   current_frame,
+                                   current_slot)) {
+        LOG_W(NR_MAC, "Cleaning up stale RA entry: UE %04x (expired response window)\n", UE->rnti);
         nr_release_ra_UE(nr_mac, UE->rnti);
         /* list shifted, recheck this index */
         i--;
@@ -824,7 +857,7 @@ static void start_ra_contention_resolution_timer(NR_RA_t *ra, const long ra_Cont
   // The initial value for the contention resolution timer.
   // Value sf8 corresponds to 8 subframes, value sf16 corresponds to 16 subframes, and so on.
   // We add 2 * K2 because the timer runs from Msg2 transmission till Msg4 ACK reception
-  ra->contention_resolution_timer = ((((int)ra_ContentionResolutionTimer + 1) * 8) << scs) + 2 * K2;
+    ra->contention_resolution_timer = ((((int)ra_ContentionResolutionTimer + 1) * 8) << scs) + 2 * K2;
   // NTN: добавляем задержку канала (Msg3 + Msg4 проходят через канал с задержкой)
   ra->contention_resolution_timer += 3 * ntn_koffset;
   LOG_D(NR_MAC,
@@ -1287,7 +1320,7 @@ static bool check_msg2_monitoring(const NR_SearchSpace_t *ss, int slots_per_fram
   return true;
 }
 
-static int get_response_window(e_NR_RACH_ConfigGeneric__ra_ResponseWindow response_window)
+int get_response_window(e_NR_RACH_ConfigGeneric__ra_ResponseWindow response_window)
 {
   int slots;
   switch (response_window) {
@@ -1321,12 +1354,12 @@ static int get_response_window(e_NR_RACH_ConfigGeneric__ra_ResponseWindow respon
   return slots;
 }
 
-static bool msg2_in_response_window(int rach_frame,
-                                    int rach_slot,
-                                    int n_slots_frame,
-                                    long rrc_ra_ResponseWindow,
-                                    int current_frame,
-                                    int current_slot)
+bool msg2_in_response_window(int rach_frame,
+                             int rach_slot,
+                             int n_slots_frame,
+                             long rrc_ra_ResponseWindow,
+                             int current_frame,
+                             int current_slot)
 {
   int window_slots = get_response_window(rrc_ra_ResponseWindow);
   if (window_slots > n_slots_frame)
@@ -1766,7 +1799,12 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
           srb_status = nr_mac_rlc_status_ind(UE->rlc_inst, frameP, lcid);
         }
       } else {
-        // only MAC
+        // only MAC (test mode)
+        // If msg4_size is 0, generate a default RRCSetup message
+        if (UE->msg4_size == 0) {
+          LOG_W(NR_MAC, "UE %04x: Generating default RRCSetup for test mode\n", UE->rnti);
+          UE->msg4_size = nr_generate_default_rrc_setup(UE->msg4_payload, sizeof(UE->msg4_payload), UE->rnti);
+        }
         srb_status.bytes_in_buffer = UE->msg4_size;
       }
       // Need to wait until data for Msg4 is ready

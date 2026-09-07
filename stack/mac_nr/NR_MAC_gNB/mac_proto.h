@@ -454,7 +454,8 @@ int get_mcs_from_bler(const NR_bler_options_t *bler_options,
                       const NR_mac_dir_stats_t *stats,
                       NR_bler_stats_t *bler_stats,
                       int max_mcs,
-                      frame_t frame);
+                      frame_t frame,
+                      double channel_bler);
 
 int ul_buffer_index(int frame, int slot, int slots_per_frame, int size);
 void UL_tti_req_ahead_initialization(nr_mac_gnb_t *gNB, int n, int CCid, frame_t frameP, int slotP);

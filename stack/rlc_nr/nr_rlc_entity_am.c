@@ -347,6 +347,12 @@ static void process_control_pdu(nr_rlc_entity_am_t *entity,
     LOG_E(RLC, "discard PDU, CPT not 0 (%d)\n", cpt);
     goto err;
   }
+
+  /* Успешно приняли STATUS PDU (хотя бы заголовок). Считаем его в статистику,
+   * чтобы метрика "STATUS PDU bytes received in UL" была информативной. */
+  entity->common.stats.rxpdu_status_pkts++;
+  entity->common.stats.rxpdu_status_bytes += size;
+
   ack_sn = nr_rlc_pdu_decoder_get_bits(&decoder, entity->sn_field_length); R(decoder);
   e1 = nr_rlc_pdu_decoder_get_bits(&decoder, 1); R(decoder);
   /* r bits */
@@ -362,7 +368,9 @@ static void process_control_pdu(nr_rlc_entity_am_t *entity,
    * tx_next_ack is the modulus base)
    */
   if (sn_compare_tx(entity, ack_sn, entity->tx_next) > 0) {
-    LOG_W(RLC, "ack_sn (%d) not valid (tx_next_ack %d tx_next %d), discard control PDU\n",
+    /* Ожидаемо после re-establishment: старые STATUS-ы из прежнего
+     * SN-пространства ещё летят по NTN-каналу. Отбрасываем тихо. */
+    LOG_D(RLC, "ack_sn (%d) not valid (tx_next_ack %d tx_next %d), discard control PDU\n",
           ack_sn, entity->tx_next_ack, entity->tx_next);
     return;
   }
@@ -411,14 +419,14 @@ static void process_control_pdu(nr_rlc_entity_am_t *entity,
             || (cmp == 0
                 && (prev_so_end == -1
                     || cur_so_start <= prev_so_end))) {
-          LOG_E(RLC, "bad NACK, not bigger than previous NACK (nack sn %d so start/end %d/%d, previous nack sn %d so start/end %d/%d)\n",
+          LOG_D(RLC, "bad NACK, not bigger than previous NACK (nack sn %d so start/end %d/%d, previous nack sn %d so start/end %d/%d)\n",
                 cur_nack_sn, cur_so_start, cur_so_end,
                 prev_nack_sn, prev_so_start, prev_so_end);
           goto err;
         }
       }
       if (sn_compare_tx(entity, cur_nack_sn, ack_sn) > 0) {
-        LOG_E(RLC, "bad NACK, bigger than ACK (nack %d ack %d) (tx_next_ack %d tx_next %d)\n",
+        LOG_D(RLC, "bad NACK, bigger than ACK (nack %d ack %d) (tx_next_ack %d tx_next %d)\n",
               cur_nack_sn, ack_sn, entity->tx_next_ack, entity->tx_next);
         goto err;
       }
@@ -511,6 +519,17 @@ process_wait_list_head:
           && so_overlap(cur_so_start, cur_so_end,
                         cur_wait_list->so,
                         cur_wait_list->so + cur_wait_list->size - 1)) {
+        /* NTN guard: при большом RTT NACK мог быть отправлен UE ещё до того,
+         * как ретрансляция этого SDU успела дойти. Такие «устаревшие» NACK не
+         * должны ни снова двигать сегмент, ни увеличивать retx_count, иначе
+         * накопившись они дают ложный RLF (max RLC retx). */
+        if (cur_wait_list->sdu->last_retx_time_ms != 0
+            && entity->t_current - cur_wait_list->sdu->last_retx_time_ms
+                 < (uint64_t)entity->t_poll_retransmit) {
+          prev_wait_list = cur_wait_list;
+          cur_wait_list = cur_wait_list->next;
+          goto process_next_pdu;
+        }
         prev_wait_list->next = cur_wait_list->next;
         if (cur_wait_list == entity->wait_end)
           end_wait_list = prev_wait_list;
@@ -529,8 +548,10 @@ process_wait_list_head:
          * We may report max RETX reached too late/early. To be refined if
          * this is a problem.
          */
-        if (cur_wait_list->sdu->retx_count
+        if (!entity->rlf_reported
+            && cur_wait_list->sdu->retx_count
               >= entity->max_retx_threshold * cur_wait_list->sdu->ref_count) {
+          entity->rlf_reported = true; /* один отчёт на эпизод (см. header) */
           entity->common.stats.rlf_events++;
           entity->common.max_retx_reached(entity->common.max_retx_reached_data,
                                           (nr_rlc_entity_t *)entity);
@@ -749,7 +770,7 @@ lists_over:
   return;
 
 err:
-  LOG_E(RLC, "error decoding control PDU, discarding\n");
+  LOG_D(RLC, "error decoding control PDU, discarding\n");
 
 #undef R
 }
@@ -1669,6 +1690,7 @@ static int generate_retx_pdu(nr_rlc_entity_am_t *entity, char *buffer,
   LOG_D(RLC, "RLC TX: sending sdu sn = %d is_first = %d, is_last = %d size = %d\n", sdu->sdu->sn,  sdu->is_first, sdu->is_last, size);
 
   int ret_size = serialize_sdu(entity, sdu, buffer, size, p);
+  sdu->sdu->last_retx_time_ms = entity->t_current;
   entity->common.stats.txpdu_pkts++;
   entity->common.stats.txpdu_bytes += ret_size;
   entity->common.stats.txpdu_retx_pkts++;
@@ -1969,7 +1991,8 @@ static void check_t_poll_retransmit(nr_rlc_entity_am_t *entity)
    * Because of segmentation, we may report too early/too late, not
    * very clear. To refine if needed.
    */
-  if (sdu_retx_count >= entity->max_retx_threshold) {
+  if (!entity->rlf_reported && sdu_retx_count >= entity->max_retx_threshold) {
+    entity->rlf_reported = true; /* один отчёт на эпизод (см. header) */
     entity->common.stats.rlf_events++;
     entity->common.max_retx_reached(entity->common.max_retx_reached_data,
                                     (nr_rlc_entity_t *)entity);
@@ -2094,6 +2117,7 @@ static void clear_entity(nr_rlc_entity_am_t *entity)
   entity->t_poll_retransmit_start = 0;
   entity->t_reassembly_start      = 0;
   entity->t_status_prohibit_start = 0;
+  entity->rlf_reported            = false;
 
   nr_rlc_clear_rx_manager(entity->rx);
   entity->rx_size = 0;
