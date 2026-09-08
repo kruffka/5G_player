@@ -24,6 +24,15 @@
 
 #include <stdint.h>
 
+/* Причина, по которой сегмент SDU попал в retransmit list. Используется для
+ * разложения ресурса повторных передач на «полезные» (по NACK) и «ложные»
+ * (по истечению t-PollRetransmit) повторы. */
+typedef enum {
+  NR_RLC_RETX_REASON_NONE = 0,
+  NR_RLC_RETX_REASON_NACK = 1,
+  NR_RLC_RETX_REASON_POLL = 2,
+} nr_rlc_retx_reason_t;
+
 typedef struct nr_rlc_sdu_t {
   int sn;
   int upper_layer_id;
@@ -56,6 +65,8 @@ typedef struct nr_rlc_sdu_segment_t {
   int so;
   int is_first;
   int is_last;
+  /* Причина последнего помещения сегмента в retransmit list (см. enum выше). */
+  nr_rlc_retx_reason_t retx_reason;
   struct nr_rlc_sdu_segment_t *next;
 } nr_rlc_sdu_segment_t;
 

@@ -399,12 +399,21 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
                                        status_values, INT_LIST_SIZE(VALUES_NR_RLC_T_STATUS_PROHIBIT),
                                        entity->t_status_prohibit_min, entity->t_status_prohibit_max);
 
-  if (reasm != entity->t_reassembly)
+  int changed = 0;
+  if (reasm != entity->t_reassembly) {
     entity->t_reassembly = reasm;
-  if (poll != entity->t_poll_retransmit)
+    changed++;
+  }
+  if (poll != entity->t_poll_retransmit) {
     entity->t_poll_retransmit = poll;
-  if (sp != entity->t_status_prohibit)
+    changed++;
+  }
+  if (sp != entity->t_status_prohibit) {
     entity->t_status_prohibit = sp;
+    changed++;
+  }
+  if (changed)
+    entity->common.stats.timer_reconfig_count++;
   entity->last_timer_update_ms = now_ms;
   entity->timer_update_initialized = true;
   entity->last_rtt_ms        = rtt_ms;

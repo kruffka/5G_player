@@ -30,6 +30,13 @@
 
 #define NR_SDU_MAX 16384   /* max NR PDCP SDU size is 9000, let's take more */
 
+/* Гистограмма задержки доставки RLC SDU (от прихода SDU в TX-буфер до полного
+ * ACK в AM / выдачи в MAC в UM/TM), единица - микросекунды.
+ * Бин i покрывает [i*NR_RLC_SDU_DELAY_HIST_BIN_US, (i+1)*NR_RLC_SDU_DELAY_HIST_BIN_US);
+ * значения >= NR_RLC_SDU_DELAY_HIST_BINS*BIN_US клампаются в последний бин. */
+#define NR_RLC_SDU_DELAY_HIST_BINS 512
+#define NR_RLC_SDU_DELAY_HIST_BIN_US 1000
+
 typedef enum {
   NR_RLC_AM,
   NR_RLC_UM,
@@ -48,6 +55,12 @@ typedef struct {
   uint32_t txpdu_dd_bytes;     /* aggregated amount of bytes dropped or discarded tx packets by RLC */
   uint32_t txpdu_retx_pkts;    /* aggregated number of tx pdus/pkts to be re-transmitted (only applicable to RLC AM) */
   uint32_t txpdu_retx_bytes;   /* aggregated amount of bytes to be re-transmitted (only applicable to RLC AM) */
+  /* Повторы с разбиением по причине: NACK = «полезные», t-PollRetransmit = «ложные». */
+  uint32_t txpdu_useful_retx_pkts;
+  uint32_t txpdu_useful_retx_bytes;
+  uint32_t txpdu_false_retx_pkts;
+  uint32_t txpdu_false_retx_bytes;
+  uint32_t timer_reconfig_count; /* число фактических изменений таймеров AM (адаптация) */
   uint32_t t_poll_retransmit_expiries;
   uint32_t rlf_events;
   uint64_t window_stall_ms;
@@ -143,9 +156,34 @@ typedef struct nr_rlc_entity_t {
   nr_rlc_statistics_t stats;
   time_average_t *txsdu_avg_time_to_tx;
   int             avg_time_is_on;
+  /* Гистограмма задержки доставки RLC SDU (мкс) для расчёта среднего и
+   * 95-го процентиля в print_gnb_counters_table(). Накопленная, сбрасывается
+   * только вместе с сущностью RLC. */
+  uint64_t txsdu_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
   traffic_mode_t traffic_mode;
   bool is_active;
 } nr_rlc_entity_t;
+
+/* Добавляет измеренную задержку доставки SDU (мкс) в гистограмму сущности. */
+static inline void nr_rlc_record_sdu_delay_us(nr_rlc_entity_t *entity, uint64_t delay_us)
+{
+  if (entity == NULL)
+    return;
+  uint32_t bin = (uint32_t)(delay_us / NR_RLC_SDU_DELAY_HIST_BIN_US);
+  if (bin >= NR_RLC_SDU_DELAY_HIST_BINS)
+    bin = NR_RLC_SDU_DELAY_HIST_BINS - 1;
+  entity->txsdu_delay_hist[bin]++;
+}
+
+/* Вычисляет задержку доставки по моменту прихода SDU (мкс) и записывает её в
+ * гистограмму. arrival_us == 0 означает, что момент прихода не зафиксирован. */
+static inline void nr_rlc_record_sdu_delay_from_arrival(nr_rlc_entity_t *entity, uint64_t arrival_us)
+{
+  if (entity == NULL || arrival_us == 0)
+    return;
+  const uint64_t now = time_average_now();
+  nr_rlc_record_sdu_delay_us(entity, now > arrival_us ? now - arrival_us : 0);
+}
 
 nr_rlc_entity_t *new_nr_rlc_entity_am(
     int rx_maxsize,

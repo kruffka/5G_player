@@ -1498,6 +1498,59 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
 }
 
 
+/* Возвращает число доставленных SDU, среднюю задержку и 95-й процентиль
+ * задержки доставки RLC SDU по накопленной гистограмме. */
+static void rlc_hist_stats(const uint64_t *hist, uint64_t *total, double *avg_us, double *p95_us)
+{
+  uint64_t n = 0;
+  double wsum = 0.0;
+  for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++) {
+    n += hist[b];
+    wsum += (double)hist[b] * ((double)b + 0.5) * NR_RLC_SDU_DELAY_HIST_BIN_US;
+  }
+  if (total)
+    *total = n;
+  if (avg_us)
+    *avg_us = n ? wsum / (double)n : 0.0;
+  if (!p95_us)
+    return;
+  *p95_us = 0.0;
+  if (n) {
+    const uint64_t threshold = (95 * n + 99) / 100; /* ceil(0.95 * N) */
+    uint64_t cum = 0;
+    for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++) {
+      cum += hist[b];
+      if (cum >= threshold) {
+        *p95_us = (double)b * NR_RLC_SDU_DELAY_HIST_BIN_US;
+        break;
+      }
+    }
+  }
+}
+
+/* Суммирует гистограммы задержки всех RLC-сущностей одного UE и считает по ним
+ * суммарные E[D] и D_95 (для разделения «зенит/горизонт» по SINR). */
+static void ue_rlc_delay_stats(const nr_rlc_t *rlc, uint64_t *total, double *avg_us, double *p95_us)
+{
+  uint64_t hist[NR_RLC_SDU_DELAY_HIST_BINS] = {0};
+  if (rlc) {
+    nr_rlc_entity_t *entities[MAX_SRBS_PER_INST + MAX_DRBS_PER_INST];
+    int n = 0;
+    for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+      entities[n++] = rlc->srb[i];
+    for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+      entities[n++] = rlc->drb[i];
+    for (int i = 0; i < n; i++) {
+      const nr_rlc_entity_t *e = entities[i];
+      if (!e)
+        continue;
+      for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
+        hist[b] += e->txsdu_delay_hist[b];
+    }
+  }
+  rlc_hist_stats(hist, total, avg_us, p95_us);
+}
+
 void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     LOG_I(NR_MAC, "[gNB counters] frame %d slot %d\n"
       "+----------------------------------+-----------------+\n"
@@ -1547,10 +1600,10 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
 
   /* mac2mac TB/slot loss simulation (SINR/BLER): per-UE DL/UL table. */
   LOG_I(NR_MAC,
-      "\n[UE radio quality]\n"
-      "+--------+---------+---------+---------+---------+\n"
-      "| UE ID  | SINR DL | BLER DL | SINR UL | BLER UL |\n"
-      "+--------+---------+---------+---------+---------+\n");
+      "\n[UE radio quality + RLC delay]\n"
+      "+--------+---------+---------+---------+---------+------------+------------+\n"
+      "| UE ID  | SINR DL | BLER DL | SINR UL | BLER UL | E[D] DL us | D95 DL us  |\n"
+      "+--------+---------+---------+---------+---------+------------+------------+\n");
   UE_iterator(gNB->UE_info.connected_ue_list, UE) {
     const uint32_t uid = UE->uid;
     if (uid >= MAX_MOBILES_PER_GNB)
@@ -1562,10 +1615,13 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     const double bler_ul = s->ul_nof_bler_total_blocks
         ? (double)s->ul_nof_bler_error_blocks / (double)s->ul_nof_bler_total_blocks
         : 0.0;
-    LOG_I(NR_MAC, "| %6u | %7.2f | %7.3f | %7.2f | %7.3f |\n",
-          UE->rnti, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul);
+    double ue_avg_us = 0.0, ue_p95_us = 0.0;
+    ue_rlc_delay_stats(UE->rlc_inst, NULL, &ue_avg_us, &ue_p95_us);
+    LOG_I(NR_MAC, "| %6u | %7.2f | %7.3f | %7.2f | %7.3f | %10.2f | %10.2f |\n",
+          UE->rnti, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul,
+          ue_avg_us, ue_p95_us);
   }
-  LOG_I(NR_MAC, "+--------+---------+---------+---------+---------+\n");
+  LOG_I(NR_MAC, "+--------+---------+---------+---------+---------+------------+------------+\n");
 
   uint64_t dl_rbs = 0;
   uint64_t ul_rbs = 0;
@@ -1574,17 +1630,32 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     uint64_t poll_expiries = 0;
   uint64_t window_stall_ms = 0;
   uint64_t status_ul_bytes = 0;
+  /* Разложение TX-ресурса (DL) и индекс Джейна. */
+  uint64_t tx_total_bytes = 0;
+  uint64_t tx_retx_bytes_total = 0;
+  uint64_t tx_status_bytes = 0;
+  uint64_t useful_retx_bytes = 0;
+  uint64_t false_retx_bytes = 0;
+  uint64_t timer_reconfig_count = 0;
+  double jain_sum_d = 0.0;
+  double jain_sq_sum_d = 0.0;
+  uint32_t jain_n = 0;
   /* Start with the gNB-level persistent counter that has accumulated
    * rlf_events from UEs already released due to RLF (their RLC entities
    * are gone from connected_ue_list, so they can't be summed per-UE). */
   uint64_t rlf_events = gNB->counters.rlf_events;
-  uint64_t delivered_sdus = 0;
-  double delay_us_sum = 0.0;
+  /* Гистограмма задержки доставки RLC SDU, агрегированная по всем сущностям
+   * всех подключённых UE. По ней считаем E[D] и 95-й процентиль D_95. */
+  uint64_t delay_hist[NR_RLC_SDU_DELAY_HIST_BINS] = {0};
   UE_iterator(gNB->UE_info.connected_ue_list, RLC_UE) {
     dl_rbs += RLC_UE->mac_stats.dl.total_rbs;
     ul_rbs += RLC_UE->mac_stats.ul.total_rbs;
     dl_retx_rbs += RLC_UE->mac_stats.dl.total_rbs_retx;
     ul_retx_rbs += RLC_UE->mac_stats.ul.total_rbs_retx;
+    const double thr = (double)RLC_UE->mac_stats.dl.total_bytes;
+    jain_sum_d += thr;
+    jain_sq_sum_d += thr * thr;
+    jain_n++;
     if (!RLC_UE->rlc_inst)
       continue;
 
@@ -1603,8 +1674,14 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       window_stall_ms += s->window_stall_ms;
       status_ul_bytes += s->rxpdu_status_bytes;
       rlf_events += s->rlf_events;
-      delivered_sdus += s->txsdu_pkts;
-      delay_us_sum += s->txsdu_avg_time_to_tx * s->txsdu_pkts;
+      tx_total_bytes += s->txpdu_bytes;
+      tx_retx_bytes_total += s->txpdu_retx_bytes;
+      tx_status_bytes += s->txpdu_status_bytes;
+      useful_retx_bytes += s->txpdu_useful_retx_bytes;
+      false_retx_bytes += s->txpdu_false_retx_bytes;
+      timer_reconfig_count += s->timer_reconfig_count;
+      for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
+        delay_hist[b] += entity->txsdu_delay_hist[b];
     }
   }
 
@@ -1625,7 +1702,26 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   
   // Переводим долю простоя в проценты
   const double window_stall_pct = elapsed_ms ? ((double)window_stall_ms / elapsed_ms) * 100.0 : 0.0;
-  const double avg_delay_us = delivered_sdus ? delay_us_sum / delivered_sdus : 0.0;
+
+  /* E[D] и 95-й процентиль задержки доставки RLC SDU. */
+  uint64_t hist_total = 0;
+  double avg_delay_us = 0.0;
+  double p95_delay_us = 0.0;
+  rlc_hist_stats(delay_hist, &hist_total, &avg_delay_us, &p95_delay_us);
+
+  /* Разложение TX-трафика (DL): новые данные / полезные повторы / ложные
+   * повторы / STATUS PDU. txpdu_bytes включает и повторы, и STATUS. */
+  const uint64_t retx_status = tx_retx_bytes_total + tx_status_bytes;
+  const uint64_t new_data_bytes = tx_total_bytes >= retx_status
+      ? tx_total_bytes - retx_status : 0;
+  const double useful_retx_share = tx_retx_bytes_total
+      ? (double)useful_retx_bytes / (double)tx_retx_bytes_total : 0.0;
+  const double false_retx_share = tx_retx_bytes_total
+      ? (double)false_retx_bytes / (double)tx_retx_bytes_total : 0.0;
+
+  /* Индекс Джейна по накопленной DL-пропускной способности UE. */
+  const double jain = jain_n > 0 && jain_sum_d > 0.0
+      ? (jain_sum_d * jain_sum_d) / ((double)jain_n * jain_sq_sum_d) : 0.0;
 
   // Считаем интенсивность срабатываний в секунду [1/с]
   const double poll_rate = elapsed_ms > 0.0 ? ((double)poll_expiries / (elapsed_ms / 1000.0)) : 0.0;
@@ -1638,15 +1734,31 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       "| DL resource utilization          | %15.4f |\n"
       "| UL resource utilization          | %15.4f |\n"
       "| Retransmission resource rho      | %15.4f |\n"
+      "| Useful retx share (of retx)      | %15.4f |\n"
+      "| False retx share (of retx)       | %15.4f |\n"
+      "| TX new data bytes (DL)           | %15llu |\n"
+      "| TX useful retx bytes (DL)        | %15llu |\n"
+      "| TX false retx bytes (DL)         | %15llu |\n"
+      "| TX STATUS PDU bytes (DL)         | %15llu |\n"
+      "| Jain fairness index (DL)         | %15.4f |\n"
+      "| AM timer reconfigurations        | %15llu |\n"
       "| t-PollRetransmit expiries (total)| %15llu |\n"
       "| t-PollRetransmit rate [1/s]      | %15.4f |\n"
       "| TX window stall share [%%]        | %15.4f |\n"
-      "| Average RLC SDU delay (us)       | %15.2f |\n"
+      "| Avg RLC SDU delivery delay (us)  | %15.2f |\n"
+      "| 95th pct RLC SDU delivery (us)   | %15.2f |\n"
       "| STATUS PDU bytes received in UL  | %15llu |\n"
       "| RLF events (max RLC retx)        | %15llu |\n"
       "+----------------------------------+-----------------+\n",
         dl_util, ul_util, retx_share,
-        (unsigned long long)poll_expiries, poll_rate, window_stall_pct, avg_delay_us,
+        useful_retx_share, false_retx_share,
+        (unsigned long long)new_data_bytes,
+        (unsigned long long)useful_retx_bytes,
+        (unsigned long long)false_retx_bytes,
+        (unsigned long long)tx_status_bytes,
+        jain,
+        (unsigned long long)timer_reconfig_count,
+        (unsigned long long)poll_expiries, poll_rate, window_stall_pct, avg_delay_us, p95_delay_us,
         (unsigned long long)status_ul_bytes, (unsigned long long)rlf_events);
 }
 

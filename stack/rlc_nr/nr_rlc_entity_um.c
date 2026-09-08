@@ -528,6 +528,8 @@ static int generate_tx_pdu(nr_rlc_entity_um_t *entity, char *buffer, int size)
     uint64_t waited_time = time_now - sdu->sdu->time_of_arrival;
     time_average_add(entity->common.txsdu_avg_time_to_tx, time_now, waited_time);
   }
+  /* Задержка доставки SDU для гистограммы (не зависит от avg_time_is_on). */
+  nr_rlc_record_sdu_delay_from_arrival(&entity->common, sdu->sdu->time_of_arrival);
 
   nr_rlc_free_sdu_segment(sdu);
 
@@ -602,8 +604,8 @@ void nr_rlc_entity_um_recv_sdu(nr_rlc_entity_t *_entity,
   entity->common.bstatus.tx_size += compute_pdu_header_size(entity, sdu)
                                     + sdu->size;
 
-  if (entity->common.avg_time_is_on)
-    sdu->sdu->time_of_arrival = time_average_now();
+  /* Время прихода нужно и для средней задержки, и для гистограммы доставки. */
+  sdu->sdu->time_of_arrival = time_average_now();
 }
 
 /*************************************************************************/

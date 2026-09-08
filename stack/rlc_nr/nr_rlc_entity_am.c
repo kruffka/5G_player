@@ -541,6 +541,7 @@ process_wait_list_head:
         if (cur_wait_list == entity->wait_end)
           end_wait_list = prev_wait_list;
         cur_wait_list->next = NULL;
+        cur_wait_list->retx_reason = NR_RLC_RETX_REASON_NACK; /* полезный повтор */
         new_retransmit_list->next = cur_wait_list;
         new_retransmit_list = cur_wait_list;
         /* Один раунд ретрансляции на SDU на один принятый STATUS: NACK на
@@ -585,6 +586,7 @@ process_wait_list_head:
       if (sn_compare_tx(entity, cur_wait_list->sdu->sn, ack_sn) < 0) {
         int upper_layer_id = cur_wait_list->sdu->upper_layer_id;
         int sdu_size = cur_wait_list->sdu->size;
+        uint64_t arrival_us = cur_wait_list->sdu->time_of_arrival;
         prev_wait_list->next = cur_wait_list->next;
         if (cur_wait_list == entity->wait_end)
           end_wait_list = prev_wait_list;
@@ -592,6 +594,7 @@ process_wait_list_head:
           entity->tx_size -= sdu_size;
           // Wait-ACK: count as successfully transmitted bytes
           entity->common.stats.txsdu_bytes += sdu_size;
+          nr_rlc_record_sdu_delay_from_arrival(&entity->common, arrival_us);
           entity->common.sdu_successful_delivery(
               entity->common.sdu_successful_delivery_data,
               (nr_rlc_entity_t *)entity, upper_layer_id);
@@ -649,6 +652,7 @@ process_retransmit_list_head:
         nr_rlc_sdu_segment_t *cur = cur_retransmit_list;
         int upper_layer_id = cur->sdu->upper_layer_id;
         int sdu_size = cur->sdu->size;
+        uint64_t arrival_us = cur->sdu->time_of_arrival;
         cur_retransmit_list = cur_retransmit_list->next;
         /* update buffer status */
         entity->common.bstatus.retx_size -= compute_pdu_header_size(entity, cur)
@@ -657,6 +661,7 @@ process_retransmit_list_head:
           entity->tx_size -= sdu_size;
           // Retransmit-ACK: count as successfully transmitted bytes
           entity->common.stats.txsdu_bytes += sdu_size;
+          nr_rlc_record_sdu_delay_from_arrival(&entity->common, arrival_us);
           entity->common.sdu_successful_delivery(
               entity->common.sdu_successful_delivery_data,
               (nr_rlc_entity_t *)entity, upper_layer_id);
@@ -709,6 +714,7 @@ lists_over:
      */
     int upper_layer_id = cur_wait_list->sdu->upper_layer_id;
     int sdu_size = cur_wait_list->sdu->size;
+    uint64_t arrival_us = cur_wait_list->sdu->time_of_arrival;
     prev_wait_list->next = cur_wait_list->next;
     if (cur_wait_list == entity->wait_end)
       end_wait_list = prev_wait_list;
@@ -716,6 +722,7 @@ lists_over:
       entity->tx_size -= sdu_size;
       // Wait-NACK done: count as successfully transmitted bytes
       entity->common.stats.txsdu_bytes += sdu_size;
+      nr_rlc_record_sdu_delay_from_arrival(&entity->common, arrival_us);
       entity->common.sdu_successful_delivery(
           entity->common.sdu_successful_delivery_data,
           (nr_rlc_entity_t *)entity, upper_layer_id);
@@ -731,6 +738,7 @@ lists_over:
     nr_rlc_sdu_segment_t *cur = cur_retransmit_list;
     int upper_layer_id = cur->sdu->upper_layer_id;
     int sdu_size = cur->sdu->size;
+    uint64_t arrival_us = cur->sdu->time_of_arrival;
     cur_retransmit_list = cur_retransmit_list->next;
     /* update buffer status */
     entity->common.bstatus.retx_size -= compute_pdu_header_size(entity, cur)
@@ -739,6 +747,7 @@ lists_over:
       entity->tx_size -= sdu_size;
       // Retransmit-NACK done: count as successfully transmitted bytes
       entity->common.stats.txsdu_bytes += sdu_size;
+      nr_rlc_record_sdu_delay_from_arrival(&entity->common, arrival_us);
       entity->common.sdu_successful_delivery(
           entity->common.sdu_successful_delivery_data,
           (nr_rlc_entity_t *)entity, upper_layer_id);
@@ -1703,6 +1712,13 @@ static int generate_retx_pdu(nr_rlc_entity_am_t *entity, char *buffer,
   entity->common.stats.txpdu_bytes += ret_size;
   entity->common.stats.txpdu_retx_pkts++;
   entity->common.stats.txpdu_retx_bytes += ret_size;
+  if (sdu->retx_reason == NR_RLC_RETX_REASON_POLL) {
+    entity->common.stats.txpdu_false_retx_pkts++;
+    entity->common.stats.txpdu_false_retx_bytes += ret_size;
+  } else {
+    entity->common.stats.txpdu_useful_retx_pkts++;
+    entity->common.stats.txpdu_useful_retx_bytes += ret_size;
+  }
 
   return ret_size;
 //  return serialize_sdu(entity, sdu, buffer, size, p);
@@ -1926,8 +1942,9 @@ void nr_rlc_entity_am_recv_sdu(nr_rlc_entity_t *_entity,
   entity->common.bstatus.tx_size += compute_pdu_header_size(entity, sdu)
                                     + sdu->size;
 
-  if (entity->common.avg_time_is_on)
-    sdu->sdu->time_of_arrival = time_average_now();
+  /* Время прихода нужно и для средней задержки (avg_time_is_on), и для
+   * гистограммы задержки доставки, поэтому фиксируем его всегда. */
+  sdu->sdu->time_of_arrival = time_average_now();
 }
 
 /*************************************************************************/
@@ -2004,6 +2021,9 @@ static void check_t_poll_retransmit(nr_rlc_entity_am_t *entity)
 
     LOG_D(RLC, "put sn %d so %d size %d in retx list (retx_count %d)\n",
           cur->sdu->sn, cur->so, cur->size, cur->sdu->retx_count);
+
+    /* ложный/превентивный повтор: истёк t-PollRetransmit, NACK не было */
+    cur->retx_reason = NR_RLC_RETX_REASON_POLL;
 
     /* put in retransmit list */
     entity->retransmit_list = nr_rlc_tx_sdu_segment_list_add(entity,
