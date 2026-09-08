@@ -1008,13 +1008,17 @@ void sdu_successful_delivery(void *sdu_successful_delivery_data,
 void max_retx_reached(void *max_retx_reached_data,
                       struct nr_rlc_entity_t *entity) {
   (void)entity;
-  /* RLF (max RLC retransmissions): notify the owning MAC so it can release
-   * the UE context immediately instead of waiting for the UL failure timer.
-   * The handler is registered per-UE at UE creation on the gNB side. */
+  /* RLF (max RLC retransmissions): notify the layer that owns this RLC
+   * instance so it can react. On the gNB side the handler is registered per
+   * UE at UE creation (see get_new_nr_ue_inst()); the second argument is the
+   * reporting nr_rlc_t instance itself, which the gNB uses as an identity
+   * token to make sure it only releases the UE context that actually still
+   * owns this RLC (no use-after-free / release of an already-removed UE or
+   * of a freshly re-attached UE that reused the RNTI). */
   nr_rlc_t *rlc = (nr_rlc_t *)max_retx_reached_data;
   if (rlc != NULL && rlc->rlf_handler != NULL && rlc->rnti != 0) {
     LOG_W(RLC, "UE %04x: RLF detected (max RLC retx), notifying MAC\n", rlc->rnti);
-    rlc->rlf_handler(rlc->rnti, rlc->stack_p);
+    rlc->rlf_handler(rlc->rnti, rlc);
   } else {
     LOG_W(RLC, "Got max retx reached (no RLF handler registered)\n");
   }

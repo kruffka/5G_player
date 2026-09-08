@@ -1856,7 +1856,30 @@ typedef struct UEsched_s {
 } UEsched_t;
 
 static int comparator(const void *p, const void *q) {
-  return ((UEsched_t*)p)->coef < ((UEsched_t*)q)->coef;
+  const UEsched_t *a = (const UEsched_t *)p;
+  const UEsched_t *b = (const UEsched_t *)q;
+  /* пустые слоты массива (UE==NULL, coef=0) всегда в конец: если их
+   * перемешать с реальными UE, цикл аллокации остановится рано */
+  if (a->UE == NULL && b->UE == NULL)
+    return 0;
+  if (a->UE == NULL)
+    return 1;
+  if (b->UE == NULL)
+    return -1;
+  const float fa = a->coef;
+  const float fb = b->coef;
+  /* NaN (coef = 0/0) считаем наименьшим, чтобы он не "размазывал" порядок */
+  const bool na = (fa != fa);
+  const bool nb = (fb != fb);
+  if (na && nb)
+    return 0;
+  if (na)
+    return 1;
+  if (nb)
+    return -1;
+  /* убывание: первыми обслуживаем UE с наибольшим коэффициентом PF.
+   * Правильный 3-way компаратор: предыдущий `return a < b;` нарушал контракт qsort. */
+  return (fa < fb) - (fa > fb);
 }
 
 static void pf_ul(nr_mac_gnb_t *nr_mac,
@@ -2420,11 +2443,27 @@ static bool nr_ulsch_preprocessor(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t sl
     len[i] = scc_i->uplinkConfigCommon->frequencyInfoUL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
   }
 
-  int average_agg_level = 4; // TODO find a better estimation
-  int max_sched_ues = len[0] / (average_agg_level * NR_NB_REG_PER_CCE);
-
-  // FAPI cannot handle more than MAX_DCI_CORESET DCIs
-  max_sched_ues = min(max_sched_ues, MAX_DCI_CORESET);
+  /* Число UE, которым в этом слоте реально нужен UL-грант (ретрансмиссия,
+   * данные/SR/долгая неактивность). Ограничиваем физической вместимостью
+   * PDCCH (CCE/CORESET при самом низком настроенном aggregation level) и
+   * размером DCI-массива в FAPI PDU, аналогично DL. */
+  int cap_dci = nr_get_pdcch_dci_capacity(nr_mac);
+  int max_sched_ues = 0;
+  UE_iterator(nr_mac->UE_info.connected_ue_list, UE) {
+    NR_UE_sched_ctrl_t *sc = &UE->UE_sched_ctrl;
+    if (sc->ul_failure)
+      continue;
+    if (sc->retrans_ul_harq.head >= 0 || sc->estimated_ul_buffer > sc->sched_ul_bytes ||
+        sc->SR || nr_UE_is_to_be_scheduled(&nr_mac->frame_structure, UE, sched_frame, sched_slot,
+                                           nr_mac->ulsch_max_frame_inactivity))
+      max_sched_ues++;
+  }
+  if (max_sched_ues > cap_dci)
+    max_sched_ues = cap_dci;
+  if (max_sched_ues > MAX_DCI_CORESET)
+    max_sched_ues = MAX_DCI_CORESET;
+  if (max_sched_ues < 2)
+    max_sched_ues = 2;
 
   /* proportional fair scheduling algorithm */
    pf_ul(nr_mac, frame, slot, sched_frame, sched_slot, nr_mac->UE_info.connected_ue_list, max_sched_ues, num_beams, len);

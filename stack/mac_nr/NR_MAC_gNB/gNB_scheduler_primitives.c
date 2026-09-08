@@ -613,6 +613,58 @@ void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
   }
 }
 
+/* How many DCIs of one direction (DL data or UL grant) can a single PDCCH slot
+ * carry in the best (lowest) aggregation level that is actually configured in
+ * the UE-specific search space?
+ *
+ * All UEs of the cell share the same dedicated CORESET/search-space for their
+ * PDSCH/PUSCH grants, so we derive the number from the first connected UE.
+ * The number of DCIs in one slot is limited by the CORESET CCE budget
+ * (N_cces / AL possible candidate groups) and by the FAPI PDU array size
+ * (MAX_DCI_CORESET). Retransmissions/SIB/RA share the same CORESET, but the
+ * actual DCI allocator (find_pdcch_candidate) fails gracefully on collision,
+ * so this value is just an upper bound that lets the schedulers *try* to serve
+ * more than two UEs per slot. */
+int nr_get_pdcch_dci_capacity(const nr_mac_gnb_t *mac)
+{
+  const NR_UE_info_t *ue0 = (mac && mac->UE_info.connected_ue_list) ? mac->UE_info.connected_ue_list[0] : NULL;
+  if (!ue0)
+    return 0;
+  const NR_UE_sched_ctrl_t *sc = &ue0->UE_sched_ctrl;
+  const NR_ControlResourceSet_t *cs = sc->coreset;
+  if (!cs || !sc->search_space || !sc->search_space->nrofCandidates)
+    return MAX_DCI_CORESET;
+
+  const int n_rb = sc->sched_pdcch.n_rb; /* PRBs of the dedicated CORESET */
+  if (n_rb <= 0)
+    return MAX_DCI_CORESET;
+  const int N_cces = n_rb * cs->duration / NR_NB_REG_PER_CCE;
+  if (N_cces <= 0)
+    return MAX_DCI_CORESET;
+
+  /* lowest aggregation level with a non-zero number of candidates */
+  const struct NR_SearchSpace__nrofCandidates *nc = sc->search_space->nrofCandidates;
+  const long cand[5] = {nc->aggregationLevel1, nc->aggregationLevel2, nc->aggregationLevel4,
+                        nc->aggregationLevel8, nc->aggregationLevel16};
+  const int agg_cces[5] = {1, 2, 4, 8, 16};
+  int L = 0;
+  for (int i = 0; i < NUM_PDCCH_AGG_LEVELS; i++) {
+    if (cand[i] > 0) {
+      L = agg_cces[i];
+      break;
+    }
+  }
+  if (L <= 0)
+    return MAX_DCI_CORESET;
+
+  int cap = N_cces / L; /* DCI groups in the CORESET at this aggregation */
+  if (cap > MAX_DCI_CORESET)
+    cap = MAX_DCI_CORESET;
+  if (cap < 1)
+    cap = 1;
+  return cap;
+}
+
 static bool multiple_2_3_5(int rb)
 {
   while (rb % 2 == 0)
@@ -2751,9 +2803,13 @@ NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rn
     UE->rlc_inst = new_nr_rlc_entity(rlc_cfg);
     UE->rlc_inst->srb0_recv_func = nr_rrc_gnb_proc_msg3_send_msg4;
     UE->rlc_inst->stack_p = stack_p;
-    /* RLF (max RLC retx) handling: register rnti + deferred release handler */
+    /* RLF (max RLC retx) handling: register rnti + deferred release handler.
+     * nr_mac_gnb_rlc_rlf() stores this very RLC instance in the release
+     * queue, so the UE is only released if this context is still alive and
+     * still owns the RLC when the queue is drained (no stale releases after
+     * the UE was already removed / its RNTI reused). */
     UE->rlc_inst->rnti = rnti;
-    UE->rlc_inst->rlf_handler = nr_mac_gnb_ue_rlf;
+    UE->rlc_inst->rlf_handler = nr_mac_gnb_rlc_rlf;
   } else {
     UE->rlc_inst = NULL;
   }
@@ -2952,53 +3008,113 @@ void mac_remove_nr_ue(nr_mac_gnb_t *nr_mac, rnti_t rnti)
 /* ---------------------------------------------------------------------------
  * RLF (max RLC retransmissions) deferred UE release.
  *
- * The RLF callback is invoked from the RLC (typically while the scheduler
- * lock is already held, e.g. during DL scheduling / UL processing), so we
- * must not take the sched_lock there. Instead the rnti is queued and the UE
- * is released from nr_mac_update_timers() (which runs under the lock).
+ * The RLF callbacks are invoked while the scheduler lock may already be held
+ * (DL scheduling / UL processing) or from a UE worker thread, so we must not
+ * take the sched_lock here. Instead the notification is queued and the UE is
+ * released from nr_mac_update_timers() (which runs under the lock).
+ *
+ * Each queued entry remembers who reported the RLF (origin):
+ *   - origin == nr_rlc_t*     : gNB-side RLC of the UE exhausted retx
+ *                               (registered as rlf_handler on UE->rlc_inst);
+ *   - origin == nr_mac_gnb_t* : the UE itself declared radio link failure
+ *                               (registered as rlf_notify on UE MAC).
+ *
+ * The origin is re-validated when the queue is drained, so we only ever
+ * release the exact UE context that reported the RLF.  If by that time the
+ * context was already removed (e.g. UL failure / UE MAC RLF released it
+ * first) or its RNTI was handed to a freshly (re)attached UE, the stale
+ * entry is dropped instead of killing a UE that never declared RLF.
  * --------------------------------------------------------------------------- */
 #define RLF_PENDING_MAX 16
-static rnti_t rlf_pending_rntis[RLF_PENDING_MAX];
+typedef struct {
+  rnti_t rnti;
+  void *origin; /* nr_rlc_t* (RLC max retx) or nr_mac_gnb_t* (UE MAC RLF) */
+} rlf_pending_entry_t;
+static rlf_pending_entry_t rlf_pending[RLF_PENDING_MAX];
 static int rlf_pending_cnt = 0;
 static pthread_mutex_t rlf_pending_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-void nr_mac_gnb_ue_rlf(int rnti, void *stack_p)
+static void nr_mac_queue_rlf(rnti_t rnti, void *origin)
 {
-  (void)stack_p;
   pthread_mutex_lock(&rlf_pending_mutex);
-  /* skip duplicates: the same rnti can be queued twice (e.g. two RLF
-   * notifications in one scheduling slot) */
+  /* skip duplicates: the same (rnti, origin) can be queued twice (e.g. two
+   * RLF notifications from one RLC instance in the same scheduling slot) */
   for (int i = 0; i < rlf_pending_cnt; ++i) {
-    if (rlf_pending_rntis[i] == rnti) {
+    if (rlf_pending[i].rnti == rnti && rlf_pending[i].origin == origin) {
       pthread_mutex_unlock(&rlf_pending_mutex);
       return;
     }
   }
   if (rlf_pending_cnt < RLF_PENDING_MAX)
-    rlf_pending_rntis[rlf_pending_cnt++] = rnti;
+    rlf_pending[rlf_pending_cnt++] = (rlf_pending_entry_t){rnti, origin};
   else
     LOG_W(NR_MAC, "RLF pending queue full, dropping RLF for UE %04x\n", rnti);
   pthread_mutex_unlock(&rlf_pending_mutex);
 }
 
+/* UE-MAC RLF: the UE lost the radio link and asks its serving gNB to drop
+ * the stale context for crnti (see nr_ue_declare_rlf() and model.c wiring).
+ * origin = serving gNB MAC, so this entry is only acted upon by that gNB. */
+void nr_mac_gnb_ue_rlf(int rnti, void *gnb_mac)
+{
+  nr_mac_queue_rlf(rnti, gnb_mac);
+}
+
+/* gNB RLC RLF: RLC AM exhausted retransmissions for a UE.  origin = the
+ * per-UE RLC instance that declared RLF (max_retx_reached() passes it). */
+void nr_mac_gnb_rlc_rlf(int rnti, void *rlc_p)
+{
+  nr_mac_queue_rlf(rnti, rlc_p);
+}
+
 static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
 {
-  rnti_t local[RLF_PENDING_MAX];
+  rlf_pending_entry_t local[RLF_PENDING_MAX];
   int n;
   pthread_mutex_lock(&rlf_pending_mutex);
   n = rlf_pending_cnt;
   if (n > 0)
-    memcpy(local, rlf_pending_rntis, n * sizeof(rnti_t));
+    memcpy(local, rlf_pending, n * sizeof(rlf_pending_entry_t));
   rlf_pending_cnt = 0;
   pthread_mutex_unlock(&rlf_pending_mutex);
 
-    for (int i = 0; i < n; ++i) {
-    /* Capture rlf_events from the UE's RLC entities *before* the UE is
-     * released. Once deleted_ue_data() frees the RLC entity, the per-UE
-     * rlf_events counter would be lost, making "RLF events (max RLC retx)"
-     * in print_gnb_counters_table() always read 0. */
-    NR_UE_info_t *UE = find_nr_UE(&mac->UE_info, local[i]);
-    if (UE && UE->rlc_inst) {
+  for (int i = 0; i < n; ++i) {
+    const rnti_t rnti = local[i].rnti;
+    void *const origin = local[i].origin;
+    NR_UE_info_t *UE = find_nr_UE(&mac->UE_info, rnti);
+
+    /* UE-MAC "radio link lost": the UE asks this gNB (origin == mac) to
+     * release its stale context.  Re-validated so an entry queued while
+     * another gNB owns the rnti is never applied here. */
+    const bool ue_mac_origin = (origin == (void *)mac);
+
+    /* gNB RLC max retx: only the exact RLC instance that reported the RLF
+     * may trigger the release.  If the context is already gone or the RNTI
+     * was handed to a newly (re)attached UE, drop the stale entry instead of
+     * releasing a UE that never declared RLF. */
+    const bool rlc_origin_ok =
+        UE != NULL && UE->rlc_inst != NULL && (void *)UE->rlc_inst == origin;
+
+    if (!ue_mac_origin && !rlc_origin_ok) {
+      LOG_I(NR_MAC,
+            "UE %04x: stale RLF (context already released or RNTI reused), "
+            "dropping\n",
+            rnti);
+      continue;
+    }
+
+    /* UE-MAC RLF for a context that is already gone: nothing to release
+     * (do not fall back to RA-release of an unrelated freshly attached UE). */
+    if (UE == NULL) {
+      LOG_I(NR_MAC, "UE %04x: RLF notify, but UE context not connected, dropping\n", rnti);
+      continue;
+    }
+
+    if (UE->rlc_inst) {
+      /* Capture rlf_events from the UE's RLC entities *before* the UE is
+       * released. Once deleted_ue_data() frees the RLC entity, the per-UE
+       * rlf_events counter would be lost, making "RLF events (max RLC retx)"
+       * in print_gnb_counters_table() always read 0. */
       for (int s = 0; s < MAX_SRBS_PER_INST; s++)
         if (UE->rlc_inst->srb[s])
           mac->counters.rlf_events +=
@@ -3016,7 +3132,7 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
         if (!e)
           continue;
         LOG_I(NR_MAC, "UE %04x RLF stats srb%d: txpdu=%u retx=%u status_tx=%u rxpdu=%u rx_status=%u rlf=%u\n",
-              local[i], s, e->stats.txpdu_pkts, e->stats.txpdu_retx_pkts,
+              rnti, s, e->stats.txpdu_pkts, e->stats.txpdu_retx_pkts,
               e->stats.txpdu_status_pkts, e->stats.rxpdu_pkts,
               e->stats.rxpdu_status_pkts, e->stats.rlf_events);
       }
@@ -3026,21 +3142,22 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
           continue;
         LOG_I(NR_MAC, "UE %04x RLF stats drb%d: txpdu=%u retx=%u status_tx=%u rxpdu=%u rx_status=%u rlf=%u "
                       "buf(tx=%u retx=%u) active=%d\n",
-              local[i], d, e->stats.txpdu_pkts, e->stats.txpdu_retx_pkts,
+              rnti, d, e->stats.txpdu_pkts, e->stats.txpdu_retx_pkts,
               e->stats.txpdu_status_pkts, e->stats.rxpdu_pkts,
               e->stats.rxpdu_status_pkts, e->stats.rlf_events,
               e->buffer_status(e, 1000 * 1000).tx_size,
               e->buffer_status(e, 1000 * 1000).retx_size, e->is_active);
       }
       /* Что реально видно планировщику DL: список LCID и их suspension. */
-      for (int i = 0; i < seq_arr_size(&UE->UE_sched_ctrl.lc_config); ++i) {
-        const nr_lc_config_t *c = seq_arr_at(&UE->UE_sched_ctrl.lc_config, i);
+      for (int j = 0; j < seq_arr_size(&UE->UE_sched_ctrl.lc_config); ++j) {
+        const nr_lc_config_t *c = seq_arr_at(&UE->UE_sched_ctrl.lc_config, j);
         LOG_I(NR_MAC, "UE %04x sched lc_config[%d]: lcid=%d suspended=%d\n",
-              local[i], i, c->lcid, c->suspended);
+              rnti, j, c->lcid, c->suspended);
       }
     }
-    LOG_W(NR_MAC, "UE %04x: releasing UE due to RLF (max RLC retx)\n", local[i]);
-    nr_mac_release_ue(mac, local[i]);
+
+    LOG_W(NR_MAC, "UE %04x: releasing UE due to RLF (max RLC retx)\n", rnti);
+    nr_mac_release_ue(mac, rnti);
   }
 }
 

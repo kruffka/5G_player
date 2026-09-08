@@ -252,7 +252,11 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms);
 
 
 
-typedef void (*rlf_handler_t)(int rnti, void *stack_p);
+/* RLF handler registered on an RLC instance: called by max_retx_reached()
+ * when an AM entity exhausts retransmissions.  @param rnti  gNB-side RNTI of
+ * the owning UE (0 = not wired, e.g. UE-side instances),
+ * @param rlc_p  the reporting nr_rlc_t instance (identity token). */
+typedef void (*rlf_handler_t)(int rnti, void *rlc_p);
 
 typedef void (*srb0)(const void *stack_p,
                      void *UE_p,

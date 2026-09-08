@@ -1807,6 +1807,23 @@ static NR_BWP_Downlink_t *config_downlinkBWP(const NR_ServingCellConfigCommon_t 
   int num_cces = get_coreset_num_cces(coreset2->frequencyDomainResources.buf, coreset2->duration);
   verify_agg_levels(num_cces, configuration->num_agg_level_candidates, coreset2->controlResourceSetId, rrc_num_agg_level_candidates);
 
+  /* Узкий PDCCH = мало кандидатов = нельзя обслужить всех connected UE в слоте.
+   * Если в конфиге не заданы кандидаты AL1/AL2 (legacy: только AL4/AL8/AL16),
+   * автоматически добавляем самый низкий aggregation level AL2: каждый DCI
+   * занимает вдвое меньше CCE, т.е. в тот же CORESET помещается вдвое больше
+   * DL/UL-грантов. Число кандидатов ограничено числом CCE в CORESET и
+   * максимумом 8 (3GPP 38.331, значение 7 == n8). AL4 остаётся запасным
+   * (например, при ухудшении PDCCH через pdcch_cl_adjust). */
+  if (rrc_num_agg_level_candidates[PDCCH_AGG_LEVEL1] == 0 &&
+      rrc_num_agg_level_candidates[PDCCH_AGG_LEVEL2] == 0) {
+    int al2_cand = num_cces / 2; /* каждая кандидатура AL2 = 2 CCE */
+    if (al2_cand > 8)
+      al2_cand = 8;
+    if (al2_cand > 6)
+      al2_cand = 7; /* поле 7 означает n8 (8 кандидатов) */
+    rrc_num_agg_level_candidates[PDCCH_AGG_LEVEL2] = al2_cand;
+  }
+
   searchspaceid = 10 + bwp->bwp_Id;
   NR_SearchSpace_t *ss2 = rrc_searchspace_config(false, searchspaceid, coreset2->controlResourceSetId, rrc_num_agg_level_candidates, configuration);
   asn1cSeqAdd(&bwp->bwp_Dedicated->pdcch_Config->choice.setup->searchSpacesToAddModList->list, ss2);

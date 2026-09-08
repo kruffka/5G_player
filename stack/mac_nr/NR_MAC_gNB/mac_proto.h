@@ -438,6 +438,8 @@ int get_cce_index(const nr_mac_gnb_t *nrmac,
                   bool is_common,
                   float pdcch_cl_adjust);
 
+int nr_get_pdcch_dci_capacity(const nr_mac_gnb_t *mac);
+
 bool nr_find_nb_rb(uint16_t Qm,
                    uint16_t R,
                    long transform_precoding,
@@ -482,9 +484,14 @@ void nr_mac_trigger_release_timer(NR_UE_sched_ctrl_t *sched_ctrl, NR_SubcarrierS
 bool nr_mac_check_release(NR_UE_sched_ctrl_t *sched_ctrl, int rnti);
 void nr_mac_trigger_release_complete(nr_mac_gnb_t *mac, int rnti);
 void nr_mac_release_ue(nr_mac_gnb_t *mac, int rnti);
-/* RLF handler registered on per-UE RLC instance: queues a deferred release,
- * executed under the scheduler lock in nr_mac_update_timers() */
-void nr_mac_gnb_ue_rlf(int rnti, void *stack_p);
+/* RLF notifications that queue a deferred UE release, executed under the
+ * scheduler lock in nr_mac_update_timers():
+ *  - nr_mac_gnb_ue_rlf():  registered as rlf_notify on the UE-side MAC
+ *                          (radio link lost, origin = serving gNB MAC);
+ *  - nr_mac_gnb_rlc_rlf(): registered as rlf_handler on the gNB per-UE RLC
+ *                          instance (RLC max retx, origin = the RLC itself). */
+void nr_mac_gnb_ue_rlf(int rnti, void *gnb_mac);
+void nr_mac_gnb_rlc_rlf(int rnti, void *rlc_p);
 bool nr_mac_request_release_ue(const nr_mac_gnb_t *nrmac, int rnti);
 
 void nr_mac_trigger_ul_failure(NR_UE_sched_ctrl_t *sched_ctrl, NR_SubcarrierSpacing_t subcarrier_spacing);

@@ -955,8 +955,6 @@ static void nr_dlsch_preprocessor(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
   if (UE_info->connected_ue_list[0] == NULL)
     return;
 
-  NR_ServingCellConfigCommon_t *scc = mac->common_channels[0].ServingCellConfigCommon;
-  int bw = scc->downlinkConfigCommon->frequencyInfoDL->scs_SpecificCarrierList.list.array[0]->carrierBandwidth;
   int num_beams = mac->beam_info.beam_allocation ? mac->beam_info.beams_per_period : 1;
   int n_rb_sched[num_beams];
   for (int i = 0; i < num_beams; i++) {
@@ -969,11 +967,25 @@ static void nr_dlsch_preprocessor(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
   /* Retrieve amount of data to send for this UE */
   nr_store_dlsch_buffer(mac, frame, slot);
 
-  int average_agg_level = 4; // TODO find a better estimation
-  int max_sched_ues = bw / (average_agg_level * NR_NB_REG_PER_CCE);
-
-  // FAPI cannot handle more than MAX_DCI_CORESET DCIs
-  max_sched_ues = min(max_sched_ues, MAX_DCI_CORESET);
+  /* Число UE, которые в этом слоте реально претендуют на PDSCH: ретрансмиссии,
+   * либо новая передача (есть DL-данные или пора слать TA). Ограничиваем это
+   * число физической вместимостью PDCCH (CCE/CORESET при самом низком
+   * настроенном aggregation level) и размером DCI-массива в FAPI PDU. */
+  int cap_dci = nr_get_pdcch_dci_capacity(mac);
+  int max_sched_ues = 0;
+  UE_iterator(UE_info->connected_ue_list, UE) {
+    NR_UE_sched_ctrl_t *sc = &UE->UE_sched_ctrl;
+    if (sc->retrans_dl_harq.head >= 0 || sc->num_total_bytes > 0 ||
+        frame == (sc->ta_frame + 100) % 1024)
+      max_sched_ues++;
+  }
+  if (max_sched_ues > cap_dci)
+    max_sched_ues = cap_dci;
+  if (max_sched_ues > MAX_DCI_CORESET)
+    max_sched_ues = MAX_DCI_CORESET;
+  /* держим прежний минимум 2 UE/слот, чтобы TA/управление всегда могли пройти */
+  if (max_sched_ues < 2)
+    max_sched_ues = 2;
 
   /* proportional fair scheduling algorithm */
   pf_dl(mac, frame, slot, UE_info->connected_ue_list, max_sched_ues, num_beams, n_rb_sched);
