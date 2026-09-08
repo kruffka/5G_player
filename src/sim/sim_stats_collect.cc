@@ -51,6 +51,25 @@ Storage& store() {
     return st;
 }
 
+// Per-UE row of the periodic console table. Filled while iterating connected
+// UEs in collect_impl() and printed once per (sim-)second instead of the old
+// one-off "[Stats]" blob / per-link log lines.
+struct UeConsoleRow {
+    bool          used = false;
+    std::uint32_t rnti = 0;
+    float         el_deg = -90.0f;   // satellite elevation as seen from UE [deg]
+    float         dist_km = 0.0f;    // slant range [km]
+    float         oneway_ms = 0.0f;  // one-way propagation delay [ms]
+    float         rtt_ms = 0.0f;     // round-trip time [ms]
+    float         sinr_db = 0.0f;    // DL SINR (NTN link budget / configured)
+    float         ch_bler_dl = 0.0f; // channel-model DL BLER used by drop sim
+    float         ch_bler_ul = 0.0f; // channel-model UL BLER
+    int           mcs_dl = 0;        // last scheduler DL MCS
+    int           mcs_ul = 0;        // last scheduler UL MCS
+    float         thr_dl_mbps = 0.0f;// instantaneous DL throughput (delta-based)
+    float         thr_ul_mbps = 0.0f;// instantaneous UL throughput (delta-based)
+};
+
 inline std::uint64_t sumRounds(const std::uint64_t r[8], int from, int to) {
     std::uint64_t sum = 0;
     for (int i = from; i <= to; i++) sum += r[i];
@@ -146,6 +165,7 @@ void collect_impl(nr_model_t *model) {
     // --- NTN per-UE collection buffers ---
     Snapshot::NtnUe ntn_ue[simstats::kMaxNtnUe];
     int ntn_n = 0;
+    UeConsoleRow rows[simstats::kMaxNtnUe] = {};   // periodic console table rows
     const double now_ms = (double)model->tick * slot_s * 1000.0;
     const double c_light = 299792458.0;
     const int num_ue_ch = (model->cfg) ? model->cfg->num_UEs : 0;
@@ -578,6 +598,86 @@ void collect_impl(nr_model_t *model) {
                     }
                 }
 
+                // ---- row for the periodic console table ----
+                {
+                    UeConsoleRow &row = rows[ntn_n];
+                    row.used = true;
+                    row.rnti = UE->rnti;
+
+                    // Channel-model geometry. Fall back to the config UE
+                    // position / gNB ECEF when the per-link channel is not
+                    // active (e.g. "static" configs without NTN link delay).
+                    double ue_lat = 0.0, ue_lon = 0.0, dist_m = 0.0;
+                    if (ch && ch->mac_link.active) {
+                        ue_lat = ch->mac_link.ue_lat_deg;
+                        ue_lon = ch->mac_link.ue_lon_deg;
+                        dist_m = ch->mac_link.distance_m;
+                    } else if (ch) {
+                        dist_m = ch->dl.cur_distance_m;
+                    }
+                    if (dist_m <= 0.0 && ch_ue >= 0 && ch_ue < num_ue_ch
+                        && model->cfg->UEs) {
+                        ue_lat = model->cfg->UEs[ch_ue].latitude;
+                        ue_lon = model->cfg->UEs[ch_ue].longitude;
+                        // Recompute the slant range from the satellite ECEF.
+                        if (gn < num_gNBs && model->gNBs[gn]) {
+                            const nr_gnb_t &g0 = *model->gNBs[gn];
+                            const double re = 6378.137, f = 1.0 / 298.257223563;
+                            const double e2 = f * (2.0 - f);
+                            const double la = ue_lat * M_PI / 180.0;
+                            const double lo = ue_lon * M_PI / 180.0;
+                            const double N = re / std::sqrt(1.0 - e2 * std::sin(la) * std::sin(la));
+                            const double ux = N * std::cos(la) * std::cos(lo);
+                            const double uy = N * std::cos(la) * std::sin(lo);
+                            const double uz = N * (1.0 - e2) * std::sin(la);
+                            const double dx = g0.x_ecef - ux, dy = g0.y_ecef - uy, dz = g0.z_ecef - uz;
+                            dist_m = std::sqrt(dx * dx + dy * dy + dz * dz) * 1000.0;
+                        }
+                    }
+                    if (dist_m > 0.0) {
+                        row.dist_km = (float)(dist_m / 1000.0);
+                        row.oneway_ms = (float)(dist_m / c_light * 1000.0);
+                        row.rtt_ms = 2.0f * row.oneway_ms;
+                        // Elevation (only if the collector did not fill it).
+                        if (n.el_deg < -89.0f) {
+                            const double sat_ecef_km[3] = {
+                                model->gNBs[gn]->x_ecef, model->gNBs[gn]->y_ecef,
+                                model->gNBs[gn]->z_ecef};
+                            double az_v = 0.0, el_v = -90.0;
+                            computeAzEl(sat_ecef_km[0], sat_ecef_km[1], sat_ecef_km[2],
+                                        ue_lat, ue_lon, 0.0, &az_v, &el_v);
+                            row.el_deg = (float)el_v;
+                        }
+                    }
+                    if (row.el_deg < -89.0f)
+                        row.el_deg = n.el_deg;
+                    // SINR: в "static"-конфиге модель использует заданный в
+                    // конфиге SINR/BLER, а не link-budget, поэтому и в таблице
+                    // показываем конфиг, а не пересчитанную геометрию.
+                    const auto *cmPtr = (ch_ue >= 0 && ch_ue < num_ue_ch
+                                         && model->cfg->UEs)
+                                            ? &model->cfg->UEs[ch_ue].channel_model : nullptr;
+                    if (cmPtr && cmPtr->is_static)
+                        row.sinr_db = (float)cmPtr->sinr_dl_db;
+                    else
+                        row.sinr_db = n.sinr_db;
+                    if (row.sinr_db == 0.0f && cmPtr)
+                        row.sinr_db = (float)cmPtr->sinr_dl_db;
+                    // Channel-model BLER actually used by the mac2mac drop sim
+                    // lives on the model (UE-side) MAC instance.
+                    if (ch_ue >= 0 && ch_ue < num_ue_ch && model->UEs && model->UEs[ch_ue]
+                        && model->UEs[ch_ue]->stack.mac) {
+                        row.ch_bler_dl = (float)model->UEs[ch_ue]->stack.mac->dl_bler;
+                        row.ch_bler_ul = (float)model->UEs[ch_ue]->stack.mac->ul_bler;
+                    }
+                    row.mcs_dl = sc.dl_bler_stats.mcs > 0 ? sc.dl_bler_stats.mcs
+                                                         : (sc.last_mcs_dl > 0 ? sc.last_mcs_dl : 0);
+                    row.mcs_ul = sc.ul_bler_stats.mcs > 0 ? sc.ul_bler_stats.mcs
+                                                         : (sc.last_mcs_ul > 0 ? sc.last_mcs_ul : 0);
+                    row.thr_dl_mbps = n.dl_thr_mbps;
+                    row.thr_ul_mbps = n.ul_thr_mbps;
+                }
+
                 ntn_n++;
             }
 
@@ -950,45 +1050,57 @@ void collect_impl(nr_model_t *model) {
         const double cell_dl_bps = (g.dl_bits * (1.0 - dl_bl)) / elapsed_s;
         const double cell_ul_bps = (g.ul_bits * (1.0 - ul_bl)) / elapsed_s;
 
-        std::printf(
-            "\n[Stats] t=%u slots (%.3f s sim)\n"
-            "-- Peak UL throughput: %.2f Mbps\n"
-            "   Achieved cell UL throughput: %.2f Mbps\n   Achieved UL throughput per UE:",
-            (unsigned)g.ticks, elapsed_s, g.peak_ul_mbps, cell_ul_bps / 1e6);
-        for (int i = 0; i < g.n_ue; i++) {
-            const double ub = g.ue[i].ul_bits, utx = g.ue[i].ul_tx ? g.ue[i].ul_tx : 1;
-            std::printf(" %.2f", (ub * (1.0 - (double)g.ue[i].ul_retx / utx)) / elapsed_s / 1e6);
+        const int nrows = (int)std::min<int>(g.n_ue, simstats::kMaxNtnUe);
+
+        std::printf("\n===== [Per-UE: link, channel, MCS & throughput]  t=%u slots (%.3f s sim) =====\n",
+                    (unsigned)g.ticks, elapsed_s);
+        std::printf("+------+------+--------+---------+---------+--------+-----------+-----------+-------+-------+---------+---------+-----------+-----------+\n");
+        std::printf("| UE   | elev | dist   | one-way | RTT     | SINR   | chBLER DL | chBLER UL | MCS D | MCS U |  TP DL  |  TP UL  | measBLER D| measBLER U|\n");
+        std::printf("|      | deg  | km     | ms      | ms      | dB     |           |           |       |       |  Mbps   |  Mbps   |           |           |\n");
+        std::printf("+------+------+--------+---------+---------+--------+-----------+-----------+-------+-------+---------+---------+-----------+-----------+\n");
+        for (int i = 0; i < nrows; i++) {
+            const UeConsoleRow &row = rows[i];
+            const UePerf &u = g.ue[i];
+            const double dl_meas_bl = u.dl_tx ? (double)u.dl_retx / u.dl_tx : 0.0;
+            const double ul_meas_bl = u.ul_tx ? (double)u.ul_retx / u.ul_tx : 0.0;
+            if (!row.used)
+                continue;
+            std::printf("| %04x | %4.1f | %6.0f | %7.2f | %7.2f | %6.1f | %9.3f | %9.3f | %5d | %5d | %7.2f | %7.2f | %9.3f | %9.3f |\n",
+                        row.rnti, row.el_deg, row.dist_km, row.oneway_ms, row.rtt_ms,
+                        row.sinr_db, row.ch_bler_dl, row.ch_bler_ul,
+                        row.mcs_dl, row.mcs_ul,
+                        row.thr_dl_mbps, row.thr_ul_mbps, dl_meas_bl, ul_meas_bl);
         }
-        std::printf("\n Peak UL SE: %.2f bps/Hz  |  Cell UL SE: %.2f bps/Hz\n",
-                    g.peak_ul_mbps * 1e6 / bw, cell_ul_bps / bw);
-        std::printf(" UL BLER per UE: [");
-        for (int i = 0; i < g.n_ue; i++) {
+        std::printf("+------+------+--------+---------+---------+--------+-----------+-----------+-------+-------+---------+---------+-----------+-----------+\n");
+
+        // Cell-level aggregates that were previously printed as the "[Stats]" blob.
+        std::printf("  Peak DL: %.2f Mbps | Peak UL: %.2f Mbps\n",
+                    g.peak_dl_mbps, g.peak_ul_mbps);
+        std::printf("  Achieved cell DL: %.2f Mbps (SE %.2f bps/Hz) | Achieved cell UL: %.2f Mbps (SE %.2f bps/Hz)\n",
+                    cell_dl_bps / 1e6, cell_dl_bps / bw, cell_ul_bps / 1e6, cell_ul_bps / bw);
+        std::printf("  Avg DL Mbps per UE:");
+        for (int i = 0; i < nrows; i++) {
+            const UePerf &u = g.ue[i];
+            double bl = u.dl_tx ? (double)u.dl_retx / u.dl_tx : 0.0;
+            std::printf(" %6.2f", (u.dl_bits * (1.0 - bl)) / elapsed_s / 1e6);
+        }
+        std::printf("\n  Avg UL Mbps per UE:");
+        for (int i = 0; i < nrows; i++) {
             const UePerf &u = g.ue[i];
             double bl = u.ul_tx ? (double)u.ul_retx / u.ul_tx : 0.0;
-            std::printf(" %.3f", bl);
+            std::printf(" %6.2f", (u.ul_bits * (1.0 - bl)) / elapsed_s / 1e6);
         }
-        std::printf(" ]\n");
-
-        std::printf(
-            " Peak DL throughput: %.2f Mbps\n"
-            " Achieved cell DL throughput: %.2f Mbps\n"
-            " Achieved DL throughput per UE: [",
-            g.peak_dl_mbps, cell_dl_bps / 1e6);
-        for (int i = 0; i < g.n_ue; i++) {
+        std::printf("\n  DL BLER per UE:");
+        for (int i = 0; i < nrows; i++) {
             const UePerf &u = g.ue[i];
-            double bl = u.dl_tx ? (double)u.dl_retx / u.dl_tx : 0.0;
-            std::printf(" %.2f", (u.dl_bits * (1.0 - bl)) / elapsed_s / 1e6);
+            std::printf(" %6.3f", u.dl_tx ? (double)u.dl_retx / u.dl_tx : 0.0);
         }
-        std::printf("]\n");
-        std::printf(" Peak DL efficiency: %.2f bps/Hz  |  Cell DL SE: %.2f bps/Hz\n",
-                    g.peak_dl_mbps * 1e6 / bw, cell_dl_bps / bw);
-        std::printf(" DL BLER per UE: [");
-        for (int i = 0; i < g.n_ue; i++) {
+        std::printf("   UL BLER per UE:");
+        for (int i = 0; i < nrows; i++) {
             const UePerf &u = g.ue[i];
-            double bl = u.dl_tx ? (double)u.dl_retx / u.dl_tx : 0.0;
-            std::printf(" %.3f", bl);
+            std::printf(" %6.3f", u.ul_tx ? (double)u.ul_retx / u.ul_tx : 0.0);
         }
-        std::printf(" ]\n\n");
+        std::printf("\n\n");
     }
 }
 
