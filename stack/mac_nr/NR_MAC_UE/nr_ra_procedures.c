@@ -1240,6 +1240,15 @@ void trigger_MAC_UE_RA(nr_mac_ue_t *mac, dci_pdu_rel15_t *pdcch_order)
 void nr_ue_declare_rlf(nr_mac_ue_t *mac)
 {
   LOG_W(MAC, "UE %d: RLF declared (radio link lost), re-attaching from scratch\n", mac->id);
+  /* Notify the serving gNB so it releases the stale UE context for the
+   * current C-RNTI: with no SR/PUSCH coming anymore, the gNB cannot detect
+   * the loss itself (no PUSCH DTX => no ul_failure) and the old context
+   * would stay in connected_ue_list forever. The notification goes through
+   * the gNB's deferred RLF release queue (nr_mac_process_pending_rlf()),
+   * executed under the scheduler lock. Must run while mac->crnti is still
+   * valid, i.e. before the MAC reset below. */
+  if (mac->crnti != 0 && mac->rlf_notify != NULL)
+    mac->rlf_notify(mac->crnti, mac->serving_gnb_mac);
   /* full MAC reset (38.321 5.12) and back to cell search; the gNB releases
    * the old UE context upon RLF, so a fresh initial attach is performed:
    * UE_NOT_SYNC -> MIB -> SIB1 -> RA (RRCSetupRequest). */

@@ -303,6 +303,24 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         }
     }
 
+    /* RLF wiring: UE не может сам сообщить gNB о потере линка по радио (линка
+     * ведь нет), поэтому при объявлении RLF UE через mac->rlf_notify() кладёт
+     * свой C-RNTI в отложенную очередь релиза gNB — иначе старый контекст UE
+     * навсегда остаётся в connected_ue_list у gNB (утечка контекстов при
+     * перерегистрации). Связываем UE с его gNB по cell_id. */
+    for (int i = 0; i < cfg->num_UEs; i++) {
+        nr_ue_t *UE = model->UEs[i];
+        for (int g = 0; g < cfg->num_gNBs; g++) {
+            nr_gnb_t *gNB = model->gNBs[g];
+            if (gNB->cell_id != UE->cell_id)
+                continue;
+            UE->stack.mac->serving_gnb_mac = gNB->stack.mac;
+            UE->stack.mac->rlf_notify = nr_mac_gnb_ue_rlf;
+            break;
+        }
+    }
+
+
     model->slots_per_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
     model->time_of_tick_s = 0.001f / (1 << model->cfg->gNBs[0].mac->numerology);
     model->elapsed_time_s = 0;

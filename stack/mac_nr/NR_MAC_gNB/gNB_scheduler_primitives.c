@@ -2954,6 +2954,14 @@ void nr_mac_gnb_ue_rlf(int rnti, void *stack_p)
 {
   (void)stack_p;
   pthread_mutex_lock(&rlf_pending_mutex);
+  /* skip duplicates: the same rnti can be queued twice (e.g. two RLF
+   * notifications in one scheduling slot) */
+  for (int i = 0; i < rlf_pending_cnt; ++i) {
+    if (rlf_pending_rntis[i] == rnti) {
+      pthread_mutex_unlock(&rlf_pending_mutex);
+      return;
+    }
+  }
   if (rlf_pending_cnt < RLF_PENDING_MAX)
     rlf_pending_rntis[rlf_pending_cnt++] = rnti;
   else

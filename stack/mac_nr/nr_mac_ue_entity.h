@@ -133,6 +133,16 @@ typedef struct nr_mac_ue_s {
     drop_rng_t dl_drop_rng;
     drop_rng_t ul_drop_rng;
 
+    /* ---- RLF: уведомление gNB о потере радиолинка ----
+     * gNB сам не может детектировать пропажу UE: нет SR/PUSCH => нет
+     * pusch_consecutive_dtx_cnt => ul_failure не срабатывает, и старый контекст
+     * UE навсегда остаётся в connected_ue_list (до исчерпания MAX_MOBILES_PER_GNB).
+     * Поэтому при объявлении RLF UE через rlf_notify() кладёт свой старый C-RNTI
+     * в отложенную очередь релиза gNB (nr_mac_process_pending_rlf()).
+     * Wiring (rlf_notify/serving_gnb_mac) выполняется в src/sim/model.c. */
+    void (*rlf_notify)(int rnti, void *gnb_mac);
+    void *serving_gnb_mac;
+
     /* ---- RLF (radio link failure) watchdog ----
      * Counts down slots in UE_CONNECTED without any successfully decoded DL
      * PDSCH (reset on each successful DL reception). On expiry the UE declares
