@@ -3706,6 +3706,7 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
   if (!pduP) {
     return;
   }
+  mac->dl_mac_pdus_ok++; /* диагностика RLF: успешный приём DL MAC PDU */
 
   LOG_D(MAC,
         "[%d.%d]: processing PDU (with length %d)\n",

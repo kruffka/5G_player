@@ -1239,7 +1239,10 @@ void trigger_MAC_UE_RA(nr_mac_ue_t *mac, dci_pdu_rel15_t *pdcch_order)
 
 void nr_ue_declare_rlf(nr_mac_ue_t *mac)
 {
-  LOG_W(MAC, "UE %d: RLF declared (radio link lost), re-attaching from scratch\n", mac->id);
+  LOG_W(MAC, "UE %d: RLF declared (radio link lost), re-attaching from scratch "
+             "(crnti %04x, dl_mac_pdus_ok=%llu)\n", mac->id, mac->crnti,
+        (unsigned long long)mac->dl_mac_pdus_ok);
+  mac->dl_mac_pdus_ok = 0;
   /* Notify the serving gNB so it releases the stale UE context for the
    * current C-RNTI: with no SR/PUSCH coming anymore, the gNB cannot detect
    * the loss itself (no PUSCH DTX => no ul_failure) and the old context

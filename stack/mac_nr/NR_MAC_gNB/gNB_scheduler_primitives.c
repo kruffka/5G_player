@@ -2873,6 +2873,18 @@ bool add_connected_nr_ue(nr_mac_gnb_t *nr_mac, NR_UE_info_t *UE)
   init_bler_stats(&nr_mac->dl_bler, &sched_ctrl->dl_bler_stats, nr_mac->frame);
   init_bler_stats(&nr_mac->ul_bler, &sched_ctrl->ul_bler_stats, nr_mac->frame);
 
+  /* Диагностика: у каждого контекста UE должна быть СВОЯ RLC-инстанция со
+   * своими сущностями (srb/drbi). Одинаковые указатели у двух UE = баг
+   * шаринга сущностей (чужие ACK/статусы, ложные max retx и т.п.). */
+  if (UE->rlc_inst)
+    LOG_I(NR_MAC, "UE %04x uid %d rlc_inst=%p srb=[%p %p %p %p] drb=[%p %p]\n",
+          UE->rnti, UE->uid, (void *)UE->rlc_inst,
+          (void *)UE->rlc_inst->srb[0], (void *)UE->rlc_inst->srb[1],
+          (void *)UE->rlc_inst->srb[2], (void *)UE->rlc_inst->srb[3],
+          (void *)UE->rlc_inst->drb[0], (void *)UE->rlc_inst->drb[1]);
+  else
+    LOG_W(NR_MAC, "UE %04x uid %d has NO rlc_inst!\n", UE->rnti, UE->uid);
+
   NR_SCHED_UNLOCK(&UE_info->mutex);
   dump_nr_list(UE_info->connected_ue_list);
   return true;
@@ -2995,6 +3007,37 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
         if (UE->rlc_inst->drb[d])
           mac->counters.rlf_events +=
               UE->rlc_inst->drb[d]->stats.rlf_events;
+      /* Диагностика причин max retx: было ли хоть что-то передано в DL,
+       * сколько ретрансмиссий и приходил ли вообще UL-фидбек (статус/ACK)
+       * от UE. rxpdu_status_pkts == 0 => UL-путь UE->gNB не работает;
+       * txpdu_pkts == 0 => gNB вообще ничего не успел отправить. */
+      for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
+        const nr_rlc_entity_t *e = UE->rlc_inst->srb[s];
+        if (!e)
+          continue;
+        LOG_I(NR_MAC, "UE %04x RLF stats srb%d: txpdu=%u retx=%u status_tx=%u rxpdu=%u rx_status=%u rlf=%u\n",
+              local[i], s, e->stats.txpdu_pkts, e->stats.txpdu_retx_pkts,
+              e->stats.txpdu_status_pkts, e->stats.rxpdu_pkts,
+              e->stats.rxpdu_status_pkts, e->stats.rlf_events);
+      }
+      for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
+        const nr_rlc_entity_t *e = UE->rlc_inst->drb[d];
+        if (!e)
+          continue;
+        LOG_I(NR_MAC, "UE %04x RLF stats drb%d: txpdu=%u retx=%u status_tx=%u rxpdu=%u rx_status=%u rlf=%u "
+                      "buf(tx=%u retx=%u) active=%d\n",
+              local[i], d, e->stats.txpdu_pkts, e->stats.txpdu_retx_pkts,
+              e->stats.txpdu_status_pkts, e->stats.rxpdu_pkts,
+              e->stats.rxpdu_status_pkts, e->stats.rlf_events,
+              e->buffer_status(e, 1000 * 1000).tx_size,
+              e->buffer_status(e, 1000 * 1000).retx_size, e->is_active);
+      }
+      /* Что реально видно планировщику DL: список LCID и их suspension. */
+      for (int i = 0; i < seq_arr_size(&UE->UE_sched_ctrl.lc_config); ++i) {
+        const nr_lc_config_t *c = seq_arr_at(&UE->UE_sched_ctrl.lc_config, i);
+        LOG_I(NR_MAC, "UE %04x sched lc_config[%d]: lcid=%d suspended=%d\n",
+              local[i], i, c->lcid, c->suspended);
+      }
     }
     LOG_W(NR_MAC, "UE %04x: releasing UE due to RLF (max RLC retx)\n", local[i]);
     nr_mac_release_ue(mac, local[i]);

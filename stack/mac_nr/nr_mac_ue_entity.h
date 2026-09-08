@@ -143,6 +143,11 @@ typedef struct nr_mac_ue_s {
     void (*rlf_notify)(int rnti, void *gnb_mac);
     void *serving_gnb_mac;
 
+    /* Диагностика RLF: число успешно декодированных DL MAC PDU с момента
+     * последнего атача/сброса. Логируется при объявлении RLF: 0 => UE вообще
+     * ничего не получал в DL после атача (проблема DL-пути/планировщика). */
+    uint64_t dl_mac_pdus_ok;
+
     /* ---- RLF (radio link failure) watchdog ----
      * Counts down slots in UE_CONNECTED without any successfully decoded DL
      * PDSCH (reset on each successful DL reception). On expiry the UE declares

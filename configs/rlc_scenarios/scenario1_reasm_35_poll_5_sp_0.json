@@ -107,11 +107,11 @@
             },
             "channel_model": {
                 "static": true,
-                "sinr_dl_db": 7.0,
-                "sinr_ul_db": 7.0,
+                "sinr_dl_db": 12.0,
+                "sinr_ul_db": 12.0,
                 "mcs_dl": -1,
                 "mcs_ul": -1,
-                "seed": 12341
+                "seed": 12340
             }
         },
         {
@@ -168,7 +168,7 @@
                 "sinr_ul_db": 12.0,
                 "mcs_dl": -1,
                 "mcs_ul": -1,
-                "seed": 12342
+                "seed": 12340
             }
         },
         {
@@ -221,11 +221,11 @@
             },
             "channel_model": {
                 "static": true,
-                "sinr_dl_db": 7.0,
-                "sinr_ul_db": 7.0,
+                "sinr_dl_db": 12.0,
+                "sinr_ul_db": 12.0,
                 "mcs_dl": -1,
                 "mcs_ul": -1,
-                "seed": 12343
+                "seed": 12340
             }
         }
     ],

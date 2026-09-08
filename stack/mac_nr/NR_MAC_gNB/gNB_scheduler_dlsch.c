@@ -624,7 +624,32 @@ typedef struct UEsched_s {
 } UEsched_t;
 
 static int comparator(const void *p, const void *q) {
-  return ((UEsched_t*)p)->coef < ((UEsched_t*)q)->coef;
+  const UEsched_t *a = (const UEsched_t *)p;
+  const UEsched_t *b = (const UEsched_t *)q;
+  /* пустые слоты массива (UE==NULL, coef=0) всегда в конец: если их
+   * перемешать с реальными UE, цикл аллокации остановится рано */
+  if (a->UE == NULL && b->UE == NULL)
+    return 0;
+  if (a->UE == NULL)
+    return 1;
+  if (b->UE == NULL)
+    return -1;
+  const float fa = a->coef;
+  const float fb = b->coef;
+  /* NaN (coef = 0/0, напр. tbs==0 при ещё не настроенной MCS) считаем
+   * наименьшим, чтобы он не "размазывал" порядок и не ломал аллокацию */
+  const bool na = (fa != fa);
+  const bool nb = (fb != fb);
+  if (na && nb)
+    return 0;
+  if (na)
+    return 1;
+  if (nb)
+    return -1;
+  /* убывание: первыми обслуживаем UE с наибольшим коэффициентом PF, т.е.
+   * наименее обслуживаемые (минимальный dl_thr_ue). Правильный 3-way
+   * компаратор: предыдущий `return a < b;` нарушал контракт qsort. */
+  return (fa < fb) - (fa > fb);
 }
 
 static void pf_dl(nr_mac_gnb_t *mac,
@@ -748,6 +773,8 @@ static void pf_dl(nr_mac_gnb_t *mac,
   UEsched_t *iterator = UE_sched;
 
   const int min_rbSize = 5;
+  /* Число UE, реально стоящих в очереди на новую DL-передачу в этом слоте. */
+  const int queued_ues = curUE;
 
   /* Loop UE_sched to find max coeff and allocate transmission */
   while (iterator->UE != NULL) {
@@ -818,6 +845,20 @@ static void pf_dl(nr_mac_gnb_t *mac,
 
     while (rbStart + max_rbSize <= rbStop && !(rballoc_mask[rbStart + max_rbSize + bwp_start] & slbitmap))
       max_rbSize++;
+
+    /* Fairness-ограничение новой DL-передачи одного UE: если в этом слоте
+     * несколько UE стоят в очереди на данные, делим полосу между ними поровну.
+     * Без этого одно UE с большим буфером и максимальным приоритетом PF
+     * забирает весь PDSCH-ресурс (до 66 PRB из 66), а остальные connected UE
+     * не получают ни одного PDSCH -> их RLF watchdog (декодируется только
+     * PDSCH) объявляет RLF -> вечная перерегистрация «всех кроме одного». */
+    if (queued_ues > 1) {
+      int share = (sched_pdsch->bwp_info.bwpSize + queued_ues - 1) / queued_ues;
+      if (share < min_rbSize)
+        share = min_rbSize;
+      if (max_rbSize > share)
+        max_rbSize = share;
+    }
 
     if (max_rbSize < min_rbSize) {
       LOG_D(NR_MAC,

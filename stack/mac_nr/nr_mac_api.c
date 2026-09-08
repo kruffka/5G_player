@@ -1095,6 +1095,16 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
                 dl_req->SFN, dl_req->Slot, mac->dl_bler, pdsch_pdu->rnti, pdsch_pdu->harq_pid);
         }
 
+        /* RLF-watchdog ресетится не только на пользовательских данных (DLSCH,
+         * сбрасывается ниже в NR_IF_Module при ack_nack), но и на любом
+         * успешно декодированном широковещательном PDSCH (SIB1/other SI):
+         * перегрузка DL (полный буфер RLC, отсутствие грантов под конкретный
+         * UE) - это НЕ потеря радиолинка, и объявлять RLF из-за неё нельзя.
+         * Если же соты реально нет (луч ушёл/помехи), SIB1 тоже не
+         * декодируется, и watchdog срабатывает как раньше. */
+        if (!tb_lost && rnti_type == TYPE_SI_RNTI_)
+          nr_ue_rlf_watchdog_reset(mac);
+
         fapi_nr_rx_indication_t rx_ind = {
           .number_pdus = 1,
           .sfn = dl_req->SFN,
