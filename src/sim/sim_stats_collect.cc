@@ -107,17 +107,12 @@ double computeRangeRateMs(double sx_km, double sy_km, double sz_km,
     return (svx_kms * dx + svy_kms * dy + svz_kms * dz) / range_km * 1000.0;
 }
 
-// Model UE index that owns the given gNB C-RNTI, or -1.
-// The channel array and the UE config are indexed by the *model* UE index,
-// NOT by the gNB-internal uid: the uid is handed out by the RA machinery and,
-// after an RLF -> re-attach, may be any free slot (0..MAX_MOBILES_PER_GNB-1),
-// while the physical UE keeps its own model index. The model itself binds the
-// two sides the same way (see nr_model_tick: find_nr_UE(...crnti)).
-int modelUeIndexForRnti(nr_model_t *model, std::uint32_t rnti) {
+int modelUeIndexForRnti(nr_model_t *model, std::uint32_t rnti, int cell_id) {
     if (!model || !model->cfg || !model->UEs) return -1;
     for (int u = 0; u < model->cfg->num_UEs; u++) {
         const nr_ue_t *ue = model->UEs[u];
-        if (ue && ue->stack.mac && ue->stack.mac->crnti == rnti) return u;
+        if (ue && ue->stack.mac && ue->stack.mac->crnti == rnti
+            && model->cfg->UEs[u].cell_id == cell_id) return u;
     }
     return -1;
 }
@@ -330,13 +325,9 @@ void collect_impl(nr_model_t *model) {
                 const int t = (UE->uid >= 0 && UE->uid < simstats::kMaxNtnUe) ? (int)UE->uid : -1;
 
                 // The per-UE channel / UE-config are indexed by the *model* UE
-                // index. A gNB uid is NOT usable for that after RLF + re-attach:
-                // the RA machinery hands out any free uid slot (0..MAX_...), so
-                // the reconnected UE may get uid != its model index and the old
-                // `model->channel[gn][uid]` lookup then points to a wrong (or no)
-                // channel and every channel-derived metric breaks. Bind by RNTI,
-                // exactly as the model does (find_nr_UE(...crnti)).
-                int ch_ue = modelUeIndexForRnti(model, UE->rnti);
+                // index. 
+                int ch_ue = modelUeIndexForRnti(model, UE->rnti,
+                                                model->gNBs[gn]->cell_id);
                 if (ch_ue < 0 && (int)UE->uid >= 0 && (int)UE->uid < num_ue_ch)
                     ch_ue = (int)UE->uid;   // pre-attach / test-mode fallback
 

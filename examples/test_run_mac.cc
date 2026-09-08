@@ -16,7 +16,9 @@ int main(int argc, char* argv[]) {
     simulator.setSpeed(1000000);
     simulator.resume();
     // run ~5 seconds of wall time at high speed
-    sleep(5);
+    int wall_s = 5;
+    if (argc > 2) wall_s = atoi(argv[2]);
+    sleep(wall_s);
     printf("Ticks completed: %lu\\n", (unsigned long)simulator.getTicksCompleted());
     simulator.stop();
     return 0;

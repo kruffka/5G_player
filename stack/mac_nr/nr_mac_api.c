@@ -740,16 +740,25 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   const float ul_def_lower = mac_cfg->disable_harq ? 0.02f : 0.15f;
   const float ul_def_upper = mac_cfg->disable_harq ? 0.08f : 0.35f;
 
-  dl_bler_options->lower = mac_cfg->dl_bler_lower >= 0.0f ? mac_cfg->dl_bler_lower : dl_def_lower;
-  dl_bler_options->upper = mac_cfg->dl_bler_upper >= 0.0f ? mac_cfg->dl_bler_upper : dl_def_upper;
+  /* Валидное значение конфига: строго в (0, 1]. 0 и значения за пределами
+   * (включая «не инициализированные» zero-filled gnb_mac_config_t, созданные
+   * без parse_gnb_mac_config — например dlsim.c) считаем «не задано»: цель
+   * BLER = 0 недостижима (потери конкретного TB никогда не бывают 0), и она
+   * вынуждала бы MCS-адаптацию бесконечно опускаться вниз. */
+  dl_bler_options->lower = (mac_cfg->dl_bler_lower > 0.0f && mac_cfg->dl_bler_lower <= 1.0f)
+                               ? mac_cfg->dl_bler_lower : dl_def_lower;
+  dl_bler_options->upper = (mac_cfg->dl_bler_upper > 0.0f && mac_cfg->dl_bler_upper <= 1.0f)
+                               ? mac_cfg->dl_bler_upper : dl_def_upper;
   if (dl_bler_options->upper < dl_bler_options->lower) {
     dl_bler_options->lower = dl_def_lower;
     dl_bler_options->upper = dl_def_upper;
   }
   dl_bler_options->min_mcs = 0;
   dl_bler_options->max_mcs = 28;
-  ul_bler_options->lower = mac_cfg->ul_bler_lower >= 0.0f ? mac_cfg->ul_bler_lower : ul_def_lower;
-  ul_bler_options->upper = mac_cfg->ul_bler_upper >= 0.0f ? mac_cfg->ul_bler_upper : ul_def_upper;
+  ul_bler_options->lower = (mac_cfg->ul_bler_lower > 0.0f && mac_cfg->ul_bler_lower <= 1.0f)
+                               ? mac_cfg->ul_bler_lower : ul_def_lower;
+  ul_bler_options->upper = (mac_cfg->ul_bler_upper > 0.0f && mac_cfg->ul_bler_upper <= 1.0f)
+                               ? mac_cfg->ul_bler_upper : ul_def_upper;
   if (ul_bler_options->upper < ul_bler_options->lower) {
     ul_bler_options->lower = ul_def_lower;
     ul_bler_options->upper = ul_def_upper;

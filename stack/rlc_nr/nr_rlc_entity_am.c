@@ -1708,6 +1708,8 @@ static int generate_retx_pdu(nr_rlc_entity_am_t *entity, char *buffer,
 //  return serialize_sdu(entity, sdu, buffer, size, p);
 }
 
+#define ENABLE_RLC_AM_INFLIGHT 0
+
 static int generate_tx_pdu(nr_rlc_entity_am_t *entity, char *buffer, int size)
 {
   nr_rlc_sdu_segment_t *sdu;
@@ -1720,6 +1722,23 @@ static int generate_tx_pdu(nr_rlc_entity_am_t *entity, char *buffer, int size)
     LOG_D(RLC, "Abort transmit due to window stall\n");
     return 0;
   }
+#if ENABLE_RLC_AM_INFLIGHT
+
+/* Bound on the amount of un-ACK TX (wait_list + retransmit_list) data. On a
+ * degraded NTN downlink (esp. with HARQ disabled) STATUS/ACK reports can stop
+ * arriving, so without this cap the AM wait_list grows to ~10^4 segments
+ * (~5 MB), and every incoming STATUS/buffer-status turns into an O(N) scan
+ * that can cost multiple ms per TTI -- the "sim stutters until the next RLF
+ * frees the UE context" symptom. Only new TX is throttled; retransmissions of
+ * already-in-flight data are still served. */
+#define NR_RLC_AM_MAX_INFLIGHT_BYTES (1024u * 1024u)
+  if (entity->tx_size > entity->common.bstatus.tx_size) {
+    unsigned int inflight = (unsigned int)(entity->tx_size
+                                           - entity->common.bstatus.tx_size);
+    if (inflight >= NR_RLC_AM_MAX_INFLIGHT_BYTES)
+      return 0;
+  }
+#endif
 
   if (entity->tx_list == NULL) {
     return 0;
