@@ -46,9 +46,15 @@ static void log_signal_power(const char *prefix, void *data, int samples, int fr
  * мс масштабируется вместе с длительностью слота). */
 #define NR_MODEL_BLER_RECOMPUTE_PERIOD_SLOTS 200
 
-/* Пересчёт SINR/BLER DL/UL для UE с channel_model.is_static == false.
- * Статические UE не трогаем - их BLER/RNG были заданы один раз при
- * инициализации (nr_ue_app_init(), из channel_model конфига). */
+/* Публикация SINR/BLER UE в gNB: счётчики для таблицы "[UE radio quality + RLC delay]"
+ * (print_gnb_counters_table) и channel_bler_* планировщика (MCS-адаптация при
+ * disable_harq опирается на это значение, см. get_mcs_from_bler).
+ *   - dynamic UE (channel_model.is_static == false): SINR/BLER пересчитываются
+ *     моделью по орбите раз в N слотов и обновляют UE-side MAC dl_bler/ul_bler
+ *     (вероятность потери TB в mac2mac);
+ *   - static UE: значения заданы конфигом один раз в nr_ue_app_init() и не
+ *     пересчитываются, но их нужно зеркалировать в счётчики gNB и планировщик,
+ *     иначе в таблице SINR будет 0, а у планировщика channel_bler = 0.5. */
 static void nr_model_recompute_channel_bler(nr_model_t *model) {
     if (model->tick % NR_MODEL_BLER_RECOMPUTE_PERIOD_SLOTS != 0)
         return;
@@ -59,8 +65,6 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
 
     for (int u = 0; u < cfg->num_UEs; u++) {
         nr_channel_model_cfg_t *cm = &cfg->UEs[u].channel_model;
-        if (cm->is_static)
-            continue;
         nr_ue_t *UE = model->UEs[u];
         if (!UE || !UE->stack.mac)
             continue;
@@ -73,92 +77,73 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
 
             /* Наклонная дальность: уже вычисляется MAC NTN-линком (мс), либо
              * (для PHY-режима) распространяется через ntn_link_t. */
-            double d_m = ch->mac_link.active ? ch->mac_link.distance_m : ch->dl.cur_distance_m;
-            if (d_m <= 0.0)
-                continue;
+            const double d_m = ch->mac_link.active ? ch->mac_link.distance_m
+                                                   : ch->dl.cur_distance_m;
 
-            /* Быстрый SINR: кеш констант предвычислен в nr_model_init()
-             * (nr_sinr_cache_init) — 2×log10(f) + log10(bw) + ecef_to_lla
-             * (~15 тригонометрических) элиминированы. Остаётся 1×log10(d_m)
-             * + 1×sin() + 1×sqrt() + 1×asin(). */
-            const double sat_ecef_km[3] = {gNB->x_ecef, gNB->y_ecef, gNB->z_ecef};
-            double sinr_dl_db = nr_channel_calc_sinr_fast(&ch->sinr_cache,
-                                                          d_m, sat_ecef_km);
-            double sinr_ul_db = sinr_dl_db; /* упрощение: тот же линк-бюджет для UL */
+            /* Статика: SINR/BLER из конфига (не пересчитываются). Динамика:
+             * пересчёт по орбите ниже. */
+            double sinr_dl_db = cm->sinr_dl_db;
+            double sinr_ul_db = cm->sinr_ul_db;
+            double dl_bler = UE->stack.mac->dl_bler;
+            double ul_bler = UE->stack.mac->ul_bler;
 
-            /* BLER (MCS-осведомлённый). Приоритет:
-             *   - если в конфиге mcs_dl >= 0 (задан явно) — используем его;
-             *   - иначе берём персистентный last_mcs_dl/ul планировщика
-             *     (обновляется в gNB_scheduler_dlsch/ulsch в момент
-             *     назначения MCS, переживает memset текущего TTI);
-             *   - если планировщик ещё ни разу не назначил (last < 0), а также
-             *     во время RA (UE ещё без C-RNTI) — падаем на MCS 0 (стартовый
-             *     MCS планировщика = dl/ul_min_mcs). MCS-независимая LUT с
-             *     SINR_50=8 дБ больше не используется: после калибровки
-             *     линк-бюджета рабочий SINR на краю зоны видимости ~ -2..+3 дБ,
-             *     и она давала BLER=0.99 на этапе подключения. */
-            int mcs_dl_for_bler = cm->mcs_dl;
-            int mcs_ul_for_bler = cm->mcs_ul;
-            NR_UE_info_t *nrUE_for_mcs = NULL;
-            if (gNB->stack.mac && UE->stack.mac) {
-                nrUE_for_mcs =
-                    find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
-                if (nrUE_for_mcs) {
-                    /* Персистентный «последний MCS» планировщика: он
-                     * обновляется в gNB_scheduler_dlsch/ulsch в момент
-                     * реального назначения и переживает memset текущего TTI. */
-                    const NR_UE_sched_ctrl_t *sc = &nrUE_for_mcs->UE_sched_ctrl;
-                    if (mcs_dl_for_bler < 0)
-                        mcs_dl_for_bler = sc->last_mcs_dl;
-                    if (mcs_ul_for_bler < 0)
-                        mcs_ul_for_bler = sc->last_mcs_ul;
+            if (!cm->is_static) {
+                if (d_m <= 0.0)
+                    continue;
+
+                /* Быстрый SINR: кеш констант предвычислен в nr_model_init()
+                 * (nr_sinr_cache_init) — 2×log10(f) + log10(bw) + ecef_to_lla
+                 * (~15 тригонометрических) элиминированы. Остаётся 1×log10(d_m)
+                 * + 1×sin() + 1×sqrt() + 1×asin(). */
+                const double sat_ecef_km[3] = {gNB->x_ecef, gNB->y_ecef, gNB->z_ecef};
+                sinr_dl_db = nr_channel_calc_sinr_fast(&ch->sinr_cache,
+                                                       d_m, sat_ecef_km);
+                sinr_ul_db = sinr_dl_db; /* упрощение: тот же линк-бюджет для UL */
+
+                /* BLER (MCS-осведомлённый). Приоритет:
+                 *   - если в конфиге mcs_dl >= 0 (задан явно) — используем его;
+                 *   - иначе берём персистентный last_mcs_dl/ul планировщика
+                 *     (обновляется в gNB_scheduler_dlsch/ulsch в момент
+                 *     назначения MCS, переживает memset текущего TTI);
+                 *   - если планировщик ещё ни разу не назначил (last < 0), а
+                 *     также во время RA — падаем на MCS 0 (стартовый MCS
+                 *     планировщика = dl/ul_min_mcs). */
+                int mcs_dl_for_bler = cm->mcs_dl;
+                int mcs_ul_for_bler = cm->mcs_ul;
+                if (gNB->stack.mac) {
+                    NR_UE_info_t *nrUE =
+                        find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
+                    if (nrUE) {
+                        const NR_UE_sched_ctrl_t *sc = &nrUE->UE_sched_ctrl;
+                        if (mcs_dl_for_bler < 0)
+                            mcs_dl_for_bler = sc->last_mcs_dl;
+                        if (mcs_ul_for_bler < 0)
+                            mcs_ul_for_bler = sc->last_mcs_ul;
+                    }
                 }
-            }
-            if (mcs_dl_for_bler < 0)
-                mcs_dl_for_bler = 0; /* стартовый MCS планировщика */
-            if (mcs_ul_for_bler < 0)
-                mcs_ul_for_bler = 0; /* стартовый MCS планировщика */
-            double dl_bler = nr_channel_bler_fast_mcs(sinr_dl_db, mcs_dl_for_bler, true);
-            double ul_bler = nr_channel_bler_fast_mcs(sinr_ul_db, mcs_ul_for_bler, true);
-            UE->stack.mac->dl_bler = dl_bler;
-            UE->stack.mac->ul_bler = ul_bler;
-
-            /* Пробрасываем BLER канала в планировщик gNB: при disable_harq
-             * HARQ-статистика отсутствует, и MCS-адаптация опирается на это
-             * значение (см. get_mcs_from_bler). */
-            if (nrUE_for_mcs) {
-                nrUE_for_mcs->UE_sched_ctrl.channel_bler_dl = dl_bler;
-                nrUE_for_mcs->UE_sched_ctrl.channel_bler_ul = ul_bler;
+                if (mcs_dl_for_bler < 0)
+                    mcs_dl_for_bler = 0; /* стартовый MCS планировщика */
+                if (mcs_ul_for_bler < 0)
+                    mcs_ul_for_bler = 0;
+                dl_bler = nr_channel_bler_fast_mcs(sinr_dl_db, mcs_dl_for_bler, true);
+                ul_bler = nr_channel_bler_fast_mcs(sinr_ul_db, mcs_ul_for_bler, true);
+                UE->stack.mac->dl_bler = dl_bler;
+                UE->stack.mac->ul_bler = ul_bler;
             }
 
-            const double one_way_ms = (d_m / C_LIGHT) * 1000.0;
-            const double rtt_ms    = 2.0 * one_way_ms;
-            (void)one_way_ms; (void)rtt_ms; /* используется в отключённой секции ниже */
-            /* (убрано: эти метрики теперь выводятся периодической таблицей
-             * в sim_stats_collect.cc — [Per-UE: link, channel, MCS & throughput]) */
-#if 0
-            // ----- HARQ статистика -----
-            const double T_slot_ms = 0.125;      // 125 мкс для μ=3
-            const double T_proc_ms = 0.125;      // примерно равно длительности слота
-            const int    K1 = 16;                 // задержка PUCCH в слотах
-            const int    N_HARQ_max = 32;        // максимум HARQ-процессов
-
-            double N_HARQ_req = ceil((rtt_ms + T_proc_ms) / T_slot_ms) + K1;
-            double n_harq = min(1.0, N_HARQ_max / N_HARQ_req);
-            double idle_slots = N_HARQ_req - min(N_HARQ_req, (double)N_HARQ_max);
-            double idle_percent = (1.0 - n_harq) * 100.0;
-
-            LOG_I(HARQ, "elev=%.2lf RTT=%.3lfms N_req=%.0lf n_harq=%.3lf idle_slots=%.0lf idle=%.1lf%%\n",
-                ch->sinr_cache.elev_deg, rtt_ms, N_HARQ_req, n_harq, idle_slots, idle_percent);
-#endif
-            /* Отражаем актуальный SINR/BLER в счётчиках gNB для этого UE
-             * (используется print_gnb_counters_table()). UE ещё может быть
-             * не подключён (RA в процессе) - UE->uid валиден только после
-             * подключения, поэтому ищем по rnti/uid через find_nr_UE, если
-             * gNB MAC уже назначил RNTI. */
+            /* Пробрасываем BLER канала в планировщик gNB (для статики это
+             * значение из UE-side MAC, заданное при инициализации конфигом). */
             if (gNB->stack.mac) {
-                NR_UE_info_t *nrUE = find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
+                NR_UE_info_t *nrUE =
+                    find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
                 if (nrUE) {
+                    nrUE->UE_sched_ctrl.channel_bler_dl = dl_bler;
+                    nrUE->UE_sched_ctrl.channel_bler_ul = ul_bler;
+
+                    /* Отражаем SINR в счётчиках gNB для этого UE (таблица
+                     * "[UE radio quality + RLC delay]" / print_gnb_counters_table).
+                     * UE ещё может быть не подключён (RA в процессе) - uid
+                     * валиден только после подключения, поэтому ищем по rnti. */
                     gNB->stack.mac->counters.ue_stats[nrUE->uid].last_sinr_db = (float)sinr_dl_db;
                     gNB->stack.mac->counters.ue_stats[nrUE->uid].ul_last_sinr_db = (float)sinr_ul_db;
                 }

@@ -9,8 +9,8 @@
 //   * Per-UE table: az/el, RSRP, RSSI, SINR, doppler, RTT, delay slots
 // Data is produced by sim_stats_collect.cc every simulation slot.
 //
-// Расширенная версия: добавлены CQI, MCS (DL), BLER DL/UL, RB, Doppler RX/TX,
-// история положения UE на skyplot.
+// Расширенная версия: добавлены CQI, MCS (DL), BLER (chBLER и measBLER) DL/UL,
+// RB, Doppler RX/TX, история положения UE на skyplot.
 //
 // Изменения: удалены дублирующие графики текущих Doppler и RTT,
 // в график one-way propagation добавлена кривая RTT (2×one-way).
@@ -575,20 +575,25 @@ void RenderNTN_Metrics_Tab() {
 
     float avg_cqi = 0.0f;
     float avg_mcs = 0.0f;
-    float avg_bler_dl = 0.0f, avg_bler_ul = 0.0f;
+    float avg_ch_dl = 0.0f, avg_ch_ul = 0.0f;
+    float avg_meas_dl = 0.0f, avg_meas_ul = 0.0f;
     int ue_count = (s.ntn_n_ue < kMaxNtnUe) ? s.ntn_n_ue : kMaxNtnUe;
     if (ue_count > 0) {
         for (int u = 0; u < ue_count; u++) {
             const auto &n = s.ntn_ue[u];
             avg_cqi     += n.cqi;
             avg_mcs     += n.mcs;
-            avg_bler_dl += n.bler_dl;
-            avg_bler_ul += n.bler_ul;
+            avg_ch_dl   += n.ch_bler_dl;
+            avg_ch_ul   += n.ch_bler_ul;
+            avg_meas_dl += n.meas_bler_dl;
+            avg_meas_ul += n.meas_bler_ul;
         }
         avg_cqi     /= ue_count;
         avg_mcs     /= ue_count;
-        avg_bler_dl /= ue_count;
-        avg_bler_ul /= ue_count;
+        avg_ch_dl   /= ue_count;
+        avg_ch_ul   /= ue_count;
+        avg_meas_dl /= ue_count;
+        avg_meas_ul /= ue_count;
     }
 
     ImGui::TextColored(kCyan,   "RTT (2-way prop):      %.3f ms", rtt);
@@ -602,11 +607,13 @@ void RenderNTN_Metrics_Tab() {
     if (ue_count > 0) {
         ImGui::TextColored(kAmber,  "Avg CQI:               %.1f", avg_cqi);
         ImGui::TextColored(kGreen,  "Avg MCS (DL):          %.1f", avg_mcs);
-        ImGui::TextColored(kRed,    "Avg BLER DL/UL:        %.3f / %.3f", avg_bler_dl, avg_bler_ul);
+        ImGui::TextColored(kRed,    "Avg chBLER DL/UL:      %.3f / %.3f", avg_ch_dl, avg_ch_ul);
+        ImGui::TextColored(kOrange, "Avg measBLER DL/UL:    %.3f / %.3f", avg_meas_dl, avg_meas_ul);
     } else {
         ImGui::TextColored(kGrey, "Avg CQI:               —");
         ImGui::TextColored(kGrey, "Avg MCS (DL):          —");
-        ImGui::TextColored(kGrey, "Avg BLER DL/UL:        —");
+        ImGui::TextColored(kGrey, "Avg chBLER DL/UL:      —");
+        ImGui::TextColored(kGrey, "Avg measBLER DL/UL:    —");
     }
 
     ImGui::Separator();
@@ -706,7 +713,7 @@ void RenderNTN_Metrics_Tab() {
 
     // ---------------- Per-UE table ----------------
     ImGui::TextColored(kBlue, "Per-UE NTN metrics");
-    if (ImGui::BeginTable("ntn_ue", 15,
+    if (ImGui::BeginTable("ntn_ue", 17,
                           ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders |
                           ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY,
                           ImVec2(0.0f, 240.0f))) {
@@ -720,8 +727,10 @@ void RenderNTN_Metrics_Tab() {
         ImGui::TableSetupColumn("CQI");
         ImGui::TableSetupColumn("MCS DL");
         ImGui::TableSetupColumn("RB");
-        ImGui::TableSetupColumn("BLER DL");
-        ImGui::TableSetupColumn("BLER UL");
+        ImGui::TableSetupColumn("chBLER DL");
+        ImGui::TableSetupColumn("chBLER UL");
+        ImGui::TableSetupColumn("measBLER D");
+        ImGui::TableSetupColumn("measBLER U");
         ImGui::TableSetupColumn("Dop DL [Hz]");
         ImGui::TableSetupColumn("Dop UL [Hz]");
         ImGui::TableSetupColumn("RTT [ms]");
@@ -730,7 +739,7 @@ void RenderNTN_Metrics_Tab() {
 
         if (s.ntn_n_ue == 0) {
             ImGui::TableNextRow();
-            for (int col = 0; col < 15; ++col) {
+            for (int col = 0; col < 17; ++col) {
                 ImGui::TableNextColumn();
                 ImGui::TextColored(kGrey, "—");
             }
@@ -750,8 +759,10 @@ void RenderNTN_Metrics_Tab() {
                 ImGui::TableNextColumn(); ImGui::Text("%u", n.cqi);
                 ImGui::TableNextColumn(); ImGui::Text("%u", n.mcs);
                 ImGui::TableNextColumn(); ImGui::Text("%u", n.rb_alloc);
-                ImGui::TableNextColumn(); ImGui::Text("%.3f", n.bler_dl);
-                ImGui::TableNextColumn(); ImGui::Text("%.3f", n.bler_ul);
+                ImGui::TableNextColumn(); ImGui::Text("%.3f", n.ch_bler_dl);
+                ImGui::TableNextColumn(); ImGui::Text("%.3f", n.ch_bler_ul);
+                ImGui::TableNextColumn(); ImGui::Text("%.3f", n.meas_bler_dl);
+                ImGui::TableNextColumn(); ImGui::Text("%.3f", n.meas_bler_ul);
                 ImGui::TableNextColumn(); ImGui::Text("%+.1f", n.doppler_dl_hz);
                 ImGui::TableNextColumn(); ImGui::Text("%+.1f", n.doppler_ul_hz);
                 ImGui::TableNextColumn(); ImGui::Text("%.3f", n.rtt_ms);

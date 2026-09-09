@@ -360,6 +360,16 @@ void collect_impl(nr_model_t *model) {
                 n.sinr_db  = sc.pusch_snrx10 / 10.0f;
                 n.bler_dl  = sc.dl_bler_stats.bler;
                 n.bler_ul  = sc.ul_bler_stats.bler;
+                // Cumulative measured BLER (same definition as the console table
+                // "measBLER" column): retransmissions / all transmissions.
+                {
+                    const std::uint64_t dl_tx   = sumRounds(stats.dl.rounds, 0, 7);
+                    const std::uint64_t dl_retx = sumRounds(stats.dl.rounds, 1, 7);
+                    const std::uint64_t ul_tx   = sumRounds(stats.ul.rounds, 0, 7);
+                    const std::uint64_t ul_retx = sumRounds(stats.ul.rounds, 1, 7);
+                    n.meas_bler_dl = dl_tx ? (float)((double)dl_retx / (double)dl_tx) : 0.0f;
+                    n.meas_bler_ul = ul_tx ? (float)((double)ul_retx / (double)ul_tx) : 0.0f;
+                }
 
                 // ---- RSRP / RSSI (gNB-side measurements) ----
                 n.rsrp_dbm = stats.num_rsrp_meas
@@ -669,6 +679,9 @@ void collect_impl(nr_model_t *model) {
                         && model->UEs[ch_ue]->stack.mac) {
                         row.ch_bler_dl = (float)model->UEs[ch_ue]->stack.mac->dl_bler;
                         row.ch_bler_ul = (float)model->UEs[ch_ue]->stack.mac->ul_bler;
+                        // Mirror the console "chBLER" columns into the GUI snapshot.
+                        n.ch_bler_dl = row.ch_bler_dl;
+                        n.ch_bler_ul = row.ch_bler_ul;
                     }
                     row.mcs_dl = sc.dl_bler_stats.mcs > 0 ? sc.dl_bler_stats.mcs
                                                          : (sc.last_mcs_dl > 0 ? sc.last_mcs_dl : 0);

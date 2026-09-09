@@ -2144,6 +2144,9 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
 
   qsort(UE_sched, sizeofArray(UE_sched), sizeof(UEsched_t), comparator);
   UEsched_t *iterator=UE_sched;
+  /* Число UE, реально стоящих в очереди на новую UL-передачу (с данными)
+   * в этом слоте. No-data/SR-гранты уже розданы выше по 5 RB каждому. */
+  const int queued_ues = curUE;
 
   /* Loop UE_sched to find max coeff and allocate transmission */
   while (iterator->UE != NULL) {
@@ -2218,6 +2221,21 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     uint16_t max_rbSize = 1;
     while (rbStart + max_rbSize < bwpSize && !(rballoc_mask[rbStart + bwpStart + max_rbSize] & slbitmap))
       max_rbSize++;
+
+    /* Fairness-ограничение новой UL-передачи одного UE: если в этом слоте
+     * несколько UE стоят в очереди на данные, делим UL-полосу между ними
+     * поровну (аналог DL-ограничения в pf_dl). Без этого одно UE с большим
+     * буфером забирает весь PUSCH-ресурс, и остальные connected UE не
+     * получают UL-грантов под свои данные: их RLC STATUS/ACK для DL RLC AM
+     * gNB не доходит, у gNB копится max RLC retx на DL и он выгружает UE
+     * («остаются подключёнными только одно-два UE»). */
+    if (queued_ues > 1) {
+      int share = (bwpSize + queued_ues - 1) / queued_ues;
+      if (share < min_rb)
+        share = min_rb;
+      if (max_rbSize > share)
+        max_rbSize = share;
+    }
 
     if (rbStart + min_rb > bwpSize || max_rbSize < min_rb) {
       reset_beam_status(&nr_mac->beam_info, frame, slot, iterator->UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);

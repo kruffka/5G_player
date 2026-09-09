@@ -189,8 +189,13 @@ struct Snapshot {
         float    rsrp_dbm = 0.0f;       // SSB/CSI RSRP [dBm] (gNB-side average)
         float    rssi_db = 0.0f;        // UL wideband RSSI [dB]
         float    ssb_sinr_db = 0.0f;    // DL SSB SINR if reported
-        float    bler_dl = 0.0f;        // pre-HARQ BLER (MAC bler stats)
+        float    bler_dl = 0.0f;        // live BLER (MCS-adaptation EWMA, scheduler)
         float    bler_ul = 0.0f;
+        // BLER as shown in the periodic console table (same semantics):
+        float    ch_bler_dl = 0.0f;     // channel-model BLER used by the drop sim (DL)
+        float    ch_bler_ul = 0.0f;     // channel-model BLER used by the drop sim (UL)
+        float    meas_bler_dl = 0.0f;   // cumulative measured BLER = retx / tx (DL)
+        float    meas_bler_ul = 0.0f;   // cumulative measured BLER = retx / tx (UL)
         std::uint16_t cqi = 0;          // reported wideband CQI, or estimated from SINR
 
         // Timing advance
