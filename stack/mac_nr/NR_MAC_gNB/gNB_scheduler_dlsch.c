@@ -753,7 +753,13 @@ static void pf_dl(nr_mac_gnb_t *mac,
                                     0 /* N_PRB_oh, 0 for initialBWP */,
                                     0 /* tb_scaling */,
                                     sched_pdsch->nrOfLayers) >> 3;
-      float coeff_ue = (float) tbs / UE->dl_thr_ue;
+      /* starvation-aware PF: множитель голода сохраняет метрику tbs/thr, но
+       * не даёт одному UE (первому в списке при равенстве коэффициентов)
+       * монополизировать ресурсы — гарантирует bounded scheduling latency. */
+      const uint64_t now_slot = (uint64_t)frame * slots_per_frame + slot;
+      const float starve_w =
+          nr_pf_starvation_weight(now_slot, &sched_ctrl->last_dl_sched_slot);
+      float coeff_ue = (float) tbs / UE->dl_thr_ue * starve_w;
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, thr_ue %f, tbs %d, coeff_ue %f\n",
             UE->rnti,
             frame,
@@ -935,6 +941,8 @@ static void pf_dl(nr_mac_gnb_t *mac,
     sched_pdsch->rbSize = rbSize;
     sched_pdsch->rbStart = rbStart;
     sched_pdsch->tb_size = TBS;
+    /* starvation-aware PF: отмечаем фактическую выдачу DL-гранта */
+    sched_ctrl->last_dl_sched_slot = (uint64_t)frame * slots_per_frame + slot;
     /* transmissions: directly allocate */
     n_rb_sched[beam.idx] -= sched_pdsch->rbSize;
 

@@ -580,6 +580,14 @@ typedef struct {
   frame_t last_ul_frame;
   slot_t last_ul_slot;
 
+  /// Starvation-aware PF: абсолютный слот (frame * slots_per_frame + slot)
+  /// последнего фактически выданного DL/UL-гранта. pf_dl/pf_ul используют его
+  /// для «веса голода» в коэффициенте PF: UE, давно не обслуживавшийся,
+  /// получает повышенный приоритет — bounded scheduling latency, ни один UE не
+  /// монополизирует ресурсы. 0 = грант ещё не выдавался (ленивая инициализация).
+  uint64_t last_dl_sched_slot;
+  uint64_t last_ul_sched_slot;
+
   /// total amount of data awaiting for this UE
   uint32_t num_total_bytes;
   uint16_t dl_pdus_total;
@@ -648,6 +656,42 @@ typedef struct {
   // 0 - good channel, 1 - bad channel
   float pdcch_cl_adjust;
 } NR_UE_sched_ctrl_t;
+
+/* ---------------------------------------------------------------------------
+ * Starvation-aware PF (proportional fair) weight.
+ *
+ * Классический PF (coeff = tbs / thr) при равных коэффициентах у нескольких
+ * UE отдаёт предпочтение первому в списке connected_ue_list: компаратор
+ * возвращает 0 при равенстве, а qsort для малого массива сохраняет исходный
+ * порядок. В стационаре у одинаковых UE thr сходится, коэффициенты выравниваются
+ * и один UE (первый) постоянно «забирает» ресурсы, остальные не получают грантов
+ * и уходят в RLF.
+ *
+ * Вес голода умножает PF-коэффициент: UE, не получавший грант `gap` слотов,
+ * получает множитель (1 + ALPHA*gap). Сама PF-метрика tbs/thr сохраняется —
+ * меняется только приоритет «заждавшихся» UE, что гарантирует ограниченную
+ * задержку планирования (bounded scheduling latency) без отказа от PF.
+ * Вклад ограничен MAX, чтобы планировщик не выродился в чистый round-robin.
+ *
+ * @param now_slot  текущий абсолютный слот (frame * slots_per_frame + slot)
+ * @param last_slot [in,out] слот последнего гранта; 0 = ещё не выдавался —
+ *                  ленивая инициализация нейтральным весом.
+ * ------------------------------------------------------------------------- */
+#define NR_PF_STARVATION_ALPHA 0.5f
+#define NR_PF_STARVATION_MAX   6.0f
+static inline float nr_pf_starvation_weight(uint64_t now_slot,
+                                            uint64_t *last_slot)
+{
+  if (*last_slot == 0 || now_slot < *last_slot) {
+    /* первый грант UE либо переполнение счётчика кадров: сбрасываем окно */
+    *last_slot = now_slot;
+    return 1.0f;
+  }
+  const uint64_t gap = now_slot - *last_slot;
+  const float w = 1.0f + NR_PF_STARVATION_ALPHA * (float)gap;
+  const float w_max = 1.0f + NR_PF_STARVATION_MAX;
+  return w > w_max ? w_max : w;
+}
 
 typedef struct NR_mac_dir_stats {
   uint64_t lc_bytes[64];

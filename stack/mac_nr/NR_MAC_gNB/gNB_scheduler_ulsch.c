@@ -2132,7 +2132,12 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     /* Create UE_sched for UEs eligibale for new data transmission*/
     /* Calculate coefficient*/
     const uint32_t tbs = ul_pf_tbs[current_BWP->mcs_table][sched_pusch->mcs];
-    float coeff_ue = (float) tbs / UE->ul_thr_ue;
+    /* starvation-aware PF: множитель голода сохраняет метрику tbs/thr, но
+     * не даёт одному UE монополизировать UL-ресурсы (bounded latency). */
+    const uint64_t now_slot = (uint64_t)sched_frame * slots_per_frame + sched_slot;
+    const float starve_w =
+        nr_pf_starvation_weight(now_slot, &sched_ctrl->last_ul_sched_slot);
+    float coeff_ue = (float) tbs / UE->ul_thr_ue * starve_w;
     LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, ul_thr_ue %f, tbs %d, coeff_ue %f\n",
           UE->rnti,
           frame,
@@ -2331,6 +2336,8 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
                         nr_mac->vrb_map_UL_size));
     set_last_allocation_beam(&nr_mac->resourceGridData, beam.idx);
     nr_mac->counters.nof_pusch_scheduled++;
+    /* starvation-aware PF: отмечаем фактическую выдачу UL-гранта */
+    sched_ctrl->last_ul_sched_slot = (uint64_t)sched_frame * slots_per_frame + sched_slot;
     /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
     remainUEs[beam.idx]--;
     iterator++;

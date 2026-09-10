@@ -67,7 +67,7 @@
                 "rlf_watchdog_slots": 8000
             },
             "channel_model": {
-                "static": true,
+                "static": false,
                 "sinr_dl_db": 12.0,
                 "sinr_ul_db": 12.0,
                 "mcs_dl": -1,
@@ -142,7 +142,7 @@
                 "rlf_watchdog_slots": 8000
             },
             "channel_model": {
-                "static": true,
+                "static": false,
                 "sinr_dl_db": 7.0,
                 "sinr_ul_db": 7.0,
                 "mcs_dl": -1,
@@ -217,7 +217,7 @@
                 "rlf_watchdog_slots": 8000
             },
             "channel_model": {
-                "static": true,
+                "static": false,
                 "sinr_dl_db": 12.0,
                 "sinr_ul_db": 12.0,
                 "mcs_dl": -1,
@@ -292,7 +292,7 @@
                 "rlf_watchdog_slots": 8000
             },
             "channel_model": {
-                "static": true,
+                "static": false,
                 "sinr_dl_db": 7.0,
                 "sinr_ul_db": 7.0,
                 "mcs_dl": -1,
@@ -464,10 +464,10 @@
                 "ul_harq_rounds": 4,
                 "adaptive_mcs_dl": true,
                 "adaptive_mcs_ul": true,
-                "dl_bler_lower": 0.05,
-                "dl_bler_upper": 0.15,
-                "ul_bler_lower": 0.05,
-                "ul_bler_upper": 0.15,
+                "dl_bler_lower": 0.01,
+                "dl_bler_upper": 0.10,
+                "ul_bler_lower": 0.01,
+                "ul_bler_upper": 0.10,
                 "nb_bfw": [
                     2,
                     2
