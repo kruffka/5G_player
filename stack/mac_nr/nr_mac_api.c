@@ -1095,14 +1095,17 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
                 dl_req->SFN, dl_req->Slot, mac->dl_bler, pdsch_pdu->rnti, pdsch_pdu->harq_pid);
         }
 
-        /* RLF-watchdog ресетится не только на пользовательских данных (DLSCH,
-         * сбрасывается ниже в NR_IF_Module при ack_nack), но и на любом
-         * успешно декодированном широковещательном PDSCH (SIB1/other SI):
-         * перегрузка DL (полный буфер RLC, отсутствие грантов под конкретный
-         * UE) - это НЕ потеря радиолинка, и объявлять RLF из-за неё нельзя.
-         * Если же соты реально нет (луч ушёл/помехи), SIB1 тоже не
-         * декодируется, и watchdog срабатывает как раньше. */
-        if (!tb_lost && rnti_type == TYPE_SI_RNTI_)
+        /* RLF-watchdog ресетится на широковещательном PDSCH (SIB1/other SI)
+         * ТОЛЬКО до входа в UE_CONNECTED (attach: MIB/SIB1 - единственный
+         * признак живой соты на этом этапе).  В UE_CONNECTED ресет на SI
+         * запрещён: SIB1 вещательный и принимается даже после того, как gNB
+         * снял контекст UE по RLF (max RLC retx) - с ресетом на SI такой UE
+         * застревал в UE_CONNECTED навсегда и никогда не пере-регистрировался.
+         * Перегрузка DL (нет грантов конкретному UE) не считается потерей
+         * линка, поэтому в коннекте линк подтверждает только выделенный DL
+         * (C-RNTI DLSCH, ресет в NR_IF_Module при ack_nack). Если соты нет -
+         * SIB1 не декодируется и watchdog срабатывает как раньше. */
+        if (!tb_lost && rnti_type == TYPE_SI_RNTI_ && mac->state != UE_CONNECTED)
           nr_ue_rlf_watchdog_reset(mac);
 
         fapi_nr_rx_indication_t rx_ind = {

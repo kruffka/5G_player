@@ -1014,9 +1014,16 @@ void max_retx_reached(void *max_retx_reached_data,
    * reporting nr_rlc_t instance itself, which the gNB uses as an identity
    * token to make sure it only releases the UE context that actually still
    * owns this RLC (no use-after-free / release of an already-removed UE or
-   * of a freshly re-attached UE that reused the RNTI). */
+   * of a freshly re-attached UE that reused the RNTI).
+   *
+   * The UE-side instance (ue->stack.rlc) also registers a handler (see
+   * nr_ue_app_init()), which is the UE's own mirror of the gNB-side RLF: when
+   * the UE cannot get its UL RLC delivered (small RLC timers / lost link), the
+   * UE declares RLF and re-attaches instead of silently waiting in
+   * UE_CONNECTED.  There rnti is 0 (no gNB-side RNTI), so the gate here is
+   * simply "a handler is wired", not "rnti is valid". */
   nr_rlc_t *rlc = (nr_rlc_t *)max_retx_reached_data;
-  if (rlc != NULL && rlc->rlf_handler != NULL && rlc->rnti != 0) {
+  if (rlc != NULL && rlc->rlf_handler != NULL) {
     LOG_W(RLC, "UE %04x: RLF detected (max RLC retx), notifying MAC\n", rlc->rnti);
     rlc->rlf_handler(rlc->rnti, rlc);
   } else {
@@ -1205,6 +1212,22 @@ void nr_rlc_adapt_am_timers(nr_rlc_t *rlc, double rtt_ms)
   for (int i = 0; i < MAX_DRBS_PER_INST; i++)
     if (rlc->drb[i] && rlc->drb[i]->stats.mode == NR_RLC_AM)
       nr_rlc_am_adapt_timers(rlc->drb[i], rtt_ms);
+}
+
+/* Сбросить защёлку rlf_reported у ВСЕХ AM-сущностей (SRB+DRB) инстанса RLC.
+ * Вызывается UE-стороной при re-attach после RLF: инстанс RLC на UE
+ * персистентный (в отличие от gNB, где он создаётся заново на каждый
+ * attach), поэтому без сброса следующий эпизод max-retx не был бы доложен. */
+void nr_rlc_reset_rlf_reported(nr_rlc_t *rlc)
+{
+  if (!rlc)
+    return;
+  for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+    if (rlc->srb[i] && rlc->srb[i]->stats.mode == NR_RLC_AM)
+      nr_rlc_am_reset_rlf_reported(rlc->srb[i]);
+  for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+    if (rlc->drb[i] && rlc->drb[i]->stats.mode == NR_RLC_AM)
+      nr_rlc_am_reset_rlf_reported(rlc->drb[i]);
 }
 
 static char message[] = "Message to the other RLC AM entity";

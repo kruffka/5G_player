@@ -670,9 +670,11 @@ static void cleanup_stale_ra_entries(nr_mac_gnb_t *nr_mac)
       continue;
     NR_RA_t *ra = UE->ra;
     
-    /* Release UEs with expired contention resolution timer */
+    /* Release UEs with expired contention resolution timer
+     * (<= 0: таймер декрементируется дальше после истечения, см.
+     * nr_schedule_RA; проверка == 0 пропускала такие зомби-записи). */
     if (ra->ra_type == RA_4_STEP && ra->ra_state >= nrRA_WAIT_Msg3) {
-      if (ra->contention_resolution_timer == 0) {
+      if (ra->contention_resolution_timer <= 0) {
         LOG_W(NR_MAC, "Cleaning up stale RA entry: UE %04x (expired contention timer)\n", UE->rnti);
         nr_release_ra_UE(nr_mac, UE->rnti);
         /* list shifted, recheck this index */
@@ -2278,13 +2280,19 @@ void nr_schedule_RA(nr_mac_gnb_t *mac,
       // Check RA Contention Resolution timer (TODO check this procedure)
       if (ra->ra_type == RA_4_STEP && ra->ra_state >= nrRA_WAIT_Msg3) {
         ra->contention_resolution_timer--;
-        if (ra->contention_resolution_timer == 0) {
+        /* <= 0, а не == 0: после истечения таймер декрементируется дальше в
+         * минус, и проверка == 0 больше никогда не сработала бы -> зомби-RA
+         * процесс навсегда занимал слот в access_ue_list ("no free RA
+         * process" для всех новых преамбул). */
+        if (ra->contention_resolution_timer <= 0) {
           LOG_W(NR_MAC, "(%d.%d) RA Contention Resolution timer expired for UE 0x%04x, RA procedure failed...\n", frameP, slotP, UE->rnti);
-          bool requested = false;
-          if (UE->CellGroup) // request if we did not reject the UE
-            requested = nr_mac_request_release_ue(mac, UE->rnti);
-          if (!requested)
-            nr_release_ra_UE(mac, UE->rnti);
+          /* Всегда освобождаем RA-процесс: nr_mac_request_release_ue()
+           * применяется к UE в connected (через deferred-очередь), а UE в
+           * фазе RA живёт в access_ue_list и должен быть удалён отсюда
+           * немедленно.  Раньше заглушка request_release возвращала true,
+           * ничего не делая, из-за чего RA-UE зависал в access_ue_list
+           * навсегда и RA-процессы исчерпывались. */
+          nr_release_ra_UE(mac, UE->rnti);
           continue;
         }
       }

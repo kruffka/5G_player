@@ -35,6 +35,8 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc);
  * Трогает только сущности с включённой динамикой (dynamic_timers); сама
  * сущность ограничивает обновления периодом 1 с и применяет гистерезис. */
 void nr_rlc_adapt_am_timers(nr_rlc_t *rlc, double rtt_ms);
+/* Сброс защёлки rlf_reported (re-arm RLF-отчётов) у всех AM-сущностей. */
+void nr_rlc_reset_rlf_reported(nr_rlc_t *rlc);
 
 nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg);
 

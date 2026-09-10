@@ -865,8 +865,7 @@ static void rrc_handle_RRCSetupRequest(const f1ap_initial_ul_rrc_message_t *msg,
            rrcSetupRequest->ue_Identity.choice.randomValue.size);
 
     // ue_context_p = rrc_gNB_create_ue_context(assoc_id, msg->crnti, rrc, random_value, msg->gNB_DU_ue_id);
-    LOG_E(NR_RRC, "RRCSetupRequest without random UE identity or S-TMSI not supported, let's reject the UE %04x\n", ue_id);
-    abort();
+    LOG_W(NR_RRC, "RRCSetupRequest without random UE identity or S-TMSI not supported, rejecting the UE %04x\n", ue_id);
     // rrc_gNB_generate_RRCReject(rrc, ue_context_p);
     return;
   }
@@ -874,7 +873,12 @@ static void rrc_handle_RRCSetupRequest(const f1ap_initial_ul_rrc_message_t *msg,
   // If the DU to CU RRC Container IE is not included in the INITIAL UL RRC MESSAGE TRANSFER,
   // the gNB-CU should reject the UE under the assumption that the gNB-DU is not able to serve such UE
   if (msg->du2cu_rrc_container == NULL) {
-    abort();
+    /* Ни в коем случае не abort(): при шторме re-attach (UE циклически
+     * пере-регистрируется после RLF из-за маленьких RLC таймеров) сюда
+     * может прийти дублированный/искажённый Msg3 - тогда контейнера нет.
+     * Отклоняем запрос: contention resolution timer на gNB и повторный RA
+     * на стороне UE корректно разрулят эту попытку (см. nr_schedule_RA). */
+    LOG_W(NR_RRC, "RRCSetupRequest without du2cu RRC container (stale/dup Msg3?), rejecting the UE %04x\n", ue_id);
     // this will remove the UE context
     // rrc_gNB_generate_RRCReject(rrc, ue_context_p);
     return;

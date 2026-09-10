@@ -392,12 +392,16 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
 
       case UL_SCH_LCID_SRB1:
       case UL_SCH_LCID_SRB2:
-        AssertFatal(UE->CellGroup,
-                    "UE %04x %d.%d: Received LCID %d which is not configured (UE has no CellGroup)\n",
-                    UE->rnti,
-                    frameP,
-                    slot,
-                    lcid);
+        /* CellGroup на gNB проставляется RRC-потоком при генерации RRCSetup,
+         * а SRB1 PDU (RRCSetupComplete) может прийти по UL раньше, чем это
+         * произошло - это нормальная гонка, а не фатальная ошибка.  Раньше
+         * здесь был AssertFatal, убивавший всю симуляцию на шторме
+         * re-attach.  Отбрасываем PDU: UE-сторона перешлёт его по RLC. */
+        if (!UE->CellGroup) {
+          LOG_W(NR_MAC, "UE %04x %d.%d: Received LCID %d but CellGroup is not configured yet, dropping %d bytes\n",
+                UE->rnti, frameP, slot, lcid, mac_len);
+          break;
+        }
 
         const nr_lc_config_t *srbc = nr_mac_get_lc_config(sched_ctrl, lcid);
         if (!srbc || srbc->suspended) {

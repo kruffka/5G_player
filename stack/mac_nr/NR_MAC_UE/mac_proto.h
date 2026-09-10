@@ -107,6 +107,11 @@ void release_mac_configuration(nr_mac_ue_t *mac,
 void nr_ue_rlf_watchdog_reset(nr_mac_ue_t *mac);
 void nr_ue_rlf_watchdog_tick(nr_mac_ue_t *mac);
 void nr_ue_declare_rlf(nr_mac_ue_t *mac);
+/* UE-side RLC RLF handler (registered as rlf_handler on ue->stack.rlc in
+ * nr_ue_app_init()): declares RLF on the owning UE MAC when its RLC exhausts
+ * retransmissions (max RLC retx), so the UE re-attaches instead of idling in
+ * UE_CONNECTED. */
+void nr_ue_rlc_rlf(int rnti, void *rlc_p);
 
 /**\brief called at each slot, slot length based on numerology. now use u=0, scs=15kHz, slot=1ms
           performs BSR/SR/PHR procedures, random access procedure handler and DLSCH/ULSCH procedures.

@@ -1293,6 +1293,30 @@ void nr_ue_declare_rlf(nr_mac_ue_t *mac)
   mac->rlf_watchdog_slots = nr_ue_rlf_watchdog_timeout(mac);
 }
 
+/* UE-side RLF handler, mirrors the gNB-side nr_mac_gnb_rlc_rlf().
+ *
+ * Registered as rlf_handler on the UE's own RLC instance (ue->stack.rlc, see
+ * nr_ue_app_init()/ue_api.c).  When that RLC exhausts retransmissions (small
+ * RLC timers / lost link), the UE declares RLF and re-attaches from scratch
+ * instead of silently waiting in UE_CONNECTED.  rnti is not a gNB-side RNTI
+ * on the UE (0); the owning MAC is reached through rlc->stack_p. */
+void nr_ue_rlc_rlf(int rnti, void *rlc_p)
+{
+  (void)rnti;
+  nr_rlc_t *rlc = (nr_rlc_t *)rlc_p;
+  if (rlc == NULL || rlc->stack_p == NULL)
+    return;
+  nr_ue_stack_t *stack = (nr_ue_stack_t *)rlc->stack_p;
+  if (stack->mac != NULL) {
+    LOG_W(MAC, "UE %d: RLC max retx -> declaring RLF, re-attaching\n", stack->mac->id);
+    nr_ue_declare_rlf(stack->mac);
+    /* UE-инстанс RLC персистентный: re-arm защёлку rlf_reported, чтобы
+     * следующий эпизод max-retx снова доложился в MAC (на gNB-стороне RLC
+     * создаётся заново на каждый attach, там сброс не нужен). */
+    nr_rlc_reset_rlf_reported(rlc);
+  }
+}
+
 void nr_ue_rlf_watchdog_reset(nr_mac_ue_t *mac)
 {
   mac->rlf_watchdog_slots = nr_ue_rlf_watchdog_timeout(mac);

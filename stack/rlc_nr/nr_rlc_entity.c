@@ -422,3 +422,15 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
              "t_PollRetransmit=%dms t_StatusProhibit=%dms\n",
         rtt_ms, reasm, poll, sp);
 }
+
+/* Re-arm the "one RLF report per episode" latch: after the owner (UE MAC)
+ * has reacted to the RLF (re-attach), the entity must be allowed to report
+ * the next max-retx episode.  Called on UE-side re-attach; on the gNB side a
+ * fresh RLC instance is created per attach, so this is not needed there. */
+void nr_rlc_am_reset_rlf_reported(nr_rlc_entity_t *_entity)
+{
+  nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
+  if (entity == NULL)
+    return;
+  entity->rlf_reported = false;
+}

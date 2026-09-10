@@ -250,6 +250,11 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
                                         int sp_min,    int sp_max);
 void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms);
 
+/* Сбросить защёлку "один RLF-отчёт на эпизод" (rlf_reported) AM-сущности:
+ * вызывается при re-attach на стороне UE, чтобы следующий эпизод исчерпания
+ * ретрансмиссий снова был доложен MAC (на gNB-стороне RLC создаётся заново). */
+void nr_rlc_am_reset_rlf_reported(nr_rlc_entity_t *_entity);
+
 
 
 /* RLF handler registered on an RLC instance: called by max_retx_reached()

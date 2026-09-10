@@ -4,6 +4,7 @@
 #include <math.h>
 #include "ue_api.h"
 #include "stack/mac_nr/nr_rrc_ue_defs.h"
+#include "stack/mac_nr/NR_MAC_UE/mac_proto.h" /* nr_ue_rlc_rlf, nr_ue_declare_rlf */
 #include "stack/rrc_nr/rrc.h"
 #include "sim/ntn_channel.h"
 
@@ -56,6 +57,13 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
         ue->stack.mac->stack_p = &ue->stack;
         ue->stack.rrc->stack_p = &ue->stack;
         ue->slots_per_frame = (1 << ue_cfg->mac->numerology) * NR_NUMBER_OF_SUBFRAMES_PER_FRAME;
+
+        /* UE-side RLF handler: когда собственная RLC-инстанция UE исчерпает
+         * ретрансмиссии (маленькие RLC таймеры / потеря линка), UE объявляет
+         * RLF и пере-регистрируется вместо того, чтобы вечно висеть в
+         * UE_CONNECTED. Зеркально gNB-стороне (nr_mac_gnb_rlc_rlf). */
+        if (ue->stack.rlc)
+            ue->stack.rlc->rlf_handler = nr_ue_rlc_rlf;
 
         /* mac2mac TB/slot loss simulation: BLER init (статика/начало для
          * динамики) + сидирование персистентных RNG на UE.
