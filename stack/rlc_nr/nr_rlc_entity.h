@@ -162,6 +162,14 @@ typedef struct nr_rlc_entity_t {
   uint64_t txsdu_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
   traffic_mode_t traffic_mode;
   bool is_active;
+
+  /* Параметры генератора трафика (копируются из rlc_entity_conf_t при
+   * создании сущности; см. rlc_sdu_arrival_tick/rlc_traffic_arrivals). */
+  int    traffic_pkt_size;
+  int    traffic_pkt_size_min;
+  double traffic_rate_pps;
+  double traffic_pareto_alpha;
+  double traffic_acc;   /* дробный аккумулятор числа пакетов за слот */
 } nr_rlc_entity_t;
 
 /* Добавляет измеренную задержку доставки SDU (мкс) в гистограмму сущности. */
@@ -252,8 +260,16 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms);
 
 /* Сбросить защёлку "один RLF-отчёт на эпизод" (rlf_reported) AM-сущности:
  * вызывается при re-attach на стороне UE, чтобы следующий эпизод исчерпания
- * ретрансмиссий снова был доложен MAC (на gNB-стороне RLC создаётся заново). */
+ * ретрансмиссий снова был доложен MAC (на gNB-стороне RLC создаётся заново).
+ * Безопасна для не-AM сущностей (проверяет stats.mode). */
 void nr_rlc_am_reset_rlf_reported(nr_rlc_entity_t *_entity);
+
+/* Пере-взвести защёлку RLF на СЛЕДУЮЩИЙ эпизод _только_ если текущий эпизод
+ * завершён (нет неот-ACK-нутых SDU на пороге max_retx). Используется на
+ * gNB при disable_rlf (UE остаётся подключён, RLC-сущность живёт): не даёт
+ * "застрявшему" SDU перезапускать RLF каждый слот (шторм) и раздувать счётчик.
+ * Безопасна для не-AM сущностей (проверяет stats.mode). */
+void nr_rlc_am_rearm_rlf_reported(nr_rlc_entity_t *_entity);
 
 
 

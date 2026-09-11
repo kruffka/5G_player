@@ -57,6 +57,34 @@ rlc_mode_e parse_rlc_mode(const cJSON *mode_item) {
     }
 }
 
+/* traffic_mode генератора трафика RLC: принимаем и число (0..4), и строку.
+ * Раньше поле ошибочно разбиралось parse_rlc_mode() (это строковый парсер
+ * "AM"/"UM"/"TM"): для числового значения он возвращал RLC_MODE_UM, а
+ * RLC_MODE_UM == TRAFFIC_FULL_LOAD == 1, поэтому любое значение в конфиге
+ * молча превращалось в full buffer. */
+static traffic_mode_t parse_traffic_mode(const cJSON *item) {
+    if (item == NULL)
+        return TRAFFIC_OFF;
+    if (cJSON_IsNumber(item)) {
+        int v = item->valueint;
+        if (v < TRAFFIC_OFF || v > TRAFFIC_CBR)
+            v = TRAFFIC_OFF;
+        return (traffic_mode_t)v;
+    }
+    if (cJSON_IsString(item)) {
+        const char *s = item->valuestring;
+        if (strcmp(s, "off") == 0)            return TRAFFIC_OFF;
+        if (strcmp(s, "full") == 0)           return TRAFFIC_FULL_LOAD;
+        if (strcmp(s, "full_load") == 0)      return TRAFFIC_FULL_LOAD;
+        if (strcmp(s, "poisson") == 0)        return TRAFFIC_POISSON;
+        if (strcmp(s, "pareto") == 0)         return TRAFFIC_POISSON_PARETO;
+        if (strcmp(s, "poisson_pareto") == 0) return TRAFFIC_POISSON_PARETO;
+        if (strcmp(s, "cbr") == 0)            return TRAFFIC_CBR;
+        LOG_E(CONFIG, "Unknown traffic_mode: %s\n", s);
+    }
+    return TRAFFIC_OFF;
+}
+
 /* Вспомогательный доступ к опциональному int-полю JSON (default, если нет). */
 static int opt_int(cJSON *obj, const char *key, int deflt) {
     cJSON *j = obj ? cJSON_GetObjectItem(obj, key) : NULL;
@@ -77,7 +105,12 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     if (!entity) return NULL;
 
     entity->mode = parse_rlc_mode(cJSON_GetObjectItem(entity_json, "mode"));
-    entity->traffic_mode = parse_rlc_mode(cJSON_GetObjectItem(entity_json, "traffic_mode"));
+    entity->traffic_mode = parse_traffic_mode(cJSON_GetObjectItem(entity_json, "traffic_mode"));
+    /* Параметры генератора трафика (опциональны, разумные дефолты). */
+    entity->traffic_pkt_size     = opt_int(entity_json, "traffic_pkt_size", 1500);
+    entity->traffic_pkt_size_min = opt_int(entity_json, "traffic_pkt_size_min", 100);
+    entity->traffic_rate_pps     = opt_double(entity_json, "traffic_rate_pps", 1000.0);
+    entity->traffic_pareto_alpha = opt_double(entity_json, "traffic_pareto_alpha", 1.5);
     switch (entity->mode) {
         case RLC_MODE_AM:
             entity->t_poll_retransmit = cJSON_GetObjectItem(entity_json, "t_poll_retransmit")->valueint;
@@ -592,6 +625,14 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         mac->ntn_delay_mode = mode;
     }
     {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "keep_ue_stats_on_rlf");
+        mac->keep_ue_stats_on_rlf = _j ? (_j->valueint != 0) : false;
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "disable_rlf");
+        mac->disable_rlf = _j ? (_j->valueint != 0) : false;
+    }
+    {
         cJSON *_jssb = cJSON_GetObjectItem(mac_config, "ssb_bitmap");
         if (_jssb && cJSON_IsString(_jssb) && _jssb->valuestring)
             mac->ssb_bitmap = strtoull(_jssb->valuestring, NULL, 16);
@@ -861,6 +902,13 @@ void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
     cJSON_AddNumberToObject(root, "t_poll_retransmit_max", entity->t_poll_retransmit_max);
     cJSON_AddNumberToObject(root, "t_status_prohibit_min", entity->t_status_prohibit_min);
     cJSON_AddNumberToObject(root, "t_status_prohibit_max", entity->t_status_prohibit_max);
+
+    /* Генератор трафика (см. traffic_mode_t и rlc_entity_conf_t). */
+    cJSON_AddNumberToObject(root, "traffic_mode", entity->traffic_mode);
+    cJSON_AddNumberToObject(root, "traffic_pkt_size", entity->traffic_pkt_size);
+    cJSON_AddNumberToObject(root, "traffic_pkt_size_min", entity->traffic_pkt_size_min);
+    cJSON_AddNumberToObject(root, "traffic_rate_pps", entity->traffic_rate_pps);
+    cJSON_AddNumberToObject(root, "traffic_pareto_alpha", entity->traffic_pareto_alpha);
 }
 
 void write_rlc_cfg(rlc_config_t *rlc_config, cJSON *root) {
@@ -1020,6 +1068,10 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    rx_maxsize: %d\n", rlc->srb[s]->rx_maxsize);
             printf("    tx_maxsize: %d\n", rlc->srb[s]->tx_maxsize);
             printf("    traffic_mode: %d\n", rlc->srb[s]->traffic_mode);
+            printf("    traffic_pkt_size: %d\n", rlc->srb[s]->traffic_pkt_size);
+            printf("    traffic_pkt_size_min: %d\n", rlc->srb[s]->traffic_pkt_size_min);
+            printf("    traffic_rate_pps: %.1f\n", rlc->srb[s]->traffic_rate_pps);
+            printf("    traffic_pareto_alpha: %.2f\n", rlc->srb[s]->traffic_pareto_alpha);
             printf("\n");
         }
     }
@@ -1036,6 +1088,10 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    rx_maxsize: %d\n", rlc->drb[d]->rx_maxsize);
             printf("    tx_maxsize: %d\n", rlc->drb[d]->tx_maxsize);
             printf("    traffic_mode: %d\n", rlc->drb[d]->traffic_mode);
+            printf("    traffic_pkt_size: %d\n", rlc->drb[d]->traffic_pkt_size);
+            printf("    traffic_pkt_size_min: %d\n", rlc->drb[d]->traffic_pkt_size_min);
+            printf("    traffic_rate_pps: %.1f\n", rlc->drb[d]->traffic_rate_pps);
+            printf("    traffic_pareto_alpha: %.2f\n", rlc->drb[d]->traffic_pareto_alpha);
             printf("\n");
         }
     }
@@ -1074,6 +1130,8 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  ul_min_mcs: %d\n", config->ul_min_mcs);
     printf("  ul_max_mcs: %d\n", config->ul_max_mcs);
     printf("  do_SINR: %s\n", config->do_SINR ? "true" : "false");
+    printf("  keep_ue_stats_on_rlf: %s\n", config->keep_ue_stats_on_rlf ? "true" : "false");
+    printf("  disable_rlf: %s\n", config->disable_rlf ? "true" : "false");
     printf("\n");
 
     // PDSCH Antenna Ports

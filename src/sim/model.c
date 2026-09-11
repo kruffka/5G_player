@@ -46,6 +46,42 @@ static void log_signal_power(const char *prefix, void *data, int samples, int fr
  * мс масштабируется вместе с длительностью слота). */
 #define NR_MODEL_BLER_RECOMPUTE_PERIOD_SLOTS 200
 
+/* Угол места (элевация) луча обслуживающей соты (gNB/спутник) от этого UE,
+ * в градусах, 0 = горизонт, 90 = зенит. Считается геометрически по текущей
+ * позиции спутника (gNB->x/y/z_ecef, обновляется в nr_model_tick каждый слот)
+ * и широте/долготе UE из конфига. Работает и в PHY-, и в MAC-режиме, для
+ * статических и динамических UE; не зависит от RLF/состояния подключения. */
+static double nr_model_ue_elev_deg(nr_model_t *model, int g, int u) {
+    nr_model_config_t *cfg = model->cfg;
+    if (!cfg || g < 0 || g >= cfg->num_gNBs)
+        return 0.0;
+    nr_gnb_t *gNB = model->gNBs[g];
+    if (!gNB)
+        return 0.0;
+
+    double lat = DEG2RAD(cfg->UEs[u].latitude);
+    double lon = DEG2RAD(cfg->UEs[u].longitude);
+    const double r_km = EARTH_RADIUS_KM;
+    const double ux = r_km * cos(lat) * cos(lon);
+    const double uy = r_km * cos(lat) * sin(lon);
+    const double uz = r_km * sin(lat);
+
+    const double dx = gNB->x_ecef - ux;
+    const double dy = gNB->y_ecef - uy;
+    const double dz = gNB->z_ecef - uz;
+    const double range = sqrt(dx * dx + dy * dy + dz * dz);
+    if (range < 1e-9)
+        return 90.0; /* вырожденный случай */
+
+    const double up = cos(lat) * cos(lon) * dx
+                    + cos(lat) * sin(lon) * dy
+                    + sin(lat) * dz;
+    double sin_elev = up / range;
+    if (sin_elev >  1.0) sin_elev =  1.0;
+    if (sin_elev < -1.0) sin_elev = -1.0;
+    return asin(sin_elev) * 180.0 / M_PI;
+}
+
 /* Публикация SINR/BLER UE в gNB: счётчики для таблицы "[UE radio quality + RLC delay]"
  * (print_gnb_counters_table) и channel_bler_* планировщика (MCS-адаптация при
  * disable_harq опирается на это значение, см. get_mcs_from_bler).
@@ -146,6 +182,8 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                      * валиден только после подключения, поэтому ищем по rnti. */
                     gNB->stack.mac->counters.ue_stats[nrUE->uid].last_sinr_db = (float)sinr_dl_db;
                     gNB->stack.mac->counters.ue_stats[nrUE->uid].ul_last_sinr_db = (float)sinr_ul_db;
+                    gNB->stack.mac->counters.ue_stats[nrUE->uid].beam_elev_deg =
+                        (float)nr_model_ue_elev_deg(model, g, u);
                 }
             }
         }

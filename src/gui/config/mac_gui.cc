@@ -176,6 +176,8 @@ void show_mac_gnb_config_editor(gnb_mac_config_t *mac) {
     ImGui::Checkbox("Use Delta MCS", (bool*)&mac->use_deltaMCS);
     ImGui::Checkbox("Disable HARQ", &mac->disable_harq);
     ImGui::Checkbox("SINR Measurement", &mac->do_SINR);
+    ImGui::Checkbox("Keep UE stats across RLF", &mac->keep_ue_stats_on_rlf);
+    ImGui::Checkbox("Disable RLF (keep UE attached)", &mac->disable_rlf);
     
     // HARQ и MIMO параметры
     ImGui::Text("HARQ and MIMO Configuration");

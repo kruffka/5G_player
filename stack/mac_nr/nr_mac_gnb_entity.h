@@ -175,6 +175,11 @@ typedef struct nr_mac_gnb_s {
             uint64_t ul_nof_bler_total_blocks; // Всего PUSCH TB для BLER (UL)
             uint64_t ul_nof_bler_error_blocks; // PUSCH TB с ошибкой (CRC fail, UL)
 
+            // Текущий угол места луча соты (gNB/спутник) от этого UE, град.
+            // Считается геометрически в nr_model_recompute_channel_bler() и
+            // обновляется каждые N слотов независимо от RLF/состояния UE.
+            float    beam_elev_deg;
+
             // =========================== MAC/HARQ (UE) ===========================
 
             uint64_t nof_harq_total; // Всего HARQ попыток
@@ -272,6 +277,13 @@ typedef struct nr_mac_gnb_s {
     nr_pp_impl_dl pre_processor_dl;
     /// UL preprocessor for differentiated scheduling
     nr_pp_impl_ul pre_processor_ul;
+    /* Сколько data-PDU ещё влезает в этот слот в FAPI TX_req:
+     * NFAPI_NR_MAX_TX_REQUEST_PDUS минус уже записанные SIB1/otherSIB/RA
+     * PDU. nr_schedule_ue_spec() выставляет его перед вызовом препроцессора,
+     * а nr_dlsch_preprocessor() ограничивает им число запланированных UE,
+     * чтобы не писать за границы pdu_list[] (см. guard в nr_schedule_ue_spec).
+     * Инициализируется полным размером массива. */
+    int dl_tx_pdu_slots;
 
     gnb_mac_config_t radio_config;
     int cellSpecificKoffset_slots;

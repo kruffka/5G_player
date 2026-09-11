@@ -698,6 +698,7 @@ static void RCconfig_nr_macrlc(nr_mac_gnb_t *gNB, gnb_mac_config_t *mac_cfg)
 {
   gNB->pre_processor_dl = nr_init_dlsch_preprocessor(0);
   gNB->pre_processor_ul = nr_init_ulsch_preprocessor(0);
+  gNB->dl_tx_pdu_slots = NFAPI_NR_MAX_TX_REQUEST_PDUS;
   gNB->radio_config.minRXTXTIME = mac_cfg->minRXTXTIME;
   LOG_I(GNB_APP, "minTXRXTIME %d\n", mac_cfg->minRXTXTIME);
  
@@ -1614,9 +1615,9 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   /* mac2mac TB/slot loss simulation (SINR/BLER): per-UE DL/UL table. */
   LOG_I(NR_MAC,
       "\n[UE radio quality + RLC delay]\n"
-      "+--------+---------+---------+---------+---------+------------+------------+\n"
-      "| UE ID  | SINR DL | BLER DL | SINR UL | BLER UL | E[D] DL us | D95 DL us  |\n"
-      "+--------+---------+---------+---------+---------+------------+------------+\n");
+      "+--------+----------+---------+---------+----------+---------+------------+------------+\n"
+      "| UE ID  | Elev deg | SINR DL | BLER DL | SINR UL  | BLER UL | E[D] DL us | D95 DL us  |\n"
+      "+--------+----------+---------+---------+----------+---------+------------+------------+\n");
   UE_iterator(gNB->UE_info.connected_ue_list, UE) {
     const uint32_t uid = UE->uid;
     if (uid >= MAX_MOBILES_PER_GNB)
@@ -1630,11 +1631,11 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
         : 0.0;
     double ue_avg_us = 0.0, ue_p95_us = 0.0;
     ue_rlc_delay_stats(UE->rlc_inst, NULL, &ue_avg_us, &ue_p95_us);
-    LOG_I(NR_MAC, "| %6u | %7.2f | %7.3f | %7.2f | %7.3f | %10.2f | %10.2f |\n",
-          UE->rnti, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul,
+    LOG_I(NR_MAC, "| %6u | %8.2f | %7.2f | %7.3f | %7.2f | %7.3f | %10.2f | %10.2f |\n",
+          UE->rnti, s->beam_elev_deg, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul,
           ue_avg_us, ue_p95_us);
   }
-  LOG_I(NR_MAC, "+--------+---------+---------+---------+---------+------------+------------+\n");
+  LOG_I(NR_MAC, "+--------+----------+---------+---------+----------+---------+------------+------------+\n");
 
   uint64_t dl_rbs = 0;
   uint64_t ul_rbs = 0;

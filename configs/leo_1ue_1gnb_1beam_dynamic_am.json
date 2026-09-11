@@ -242,6 +242,8 @@
                 },
                 "do_SINR": true,
                 "cellSpecificKoffset_r17": 10,
+                "keep_ue_stats_on_rlf": true,
+                "disable_rlf": false,
                 "ntn_delay_mode": "static",
                 "ntn_ephemeris": {
                     "kmac_r17": 1,

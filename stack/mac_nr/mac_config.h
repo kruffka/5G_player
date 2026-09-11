@@ -246,6 +246,21 @@ typedef struct mac_config_s {
      * 2 - "dynamic" : пересчёт по орбите каждый слот (округление до слота вверх),
      * -1 - авто      : выводится из cellSpecificKoffset_r17 (по умолчанию). */
     int ntn_delay_mode;
+    /* Сохранять накопленную per-UE статистику (counters.ue_stats[uid]) через
+     * RLF / повторный attach. По умолчанию (false) слот ue_stats[uid] сбрасывается
+     * при освобождении UE - иначе uid переиспользуется (линейный распределитель
+     * по младшему свободному биту) и аккумуляторы BLER/SINR разных циклов
+     * «склеиваются». При true аккумуляторы продолжают накапливаться, позволяя
+     * наблюдать историю через несколько RLF-циклов одного UE. */
+    bool keep_ue_stats_on_rlf;
+    /* Отключает фактический релиз UE при RLF (например при достижении max
+     * retx threshold). При true UE остаётся в connected_ue_list и продолжает
+     * обмениваться с gNB, однако каждый эпизод RLF ВСЁ РАВНО засчитывается в
+     * счётчик "RLF events (max RLC retx)". Т.к. UE не освобождается, его
+     * per-entity stats.rlf_events суммируются в таблице напрямую, а защёлка
+     * rlf_reported сбрасывается после каждого эпизода - поэтому следующий
+     * max-retx снова даёт +1 к счётчику (каждый раз с нового эпизода). */
+    bool disable_rlf;
     uint64_t ssb_bitmap;
     nr_config_report_type_t report_type;
     int max_num_rsrp;

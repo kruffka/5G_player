@@ -1617,6 +1617,18 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
     return;
   }
 
+  /* FAPI TX data request (TX_req) — фиксированный массив всего на
+   * NFAPI_NR_MAX_TX_REQUEST_PDUS PDU (элемент ~300 КБ). Msg2 (RAR) пишет туда
+   * одну data-PDU; если массив уже заполнен (SIB1/otherSIB или несколько RA в
+   * этом же слоте), запись pdu_list[Number_of_PDUs] ушла бы за границы массива
+   * в стек -> segfault. Не добавляем PDU и отпускаем луч/CCE. */
+  if (TX_req->Number_of_PDUs >= NFAPI_NR_MAX_TX_REQUEST_PDUS) {
+    LOG_W(NR_MAC, "UE %04x: %d.%d FAPI TX data request is full\n", UE->rnti, frameP, slotP);
+    reset_beam_status(&nr_mac->beam_info, ra->Msg3_frame, ra->Msg3_slot, UE->UE_beam_index, n_slots_frame, ra->Msg3_beam.new_beam);
+    reset_beam_status(&nr_mac->beam_info, frameP, slotP, UE->UE_beam_index, n_slots_frame, beam.new_beam);
+    return;
+  }
+
   uint8_t aggregation_level;
   int CCEIndex = get_cce_index(nr_mac, CC_id, slotP, 0, &aggregation_level, beam.idx, ss, coreset, &sched_ctrl->sched_pdcch, true, 0);
 
@@ -1773,6 +1785,17 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
 {
   NR_COMMON_channels_t *cc = &nr_mac->common_channels[CC_id];
   NR_UE_DL_BWP_t *dl_bwp = &UE->current_DL_BWP;
+
+  /* FAPI TX data request (TX_req) — фиксированный массив на
+   * NFAPI_NR_MAX_TX_REQUEST_PDUS PDU; Msg4/MsgB добавляет в него одну
+   * data-PDU. При заполненном массиве (SIB1/otherSIB + Msg2/несколько RA в
+   * этом слоте) запись pdu_list[Number_of_PDUs] ушла бы за границы (~300 КБ
+   * элемент) в стек -> segfault. Тогда Msg4 откладываем на следующий слот. */
+  if (TX_req->Number_of_PDUs >= NFAPI_NR_MAX_TX_REQUEST_PDUS) {
+    LOG_W(NR_MAC, "UE %04x: %d.%d FAPI TX data request is full, deferring Msg4/MsgB\n",
+          UE->rnti, frameP, slotP);
+    return;
+  }
 
   // if it is a DL slot, if the RA is in MSG4 state
   if (is_dl_slot(slotP, &nr_mac->frame_structure)) {

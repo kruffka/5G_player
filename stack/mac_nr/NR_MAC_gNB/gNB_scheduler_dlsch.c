@@ -991,9 +991,25 @@ static void nr_dlsch_preprocessor(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
     max_sched_ues = cap_dci;
   if (max_sched_ues > MAX_DCI_CORESET)
     max_sched_ues = MAX_DCI_CORESET;
+  /* FAPI TX data request (TX_req) имеет всего NFAPI_NR_MAX_TX_REQUEST_PDUS
+   * слотов pdu_list[], и nr_schedule_ue_spec() пишет по одной data-PDU на
+   * каждое запланированное UE без дополнительных проверок. Если выбрать UE
+   * больше, чем вмещает массив, запись уходит за его границы (элемент ~300 КБ)
+   * прямо в стек -> segfault. Поэтому число UE/слот ограничиваем и по размеру
+   * FAPI-массива, а не только по MAX_DCI_CORESET. */
+  if (max_sched_ues > NFAPI_NR_MAX_TX_REQUEST_PDUS)
+    max_sched_ues = NFAPI_NR_MAX_TX_REQUEST_PDUS;
   /* держим прежний минимум 2 UE/слот, чтобы TA/управление всегда могли пройти */
   if (max_sched_ues < 2)
     max_sched_ues = 2;
+  /* Не выходим за FAPI TX_req: в этом слоте часть слотов pdu_list[] уже могли
+   * занять SIB1/otherSIB/RA (число свободных слотов приходит из
+   * nr_schedule_ue_spec() через dl_tx_pdu_slots). Иначе лишние UE будут
+   * отсечены guard'ом в nr_schedule_ue_spec() с предупреждением. */
+  if (max_sched_ues > mac->dl_tx_pdu_slots)
+    max_sched_ues = mac->dl_tx_pdu_slots;
+  if (max_sched_ues < 0)
+    max_sched_ues = 0;
 
   /* proportional fair scheduling algorithm */
   pf_dl(mac, frame, slot, UE_info->connected_ue_list, max_sched_ues, num_beams, n_rb_sched);
@@ -1126,6 +1142,14 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
     return;
 
   /* PREPROCESSOR */
+  /* SIB1/otherSIB/RA пишут свои data-PDU в тот же FAPI TX_req раньше в этом
+   * слоте (см. gNB_dl_scheduler). Сообщаем препроцессору, сколько слотов
+   * pdu_list[] ещё свободно, чтобы он выбрал не больше UE, чем сюда влезет -
+   * иначе лишние UE отсекаются guard'ом ниже (с предупреждением). */
+  {
+    const int dl_slots = NFAPI_NR_MAX_TX_REQUEST_PDUS - TX_req->Number_of_PDUs;
+    gNB_mac->dl_tx_pdu_slots = dl_slots > 0 ? dl_slots : 0;
+  }
   gNB_mac->pre_processor_dl(gNB_mac, frame, slot);
   NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[0].ServingCellConfigCommon;
   NR_UEs_t *UE_info = &gNB_mac->UE_info;
@@ -1156,6 +1180,22 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
 
     if (sched_pdsch->rbSize <= 0)
       continue;
+
+    /* Защита от переполнения FAPI TX data request: массив pdu_list[] имеет
+     * ровно NFAPI_NR_MAX_TX_REQUEST_PDUS слотов, и каждый запланированный UE
+     * добавляет туда одну data-PDU. Планировщик (pf_dl/препроцессор) и так
+     * ограничен препроцессором, но SIB1/RA (Msg3/Msg4) могут делить тот же
+     * TX_req в этом слоте, поэтому проверяем и здесь: иначе запись
+     * pdu_list[Number_of_PDUs] уйдёт за массив (элемент ~300 КБ) в стек ->
+     * segfault. Отменяем грант этого слота, данные останутся в RLC и будут
+     * перепланированы в следующем слоте. */
+    if (TX_req->Number_of_PDUs >= NFAPI_NR_MAX_TX_REQUEST_PDUS) {
+      LOG_W(NR_MAC,
+            "%d.%d: FAPI TX data request full (%d PDUs), cannot schedule UE %04x\n",
+            frame, slot, NFAPI_NR_MAX_TX_REQUEST_PDUS, UE->rnti);
+      sched_pdsch->rbSize = 0;
+      continue;
+    }
 
     const rnti_t rnti = UE->rnti;
     /* CC (сота) UE определяется его лучом */

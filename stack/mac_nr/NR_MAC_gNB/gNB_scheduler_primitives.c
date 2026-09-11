@@ -2998,9 +2998,20 @@ void mac_remove_nr_ue(nr_mac_gnb_t *nr_mac, rnti_t rnti)
   NR_UE_info_t *UE = remove_UE_from_list(MAX_MOBILES_PER_GNB + 1, UE_info->connected_ue_list, rnti);
   NR_SCHED_UNLOCK(&UE_info->mutex);
   if (UE) {
+    const uid_t uid = UE->uid; /* delete_nr_ue_data() освободит сам UE */
+    const bool keep =
+        nr_mac->mac_config && nr_mac->mac_config->keep_ue_stats_on_rlf;
     delete_nr_ue_data(UE, nr_mac->common_channels, &UE_info->uid_allocator);
     if (nr_mac->counters.nof_ues_connected > 0)
       nr_mac->counters.nof_ues_connected--;
+    /* Сброс накопленного per-UE слота статистики. По умолчанию (keep == false)
+     * uid переиспользуется (линейный распределитель по младшему свободному биту)
+     * при следующем attach того же UE после RLF, поэтому аккумуляторы
+     * BLER/SINR разных циклов «склеились» бы. При keep_ue_stats_on_rlf (из
+     * конфига gNB) слот НЕ обнуляем - история UE видна через несколько RLF. */
+    if (!keep && uid < MAX_MOBILES_PER_GNB)
+      memset(&nr_mac->counters.ue_stats[uid], 0,
+             sizeof(nr_mac->counters.ue_stats[uid]));
   } else
     nr_release_ra_UE(nr_mac, rnti);
 }
@@ -3110,19 +3121,51 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
       continue;
     }
 
+    /* disable_rlf: при RLF по max RLC retx UE остаётся в connected_ue_list
+     * (не релизим), но каждый эпизод всё равно засчитывается в счётчик. Т.к. UE
+     * остаётся подключён, его per-entity stats.rlf_events суммируются напрямую
+     * в print_gnb_counters_table() - в persistent-счётчик (для релизнутых UE)
+     * их добавлять НЕЛЬЗЯ, иначе двойной учёт. Вместо релиза сбрасываем
+     * защёлку rlf_reported, чтобы следующий эпизод max-retx снова дал +1.
+     *
+     * ВАЖНО: disable_rlf НЕ распространяется на origin == UE-MAC ("radio link
+     * lost"). Там UE уже ушёл в re-attach и получит НОВЫЙ C-RNTI, поэтому
+     * старый контекст обязан быть освобождён. Иначе он навсегда остаётся в
+     * connected_ue_list (фантомные UE в статистике, исчерпание
+     * MAX_MOBILES_PER_GNB, забитый FAPI TX_req и предупреждения "TX data
+     * request full" от уже не существующих UE). */
+    const bool keep =
+        !ue_mac_origin && mac->mac_config && mac->mac_config->disable_rlf;
+
     if (UE->rlc_inst) {
-      /* Capture rlf_events from the UE's RLC entities *before* the UE is
-       * released. Once deleted_ue_data() frees the RLC entity, the per-UE
-       * rlf_events counter would be lost, making "RLF events (max RLC retx)"
-       * in print_gnb_counters_table() always read 0. */
-      for (int s = 0; s < MAX_SRBS_PER_INST; s++)
-        if (UE->rlc_inst->srb[s])
-          mac->counters.rlf_events +=
-              UE->rlc_inst->srb[s]->stats.rlf_events;
-      for (int d = 0; d < MAX_DRBS_PER_INST; d++)
-        if (UE->rlc_inst->drb[d])
-          mac->counters.rlf_events +=
-              UE->rlc_inst->drb[d]->stats.rlf_events;
+      if (!keep) {
+        /* Capture rlf_events from the UE's RLC entities *before* the UE is
+         * released. Once deleted_ue_data() frees the RLC entity, the per-UE
+         * rlf_events counter would be lost, making "RLF events (max RLC retx)"
+         * in print_gnb_counters_table() always read 0. */
+        for (int s = 0; s < MAX_SRBS_PER_INST; s++)
+          if (UE->rlc_inst->srb[s])
+            mac->counters.rlf_events +=
+                UE->rlc_inst->srb[s]->stats.rlf_events;
+        for (int d = 0; d < MAX_DRBS_PER_INST; d++)
+          if (UE->rlc_inst->drb[d])
+            mac->counters.rlf_events +=
+                UE->rlc_inst->drb[d]->stats.rlf_events;
+      } else {
+        /* Per-episode re-arm: следующий max-retx снова засчитается, но только
+         * когда текущий эпизод завершён (застрявший на пороге SDU не должен
+         * пере-взводить защёлку каждый слот - иначе RLF-шторм и раздутый
+         * счётчик). nr_rlc_am_rearm_rlf_reported() сам проверяет stats.mode,
+         * поэтому TM/UM (SRB0) сюда безопасно попадать не должны. */
+        for (int s = 0; s < MAX_SRBS_PER_INST; s++)
+          if (UE->rlc_inst->srb[s]
+              && UE->rlc_inst->srb[s]->stats.mode == NR_RLC_AM)
+            nr_rlc_am_rearm_rlf_reported(UE->rlc_inst->srb[s]);
+        for (int d = 0; d < MAX_DRBS_PER_INST; d++)
+          if (UE->rlc_inst->drb[d]
+              && UE->rlc_inst->drb[d]->stats.mode == NR_RLC_AM)
+            nr_rlc_am_rearm_rlf_reported(UE->rlc_inst->drb[d]);
+      }
       /* Диагностика причин max retx: было ли хоть что-то передано в DL,
        * сколько ретрансмиссий и приходил ли вообще UL-фидбек (статус/ACK)
        * от UE. rxpdu_status_pkts == 0 => UL-путь UE->gNB не работает;
@@ -3156,8 +3199,14 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
       }
     }
 
-    LOG_W(NR_MAC, "UE %04x: releasing UE due to RLF (max RLC retx)\n", rnti);
-    nr_mac_release_ue(mac, rnti);
+    if (keep) {
+      LOG_W(NR_MAC, "UE %04x: RLF (max RLC retx) counted, UE kept attached (disable_rlf)\n", rnti);
+    } else {
+      LOG_W(NR_MAC, "UE %04x: releasing UE due to %s\n", rnti,
+            ue_mac_origin ? "radio link lost (UE re-attach)"
+                          : "RLF (max RLC retx)");
+      nr_mac_release_ue(mac, rnti);
+    }
   }
 }
 

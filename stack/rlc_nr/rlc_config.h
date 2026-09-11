@@ -18,15 +18,30 @@ typedef struct nr_lcid_rb_t {
   } choice;
 } nr_lcid_rb_t;
 
+/* Модель генерации трафика в RLC (задаётся полем "traffic_mode" в конфиге:
+ * число 0..4 или строка "off"/"full"/"poisson"/"pareto"/"cbr").
+ *   OFF            — трафика нет;
+ *   FULL_LOAD      — full buffer: буфер RLC постоянно забит MTU-пакетами;
+ *   POISSON        — пуассоновский поток пакетов со случайным размером;
+ *   POISSON_PARETO — пуассоновские приходы с тяжёлым (Pareto) хвостом размера;
+ *   CBR            — постоянная скорость (fixed size, детерминированные приходы).
+ * Параметры потока (traffic_*) опциональны и имеют разумные дефолты. */
 typedef enum {
     TRAFFIC_OFF,
     TRAFFIC_FULL_LOAD,
     TRAFFIC_POISSON,
-    TRAFFIC_POISSON_PARETO
+    TRAFFIC_POISSON_PARETO,
+    TRAFFIC_CBR
 } traffic_mode_t;
 typedef struct rlc_entity_conf_s {
     rlc_mode_e mode;
     traffic_mode_t traffic_mode;
+
+    /* --- Параметры генератора трафика (опционально) --- */
+    int    traffic_pkt_size;      /* размер пакета, байт (по умолчанию MTU=1500) */
+    int    traffic_pkt_size_min;  /* мин. размер для POISSON/PARETO, байт */
+    double traffic_rate_pps;      /* интенсивность прихода, пакетов/с */
+    double traffic_pareto_alpha;  /* форма хвоста распределения Pareto */
 
     /* AM */
     int t_poll_retransmit;

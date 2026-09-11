@@ -1089,6 +1089,33 @@ void print_nr_rlc_entity_stats(const char* title, const nr_rlc_statistics_t* sta
     printf("  SDU bytes dropped:      %10u bytes\n", stats->rxsdu_dd_bytes);
 }
 
+/* Дефолты генератора трафика (используются, если поле в конфиге не задано). */
+#define NR_RLC_TRAFFIC_DEFAULT_PKT_SIZE 1500   /* MTU, TR 38.913 */
+#define NR_RLC_TRAFFIC_DEFAULT_PKT_MIN  100
+#define NR_RLC_TRAFFIC_DEFAULT_RATE_PPS 1000.0
+#define NR_RLC_TRAFFIC_DEFAULT_PARETO_A 1.5
+
+/* Скопировать параметры трафика из конфига RB в сущность (с дефолтами). */
+static void rlc_apply_traffic_cfg(nr_rlc_entity_t *rb, const rlc_entity_conf_t *cfg)
+{
+  if (rb == NULL || cfg == NULL)
+    return;
+  rb->traffic_mode         = cfg->traffic_mode;
+  rb->traffic_pkt_size     = cfg->traffic_pkt_size > 0
+                                 ? cfg->traffic_pkt_size
+                                 : NR_RLC_TRAFFIC_DEFAULT_PKT_SIZE;
+  rb->traffic_pkt_size_min = cfg->traffic_pkt_size_min > 0
+                                 ? cfg->traffic_pkt_size_min
+                                 : NR_RLC_TRAFFIC_DEFAULT_PKT_MIN;
+  rb->traffic_rate_pps     = cfg->traffic_rate_pps > 0.0
+                                 ? cfg->traffic_rate_pps
+                                 : NR_RLC_TRAFFIC_DEFAULT_RATE_PPS;
+  rb->traffic_pareto_alpha = cfg->traffic_pareto_alpha > 0.0
+                                 ? cfg->traffic_pareto_alpha
+                                 : NR_RLC_TRAFFIC_DEFAULT_PARETO_A;
+  rb->traffic_acc          = 0.0;
+}
+
 nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
 
   nr_rlc_t *rlc = calloc(1, sizeof(nr_rlc_t));
@@ -1144,9 +1171,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
       default:
         rlc->srb[i] = NULL;
     }
-    if (rlc->srb[i]) {
-      rlc->srb[i]->traffic_mode = rlc_cfg->srb[i]->traffic_mode;
-    }
+    rlc_apply_traffic_cfg(rlc->srb[i], rlc_cfg->srb[i]);
   }
 
   // DRBS
@@ -1191,9 +1216,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
       default:
         rlc->drb[i] = NULL;
     }
-    if (rlc->drb[i]) {
-      rlc->drb[i]->traffic_mode = rlc_cfg->drb[i]->traffic_mode;
-    }
+    rlc_apply_traffic_cfg(rlc->drb[i], rlc_cfg->drb[i]);
   }
 
   return rlc;
@@ -1318,69 +1341,124 @@ static uint32_t global_mui = 1;   // сквозной идентификатор
 /* ----------------------------------------------------------------
  *  Генератор трафика (rand как базовый ГПСЧ)
  * ---------------------------------------------------------------- */
-static size_t generate_traffic(traffic_mode_t mode,
-                               bool is_srb,
-                               char *buf,
-                               size_t max_size,
-                               rlc_stats_t *stats)
+/* ----------------------------------------------------------------
+ *  Генератор трафика
+ * ---------------------------------------------------------------- */
+
+/* SRB: редкие управляющие сообщения (Measurement Report раз в ~200 TTI,
+ * 3GPP TS 38.331). Размер SDU фиксирован ~120 Б. */
+static size_t rlc_srb_traffic(char *buf, size_t max_size, rlc_stats_t *stats)
 {
-    if (stats == NULL) return 0;
-
-    /* ---------- SRB: редкие управляющие сообщения ---------- */
-    if (is_srb) {
-        // Модель: Measurement Report раз в ~200 TTI (3GPP TS 38.331)
-        if ((rand() % 200) == 0) {
-            size_t sz = (max_size < 120) ? max_size : 120;
-            memset(buf, 0xA5, sz);
-            stats->total_sdu++;
-            stats->total_bytes += sz;
-            return sz;
-        }
+    if (stats == NULL || buf == NULL)
         return 0;
-    }
+    if ((rand() % 200) != 0)
+        return 0;
+    size_t sz = (max_size < 120) ? max_size : 120;
+    memset(buf, 0xA5, sz);
+    stats->total_sdu++;
+    stats->total_bytes += sz;
+    return sz;
+}
 
-    /* ---------- DRB: пользовательские данные ---------- */
-    size_t sz = 0;
-    switch (mode) {
+/* Размер одного пакета (байт) для текущего режима трафика.
+ *   POISSON        — равномерно в [traffic_pkt_size_min, traffic_pkt_size];
+ *   POISSON_PARETO — Pareto(alpha) с минимумом min, обрезанный к pkt_size;
+ *   CBR / FULL     — фиксированный traffic_pkt_size. */
+static size_t rlc_traffic_pkt_size(const nr_rlc_entity_t *rb)
+{
+    const size_t cap = (size_t)rb->traffic_pkt_size;
+    const size_t lo  = (rb->traffic_pkt_size_min > 0
+                        && (size_t)rb->traffic_pkt_size_min <= cap)
+                           ? (size_t)rb->traffic_pkt_size_min
+                           : cap;
 
-    case TRAFFIC_FULL_LOAD:
-        // FTP Model 1 — непрерывный поток MTU-пакетов (TR 38.913)
-        sz = (max_size >= 1500) ? 1500 : max_size;
-        memset(buf, 0x3F, sz);
-        break;
-
+    switch (rb->traffic_mode) {
     case TRAFFIC_POISSON:
-        // Пуассоновский поток: вероятность пакета в TTI = lambda * T_TTI
-        if ((rand() % 100) < 30) {           // p = 0.3 на TTI
-            sz = 400 + (rand() % 1100);       // 400...1500 байт
-            if (sz > max_size) sz = max_size;
-            memset(buf, 0x4B, sz);
-        }
-        break;
+        return (cap > lo) ? lo + (size_t)(rand() % (int)(cap - lo + 1)) : cap;
 
-    case TRAFFIC_POISSON_PARETO:
-        // M/G/1 с тяжёлым хвостом (веб-трафик, M2M)
-        // Параметр формы alpha = 1.5
-        if ((rand() % 100) < 30) {
-            double u = (double)rand() / RAND_MAX;
-            double pareto = 400.0 / pow(1.0 - u, 1.0/1.5);
-            sz = (size_t)fmin(pareto, 1500.0);
-            if (sz < 100) sz = 100;
-            if (sz > max_size) sz = max_size;
-            memset(buf, 0x4B, sz);
-        }
-        break;
-
-    default:
-        break;
+    case TRAFFIC_POISSON_PARETO: {
+        const double alpha = rb->traffic_pareto_alpha;
+        const double u = (double)rand() / ((double)RAND_MAX + 1.0);
+        double pareto = (double)lo / pow(1.0 - u, 1.0 / alpha);
+        if (pareto < 1.0) pareto = 1.0;
+        if (pareto > (double)cap) pareto = (double)cap;
+        return (size_t)pareto;
     }
 
-    if (sz > 0) {
+    case TRAFFIC_CBR:
+    default:
+        return cap;
+    }
+}
+
+/* Прибытие n пакетов за слот (POISSON / POISSON_PARETO / CBR). */
+static void rlc_traffic_arrivals(nr_rlc_entity_t *rb, int n,
+                                 char *buf, size_t buf_size,
+                                 rlc_stats_t *stats)
+{
+    if (rb == NULL || buf == NULL || stats == NULL)
+        return;
+    for (int k = 0; k < n; k++) {
+        size_t sz = rlc_traffic_pkt_size(rb);
+        if (sz > buf_size)
+            sz = buf_size;
+        if (sz == 0)
+            continue;
+        memset(buf, 0x4B, sz);
+        rb->recv_sdu(rb, buf, sz, global_mui++);
         stats->total_sdu++;
         stats->total_bytes += sz;
     }
-    return sz;
 }
+
+/* ----------------------------------------------------------------
+ *  Full buffer (TRAFFIC_FULL_LOAD)
+ *
+ *  Реалистичная «забивка» RLC: пока в TX-буфере есть место, доливаем
+ *  MTU-пакеты. В отличие от одной посылки на TTI, за один слот добавляется
+ *  сразу пачка SDU — как при параллельной закачке трафика в реальной сети.
+ *
+ *  Ограничения и стоимость:
+ *    - ёмкость RLC (tx_maxsize) сама себя ограничивает: как только буфер
+ *      заполнен, available_tx_space() < MTU и цикл сразу выходит (без
+ *      «холостых» recv_sdu — лишние SDU не создаются и не отвергаются);
+ *    - потолок NR_RLC_FULL_BUFFER_MAX_SDU_TTI за TTI на RB страхует от
+ *      всплеска на старте (например, при первой забивке буфера).
+ *  В установившемся режиме добавляется примерно столько SDU, сколько
+ *  успевает уйти по радио, — CPU минимален.
+ * ---------------------------------------------------------------- */
+#define NR_RLC_FULL_BUFFER_MAX_SDU_TTI 128  /* верхний предел SDU за TTI на RB */
+
+static void rlc_full_buffer_tick(nr_rlc_entity_t *rb,
+                                 char *buf, size_t buf_size,
+                                 rlc_stats_t *stats)
+{
+    if (rb == NULL || buf == NULL || stats == NULL)
+        return;
+
+    size_t sz = rlc_traffic_pkt_size(rb);
+    if (sz > buf_size)
+        sz = buf_size;
+    if (sz == 0)
+        return;
+
+    /* содержимое у всех SDU одинаковое -> memset один раз */
+    memset(buf, 0x3F, sz);
+
+    int added = 0;
+    while (added < NR_RLC_FULL_BUFFER_MAX_SDU_TTI
+           && (size_t)rb->available_tx_space(rb) >= sz) {
+        rb->recv_sdu(rb, buf, (int)sz, global_mui++);
+        added++;
+    }
+    if (added > 0) {
+        stats->total_sdu += (uint64_t)added;
+        stats->total_bytes += (uint64_t)added * (uint64_t)sz;
+    }
+}
+
+/* Потолок числа пакетов, генерируемых за один TTI на RB (защита CPU). */
+#define NR_RLC_TRAFFIC_MAX_PKT_PER_TTI 256
 
 
 /* ===================================================================
@@ -1410,8 +1488,7 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
 
         rb->set_time(rb, rlc->nr_rlc_current_time);
 
-        size_t n = generate_traffic(rb->traffic_mode, true,
-                                    sdu_buf, sizeof(sdu_buf), &rlc->stats);
+        size_t n = rlc_srb_traffic(sdu_buf, sizeof(sdu_buf), &rlc->stats);
         if (n > 0) {
             rb->recv_sdu(rb, sdu_buf, n, global_mui++);
         }
@@ -1424,10 +1501,33 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
         if (!rb->is_active) continue;
         rb->set_time(rb, rlc->nr_rlc_current_time);
 
-        size_t n = generate_traffic(rb->traffic_mode, false,
-                                    sdu_buf, sizeof(sdu_buf), &rlc->stats);
-        if (n > 0) {
-            rb->recv_sdu(rb, sdu_buf, n, global_mui++);
+        switch (rb->traffic_mode) {
+        case TRAFFIC_OFF:
+            break;
+
+        case TRAFFIC_FULL_LOAD:
+            /* Full buffer: доливаем пачку пакетов, пока в RLC есть место. */
+            rlc_full_buffer_tick(rb, sdu_buf, sizeof(sdu_buf), &rlc->stats);
+            break;
+
+        default: {
+            /* POISSON / POISSON_PARETO / CBR: среднее число приходов за слот
+             * берём из интенсивности traffic_rate_pps. Дробный аккумулятор +
+             * случайное округление дают верное среднее и «пуассоновские»
+             * всплески (CBR — без джиттера, строго по темпу). */
+            const double slots_per_s = (rlc->slots_in_ms > 0)
+                                           ? (double)rlc->slots_in_ms * 1000.0
+                                           : 1000.0;
+            double x = rb->traffic_acc + rb->traffic_rate_pps / slots_per_s;
+            if (rb->traffic_mode != TRAFFIC_CBR)
+                x += (double)rand() / ((double)RAND_MAX + 1.0);
+            int n = (int)x;
+            rb->traffic_acc = x - (double)n;
+            if (n > NR_RLC_TRAFFIC_MAX_PKT_PER_TTI)
+                n = NR_RLC_TRAFFIC_MAX_PKT_PER_TTI;
+            rlc_traffic_arrivals(rb, n, sdu_buf, sizeof(sdu_buf), &rlc->stats);
+            break;
+        }
         }
 
         /* Замер длины очереди для графика в работе */

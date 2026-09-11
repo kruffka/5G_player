@@ -426,11 +426,43 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
 /* Re-arm the "one RLF report per episode" latch: after the owner (UE MAC)
  * has reacted to the RLF (re-attach), the entity must be allowed to report
  * the next max-retx episode.  Called on UE-side re-attach; on the gNB side a
- * fresh RLC instance is created per attach, so this is not needed there. */
+ * fresh RLC instance is created per attach, so this is not needed there.
+ *
+ * NB: this writes the AM-only field rlf_reported, so it must NEVER be called
+ * on a non-AM entity.  _entity->stats.mode is checked here (same guard as
+ * nr_rlc_reset_rlf_reported()): without it, calling this on a TM/UM entity
+ * (e.g. SRB0 is TM) casts the smaller allocation to nr_rlc_entity_am_t and
+ * writes rlf_reported ~185 bytes past its end -> heap corruption/segfault. */
 void nr_rlc_am_reset_rlf_reported(nr_rlc_entity_t *_entity)
 {
-  nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
-  if (entity == NULL)
+  if (_entity == NULL || _entity->stats.mode != NR_RLC_AM)
     return;
+  nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
+  entity->rlf_reported = false;
+}
+
+/* Re-arm the RLF latch for the NEXT episode, but only if the current episode is
+ * over: i.e. no unacknowledged SDU is still at/over max_retx_threshold.
+ *
+ * Used when the UE is kept attached after RLF (disable_rlf): there the RLC
+ * entity persists, so the latch is re-armed to be able to count further
+ * episodes.  Unlike the unconditional nr_rlc_am_reset_rlf_reported(), this must
+ * not clear the latch while the SDU that caused the RLF is still stuck, because
+ * that would re-fire max_retx_reached() on every slot (RLF storm) instead of
+ * once per episode.  The latch is cleared only after the stuck SDU(s) have been
+ * acknowledged and removed from the retransmission/wait lists. */
+void nr_rlc_am_rearm_rlf_reported(nr_rlc_entity_t *_entity)
+{
+  if (_entity == NULL || _entity->stats.mode != NR_RLC_AM)
+    return;
+  nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
+  if (!entity->rlf_reported)
+    return;
+  for (nr_rlc_sdu_segment_t *cur = entity->wait_list; cur != NULL; cur = cur->next)
+    if (cur->sdu != NULL && cur->sdu->retx_count >= entity->max_retx_threshold)
+      return; /* still the same (unresolved) episode */
+  for (nr_rlc_sdu_segment_t *cur = entity->retransmit_list; cur != NULL; cur = cur->next)
+    if (cur->sdu != NULL && cur->sdu->retx_count >= entity->max_retx_threshold)
+      return; /* still the same (unresolved) episode */
   entity->rlf_reported = false;
 }
