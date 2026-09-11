@@ -46,6 +46,13 @@ typedef struct nr_mac_gnb_s {
     int rx_slot;
     int tx_frame;
     int tx_slot;
+    /* Монотонный (не переполняемый) счётчик слотов TX. SFN tx_frame сбрасывается
+     * каждые 1024 кадра (~10.24 c), поэтому для усреднённых за весь прогон
+     * метрик (rate/utilization/stall share) в print_gnb_counters_table()
+     * использовать tx_frame нельзя: в момент сброса кумулятивные счётчики
+     * делятся на ~0 и дают выбросы на порядки. tx_slot_abs инкрементируется
+     * ровно один раз за слот в mac_gnb_tx_tick(). */
+    uint64_t tx_slot_abs;
     int sib1_tda;
     uint16_t pdu_index[NFAPI_CC_MAX];
     uint64_t ssb_bitmap;

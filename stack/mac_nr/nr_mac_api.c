@@ -713,6 +713,7 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   }
   mac->mac_config = mac_cfg;
   mac->tx_frame = mac->tx_slot = mac->rx_frame = mac->rx_slot = 0;
+  mac->tx_slot_abs = 0;
   mac->min_grant_prb = 6;
   NR_bler_options_t *dl_bler_options = &mac->dl_bler;
   NR_bler_options_t *ul_bler_options = &mac->ul_bler;
@@ -1699,8 +1700,9 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     }
   }
 
-  const uint64_t elapsed_slots = (uint64_t)gNB->tx_frame * gNB->frame_structure.numb_slots_frame
-                                 + gNB->tx_slot + 1;
+  /* Монотонный счётчик слотов (не tx_frame): SFN периодически сбрасывается в 0,
+   * и деление кумулятивных счётчиков на обнулившееся время давало выбросы. */
+  const uint64_t elapsed_slots = gNB->tx_slot_abs;
   const double elapsed_ms = gNB->frame_structure.numb_slots_frame > 0
                                 ? 10.0 * elapsed_slots / gNB->frame_structure.numb_slots_frame
                                 : 0.0;
@@ -1779,6 +1781,10 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
 
   // LOG_I(MAC_gNB, "mac tx tick\n");
+  /* Монотонный счётчик слотов TX. Вызывается ровно один раз за слот, поэтому
+   * не зависит от сброса SFN tx_frame (0..1023) и используется как база времени
+   * для усреднённых метрик в print_gnb_counters_table(). */
+  gNB->tx_slot_abs++;
   sched_info->frame = gNB->tx_frame;
   sched_info->slot = gNB->tx_slot;
   // sched_info->DL_req.dl_tti_request_body.nPDUs = 0;
