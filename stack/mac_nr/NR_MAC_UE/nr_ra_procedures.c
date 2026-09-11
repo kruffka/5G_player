@@ -1175,6 +1175,21 @@ void nr_ra_backoff_setting(RA_config_t *ra)
   nr_timer_start(&ra->RA_backoff_timer);
 }
 
+static void nr_ra_preamble_trans_max_reached(nr_mac_ue_t *mac)
+{
+  RA_config_t *ra = &mac->ra;
+  if (mac->disable_rlf) {
+    LOG_W(MAC, "UE %d: RA problem (preambleTransMax=%d reached), disable_rlf -> "
+               "restarting RA attempts\n", mac->id, ra->preambleTransMax);
+    ra->prach_resources.preamble_tx_counter = 1;
+    nr_ra_backoff_setting(ra);
+  } else {
+    LOG_W(MAC, "UE %d: RA problem (preambleTransMax=%d reached) -> declaring RLF, "
+               "re-attaching\n", mac->id, ra->preambleTransMax);
+    nr_ue_declare_rlf(mac);
+  }
+}
+
 void nr_ra_contention_resolution_failed(nr_mac_ue_t *mac)
 {
   LOG_W(MAC, "[UE %d] Contention resolution failed\n", mac->id);
@@ -1186,9 +1201,9 @@ void nr_ra_contention_resolution_failed(nr_mac_ue_t *mac)
   // nr_mac_rrc_msg3_ind(mac->ue_id, 0, true);
   NR_PRACH_RESOURCES_t *prach_resources = &ra->prach_resources;
   prach_resources->preamble_tx_counter++;
-  if (prach_resources->preamble_tx_counter == ra->preambleTransMax + 1) {
+  if (prach_resources->preamble_tx_counter >= ra->preambleTransMax + 1) {
     // indicate a Random Access problem to upper layers
-    // nr_mac_rrc_ra_ind(mac->ue_id, false);
+    nr_ra_preamble_trans_max_reached(mac);
   } else {
     // TODO handle msgA-TransMax (go back to 4-step if the threshold is reached)
     // starting backoff time
@@ -1202,23 +1217,14 @@ void nr_rar_not_successful(nr_mac_ue_t *mac)
   RA_config_t *ra = &mac->ra;
   NR_PRACH_RESOURCES_t *prach_resources = &ra->prach_resources;
   prach_resources->preamble_tx_counter++;
-  bool ra_completed = false;
-  if (prach_resources->preamble_tx_counter == ra->preambleTransMax + 1) {
-    // if the Random Access Preamble is transmitted on the SpCell
-    // TODO to be verified, this means SA if I'm not mistaken
-    // if (IS_SA_MODE(get_softmodem_params())) {
-      // indicate a Random Access problem to upper layers
-      // nr_mac_rrc_ra_ind(mac->ue_id, false);
-    // } else {
-    //   // if the Random Access Preamble is transmitted on an SCell:
-    //   // consider the Random Access procedure unsuccessfully completed.
-    //   ra_completed = true;
-    //   ra->ra_state = nrRA_UE_IDLE;
-    // }
+  if (prach_resources->preamble_tx_counter >= ra->preambleTransMax + 1) {
+    /* Исчерпаны попытки преамбулы: сообщаем о random access problem.
+     * Ветвление по disable_rlf — см. nr_ra_preamble_trans_max_reached(). */
+    nr_ra_preamble_trans_max_reached(mac);
+    return;
   }
-  if (!ra_completed) {
-    nr_ra_backoff_setting(ra);
-  }
+  // 38.321 5.1.5: неуспешный приём RAR -> backoff и повторная попытка
+  nr_ra_backoff_setting(ra);
 }
 
 void trigger_MAC_UE_RA(nr_mac_ue_t *mac, dci_pdu_rel15_t *pdcch_order)

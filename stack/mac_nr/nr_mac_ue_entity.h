@@ -143,6 +143,8 @@ typedef struct nr_mac_ue_s {
     void (*rlf_notify)(int rnti, void *gnb_mac);
     void *serving_gnb_mac;
 
+    bool disable_rlf;
+
     /* Диагностика RLF: число успешно декодированных DL MAC PDU с момента
      * последнего атача/сброса. Логируется при объявлении RLF: 0 => UE вообще
      * ничего не получал в DL после атача (проблема DL-пути/планировщика). */

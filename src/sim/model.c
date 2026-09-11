@@ -339,6 +339,10 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                 continue;
             UE->stack.mac->serving_gnb_mac = gNB->stack.mac;
             UE->stack.mac->rlf_notify = nr_mac_gnb_ue_rlf;
+            /* Пробрасываем gNB-опцию disable_rlf на UE: от неё зависит
+             * поведение UE при исчерпании попыток преамбулы (RA problem). */
+            UE->stack.mac->disable_rlf =
+                gNB->stack.mac->mac_config ? gNB->stack.mac->mac_config->disable_rlf : false;
             break;
         }
     }
