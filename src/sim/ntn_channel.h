@@ -81,10 +81,12 @@ static inline double NR_CHANNEL_SLOPE_DB(int mcs) {
 #define NR_CHANNEL_BLER_MIN  1e-4
 #define NR_CHANNEL_BLER_MAX  0.99
 
-/* EIRP спутникового луча (Ka-band, точечная антенна). 78 дБм (48 дБВт) при
+/* 
+Подсмотрел у Starlink значение 66 +- для LEO подходит 600км
+EIRP спутникового луча (Ka-band, точечная антенна). 66 дБм (36 дБВт) при
  * G_RX = 35 дБи давало на краю зоны видимости (угол места ~10°, LEO 600 км,
- * d ~ 1940 км) SINR ~ +8.5 дБ, в зените около 20 дБ */
-#define NR_CHANNEL_DEFAULT_EIRP_DBM  65.0
+ * d ~ 1940 км) SINR ~ -4 дБ, в зените около Y дБ */
+#define NR_CHANNEL_DEFAULT_EIRP_DBM  66.0
 #define NR_CHANNEL_DEFAULT_GRX_DB    35.0
 
 /* Полный расчёт SINR (для отладки и статических UE). */
