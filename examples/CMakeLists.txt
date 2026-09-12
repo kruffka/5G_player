@@ -15,6 +15,10 @@ target_link_libraries(test_run_mac PRIVATE sim ${FAPI_LIBS} rt sctp z)
 add_executable(test_mac test_mac.cc)
 target_link_libraries(test_mac PRIVATE sim ${FAPI_LIBS} rt sctp z)
 
+# Headless runner to a target simulation time (usage: run_sim <cfg> <sim_s>)
+add_executable(run_sim run_sim.cc)
+target_link_libraries(run_sim PRIVATE sim ${FAPI_LIBS} rt sctp z)
+
 # TEST PHY
 ##################################################
 add_executable(test_phy test_phy.cc)

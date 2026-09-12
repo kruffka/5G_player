@@ -79,7 +79,8 @@ typedef struct {
   int byte_without_poll;
   int force_poll;
 
-  /* set to the latest know time by the user of the module. Unit: ms */
+  /* set to the latest know time by the user of the module. Unit: us
+   * (слот-точное время; таймеры конфигурации в мс домножаются на 1000). */
   uint64_t t_current;
 
   /* deal with logging of buffer full */
@@ -90,7 +91,15 @@ typedef struct {
   uint64_t t_poll_retransmit_start;
   uint64_t t_reassembly_start;
   uint64_t t_status_prohibit_start;
-  uint64_t window_stall_last_update;
+  /* Интегратор занятости окна SN (см. rlc_am_window_stats_update): последний
+   * такт интегрирования (us, слот-точный) и dist на нём (SN).
+   * last_t == 0 => ещё не начат. */
+  uint64_t win_util_last_t;
+  uint32_t win_util_last_dist;
+  /* Остаток времени (<1 мс) между тактами интегрирования, чтобы оконные
+   * метрики оставались в мс при тиках каждые 125 us. */
+  uint64_t win_dt_acc_us;
+  /* true, пока окно занято на 100% — для подсчёта эпизодов столла. */
   bool window_stall_active;
 
   /* RLF по исчерпанию ретрансмиссий: докладываем верхнему уровню один раз на

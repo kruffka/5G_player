@@ -22,7 +22,7 @@ int sf_ahead=4;
 
 int main(int argc, char *argv[]) {
     LOG_I(TEST_MAC, "5G Player starting...\n");
-    std::string config_path = "/home/kruffka/5g_player/configs/rlc_scenarios/scenario1_reasm_35_poll_5_sp_0.json";
+    std::string config_path = "/home/kruffka/5g_player/configs/rlc_scenarios/scenario8_reasm_ad_poll_ad_sp_ad.json";
 
     if (argc > 1) config_path = argv[1];
 

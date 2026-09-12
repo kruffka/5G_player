@@ -591,6 +591,20 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON *_j = cJSON_GetObjectItem(mac_config, "adaptive_mcs_ul");
         mac->adaptive_mcs_ul = _j ? (_j->valueint != 0) : (!mac->disable_harq);
     }
+    /* UL: снятие/ослабление окна "BSR vs уже выданное" (estimated_ul_buffer -
+     * sched_ul_bytes), которое держит утилизацию UL ~20% даже при full-buffer
+     * у UE. См. gnb_mac_config_t и ul_effective_backlog() в
+     * gNB_scheduler_ulsch.c. Ключи опциональны; по умолчанию поведение не
+     * меняется (ul_full_buffer=false, ul_bsr_window_scale=1.0). */
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_full_buffer");
+        mac->ul_full_buffer = _j ? (_j->valueint != 0) : false;
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_bsr_window_scale");
+        mac->ul_bsr_window_scale = (_j && cJSON_IsNumber(_j) && _j->valuedouble > 0.0)
+                                       ? _j->valuedouble : 1.0;
+    }
     /* Целевая полоса BLER первой попытки для адаптивной MCS. Ключи опциональны;
      * -1 (не задано) = дефолты в new_nr_gnb_mac_entity() (зависят от
      * disable_harq: без HARQ — [0.02, 0.08], иначе legacy [0.15, 0.35]). */
@@ -1125,6 +1139,8 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  ul_harq_rounds: %d\n", config->ul_harq_rounds);
     printf("  adaptive_mcs_dl: %s\n", config->adaptive_mcs_dl ? "true" : "false");
     printf("  adaptive_mcs_ul: %s\n", config->adaptive_mcs_ul ? "true" : "false");
+    printf("  ul_full_buffer: %s\n", config->ul_full_buffer ? "true" : "false");
+    printf("  ul_bsr_window_scale: %.2f\n", config->ul_bsr_window_scale);
     printf("  dl_min_mcs: %d\n", config->dl_min_mcs);
     printf("  dl_max_mcs: %d\n", config->dl_max_mcs);
     printf("  ul_min_mcs: %d\n", config->ul_min_mcs);

@@ -210,6 +210,17 @@ typedef struct mac_config_s {
     /// включена, если не disable_harq (сохраняет прежнее поведение).
     bool adaptive_mcs_dl;
     bool adaptive_mcs_ul;
+    /// UL: снятие/ослабление окна "BSR vs уже выданное"
+    /// (estimated_ul_buffer - sched_ul_bytes), из-за которого UL-гранты идут
+    /// пачками и утилизация PRB держится ~20% даже при full-buffer у UE (в
+    /// отличие от DL, который всегда в потолке). Ключи в JSON mac_config gNB:
+    ///   ul_full_buffer = true — окно убрано: gNB выдаёт максимальный UL-грант
+    ///                           каждый слот, игнорируя BSR (UL грузится как DL);
+    ///   ul_bsr_window_scale    — множитель окна: > 1.0 ослабляет (окно шире),
+    ///                            1.0 (по умолчанию) = штатное поведение.
+    /// Оба ключа опциональны; по умолчанию логика планировщика не меняется.
+    bool ul_full_buffer;
+    double ul_bsr_window_scale;
     /// Целевая полоса BLER первой попытки для адаптивной MCS (доли 0..1).
     /// Задаётся в JSON ключами dl_bler_lower/dl_bler_upper/ul_bler_lower/
     /// ul_bler_upper (по отдельности). Значение < 0 = не задано, тогда:

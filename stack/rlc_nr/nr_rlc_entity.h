@@ -37,6 +37,10 @@
 #define NR_RLC_SDU_DELAY_HIST_BINS 512
 #define NR_RLC_SDU_DELAY_HIST_BIN_US 1000
 
+/* Порог "near-stall" для метрик окна AM (в процентах от размера окна).
+ * Используется при накоплении window_near_stall_ms. */
+#define NR_RLC_AM_NEAR_STALL_PCT 90
+
 typedef enum {
   NR_RLC_AM,
   NR_RLC_UM,
@@ -62,8 +66,28 @@ typedef struct {
   uint32_t txpdu_false_retx_bytes;
   uint32_t timer_reconfig_count; /* число фактических изменений таймеров AM (адаптация) */
   uint32_t t_poll_retransmit_expiries;
+  /* Число переданных RLC data PDU с выставленным poll'ом (P=1). Это ровно число
+   * стартов/перезапусков t-PollRetransmit (include_poll()), т.е. верхняя граница
+   * для числа срабатываний таймера: expiries <= polls. only applicable to AM. */
+  uint32_t txpdu_poll_pkts;
   uint32_t rlf_events;
   uint64_t window_stall_ms;
+  /* --- AM TX-окно (окно SN) — время-взвешенные метрики для исследований.
+   * Все длины времени в мс, dist в SN; интегрируются в
+   * rlc_am_window_stats_update() (nr_rlc_entity_am.c), вызывается из set_time.
+   *   window_stall_ms      — время, когда окно занято на 100% (dist == window_size);
+   *   window_near_stall_ms — время, когда dist >= NR_RLC_AM_NEAR_STALL_PCT% окна;
+   *   window_util_sum      — ∫ dist dt (SN·мс) для средней занятости;
+   *   window_observed_ms   — Σ dt наблюдения (знаменатель нормировки);
+   *   window_stall_events  — число эпизодов входа в полный столл;
+   *   window_max_dist      — максимум dist за прогон (SN);
+   *   window_size          — размер окна (SN) = 2^(sn_field_length-1). */
+  uint64_t window_near_stall_ms;
+  uint64_t window_util_sum;
+  uint64_t window_observed_ms;
+  uint32_t window_stall_events;
+  uint32_t window_max_dist;
+  uint32_t window_size;
   uint32_t txpdu_segmented;    /* aggregated number of segmentations */
   uint32_t txpdu_status_pkts;  /* aggregated number of tx status pdus/pkts (only applicable to RLC AM) */
   uint32_t txpdu_status_bytes; /* aggregated amount of tx status bytes  (only applicable to RLC AM) */
@@ -298,9 +322,13 @@ typedef struct nr_rlc_s {
   nr_rlc_entity_t *srb[MAX_SRBS_PER_INST];
   nr_rlc_entity_t *drb[MAX_DRBS_PER_INST];
   rlf_handler_t rlf_handler;
-  uint64_t nr_rlc_current_time; // ms
+  uint64_t nr_rlc_current_time; // us (обновляется каждый слот: nr_rlc_current_time += slot_duration_us)
   uint64_t nr_rlc_current_time_slots;
   int slots_in_ms;
+  /* Длительность одного слота в микросекундах (1000/slots_in_ms;
+   * для SCS120 slots_in_ms=8 -> 125 us). Таймеры RLC сравниваются
+   * с t_current в us, значения конфигурации в мс домножаются на 1000. */
+  uint64_t slot_duration_us;
   void *stack_p;
   srb0 srb0_recv_func;
   void *UE_info;

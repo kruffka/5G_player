@@ -562,6 +562,19 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
   return 0;
 }
 
+/* UL HARQ перестаёт ограничивать частоту грантов, когда процесс освобождается
+ * сразу на выдаче (как при disable_harq). Штатно процесс занят до прихода
+ * PUSCH-фидбека, поэтому при большом RTT число одновременных грантов
+ * ограничено nrofHARQ и UL держится на ~nrofHARQ/RTT слотов (~20% для 32
+ * процессов), даже если данных (BSR/full-buffer) хватает на каждый слот.
+ * Включается штатным radio_config.disable_harq либо опцией ul_full_buffer
+ * (режим "загрузить UL как DL full buffer"). */
+static inline bool ul_harq_disabled(const nr_mac_gnb_t *nr_mac)
+{
+  return nr_mac->radio_config.disable_harq ||
+         (nr_mac->mac_config && nr_mac->mac_config->ul_full_buffer);
+}
+
 static void finish_nr_ul_harq(NR_UE_sched_ctrl_t *sched_ctrl, int harq_pid)
 {
   NR_UE_ul_harq_t *harq = &sched_ctrl->ul_harq_processes[harq_pid];
@@ -595,7 +608,7 @@ static void handle_nr_ul_harq(nr_mac_gnb_t *nr_mac,
                               int crc_harq_id,
                               bool crc_status)
 {
-  if (nr_mac->radio_config.disable_harq) {
+  if (ul_harq_disabled(nr_mac)) {
     LOG_D(NR_MAC, "skipping UL feedback handling as HARQ is disabled\n");
     /* HARQ-ретрансмиссий нет: процесс уже завершён в момент планирования
      * (nr_schedule_ulsch), retx-раунд (rounds[1]) никогда не инкрементируется.
@@ -1592,11 +1605,43 @@ long get_K2(NR_PUSCH_TimeDomainResourceAllocationList_t *tdaList,
     return 3 + NTN_gNB_Koffset;
 }
 
+/* Эффективное ограничение UL-backlog (байт) для планирования новой передачи.
+ *
+ * Штатно gNB выдаёт UL-гранты не больше, чем ему заявил UE по BSR
+ * (estimated_ul_buffer), за вычетом уже выданного, но ещё не принятого
+ * (sched_ul_bytes). При большом RTT это заставляет UL идти пачками и держит
+ * утилизацию PRB ~20% даже при full-buffer у UE.
+ *
+ * Опции конфига gNB (mac_config, см. gnb_mac_config_t):
+ *   ul_full_buffer       — окно убрано: B не ограничен (полный UL-грант каждый
+ *                          слот, UL грузится как DL);
+ *   ul_bsr_window_scale  — окно расширено в scale раз (ослабление, scale > 1).
+ * По умолчанию (ключи отсутствуют) поведение не меняется. Возвращает значение,
+ * которое передаётся в nr_find_nb_rb() как требуемый объём данных (в байтах). */
+static int ul_effective_backlog(const nr_mac_gnb_t *nr_mac,
+                                const NR_UE_sched_ctrl_t *sched_ctrl)
+{
+  const gnb_mac_config_t *cfg = nr_mac->mac_config;
+  if (cfg && cfg->ul_full_buffer)
+    return INT32_MAX; /* окно убрано: всегда "есть данные" под полный грант */
+
+  const double scale = (cfg && cfg->ul_bsr_window_scale > 0.0)
+                           ? cfg->ul_bsr_window_scale : 1.0;
+  double b = (double)sched_ctrl->estimated_ul_buffer * scale -
+             (double)sched_ctrl->sched_ul_bytes;
+  if (b < 0.0)
+    b = 0.0;
+  if (b > (double)INT32_MAX)
+    b = (double)INT32_MAX;
+  return (int)b;
+}
+
 static bool nr_UE_is_to_be_scheduled(const frame_structure_t *fs,
                                      NR_UE_info_t *UE,
                                      frame_t frame,
                                      slot_t slot,
-                                     uint32_t ulsch_max_frame_inactivity)
+                                     uint32_t ulsch_max_frame_inactivity,
+                                     bool ul_full_buffer)
 {
   const int n = fs->numb_slots_frame;
   const int now = frame * n + slot;
@@ -1611,9 +1656,11 @@ static bool nr_UE_is_to_be_scheduled(const frame_structure_t *fs,
   const int diff = (now - last_ul_sched + 1024 * n) % (1024 * n);
   /* UE is to be scheduled if
    * (1) we think the UE has more bytes awaiting than what we scheduled
+   *     (или окно убрано: ul_full_buffer)
    * (2) there is a scheduling request
    * (3) or we did not schedule it in more than 10 frames */
-  const bool has_data = sched_ctrl->estimated_ul_buffer > sched_ctrl->sched_ul_bytes;
+  const bool has_data = ul_full_buffer ||
+                        sched_ctrl->estimated_ul_buffer > sched_ctrl->sched_ul_bytes;
   const bool high_inactivity = diff >= (ulsch_max_frame_inactivity > 0 ? ulsch_max_frame_inactivity * n : num_slots_per_period);
   LOG_D(NR_MAC,
         "%4d.%2d UL inactivity %d slots has_data %d SR %d\n",
@@ -1900,6 +1947,9 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
   int CC_id = 0;
   int slots_per_frame = nr_mac->frame_structure.numb_slots_frame;
   const int min_rb = nr_mac->min_grant_prb;
+  /* Окно "BSR vs уже выданное" снято/ослаблено конфигом (см.
+   * ul_effective_backlog / gnb_mac_config_t): UL грузится как DL full buffer. */
+  const bool ul_full_buffer = nr_mac->mac_config && nr_mac->mac_config->ul_full_buffer;
   // UEs that could be scheduled
   UEsched_t UE_sched[MAX_MOBILES_PER_GNB + 1] = {0};
   int remainUEs[num_beams];
@@ -1989,13 +2039,14 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       continue;
     }
 
-    const int B = max(0, sched_ctrl->estimated_ul_buffer - sched_ctrl->sched_ul_bytes);
+    const int B = ul_effective_backlog(nr_mac, sched_ctrl);
     /* preprocessor computed sched_frame/sched_slot */
     const bool do_sched = nr_UE_is_to_be_scheduled(&nr_mac->frame_structure,
                                                    UE,
                                                    sched_frame,
                                                    sched_slot,
-                                                   nr_mac->ulsch_max_frame_inactivity);
+                                                   nr_mac->ulsch_max_frame_inactivity,
+                                                   ul_full_buffer);
 
     LOG_D(NR_MAC,"pf_ul: do_sched UE %04x => %s\n", UE->rnti, do_sched ? "yes" : "no");
     if ((B == 0 && !do_sched) || nr_timer_is_active(&sched_ctrl->transm_interrupt)) {
@@ -2267,8 +2318,9 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
             max_rbSize,
             bwpSize);
 
-    /* Calculate the current scheduling bytes */
-    const int B = cmax(sched_ctrl->estimated_ul_buffer - sched_ctrl->sched_ul_bytes, 0);
+    /* Calculate the current scheduling bytes (окно BSR может быть снято/ослаблено
+     * конфигом ul_full_buffer / ul_bsr_window_scale — см. ul_effective_backlog) */
+    const int B = ul_effective_backlog(nr_mac, sched_ctrl);
     /* adjust rbSize and MCS according to PHR and BPRE */
 #if 0 // Здесь пока не понятно, зациклен с PH расчетом на rb, что здесь же скедулит, еще FR2 не сделан p_max там хардкод 23
     if(sched_ctrl->pcmax != 0 || sched_ctrl->ph != 0) // verify if the PHR related parameter have been initialized
@@ -2478,13 +2530,17 @@ static bool nr_ulsch_preprocessor(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t sl
    * размером DCI-массива в FAPI PDU, аналогично DL. */
   int cap_dci = nr_get_pdcch_dci_capacity(nr_mac);
   int max_sched_ues = 0;
+  /* ul_full_buffer: окно BSR снято — каждый UE считается "нуждающимся" в UL-гранте,
+   * как при DL full buffer (см. ul_effective_backlog). */
+  const bool ul_full_buffer = nr_mac->mac_config && nr_mac->mac_config->ul_full_buffer;
   UE_iterator(nr_mac->UE_info.connected_ue_list, UE) {
     NR_UE_sched_ctrl_t *sc = &UE->UE_sched_ctrl;
     if (sc->ul_failure)
       continue;
-    if (sc->retrans_ul_harq.head >= 0 || sc->estimated_ul_buffer > sc->sched_ul_bytes ||
+    if (sc->retrans_ul_harq.head >= 0 || ul_full_buffer ||
+        sc->estimated_ul_buffer > sc->sched_ul_bytes ||
         sc->SR || nr_UE_is_to_be_scheduled(&nr_mac->frame_structure, UE, sched_frame, sched_slot,
-                                           nr_mac->ulsch_max_frame_inactivity))
+                                           nr_mac->ulsch_max_frame_inactivity, ul_full_buffer))
       max_sched_ues++;
   }
   if (max_sched_ues > cap_dci)
@@ -2595,7 +2651,7 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
     }
     NR_UE_ul_harq_t *cur_harq = &sched_ctrl->ul_harq_processes[harq_id];
     DevAssert(!cur_harq->is_waiting);
-    if (nr_mac->radio_config.disable_harq) {
+    if (ul_harq_disabled(nr_mac)) {
       finish_nr_ul_harq(sched_ctrl, harq_id);
     } else {
       add_tail_nr_list(&sched_ctrl->feedback_ul_harq, harq_id);

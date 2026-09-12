@@ -3151,6 +3151,34 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
           if (UE->rlc_inst->drb[d])
             mac->counters.rlf_events +=
                 UE->rlc_inst->drb[d]->stats.rlf_events;
+        /* То же для метрик окна SN: RLC-сущности будут удалены, поэтому
+         * переносим накопленное в persistent-счётчики gNB. */
+        for (int s = 0; s < MAX_SRBS_PER_INST; s++) {
+          const nr_rlc_entity_t *e = UE->rlc_inst->srb[s];
+          if (!e)
+            continue;
+          mac->counters.rlc_window_stall_ms      += e->stats.window_stall_ms;
+          mac->counters.rlc_window_near_stall_ms += e->stats.window_near_stall_ms;
+          mac->counters.rlc_window_util_sum      += e->stats.window_util_sum;
+          mac->counters.rlc_window_observed_ms   += e->stats.window_observed_ms;
+          mac->counters.rlc_window_stall_events  += e->stats.window_stall_events;
+          mac->counters.rlc_poll_pkts            += e->stats.txpdu_poll_pkts;
+          if (e->stats.window_max_dist > mac->counters.rlc_window_max_dist)
+            mac->counters.rlc_window_max_dist = e->stats.window_max_dist;
+        }
+        for (int d = 0; d < MAX_DRBS_PER_INST; d++) {
+          const nr_rlc_entity_t *e = UE->rlc_inst->drb[d];
+          if (!e)
+            continue;
+          mac->counters.rlc_window_stall_ms      += e->stats.window_stall_ms;
+          mac->counters.rlc_window_near_stall_ms += e->stats.window_near_stall_ms;
+          mac->counters.rlc_window_util_sum      += e->stats.window_util_sum;
+          mac->counters.rlc_window_observed_ms   += e->stats.window_observed_ms;
+          mac->counters.rlc_window_stall_events  += e->stats.window_stall_events;
+          mac->counters.rlc_poll_pkts            += e->stats.txpdu_poll_pkts;
+          if (e->stats.window_max_dist > mac->counters.rlc_window_max_dist)
+            mac->counters.rlc_window_max_dist = e->stats.window_max_dist;
+        }
       } else {
         /* Per-episode re-arm: следующий max-retx снова засчитается, но только
          * когда текущий эпизод завершён (застрявший на пороге SDU не должен

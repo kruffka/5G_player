@@ -530,9 +530,9 @@ process_wait_list_head:
          * как ретрансляция этого SDU успела дойти. Такие «устаревшие» NACK не
          * должны ни снова двигать сегмент, ни увеличивать retx_count, иначе
          * накопившись они дают ложный RLF (max RLC retx). */
-        if (cur_wait_list->sdu->last_retx_time_ms != 0
-            && entity->t_current - cur_wait_list->sdu->last_retx_time_ms
-                 < (uint64_t)entity->t_poll_retransmit) {
+        if (cur_wait_list->sdu->last_retx_time != 0
+            && entity->t_current - cur_wait_list->sdu->last_retx_time
+                 < (uint64_t)entity->t_poll_retransmit * 1000) {
           prev_wait_list = cur_wait_list;
           cur_wait_list = cur_wait_list->next;
           goto process_next_pdu;
@@ -925,30 +925,18 @@ discard:
 /* TX functions                                                          */
 /*************************************************************************/
 
+/* Возвращает 1, если окно SN заполнено полностью (dist == window_size).
+ * Только констатация факта — накопление метрик делает
+ * rlc_am_window_stats_update() (вызывается из set_time). */
 static int is_window_stalling(nr_rlc_entity_am_t *entity)
 {
-  const uint64_t now = entity->t_current;
   /* we are stalling if tx_next is not:
    *   tx_next_ack <= tx_next < tx_next_ack + window_size
    */
-  const int stalled = !(sn_compare_tx(entity, entity->tx_next_ack, entity->tx_next) <= 0 &&
-                        sn_compare_tx(entity, entity->tx_next,
-                                      (entity->tx_next_ack + entity->window_size) %
-                                        entity->sn_modulus) < 0);
-  if (stalled) {
-    if (!entity->window_stall_active) {
-      entity->window_stall_active = true;
-      entity->window_stall_last_update = now;
-    } else if (now > entity->window_stall_last_update) {
-      entity->common.stats.window_stall_ms += now - entity->window_stall_last_update;
-      entity->window_stall_last_update = now;
-    }
-  } else {
-    if (entity->window_stall_active && now > entity->window_stall_last_update)
-      entity->common.stats.window_stall_ms += now - entity->window_stall_last_update;
-    entity->window_stall_active = false;
-  }
-  return stalled;
+  return !(sn_compare_tx(entity, entity->tx_next_ack, entity->tx_next) <= 0 &&
+           sn_compare_tx(entity, entity->tx_next,
+                         (entity->tx_next_ack + entity->window_size) %
+                           entity->sn_modulus) < 0);
 }
 
 static void include_poll(nr_rlc_entity_am_t *entity, char *buffer)
@@ -958,6 +946,10 @@ static void include_poll(nr_rlc_entity_am_t *entity, char *buffer)
 
   entity->pdu_without_poll = 0;
   entity->byte_without_poll = 0;
+  /* poll выставлен в PDU => t-PollRetransmit стартовал/перезапустился.
+   * Счётчик нужен, чтобы метрика «t-PollRetransmit rate» интерпретировалась
+   * корректно (её верхняя граница — именно частота отправки poll'ов). */
+  entity->common.stats.txpdu_poll_pkts++;
 
   /* set POLL_SN to highest SN submitted to lower layer
    * (this is: entity->tx_next - 1) (todo: be sure of this)
@@ -1523,7 +1515,7 @@ static int status_to_report(nr_rlc_entity_am_t *entity)
   return entity->status_triggered &&
          (entity->t_status_prohibit_start == 0 ||
           entity->t_current - entity->t_status_prohibit_start >
-              entity->t_status_prohibit);
+              (uint64_t)entity->t_status_prohibit * 1000);
 }
 
 static int missing_size(nr_rlc_entity_am_t *entity, missing_data_t *m,
@@ -1707,7 +1699,7 @@ static int generate_retx_pdu(nr_rlc_entity_am_t *entity, char *buffer,
   LOG_D(RLC, "RLC TX: sending sdu sn = %d is_first = %d, is_last = %d size = %d\n", sdu->sdu->sn,  sdu->is_first, sdu->is_last, size);
 
   int ret_size = serialize_sdu(entity, sdu, buffer, size, p);
-  sdu->sdu->last_retx_time_ms = entity->t_current;
+  sdu->sdu->last_retx_time = entity->t_current;
   entity->common.stats.txpdu_pkts++;
   entity->common.stats.txpdu_bytes += ret_size;
   entity->common.stats.txpdu_retx_pkts++;
@@ -1915,7 +1907,7 @@ void nr_rlc_entity_am_recv_sdu(nr_rlc_entity_t *_entity,
 
   /* log SDUs rejected, at most once per second */
   if (entity->sdu_rejected != 0
-      && entity->t_current > entity->t_log_buffer_full + 1000) {
+      && entity->t_current > entity->t_log_buffer_full + 1000000) {
     LOG_D(RLC, "%d SDU rejected, SDU buffer full\n", entity->sdu_rejected);
     entity->sdu_rejected = 0;
     entity->t_log_buffer_full = entity->t_current;
@@ -1959,7 +1951,7 @@ static void check_t_poll_retransmit(nr_rlc_entity_am_t *entity)
   /* did t_poll_retransmit expire? */
   if (entity->t_poll_retransmit_start == 0 ||
       entity->t_current <= entity->t_poll_retransmit_start +
-                               entity->t_poll_retransmit)
+                               (uint64_t)entity->t_poll_retransmit * 1000)
     return;
 
   /* stop timer */
@@ -2052,7 +2044,8 @@ static void check_t_reassembly(nr_rlc_entity_am_t *entity)
 
   /* is t_reassembly running and if yes has it expired? */
   if (entity->t_reassembly_start == 0 ||
-      entity->t_current <= entity->t_reassembly_start + entity->t_reassembly)
+      entity->t_current <= entity->t_reassembly_start +
+                               (uint64_t)entity->t_reassembly * 1000)
     return;
 
   /* stop timer */
@@ -2080,6 +2073,52 @@ static void check_t_reassembly(nr_rlc_entity_am_t *entity)
   }
 }
 
+/* --- Метрики окна SN (для исследований) -----------------------------------
+ * Время-взвешенное накопление по слотам (set_time вызывается каждый слот,
+ * t_current в us): мкс-остаток переносится в win_dt_acc_us, поэтому метрики
+ * остаются в мс и корректны при любом числе тактов в мс:
+ *   window_stall_ms      — интервал, где dist == window_size (полное окно);
+ *   window_near_stall_ms — интервал, где dist >= NR_RLC_AM_NEAR_STALL_PCT% окна;
+ *   window_util_sum/observed_ms — ∫dist dt (SN·мс) и Σdt для средней занятости;
+ *   window_stall_events  — число переходов "не столл -> столл";
+ *   window_max_dist      — максимум dist.
+ * Интервал между тактами относится к состоянию на предыдущем такте (hold),
+ * поэтому метрики корректны и при нерегулярных вызовах set_time. */
+static void rlc_am_window_stats_update(nr_rlc_entity_am_t *entity, uint64_t now)
+{
+  const uint32_t W = (uint32_t)entity->window_size;
+  const uint32_t dist = (uint32_t)modulus_tx(entity, entity->tx_next);
+
+  if (dist > entity->common.stats.window_max_dist)
+    entity->common.stats.window_max_dist = dist;
+
+  if (entity->win_util_last_t != 0 && now > entity->win_util_last_t) {
+    /* dt в us -> целые мс с переносом остатка (<1 мс) на следующий такт */
+    entity->win_dt_acc_us += now - entity->win_util_last_t;
+    const uint64_t dt = entity->win_dt_acc_us / 1000;
+    entity->win_dt_acc_us -= dt * 1000;
+    const uint32_t dprev = entity->win_util_last_dist;
+    entity->common.stats.window_util_sum += (uint64_t)dprev * dt;
+    entity->common.stats.window_observed_ms += dt;
+    if (dprev >= W)
+      entity->common.stats.window_stall_ms += dt;
+    if ((uint64_t)dprev * 100 >= (uint64_t)W * NR_RLC_AM_NEAR_STALL_PCT)
+      entity->common.stats.window_near_stall_ms += dt;
+  }
+
+  if (dist >= W) {
+    if (!entity->window_stall_active) {
+      entity->window_stall_active = true;
+      entity->common.stats.window_stall_events++;
+    }
+  } else {
+    entity->window_stall_active = false;
+  }
+
+  entity->win_util_last_t = now;
+  entity->win_util_last_dist = dist;
+}
+
 void nr_rlc_entity_am_set_time(nr_rlc_entity_t *_entity, uint64_t now)
 {
   nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
@@ -2089,6 +2128,8 @@ void nr_rlc_entity_am_set_time(nr_rlc_entity_t *_entity, uint64_t now)
   check_t_poll_retransmit(entity);
 
   check_t_reassembly(entity);
+
+  rlc_am_window_stats_update(entity, now);
 }
 
 /*************************************************************************/
@@ -2165,6 +2206,11 @@ static void clear_entity(nr_rlc_entity_am_t *entity)
   entity->t_reassembly_start      = 0;
   entity->t_status_prohibit_start = 0;
   entity->rlf_reported            = false;
+  /* Перезапуск интегратора окна после сброса SN (re-establishment). */
+  entity->win_util_last_t    = 0;
+  entity->win_util_last_dist = 0;
+  entity->win_dt_acc_us      = 0;
+  entity->window_stall_active = false;
 
   nr_rlc_clear_rx_manager(entity->rx);
   entity->rx_size = 0;

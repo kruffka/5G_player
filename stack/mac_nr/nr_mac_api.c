@@ -1566,6 +1566,15 @@ static void ue_rlc_delay_stats(const nr_rlc_t *rlc, uint64_t *total, double *avg
   rlc_hist_stats(hist, total, avg_us, p95_us);
 }
 
+/* Дельта накопленного счётчика за окно отчёта. Возвращает 0, если счётчик
+ * уменьшился (например, UE с накопленной статистикой ушёл из connected list
+ * либо его counters перенесены в persistent-счётчики gNB), чтобы не получить
+ * отрицательные дельты и выбросы в rate/share-метриках. */
+static inline uint64_t nr_mac_win_delta(uint64_t cur, uint64_t prev)
+{
+  return cur >= prev ? cur - prev : 0;
+}
+
 void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     LOG_I(NR_MAC, "[gNB counters] frame %d slot %d\n"
       "+----------------------------------+-----------------+\n"
@@ -1643,7 +1652,18 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   uint64_t dl_retx_rbs = 0;
   uint64_t ul_retx_rbs = 0;
     uint64_t poll_expiries = 0;
+  /* Число реально отправленных AM poll'ов (data PDU с P=1). Каждый такой poll
+   * (пере)запускает t-PollRetransmit, поэтому это верхняя граница частоты
+   * срабатываний таймера — без неё метрика «t-PollRetransmit rate» читается
+   * как будто она обязана равняться 1/t_poll_retransmit. */
+  uint64_t poll_pkts = 0;
   uint64_t window_stall_ms = 0;
+  uint64_t window_near_stall_ms = 0;
+  uint64_t window_util_sum = 0;
+  uint64_t window_observed_ms = 0;
+  uint64_t window_stall_events = 0;
+  uint32_t window_max_dist = 0;
+  uint32_t window_size_sn = 0;
   uint64_t status_ul_bytes = 0;
   /* Разложение TX-ресурса (DL) и индекс Джейна. */
   uint64_t tx_total_bytes = 0;
@@ -1659,6 +1679,16 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
    * rlf_events from UEs already released due to RLF (their RLC entities
    * are gone from connected_ue_list, so they can't be summed per-UE). */
   uint64_t rlf_events = gNB->counters.rlf_events;
+  /* Стартуем метрики окна SN с persistent-счётчиков gNB (UE, релизнутые по RLF,
+   * уже не видны в connected_ue_list). */
+  window_stall_ms      += gNB->counters.rlc_window_stall_ms;
+  window_near_stall_ms += gNB->counters.rlc_window_near_stall_ms;
+  window_util_sum      += gNB->counters.rlc_window_util_sum;
+  window_observed_ms   += gNB->counters.rlc_window_observed_ms;
+  window_stall_events  += gNB->counters.rlc_window_stall_events;
+  poll_pkts            += gNB->counters.rlc_poll_pkts;
+  if (gNB->counters.rlc_window_max_dist > window_max_dist)
+    window_max_dist = gNB->counters.rlc_window_max_dist;
   /* Гистограмма задержки доставки RLC SDU, агрегированная по всем сущностям
    * всех подключённых UE. По ней считаем E[D] и 95-й процентиль D_95. */
   uint64_t delay_hist[NR_RLC_SDU_DELAY_HIST_BINS] = {0};
@@ -1686,7 +1716,16 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
         continue;
       const nr_rlc_statistics_t *s = &entity->stats;
       poll_expiries += s->t_poll_retransmit_expiries;
+      poll_pkts += s->txpdu_poll_pkts;
       window_stall_ms += s->window_stall_ms;
+      window_near_stall_ms += s->window_near_stall_ms;
+      window_util_sum += s->window_util_sum;
+      window_observed_ms += s->window_observed_ms;
+      window_stall_events += s->window_stall_events;
+      if (s->window_max_dist > window_max_dist)
+        window_max_dist = s->window_max_dist;
+      if (s->window_size > window_size_sn)
+        window_size_sn = s->window_size;
       status_ul_bytes += s->rxpdu_status_bytes;
       rlf_events += s->rlf_events;
       tx_total_bytes += s->txpdu_bytes;
@@ -1706,18 +1745,56 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   const double elapsed_ms = gNB->frame_structure.numb_slots_frame > 0
                                 ? 10.0 * elapsed_slots / gNB->frame_structure.numb_slots_frame
                                 : 0.0;
+  /* --- Окно 1 c для rate/share-метрик отчёта ---------------------------------
+   * print_gnb_counters_table() вызывается раз в 100 кадров (= 1 c сим. времени),
+   * поэтому дельты сумм к предыдущей печати дают среднее именно за последнюю
+   * секунду. Абсолютные накопленные значения (bytes), максимумы и счётчики
+   * событий остаются кумулятивными за прогон. -------------------------------- */
+  const uint64_t win_slots = nr_mac_win_delta(elapsed_slots, gNB->counters.rlc_win_prev_slot);
+  const double win_ms = gNB->frame_structure.numb_slots_frame > 0
+                            ? 10.0 * (double)win_slots / gNB->frame_structure.numb_slots_frame
+                            : 0.0;
+  const double win_s = win_ms / 1000.0;
+  const uint64_t win_dl_rbs      = nr_mac_win_delta(dl_rbs, gNB->counters.rlc_win_prev_dl_rbs);
+  const uint64_t win_ul_rbs      = nr_mac_win_delta(ul_rbs, gNB->counters.rlc_win_prev_ul_rbs);
+  const uint64_t win_dl_retx_rbs = nr_mac_win_delta(dl_retx_rbs, gNB->counters.rlc_win_prev_dl_retx_rbs);
+  const uint64_t win_ul_retx_rbs = nr_mac_win_delta(ul_retx_rbs, gNB->counters.rlc_win_prev_ul_retx_rbs);
+  const uint64_t win_tx_bytes    = nr_mac_win_delta(tx_total_bytes, gNB->counters.rlc_win_prev_tx_bytes);
+  const uint64_t win_retx_bytes  = nr_mac_win_delta(tx_retx_bytes_total, gNB->counters.rlc_win_prev_retx_bytes);
+  const uint64_t win_status_bytes = nr_mac_win_delta(tx_status_bytes, gNB->counters.rlc_win_prev_status_bytes);
+  const uint64_t win_useful_retx = nr_mac_win_delta(useful_retx_bytes, gNB->counters.rlc_win_prev_useful_retx_bytes);
+  const uint64_t win_false_retx  = nr_mac_win_delta(false_retx_bytes, gNB->counters.rlc_win_prev_false_retx_bytes);
+  const uint64_t win_poll_exp    = nr_mac_win_delta(poll_expiries, gNB->counters.rlc_win_prev_poll_expiries);
+  const uint64_t win_poll_pkts   = nr_mac_win_delta(poll_pkts, gNB->counters.rlc_win_prev_poll_pkts);
+  const uint64_t win_stall_ms    = nr_mac_win_delta(window_stall_ms, gNB->counters.rlc_win_prev_window_stall_ms);
+  const uint64_t win_near_stall_ms = nr_mac_win_delta(window_near_stall_ms, gNB->counters.rlc_win_prev_window_near_stall_ms);
+  const uint64_t win_util_sum    = nr_mac_win_delta(window_util_sum, gNB->counters.rlc_win_prev_window_util_sum);
+  const uint64_t win_observed_ms = nr_mac_win_delta(window_observed_ms, gNB->counters.rlc_win_prev_window_observed_ms);
+  const uint64_t win_retx_status = win_retx_bytes + win_status_bytes;
+  const uint64_t win_new_data    = win_tx_bytes >= win_retx_status ? win_tx_bytes - win_retx_status : 0;
   const uint64_t dl_prbs_per_slot = gNB->mac_config ? gNB->mac_config->scc.dl_carrierBandwidth : MAX_BWP_SIZE;
   const uint64_t ul_prbs_per_slot = gNB->mac_config ? gNB->mac_config->scc.ul_carrierBandwidth : MAX_BWP_SIZE;
-  const double dl_util = elapsed_slots && dl_prbs_per_slot
-                           ? (double)dl_rbs / (elapsed_slots * dl_prbs_per_slot) : 0.0;
-  const double ul_util = elapsed_slots && ul_prbs_per_slot
-                           ? (double)ul_rbs / (elapsed_slots * ul_prbs_per_slot) : 0.0;
-  const uint64_t total_retx_rbs = dl_retx_rbs + ul_retx_rbs;
-  const uint64_t total_rbs = dl_rbs + ul_rbs;
+  const double dl_util = win_slots && dl_prbs_per_slot
+                           ? (double)win_dl_rbs / ((double)win_slots * dl_prbs_per_slot) : 0.0;
+  const double ul_util = win_slots && ul_prbs_per_slot
+                           ? (double)win_ul_rbs / ((double)win_slots * ul_prbs_per_slot) : 0.0;
+  const uint64_t total_retx_rbs = win_dl_retx_rbs + win_ul_retx_rbs;
+  const uint64_t total_rbs = win_dl_rbs + win_ul_rbs;
   const double retx_share = total_rbs ? (double)total_retx_rbs / total_rbs : 0.0;
   
-  // Переводим долю простоя в проценты
-  const double window_stall_pct = elapsed_ms ? ((double)window_stall_ms / elapsed_ms) * 100.0 : 0.0;
+  /* Метрики окна SN за окно 1 c. Нормируем на суммарное наблюдаемое время за
+   * окно (Σ dt по всем сущностям), поэтому значения ограничены 100% и не зависят
+   * от числа RB (раньше делили на gNB elapsed_ms, что давало >100%). */
+  const double window_stall_pct = win_observed_ms
+      ? 100.0 * (double)win_stall_ms / (double)win_observed_ms : 0.0;
+  const double window_near_stall_pct = win_observed_ms
+      ? 100.0 * (double)win_near_stall_ms / (double)win_observed_ms : 0.0;
+  const double window_avg_occ = (win_observed_ms && window_size_sn)
+      ? 100.0 * (double)win_util_sum /
+            ((double)window_size_sn * (double)win_observed_ms) : 0.0;
+  const double window_max_occ = window_size_sn
+      ? 100.0 * (double)window_max_dist / (double)window_size_sn : 0.0;
+  (void)elapsed_ms; /* elapsed_ms больше не нужен: rate/share-метрики — за окно */
 
   /* E[D] и 95-й процентиль задержки доставки RLC SDU. */
   uint64_t hist_total = 0;
@@ -1725,25 +1802,61 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   double p95_delay_us = 0.0;
   rlc_hist_stats(delay_hist, &hist_total, &avg_delay_us, &p95_delay_us);
 
-  /* Разложение TX-трафика (DL): новые данные / полезные повторы / ложные
-   * повторы / STATUS PDU. txpdu_bytes включает и повторы, и STATUS. */
+  /* Накопленное (за прогон) разложение TX-трафика (DL): печатается в байтах.
+   * txpdu_bytes включает и повторы, и STATUS. */
   const uint64_t retx_status = tx_retx_bytes_total + tx_status_bytes;
   const uint64_t new_data_bytes = tx_total_bytes >= retx_status
       ? tx_total_bytes - retx_status : 0;
-  const double useful_retx_share = tx_retx_bytes_total
-      ? (double)useful_retx_bytes / (double)tx_retx_bytes_total : 0.0;
-  const double false_retx_share = tx_retx_bytes_total
-      ? (double)false_retx_bytes / (double)tx_retx_bytes_total : 0.0;
 
-  /* Индекс Джейна по накопленной DL-пропускной способности UE. */
+  /* То же разложение, но за окно 1 c — по скорости [Мбит/с] и в долях:
+   * total = new data + retx + STATUS, поэтому new_data + STATUS + retx = 100%
+   * (useful/false retx — вложенные доли внутри retx, в 100% отдельно не входят). */
+  const double tx_total_mbps = win_ms > 0.0
+      ? ((double)win_tx_bytes * 8.0) / (win_ms * 1000.0) : 0.0;
+  const double status_share_total = win_tx_bytes
+      ? 100.0 * (double)win_status_bytes / (double)win_tx_bytes : 0.0;
+  const double retx_share_total = win_tx_bytes
+      ? 100.0 * (double)win_retx_bytes / (double)win_tx_bytes : 0.0;
+  const double useful_retx_share_total = win_tx_bytes
+      ? 100.0 * (double)win_useful_retx / (double)win_tx_bytes : 0.0;
+  const double false_retx_share_total = win_tx_bytes
+      ? 100.0 * (double)win_false_retx / (double)win_tx_bytes : 0.0;
+  /* Доли полезных (по NACK) и ложных (по t-PollRetransmit) повторов внутри
+   * повторов за окно 1 c. */
+  const double useful_retx_share = win_retx_bytes
+      ? (double)win_useful_retx / (double)win_retx_bytes : 0.0;
+  const double false_retx_share = win_retx_bytes
+      ? (double)win_false_retx / (double)win_retx_bytes : 0.0;
+  /* Разложение скорости за окно 1 c: total = new data + retx + STATUS. */
+  const double new_data_mbps = win_ms > 0.0
+      ? ((double)win_new_data * 8.0) / (win_ms * 1000.0) : 0.0;
+  const double retx_mbps = win_ms > 0.0
+      ? ((double)win_retx_bytes * 8.0) / (win_ms * 1000.0) : 0.0;
+  const double status_mbps = win_ms > 0.0
+      ? ((double)win_status_bytes * 8.0) / (win_ms * 1000.0) : 0.0;
+  const double new_data_share_total = win_tx_bytes
+      ? 100.0 * (double)win_new_data / (double)win_tx_bytes : 0.0;
+
+  /* Индекс Джейна по накопленной DL-пропускной способности UE (за прогон). */
   const double jain = jain_n > 0 && jain_sum_d > 0.0
       ? (jain_sum_d * jain_sum_d) / ((double)jain_n * jain_sq_sum_d) : 0.0;
 
-  // Считаем интенсивность срабатываний в секунду [1/с]
-  const double poll_rate = elapsed_ms > 0.0 ? ((double)poll_expiries / (elapsed_ms / 1000.0)) : 0.0;
+  // Интенсивность срабатываний t-PollRetransmit за окно 1 c [1/с]
+  const double poll_rate = win_s > 0.0 ? ((double)win_poll_exp / win_s) : 0.0;
+  /* Интенсивность отправки poll'ов за окно [1/с] — это и есть частота
+   * (пере)запусков t-PollRetransmit, т.е. физический предел для poll_rate. */
+  const double poll_sent_rate = win_s > 0.0 ? ((double)win_poll_pkts / win_s) : 0.0;
+  /* Доля poll'ов окна, которые закончились истечением таймера (не были сняты
+   * пришедшим STATUS). 100% => STATUS не приходит вовсе, 0% => таймер всегда
+   * снимается/перезапускается раньше истечения. */
+  const double poll_expiry_share = win_poll_pkts
+      ? 100.0 * (double)win_poll_exp / (double)win_poll_pkts : 0.0;
 
   LOG_I(NR_MAC,
-      "\n[RLC counters] all connected UEs\n"
+      "\n[RLC counters] all connected UEs"
+      " (rate/share & window SN = last %u ms window; bytes/totals/maxima = cumulative)\n",
+      (unsigned)(win_ms > 0.0 ? (unsigned)(win_ms + 0.5) : 0u));
+  LOG_I(NR_MAC,
       "+----------------------------------+-----------------+\n"
       "| Metric                           | Value           |\n"
       "+----------------------------------+-----------------+\n"
@@ -1756,11 +1869,29 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       "| TX useful retx bytes (DL)        | %15llu |\n"
       "| TX false retx bytes (DL)         | %15llu |\n"
       "| TX STATUS PDU bytes (DL)         | %15llu |\n"
+      "| RLC TX throughput (DL) [Mbps]    | %15.4f |\n"
+      "| New data rate (DL) [Mbps]        | %15.4f |\n"
+      "| Retx rate (DL) [Mbps]            | %15.4f |\n"
+      "| STATUS rate (DL) [Mbps]          | %15.4f |\n"
+      "| New data share (of total TX) [%%] | %15.4f |\n"
+      "| STATUS share (of total TX) [%%]   | %15.4f |\n"
+      "| Retx share (of total TX) [%%]     | %15.4f |\n"
+      "| Useful retx share (of total) [%%] | %15.4f |\n"
+      "| False retx share (of total) [%%]  | %15.4f |\n"
       "| Jain fairness index (DL)         | %15.4f |\n"
       "| AM timer reconfigurations        | %15llu |\n"
       "| t-PollRetransmit expiries (total)| %15llu |\n"
       "| t-PollRetransmit rate [1/s]      | %15.4f |\n"
+      "| AM RLC polls sent (total)        | %15llu |\n"
+      "| AM RLC polls sent rate [1/s]     | %15.4f |\n"
+      "| t-Poll expiries per poll [%%]     | %15.4f |\n"
       "| TX window stall share [%%]        | %15.4f |\n"
+      "| TX window near-stall share [%%]   | %15.4f |\n"
+      "| TX window avg occupancy [%%]      | %15.4f |\n"
+      "| TX window max occupancy [%%]      | %15.4f |\n"
+      "| TX window max dist (SN)          | %15u |\n"
+      "| TX window size (SN)              | %15u |\n"
+      "| TX window stall episodes         | %15llu |\n"
       "| Avg RLC SDU delivery delay (us)  | %15.2f |\n"
       "| 95th pct RLC SDU delivery (us)   | %15.2f |\n"
       "| STATUS PDU bytes received in UL  | %15llu |\n"
@@ -1772,10 +1903,37 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
         (unsigned long long)useful_retx_bytes,
         (unsigned long long)false_retx_bytes,
         (unsigned long long)tx_status_bytes,
+        tx_total_mbps, new_data_mbps, retx_mbps, status_mbps,
+        new_data_share_total, status_share_total, retx_share_total,
+        useful_retx_share_total, false_retx_share_total,
         jain,
         (unsigned long long)timer_reconfig_count,
-        (unsigned long long)poll_expiries, poll_rate, window_stall_pct, avg_delay_us, p95_delay_us,
+        (unsigned long long)poll_expiries, poll_rate,
+        (unsigned long long)poll_pkts, poll_sent_rate, poll_expiry_share,
+        window_stall_pct,
+        window_near_stall_pct, window_avg_occ, window_max_occ,
+        window_max_dist, window_size_sn,
+        (unsigned long long)window_stall_events, avg_delay_us, p95_delay_us,
         (unsigned long long)status_ul_bytes, (unsigned long long)rlf_events);
+
+  /* Обновляем снимок для окна 1 c (rlc_win_prev_* в gNB->counters): следующая
+   * печать посчитает дельты к этим значениям. */
+  gNB->counters.rlc_win_prev_slot               = elapsed_slots;
+  gNB->counters.rlc_win_prev_dl_rbs             = dl_rbs;
+  gNB->counters.rlc_win_prev_ul_rbs             = ul_rbs;
+  gNB->counters.rlc_win_prev_dl_retx_rbs        = dl_retx_rbs;
+  gNB->counters.rlc_win_prev_ul_retx_rbs        = ul_retx_rbs;
+  gNB->counters.rlc_win_prev_tx_bytes           = tx_total_bytes;
+  gNB->counters.rlc_win_prev_retx_bytes         = tx_retx_bytes_total;
+  gNB->counters.rlc_win_prev_status_bytes       = tx_status_bytes;
+  gNB->counters.rlc_win_prev_useful_retx_bytes  = useful_retx_bytes;
+  gNB->counters.rlc_win_prev_false_retx_bytes   = false_retx_bytes;
+  gNB->counters.rlc_win_prev_poll_expiries      = poll_expiries;
+  gNB->counters.rlc_win_prev_poll_pkts          = poll_pkts;
+  gNB->counters.rlc_win_prev_window_stall_ms    = window_stall_ms;
+  gNB->counters.rlc_win_prev_window_near_stall_ms = window_near_stall_ms;
+  gNB->counters.rlc_win_prev_window_util_sum    = window_util_sum;
+  gNB->counters.rlc_win_prev_window_observed_ms = window_observed_ms;
 }
 
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {

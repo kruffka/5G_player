@@ -1128,6 +1128,9 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
   rlc->nr_rlc_current_time = 0;
   rlc->nr_rlc_current_time_slots = 0;
   rlc->slots_in_ms = 8;
+  /* Слот-точное время в us (раньше время тикало раз в 1 мс, из-за чего
+   * таймеры AM/UM срабатывали с квантованием до целой мс). */
+  rlc->slot_duration_us = 1000 / (rlc->slots_in_ms > 0 ? rlc->slots_in_ms : 1);
 
   // SRBS
   for (int i = 0; i < MAX_SRBS_PER_INST; i++) {
@@ -1539,7 +1542,8 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
                                 / (double)rlc->stats.queue_len_samples;
     }
     rlc->nr_rlc_current_time_slots++;
-    if ((rlc->nr_rlc_current_time_slots % rlc->slots_in_ms) == 0) { // 8 слотов = 1 мс
-      rlc->nr_rlc_current_time++;
-    }
+    /* Время теперь тикает каждый слот (us): таймеры RLC (t-PollRetransmit,
+     * t-Reassembly, t-StatusProhibit) получают слот-точное разрешение вместо
+     * квантования по целым мс. */
+    rlc->nr_rlc_current_time += rlc->slot_duration_us;
 }

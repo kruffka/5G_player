@@ -175,6 +175,8 @@ void show_mac_gnb_config_editor(gnb_mac_config_t *mac) {
     ImGui::Checkbox("Force UL 256QAM OFF", &mac->force_UL256qam_off);
     ImGui::Checkbox("Use Delta MCS", (bool*)&mac->use_deltaMCS);
     ImGui::Checkbox("Disable HARQ", &mac->disable_harq);
+    ImGui::Checkbox("UL full buffer (no BSR window)", &mac->ul_full_buffer);
+    ImGui::InputDouble("UL BSR window scale", &mac->ul_bsr_window_scale, 0.1, 1.0, "%.2f");
     ImGui::Checkbox("SINR Measurement", &mac->do_SINR);
     ImGui::Checkbox("Keep UE stats across RLF", &mac->keep_ue_stats_on_rlf);
     ImGui::Checkbox("Disable RLF (keep UE attached)", &mac->disable_rlf);

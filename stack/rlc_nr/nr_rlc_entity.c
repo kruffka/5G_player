@@ -119,6 +119,8 @@ nr_rlc_entity_t *new_nr_rlc_entity_am(
 
   ret->sn_modulus = 1 << ret->sn_field_length;
   ret->window_size = ret->sn_modulus / 2;
+  /* Размер окна доступен из статистики (для нормировки метрик окна). */
+  ret->common.stats.window_size = (uint32_t)ret->window_size;
 
   ret->common.recv_pdu           = nr_rlc_entity_am_recv_pdu;
   ret->common.buffer_status      = nr_rlc_entity_am_buffer_status;
@@ -370,7 +372,7 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
     return;
   if (rtt_ms < 0.0)
     rtt_ms = 0.0;
-  const uint64_t now_ms = entity->common.set_time ? entity->t_current : 0;
+  const uint64_t now_ms = entity->common.set_time ? entity->t_current / 1000 : 0;
   if (entity->timer_update_initialized &&
       now_ms < entity->last_timer_update_ms + 1000)
     return;

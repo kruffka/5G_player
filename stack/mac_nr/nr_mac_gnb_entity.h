@@ -126,6 +126,39 @@ typedef struct nr_mac_gnb_s {
          * removed UEs are invisible because nr_mac_update_timers() (which
          * releases them) runs before print_gnb_counters_table(). */
         uint64_t rlf_events;
+        /* Persistent gNB-level AM TX-window counters. Accumulate the per-entity
+         * RLC window metrics (see nr_rlc_statistics_t) of UEs released due to
+         * RLF, whose RLC entities are deleted and thus not summed per-UE in
+         * print_gnb_counters_table(). Units: ms / SN·ms / counts. */
+        uint64_t rlc_window_stall_ms;
+        uint64_t rlc_window_near_stall_ms;
+        uint64_t rlc_window_util_sum;
+        uint64_t rlc_window_observed_ms;
+        uint64_t rlc_window_stall_events;
+        uint32_t rlc_window_max_dist;
+        /* Persistent gNB-level счётчик переданных AM poll'ов (data PDU с P=1 ==
+         * старты/перезапуски t-PollRetransmit) от UE, релизнутых по RLF. */
+        uint64_t rlc_poll_pkts;
+        /* --- Снимок сумм отчёта [RLC counters] на момент предыдущей печати.
+         * Нужен для rate/share-метрик в окне 1 c: функция вызывается раз в
+         * 100 кадров (= 1 c сим. времени), поэтому (текущая сумма - снимок)
+         * — это ровно средняя за последнюю секунду. slot = tx_slot_abs. --- */
+        uint64_t rlc_win_prev_slot;
+        uint64_t rlc_win_prev_dl_rbs;
+        uint64_t rlc_win_prev_ul_rbs;
+        uint64_t rlc_win_prev_dl_retx_rbs;
+        uint64_t rlc_win_prev_ul_retx_rbs;
+        uint64_t rlc_win_prev_tx_bytes;
+        uint64_t rlc_win_prev_retx_bytes;
+        uint64_t rlc_win_prev_status_bytes;
+        uint64_t rlc_win_prev_useful_retx_bytes;
+        uint64_t rlc_win_prev_false_retx_bytes;
+        uint64_t rlc_win_prev_poll_expiries;
+        uint64_t rlc_win_prev_poll_pkts;
+        uint64_t rlc_win_prev_window_stall_ms;
+        uint64_t rlc_win_prev_window_near_stall_ms;
+        uint64_t rlc_win_prev_window_util_sum;
+        uint64_t rlc_win_prev_window_observed_ms;
         // Метрики PDCCH (общие)
         uint64_t nof_dci_false_alarm; // Ошибки управления (PDCCH False Alarm)
 

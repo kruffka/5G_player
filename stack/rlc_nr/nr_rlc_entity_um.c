@@ -579,7 +579,7 @@ void nr_rlc_entity_um_recv_sdu(nr_rlc_entity_t *_entity,
 
   /* log SDUs rejected, at most once per second */
   if (entity->sdu_rejected != 0
-      && entity->t_current > entity->t_log_buffer_full + 1000) {
+      && entity->t_current > entity->t_log_buffer_full + 1000000) {
     LOG_D(RLC, "%d SDU rejected, SDU buffer full\n", entity->sdu_rejected);
     entity->sdu_rejected = 0;
     entity->t_log_buffer_full = entity->t_current;
@@ -618,7 +618,8 @@ static void check_t_reassembly(nr_rlc_entity_um_t *entity)
 
   /* is t_reassembly running and if yes has it expired? */
   if (entity->t_reassembly_start == 0 ||
-      entity->t_current <= entity->t_reassembly_start + entity->t_reassembly)
+      entity->t_current <= entity->t_reassembly_start +
+                               (uint64_t)entity->t_reassembly * 1000)
     return;
 
   /* stop timer */

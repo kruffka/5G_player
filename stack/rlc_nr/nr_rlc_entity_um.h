@@ -44,7 +44,7 @@ typedef struct {
   /* runtime tx */
   int tx_next;
 
-  /* set to the latest know time by the user of the module. Unit: ms */
+  /* set to the latest know time by the user of the module. Unit: us */
   uint64_t t_current;
 
   /* deal with logging of buffer full */
