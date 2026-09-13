@@ -1902,6 +1902,14 @@ typedef struct{
   uint8_t  avg_snr;
   uint8_t  num_preamble;
   nfapi_nr_prach_indication_preamble_t preamble_list[64];
+  /* NTN: one-way задержка до UE в слотах (симуляционный мост, не из FAPI).
+   * Выставляется при формировании индикации и используется для back-dating
+   * PRACH при расчёте RA-RNTI. Не сериализуется. */
+  uint16_t one_way_slots;
+  /* NTN: frame слота RO (prach occasion), выбранного UE.
+   * slot_index выше — это ровно слот RO в этом frame. gNB использует их,
+   * чтобы восстановить слот ПЕРЕДАЧИ PRACH и посчитать RA-RNTI идентично UE. */
+  uint16_t ro_frame;
 
 }nfapi_nr_prach_indication_pdu_t;
 

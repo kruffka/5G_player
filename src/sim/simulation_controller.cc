@@ -4,6 +4,7 @@
 #include "stats/statistics_types.h"
 #include "log.h"
 #include <thread>
+#include <cstdlib>
 
 bool SimulationController::initialize(const std::string& config_path) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -144,6 +145,20 @@ void SimulationController::start() {
     
     running_ = true;
     simulation_thread_ = std::thread(&SimulationController::simulationThread, this);
+
+    // Async statistics thread: samples the model snapshot independently of the
+    // tick loop (see statsThread()). SIM_STATS_THREAD=0 disables it.
+    const char *stats_env = getenv("SIM_STATS_THREAD");
+    if (!(stats_env && stats_env[0] == '0') && !stats_thread_running_) {
+        const char *period_env = getenv("SIM_STATS_PERIOD_MS");
+        if (period_env && period_env[0] != '\0') {
+            int p = atoi(period_env);
+            stats_period_ms_ = (p > 0) ? p : 5;
+        }
+        stats_thread_running_ = true;
+        stats_thread_ = std::thread(&SimulationController::statsThread, this);
+    }
+
     LOG_I(SIM, "Simulation started\n");
 }
 
@@ -154,7 +169,28 @@ void SimulationController::stop() {
     if (simulation_thread_.joinable()) {
         simulation_thread_.join();
     }
+    // Join the stats thread BEFORE the model may be destroyed in shutdown().
+    if (stats_thread_running_) {
+        stats_thread_running_ = false;
+        if (stats_thread_.joinable()) {
+            stats_thread_.join();
+        }
+    }
     LOG_I(SIM, "Simulation stopped\n");
+}
+
+void SimulationController::statsThread() {
+    LOG_I(SIM, "Statistics thread started (period %d ms)\n", stats_period_ms_);
+    while (stats_thread_running_) {
+        uint64_t ticks = ticks_completed_.load();
+        if (model_ && ticks != stats_last_tick_.load()) {
+            simstats::collect(model_);
+            stats_last_tick_ = ticks;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(
+            stats_period_ms_ > 0 ? stats_period_ms_ : 5));
+    }
+    LOG_I(SIM, "Statistics thread finished\n");
 }
 
 void SimulationController::pause() {
@@ -213,9 +249,9 @@ void SimulationController::simulationThread() {
                 ticks_completed_++;
                 sim_time_ += time_of_tick_s_;
 
-                // Statistics for the GUI tab / periodic dump (read only here,
-                // consumed by the GUI thread snapshot).
-                simstats::collect(model_);
+                // Statistics collection is NOT done here any more: it runs in
+                // a dedicated thread (statsThread) so the tick path stays
+                // free of the per-UE/per-RB snapshot walk.
 
                 if (ntn_map) {
                     ntn_map->setSimulationTime(sim_time_);

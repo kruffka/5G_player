@@ -655,6 +655,11 @@ typedef struct {
   // pdcch closed loop adjust for PDCCH aggregation level, range <0, 1>
   // 0 - good channel, 1 - bad channel
   float pdcch_cl_adjust;
+
+  /// NTN: per-UE one-way задержка канала (в слотах), восстановленная при RA
+  /// как (слот приёма PRACH) - (слот передачи RO) и обновляемая моделью.
+  /// 0 = неизвестна, использовать cellSpecificKoffset_slots.
+  int ntn_koffset_slots;
 } NR_UE_sched_ctrl_t;
 
 /* ---------------------------------------------------------------------------

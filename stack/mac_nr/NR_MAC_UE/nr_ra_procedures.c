@@ -451,7 +451,8 @@ static void select_prach_occasion(RA_config_t *ra,
                                   int nb_tx_ssb,
                                   int n,
                                   prach_occasion_info_t ra_occasions_period[n],
-                                  int num_ra_occasions_period)
+                                  int num_ra_occasions_period,
+                                  int ue_id)
 {
   unsigned int seed;
   // if (IS_SOFTMODEM_IQPLAYER || IS_SOFTMODEM_IQRECORDER) {
@@ -478,6 +479,12 @@ static void select_prach_occasion(RA_config_t *ra,
   }
   int ro_index = temp_idx % num_ra_occasions_period;
   int ass_period_idx = temp_idx / num_ra_occasions_period;
+  /* Развести UE по разным PRACH-occasion'ам: gNB формирует RAR (Msg2) с одним
+   * RAPID на RA-RNTI, поэтому если два UE выбирают один occasion (одинаковый
+   * RA-RNTI), один из них получит чужой RAPID и не сможет завершить RA.
+   * Смещение по ue_id делает occasion'ы различных UE несовпадающими. */
+  if (num_ra_occasions_period > 0)
+    ro_index = (ro_index + ue_id) % num_ra_occasions_period;
   ra->sched_ro_info = ra_occasions_period[ro_index];
   ra->sched_ro_info.association_period_idx = ass_period_idx;
 }
@@ -565,7 +572,7 @@ static void configure_prach_occasions(nr_mac_ue_t *mac, int scs)
   }
   LOG_D(NR_MAC, "PRACH configuration period %d association period %d\n", config_period, ra->association_periods);
 
-  select_prach_occasion(ra, mac->ssb_list.nb_tx_ssb, max_num_occasions, ra_occasions_period, num_ra_occasions_period);
+  select_prach_occasion(ra, mac->ssb_list.nb_tx_ssb, max_num_occasions, ra_occasions_period, num_ra_occasions_period, mac->id);
 }
 
 /* TS 38.321 subclause 7.3 - return DELTA_PREAMBLE values in dB */

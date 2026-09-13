@@ -758,16 +758,29 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
                          uint8_t freq_index,
                          uint8_t symbol,
                          int16_t timing_offset,
-                         uint32_t preamble_power)
+                         uint32_t preamble_power,
+                         uint16_t ro_frame,
+                         uint8_t ro_slot)
 {
+  int rx_abs = -1, ro_abs = -1;
 
   NR_SCHED_LOCK(&nr_mac->sched_lock);
 
-  /* NTN: компенсация задержки канала (cellSpecificKoffset).
-   * PRACH был передан UE на koffset слотов раньше, чем принят здесь.
-   * RA-RNTI и все ссылки процедуры RA должны считаться по слоту ПЕРЕДАЧИ
-   * PRACH, иначе они не совпадут с расчётами UE и RAR не будет декодирован. */
-  {
+  /* NTN: per-UE задержка UL канала. PRACH был передан UE за koffset слотов
+   * до приёма здесь. RO frame/slot (фактический слот передачи, выбранный UE)
+   * доставлены через PRACH-индикацию — восстанавливаем их точно, чтобы
+   * RA-RNTI и тайминги процедуры RA совпадали с расчётами UE при ЛЮБОЙ
+   * задержке канала (у UE в NTN они разные). Fallback — оценка по
+   * cellSpecificKoffset_slots, если RO-поля не доставлены. */
+  const int nsf = nr_mac->frame_structure.numb_slots_frame;
+  if (nsf > 0) {
+    rx_abs = (int)frame * nsf + (int)slot;
+    ro_abs = (int)ro_frame * nsf + (int)ro_slot;
+  }
+  if (ro_frame <= 1023 && ro_slot < nr_mac->frame_structure.numb_slots_frame && nsf > 0) {
+    frame = ro_frame;
+    slot = ro_slot;
+  } else {
     const int ntn_koffset = nr_mac->cellSpecificKoffset_slots;
     const int nsf = nr_mac->frame_structure.numb_slots_frame;
     if (ntn_koffset > 0 && nsf > 0) {
@@ -814,6 +827,15 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
   }
 
   NR_RA_t *ra = UE->ra;
+  /* NTN: per-UE задержка канала (одно направление), восстановленная точно
+   * как разница приёма PRACH и слота его передачи. Используется для
+   * HARQ-фидбека и таймеров этой UE вместо общего cellSpecificKoffset. */
+  if (nsf > 0 && rx_abs >= 0 && ro_abs >= 0) {
+    const int total = 1024 * nsf;
+    int d = ((rx_abs - ro_abs) % total + total) % total;
+    if (d > 0 && d < total)
+      UE->UE_sched_ctrl.ntn_koffset_slots = d;
+  }
   ra->preamble_frame = frame;
   ra->preamble_slot = slot;
   ra->preamble_index = preamble_index;
@@ -1078,7 +1100,9 @@ static void nr_generate_Msg3_retransmission(nr_mac_gnb_t *nr_mac,
         scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup->ra_ContentionResolutionTimer,
         K2,
         ul_bwp->scs,
-        nr_mac->cellSpecificKoffset_slots);
+        UE->UE_sched_ctrl.ntn_koffset_slots > 0
+            ? UE->UE_sched_ctrl.ntn_koffset_slots
+            : nr_mac->cellSpecificKoffset_slots);
 
     // reset state to wait msg3
     ra->ra_state = nrRA_WAIT_Msg3;
@@ -1735,7 +1759,9 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
       scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup->ra_ContentionResolutionTimer,
       *ul_bwp->tdaList_Common->list.array[ra->Msg3_tda_id]->k2 + get_NTN_Koffset(scc),
       ul_bwp->scs,
-      nr_mac->cellSpecificKoffset_slots);
+      UE->UE_sched_ctrl.ntn_koffset_slots > 0
+          ? UE->UE_sched_ctrl.ntn_koffset_slots
+          : nr_mac->cellSpecificKoffset_slots);
 
   LOG_D(NR_MAC,
         "UE %04x: %d.%d: Setting RA-Msg3 reception (%s) for SFN.Slot %d.%d\n",

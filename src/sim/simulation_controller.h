@@ -85,6 +85,7 @@ private:
     ~SimulationController();
 
     void simulationThread();
+    void statsThread();
     
 private:
     nr_model_t* model_ = nullptr;
@@ -100,5 +101,13 @@ private:
     std::chrono::steady_clock::time_point start_time_ = std::chrono::steady_clock::now();
 
     std::thread simulation_thread_;
+    // Async statistics collector: walks the (live) model outside the tick
+    // thread. SIM_STATS_PERIOD_MS = min. interval between collections
+    // (default 5 ms); SIM_STATS_THREAD=0 disables it entirely.
+    std::thread stats_thread_;
+    std::atomic_bool stats_thread_running_{false};
+    std::atomic_uint64_t stats_last_tick_{0};
+    int stats_period_ms_ = 5;
+
     mutable std::mutex mutex_;
 };

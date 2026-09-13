@@ -853,7 +853,9 @@ static NR_UE_harq_t *find_harq(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, 
    * HARQ-подтверждением приходит на koffset слотов позже запланированного
    * времени фидбека, поэтому текущее время сдвигается назад на koffset. */
   {
-    const int ntn_koffset = nrmac->cellSpecificKoffset_slots;
+    const int ntn_koffset = UE->UE_sched_ctrl.ntn_koffset_slots > 0
+                                ? UE->UE_sched_ctrl.ntn_koffset_slots
+                                : nrmac->cellSpecificKoffset_slots;
     const int nsf = nrmac->frame_structure.numb_slots_frame;
     if (ntn_koffset > 0 && nsf > 0) {
       int cur = (int)frame * nsf + (int)slot - ntn_koffset;

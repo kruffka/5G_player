@@ -473,7 +473,7 @@ int ntn_mac_link_init(ntn_mac_link_t *l, int numerology,
     // Глубина под максимум орбиты, ограничиваем разумным пределом
     int max_slots = (int)ceil(max_distance_m / C_LIGHT / l->slot_duration_s);
     if (max_slots < 1) max_slots = 1;
-    if (max_slots > 4096) max_slots = 4096; // ограничение памяти
+    if (max_slots > 1024) max_slots = 1024; // ограничение памяти
     if (need > max_slots) need = max_slots;
     if (need < 1) need = 1; // минимум 1 слот в кольце
 

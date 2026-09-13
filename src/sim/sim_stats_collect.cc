@@ -8,6 +8,7 @@
 #include <cstring>
 #include <mutex>
 #include <cmath>
+#include <pthread.h>
 
 #include "model.h"
 #include "stack/mac_nr/mac_config.h"
@@ -1119,11 +1120,44 @@ void collect_impl(nr_model_t *model) {
 
 }  // namespace (anonymous)
 
-// Public entry from the simulation thread. void* to keep the GUI-facing
-// statistics_types.h free of simulator type dependencies.
+// Public entry. void* to keep the GUI-facing statistics_types.h free of
+// simulator type dependencies.
+//
+// Called from the dedicated stats thread (SimulationController::statsThread),
+// NOT from the tick thread any more. Consistency model:
+//  - all structural gNB-MAC changes (UE add/remove, delete_nr_ue_data(), RLF
+//    release, RA transitions) happen under the gNB `sched_lock`, so we take
+//    every gNB's sched_lock for the duration of the traversal and never see a
+//    half-destroyed UE context;
+//  - per-UE/per-RB *counter* reads outside the gNB tick are plain integer
+//    loads and may tear cosmetically, but nothing they point to is freed
+//    during the run (UE-side MAC/RLC live until nr_model_deinit()), so no
+//    lock is needed on the tick hot path.
 void collect(void *pmodel) {
     nr_model_t *model = (nr_model_t *)pmodel;
+    if (!model)
+        return;
+
+    // Freeze gNB MAC structure: block the (rare) RLF/attach structural
+    // mutation while we walk UE lists. Counter-only mutations still proceed
+    // inside the tick thread where the lock is already held.
+    int locked = 0;
+    for (int g = 0; g < model->cfg->num_gNBs; g++) {
+        nr_gnb_t *gNB = model->gNBs[g];
+        if (gNB && gNB->stack.mac) {
+            pthread_mutex_lock(&((nr_mac_gnb_t *)gNB->stack.mac)->sched_lock);
+            locked++;
+        }
+    }
+
     collect_impl(model);
+
+    for (int g = 0; g < model->cfg->num_gNBs; g++) {
+        nr_gnb_t *gNB = model->gNBs[g];
+        if (gNB && gNB->stack.mac)
+            pthread_mutex_unlock(&((nr_mac_gnb_t *)gNB->stack.mac)->sched_lock);
+    }
+    (void)locked;
 }
 
 Snapshot getSnapshot() {

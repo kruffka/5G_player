@@ -12,22 +12,42 @@
 #define ANSI_COLOR_CYAN    "\x1b[36m"
 #define ANSI_COLOR_RESET   "\x1b[0m"
 
-#define LOG_PRINT_TIME() do { \
-    struct timespec _ts; \
-    clock_gettime(CLOCK_REALTIME, &_ts); \
-    struct tm *_tm = localtime(&_ts.tv_sec); \
-    printf("[%04d-%02d-%02d %02d:%02d:%02d]", \
-           _tm->tm_year + 1900, _tm->tm_mon + 1, _tm->tm_mday, \
-           _tm->tm_hour, _tm->tm_min, _tm->tm_sec); \
-} while (0)
+/*
+ * Asynchronous logging.
+ *
+ * LOG_E/W/I format their message into a bounded queue and a dedicated worker
+ * thread prints it, so the hot path (simulation / UE / gNB tick threads) pays
+ * only one vsnprintf + a short mutex hold instead of several printfs with a
+ * flush to the terminal. The worker keeps messages ordered and prints them
+ * under a single consumer, which also removes inter-thread interleaving.
+ *
+ * Set SIM_ASYNC_LOG=0 to restore synchronous printing (e.g. for gdb).
+ * The queue never blocks the producer: if it is full the message is dropped
+ * and a drop counter is kept (see log_dropped()).
+ */
+
+typedef enum {
+    LOG_LVL_ERR = 0,
+    LOG_LVL_WARN,
+    LOG_LVL_INFO,
+} log_level_t;
+
+/* Format + enqueue one log line. Thread-safe, never blocks on the terminal. */
+void log_write(log_level_t lvl, const char *comp, const char *fmt, ...)
+    __attribute__((format(printf, 3, 4)));
+
+/* Number of messages dropped because the async queue was full. */
+unsigned long log_dropped(void);
+
+/* Flush the queue and stop the worker thread (called automatically at exit). */
+void log_shutdown(void);
 
 // Основные макросы логирования
-#define LOG_E(x, ...) do { printf(ANSI_COLOR_RED); LOG_PRINT_TIME(); printf("[" #x "]" "[ E ] " __VA_ARGS__); printf(ANSI_COLOR_RESET); } while (0)
-#define LOG_W(x, ...) do { printf(ANSI_COLOR_YELLOW); LOG_PRINT_TIME(); printf("[" #x "]" "[ W ] " __VA_ARGS__); printf(ANSI_COLOR_RESET); } while (0)
-#define LOG_I(x, ...) do { LOG_PRINT_TIME(); printf("[" #x "]" "[ I ] " __VA_ARGS__); printf(ANSI_COLOR_RESET); } while (0)
-#define LOG_D(x, ...)
+#define LOG_E(x, ...) log_write(LOG_LVL_ERR,  #x, __VA_ARGS__)
+#define LOG_W(x, ...) log_write(LOG_LVL_WARN, #x, __VA_ARGS__)
+#define LOG_I(x, ...) log_write(LOG_LVL_INFO, #x, __VA_ARGS__)
+#define LOG_D(x, ...)   /* debug logging is compiled out */
 
-// do { printf(ANSI_COLOR_BLUE "[" #x "]" "[ D ] " __VA_ARGS__); printf(ANSI_COLOR_RESET); } while (0)
 #define LOG_BUF(x, buf, size) do {                                  \
                                 printf("[" #x "] ");                \
                                 for (int i = 0; i < size; i++) {    \

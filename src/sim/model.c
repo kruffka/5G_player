@@ -1311,8 +1311,20 @@ void nr_model_tick(nr_model_t *model) {
                     int old_slots = ml->delay_slots;
                     ntn_mac_link_update_distance(ml, x_ecef, y_ecef, z_ecef);
                     // Точное (в слотах) значение koffset для стека gNB
-                    if (old_slots != ml->delay_slots && model->gNBs[g]->stack.mac)
+                    if (old_slots != ml->delay_slots && model->gNBs[g]->stack.mac) {
                         model->gNBs[g]->stack.mac->cellSpecificKoffset_slots = ml->delay_slots;
+                        /* per-UE: та же задержка в контексте конкретного UE,
+                         * чтобы HARQ-фидбек и таймеры RA этой UE выравнивались
+                         * по её собственной задержке, а не по последней
+                         * обновлённой в цикле. */
+                        if (model->UEs[u]->stack.mac) {
+                            NR_UE_info_t *nrUE = find_nr_UE(
+                                &model->gNBs[g]->stack.mac->UE_info,
+                                model->UEs[u]->stack.mac->crnti);
+                            if (nrUE)
+                                nrUE->UE_sched_ctrl.ntn_koffset_slots = ml->delay_slots;
+                        }
+                    }
                 }
             }
         }

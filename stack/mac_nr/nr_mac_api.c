@@ -1225,6 +1225,7 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
     prach_pdu->num_preamble = 1;
     prach_pdu->phy_cell_id = ue_prach_pdu->phys_cell_id;
     prach_pdu->slot_index = ue_prach_pdu->prach_slot;
+    prach_pdu->ro_frame = ue_prach_pdu->prach_frame;
     prach_pdu->symbol_index = ue_prach_pdu->prach_start_symbol;
     prach_pdu->preamble_list[0].preamble_index = ue_prach_pdu->ra_PreambleIndex;
     prach_pdu->preamble_list[0].preamble_pwr = 0; // todo in channel
@@ -1436,6 +1437,7 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
         ind->phy_cell_id = prach->phy_cell_id;
         ind->symbol_index = prach->symbol_index;
         ind->slot_index = prach->slot_index;
+        ind->ro_frame = prach->ro_frame;
         ind->freq_index = prach->freq_index;
         ind->avg_rssi = 0xff;
         ind->avg_snr = 0xff; // invalid for now
@@ -1444,6 +1446,9 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
         ind->preamble_list[0].preamble_index = prach->preamble_list[0].preamble_index;
         ind->preamble_list[0].timing_advance = 0;
         ind->preamble_list[0].preamble_pwr = 0xffffffff;
+        /* NTN: per-UE one-way задержка (слоты) — модель выставила её в
+         * cellSpecificKoffset_slots перед доставкой этого UL. */
+        ind->one_way_slots = gNB->cellSpecificKoffset_slots;
         rach_ind->number_of_pdus++;
         // rach_ind->slot = prach_start_slot;
         NR_UL_indication(gNB, &UL_INFO);

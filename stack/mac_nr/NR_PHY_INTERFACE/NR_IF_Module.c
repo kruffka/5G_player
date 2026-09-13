@@ -63,7 +63,9 @@ void handle_nr_rach(void *gNB_p, NR_UL_IND_t *UL_info) {
                           rach->freq_index,
                           rach->symbol_index,
                           rach->preamble_list[0].timing_advance,
-                          rach->preamble_list[0].preamble_pwr);
+                          rach->preamble_list[0].preamble_pwr,
+                          rach->ro_frame,
+                          rach->slot_index);
     }
 }
 

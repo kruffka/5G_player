@@ -135,7 +135,9 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
                          uint8_t freq_index,
                          uint8_t symbol,
                          int16_t timing_offset,
-                         uint32_t preamble_power);
+                         uint32_t preamble_power,
+                         uint16_t ro_frame,
+                         uint8_t ro_slot);
 
 int nr_allocate_CCEs(int module_idP, int CC_idP, frame_t frameP, slot_t slotP, int test_only);
 
