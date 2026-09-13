@@ -1095,11 +1095,17 @@ void print_nr_rlc_entity_stats(const char* title, const nr_rlc_statistics_t* sta
 #define NR_RLC_TRAFFIC_DEFAULT_RATE_PPS 1000.0
 #define NR_RLC_TRAFFIC_DEFAULT_PARETO_A 1.5
 
-/* Скопировать параметры трафика из конфига RB в сущность (с дефолтами). */
-static void rlc_apply_traffic_cfg(nr_rlc_entity_t *rb, const rlc_entity_conf_t *cfg)
+/* forward declaration: определена в секции генератора трафика ниже. */
+static void rlc_traffic_rng_seed(nr_rlc_entity_t *rb, uint32_t seed, uint32_t rb_id);
+
+/* Скопировать параметры трафика из конфига RB в сущность (с дефолтами) и
+ * засидировать её генератор трафика (seed инстанса + id RB). */
+static void rlc_apply_traffic_cfg(nr_rlc_entity_t *rb, const rlc_entity_conf_t *cfg,
+                                  uint32_t seed, uint32_t rb_id)
 {
   if (rb == NULL || cfg == NULL)
     return;
+  rlc_traffic_rng_seed(rb, seed, rb_id);
   rb->traffic_mode         = cfg->traffic_mode;
   rb->traffic_pkt_size     = cfg->traffic_pkt_size > 0
                                  ? cfg->traffic_pkt_size
@@ -1174,7 +1180,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
       default:
         rlc->srb[i] = NULL;
     }
-    rlc_apply_traffic_cfg(rlc->srb[i], rlc_cfg->srb[i]);
+    rlc_apply_traffic_cfg(rlc->srb[i], rlc_cfg->srb[i], rlc_cfg->seed, (uint32_t)i);
   }
 
   // DRBS
@@ -1219,10 +1225,25 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
       default:
         rlc->drb[i] = NULL;
     }
-    rlc_apply_traffic_cfg(rlc->drb[i], rlc_cfg->drb[i]);
+    rlc_apply_traffic_cfg(rlc->drb[i], rlc_cfg->drb[i], rlc_cfg->seed,
+                          (uint32_t)(MAX_SRBS_PER_INST + i));
   }
 
   return rlc;
+}
+
+/* Пере-сидировать генератор трафика ВСЕХ сущностей (SRB+DRB) инстанса.
+ * Нужно там, где один rlc_config_t используется для нескольких UE (gNB-side
+ * per-UE RLC): после создания инстанса сюда передаётся уникальный per-UE seed,
+ * иначе все UE получили бы одинаковый поток пакетов. */
+void nr_rlc_set_traffic_seed(nr_rlc_t *rlc, uint32_t seed)
+{
+  if (!rlc)
+    return;
+  for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+    rlc_traffic_rng_seed(rlc->srb[i], seed, (uint32_t)i);
+  for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+    rlc_traffic_rng_seed(rlc->drb[i], seed, (uint32_t)(MAX_SRBS_PER_INST + i));
 }
 
 /* Адаптировать таймеры ВСЕХ AM-сущностей (SRB+DRB) инстанса RLC к текущему
@@ -1348,13 +1369,45 @@ static uint32_t global_mui = 1;   // сквозной идентификатор
  *  Генератор трафика
  * ---------------------------------------------------------------- */
 
+/* ----------------------------------------------------------------
+ *  Детерминированный ГПСЧ генератора трафика
+ *
+ *  Раньше использовался глобальный rand(): последовательность вызовов шла из
+ *  нескольких потоков (gNB DL-тикер в тик-потоке, UE UL-тикер в worker-потоке),
+ *  поэтому один и тот же конфиг давал разные счётчики от прогона к прогону.
+ *  Теперь у каждой RLC-сущности (UE, RB) свой xorshift64*, сидируемый из
+ *  rlc_config_t.seed: потоки независимы, результат воспроизводим.
+ * ---------------------------------------------------------------- */
+static inline uint32_t rlc_traffic_rand(nr_rlc_entity_t *rb)
+{
+    uint64_t x = rb->traffic_rng ? rb->traffic_rng : 0x9E3779B97F4A7C15ull;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    rb->traffic_rng = x;
+    return (uint32_t)((x * 0x2545F4914F6CDD1Dull) >> 32);
+}
+
+/* Задать seed генератора трафика сущности: seed инстанса + id RB. */
+static void rlc_traffic_rng_seed(nr_rlc_entity_t *rb, uint32_t seed, uint32_t rb_id)
+{
+    if (rb == NULL)
+        return;
+    uint64_t s = ((uint64_t)seed << 32)
+               ^ ((uint64_t)(rb_id + 1) * 0x9E3779B97F4A7C15ull);
+    if (s == 0)
+        s = 0x9E3779B97F4A7C15ull;
+    rb->traffic_rng = s;
+}
+
 /* SRB: редкие управляющие сообщения (Measurement Report раз в ~200 TTI,
  * 3GPP TS 38.331). Размер SDU фиксирован ~120 Б. */
-static size_t rlc_srb_traffic(char *buf, size_t max_size, rlc_stats_t *stats)
+static size_t rlc_srb_traffic(nr_rlc_entity_t *rb, char *buf, size_t max_size,
+                              rlc_stats_t *stats)
 {
-    if (stats == NULL || buf == NULL)
+    if (rb == NULL || stats == NULL || buf == NULL)
         return 0;
-    if ((rand() % 200) != 0)
+    if ((rlc_traffic_rand(rb) % 200) != 0)
         return 0;
     size_t sz = (max_size < 120) ? max_size : 120;
     memset(buf, 0xA5, sz);
@@ -1367,7 +1420,7 @@ static size_t rlc_srb_traffic(char *buf, size_t max_size, rlc_stats_t *stats)
  *   POISSON        — равномерно в [traffic_pkt_size_min, traffic_pkt_size];
  *   POISSON_PARETO — Pareto(alpha) с минимумом min, обрезанный к pkt_size;
  *   CBR / FULL     — фиксированный traffic_pkt_size. */
-static size_t rlc_traffic_pkt_size(const nr_rlc_entity_t *rb)
+static size_t rlc_traffic_pkt_size(nr_rlc_entity_t *rb)
 {
     const size_t cap = (size_t)rb->traffic_pkt_size;
     const size_t lo  = (rb->traffic_pkt_size_min > 0
@@ -1377,11 +1430,11 @@ static size_t rlc_traffic_pkt_size(const nr_rlc_entity_t *rb)
 
     switch (rb->traffic_mode) {
     case TRAFFIC_POISSON:
-        return (cap > lo) ? lo + (size_t)(rand() % (int)(cap - lo + 1)) : cap;
+        return (cap > lo) ? lo + (size_t)(rlc_traffic_rand(rb) % (uint32_t)(cap - lo + 1)) : cap;
 
     case TRAFFIC_POISSON_PARETO: {
         const double alpha = rb->traffic_pareto_alpha;
-        const double u = (double)rand() / ((double)RAND_MAX + 1.0);
+        const double u = (double)rlc_traffic_rand(rb) / ((double)UINT32_MAX + 1.0);
         double pareto = (double)lo / pow(1.0 - u, 1.0 / alpha);
         if (pareto < 1.0) pareto = 1.0;
         if (pareto > (double)cap) pareto = (double)cap;
@@ -1491,7 +1544,7 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
 
         rb->set_time(rb, rlc->nr_rlc_current_time);
 
-        size_t n = rlc_srb_traffic(sdu_buf, sizeof(sdu_buf), &rlc->stats);
+        size_t n = rlc_srb_traffic(rb, sdu_buf, sizeof(sdu_buf), &rlc->stats);
         if (n > 0) {
             rb->recv_sdu(rb, sdu_buf, n, global_mui++);
         }
@@ -1523,7 +1576,7 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
                                            : 1000.0;
             double x = rb->traffic_acc + rb->traffic_rate_pps / slots_per_s;
             if (rb->traffic_mode != TRAFFIC_CBR)
-                x += (double)rand() / ((double)RAND_MAX + 1.0);
+                x += (double)rlc_traffic_rand(rb) / ((double)UINT32_MAX + 1.0);
             int n = (int)x;
             rb->traffic_acc = x - (double)n;
             if (n > NR_RLC_TRAFFIC_MAX_PKT_PER_TTI)
@@ -1533,9 +1586,10 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
         }
         }
 
-        /* Замер длины очереди для графика в работе */
-        nr_rlc_entity_buffer_status_t st =
-            rb->buffer_status(rb, 1000 * 1000);
+        /* Замер длины очереди для графика в работе. Берём готовые tx_size/
+         * retx_size напрямую: buffer_status() ради этого заново обходил всё RX-
+         * окно (next_missing), а его status_size здесь не нужен. */
+        nr_rlc_entity_buffer_status_t st = rb->bstatus;
         double qlen = (double)(st.tx_size + st.retx_size);
         rlc->stats.queue_len_samples++;
         rlc->stats.avg_queue_len += (qlen - rlc->stats.avg_queue_len)

@@ -464,6 +464,10 @@ int main_gui(char *config_file_path) {
         glfwTerminate();
         return -1;
     }
+
+    // Окно GUI реально существует: разрешаем обновление ресурсной сетки
+    // каждый слот (в headless-прогонах оно выключено, см. resource_grid.h).
+    NRResourceGrid::getInstance().setUpdateEnabled(true);
     
     // Инициализация симуляции
     auto& simulator = SimulationController::getInstance();

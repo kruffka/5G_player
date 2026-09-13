@@ -14,6 +14,11 @@ void nr_grid_update(nr_mac_gnb_t *gNB, int frame, int slot) {
     if (!resource_grid || !sched_info) {
         return;
     }
+    /* Сетка обновляется, только если GUI её отображает (см.
+     * NRResourceGrid::setUpdateEnabled): headless-прогоны не платят за
+     * ClearSlot/UpdateGrid каждый слот. */
+    if (!resource_grid->updateEnabled())
+        return;
     NR_COMMON_channels_t *cc = &gNB->common_channels[0];
     const int ul_future_slot = (frame * gNB->frame_structure.numb_slots_frame + slot) % gNB->vrb_map_UL_size;
     const int index = ul_future_slot * MAX_BWP_SIZE;
@@ -26,6 +31,11 @@ void nr_grid_update(nr_mac_gnb_t *gNB, int frame, int slot) {
     if (!resource_grid) {
         return;
     }
+    /* Сетка обновляется, только если GUI её отображает (см.
+     * NRResourceGrid::setUpdateEnabled): headless-прогоны не платят за
+     * ClearSlot/UpdateGrid каждый слот. */
+    if (!resource_grid->updateEnabled())
+        return;
     NRResourceGridData *data = &gNB->resourceGridData;
     NR_COMMON_channels_t *cc = &gNB->common_channels[0];
     const int ul_future_slot = (frame * gNB->frame_structure.numb_slots_frame + slot) % gNB->vrb_map_UL_size;

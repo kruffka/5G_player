@@ -261,7 +261,7 @@ void configure_csi_resource_mapping(fapi_nr_dl_config_csirs_pdu_rel15_t *csirs_c
 bool is_lcid_suspended(nr_mac_ue_t *mac, int lcid);
 void nr_ra_contention_resolution_failed(nr_mac_ue_t *mac);
 void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot);
-void nr_ra_backoff_setting(RA_config_t *ra);
+void nr_ra_backoff_setting(nr_mac_ue_t *mac);
 void nr_get_RA_window(nr_mac_ue_t *mac);
 void configure_initial_pucch(PUCCH_sched_t *pucch, int res_ind);
 void release_PUCCH_SRS(nr_mac_ue_t *mac);

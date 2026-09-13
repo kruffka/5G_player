@@ -98,6 +98,7 @@ private:
     // Фильтр отображения по лучу: -1 = все лучи, 0..3 = конкретный beam
     int beam_filter_ = -1;
     int max_beam_seen_ = 0;   // максимальный индекс луча, встреченный в аллокациях
+    bool update_enabled_ = false; // см. setUpdateEnabled()
 
     NRResourceGrid() = default;
     ~NRResourceGrid() = default;
@@ -129,6 +130,12 @@ public:
     // Удаляем копирование и присваивание
     NRResourceGrid(const NRResourceGrid&) = delete;
     NRResourceGrid& operator=(const NRResourceGrid&) = delete;
+
+    // Обновление сетки (ClearSlot/UpdateGrid на каждый слот) нужно только
+    // тогда, когда GUI реально её рисует. Headless-раннер (run_sim) флаг не
+    // включает — это убирает ~10 % времени тика.
+    void setUpdateEnabled(bool enabled) { update_enabled_ = enabled; }
+    bool updateEnabled() const { return update_enabled_; }
     
     // Основные методы
     void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul = 0, int num_beams = 1);

@@ -156,6 +156,9 @@ rlc_config_t *parse_rlc_config(cJSON *rlc_config) {
     if (rlc == NULL) {
         return NULL;
     }
+    cJSON *seed = cJSON_GetObjectItem(rlc_config, "seed");
+    if (seed)
+        rlc->seed = (uint32_t)seed->valueint;
     cJSON *srb = cJSON_GetObjectItem(rlc_config, "srb");
     for (int s = 0; srb && s < MAX_SRBS_PER_INST; s++) {
         char buf[8];
@@ -394,6 +397,10 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
                 LOG_E(CONFIG, "Error calloc UE%d RLC config\n", i);
                 return -1;
             }
+            /* Генератор трафика UE детерминированно сидируется seed'ом канала
+             * этой UE (если в rlc_config не задан явный "seed"). */
+            if (config->UEs[i].rlc->seed == 0)
+                config->UEs[i].rlc->seed = cm->seed;
         }
         cJSON *mac_config = cJSON_GetObjectItem(ue_item, "mac_config");
         if (mac_config) {
@@ -847,6 +854,11 @@ static int parse_gnbs_cfg(nr_model_config_t *config, cJSON *root) {
                 LOG_E(CONFIG, "Error calloc gNB%d RLC config\n", i);
                 return -1;
             }
+            /* gNB-side RLC один на все UE (per-UE инстансы создаются из него
+             * в MAC), поэтому здесь задаём только базовый seed: конкретной UE
+             * генератор пере-сидируется её uid (см. nr_rlc_set_traffic_seed). */
+            if (config->gNBs[i].rlc->seed == 0)
+                config->gNBs[i].rlc->seed = 0x6e620000u + (uint32_t)i;
         }
         cJSON *mac_config = cJSON_GetObjectItem(gNB_item, "mac_config");
         if (mac_config) {
@@ -928,6 +940,8 @@ void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
 void write_rlc_cfg(rlc_config_t *rlc_config, cJSON *root) {
 
     cJSON *rlc = cJSON_AddObjectToObject(root, "rlc_config");
+    /* seed генератора трафика (для воспроизводимости прогонов). */
+    cJSON_AddNumberToObject(rlc, "seed", rlc_config->seed);
     cJSON *srb = cJSON_AddObjectToObject(rlc, "srb");
 
     char buf[8];

@@ -361,6 +361,11 @@ typedef struct {
   /// Random-access backoff timer
   NR_timer_t RA_backoff_timer;
   int RA_backoff_limit;
+  /* Детерминированные ГПСЧ RA-процедур (backoff, выбор преамбулы, RO).
+   * Раньше они сидировались из rdtsc() — реального времени CPU, из-за чего
+   * доступ UE и вся симуляция не воспроизводились от прогона к прогону. */
+  uint32_t backoff_rng;
+  uint32_t proc_rng;
   uint8_t scaling_factor_bi;
   /// Flag to indicate whether preambles Group A is selected
   bool RA_GroupA;

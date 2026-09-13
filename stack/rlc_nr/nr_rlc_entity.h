@@ -194,6 +194,11 @@ typedef struct nr_rlc_entity_t {
   double traffic_rate_pps;
   double traffic_pareto_alpha;
   double traffic_acc;   /* дробный аккумулятор числа пакетов за слот */
+  /* Детерминированный ГПСЧ генератора трафика (xorshift64*), свой на каждую
+   * сущность: результат больше не зависит от interleaving потоков (раньше был
+   * общий rand(), из-за чего два прогона одного конфига расходились).
+   * Сидируется из rlc_config_t.seed + id RB, см. nr_rlc_set_traffic_seed(). */
+  uint64_t traffic_rng;
 } nr_rlc_entity_t;
 
 /* Добавляет измеренную задержку доставки SDU (мкс) в гистограмму сущности. */

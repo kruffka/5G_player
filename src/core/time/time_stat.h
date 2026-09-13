@@ -61,4 +61,8 @@ double time_average_get_average(time_average_t *t, uint64_t time);
 /* unit microsecond */
 uint64_t time_average_now(void);
 
+/* Перевести time_average_now() на время симуляции (мкс). Модель вызывает это
+ * раз в тик; 0 по умолчанию = реальное время (для не-симуляционных сборок). */
+void time_average_set_sim_time(uint64_t us);
+
 #endif /* _COMMON_UTIL_TIME_STAT_H_ */

@@ -234,6 +234,13 @@ void SimulationController::setTargetTick(uint64_t target) {
     target_tick_ = target;
 }
 
+void SimulationController::collectStatsNow() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (model_) {
+        simstats::collect(model_);
+    }
+}
+
 void SimulationController::simulationThread() {
     LOG_I(SIM, "Simulation thread started\n");
     NTN_MapVisualizer* ntn_map = &NTN_MapVisualizer::getInstance();
@@ -247,7 +254,7 @@ void SimulationController::simulationThread() {
             if (model_) {
                 nr_model_tick(model_);
                 ticks_completed_++;
-                sim_time_ += time_of_tick_s_;
+                sim_time_.store(sim_time_.load() + time_of_tick_s_);
 
                 // Statistics collection is NOT done here any more: it runs in
                 // a dedicated thread (statsThread) so the tick path stays

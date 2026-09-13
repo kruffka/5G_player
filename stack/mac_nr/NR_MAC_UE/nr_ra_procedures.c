@@ -281,18 +281,24 @@ static ssb_ro_preambles_t get_ssb_ro_preambles_2step(struct NR_RACH_ConfigCommon
   return ret;
 }
 
+/* Следующее псевдослучайное число RA-процедур UE (детерминированный
+ * xorshift32). state инициализируется ненулевым seed'ом по id UE, поэтому
+ * выбор преамбулы/RO воспроизводим между прогонами. */
+static inline uint32_t ra_rng_next(uint32_t *state, uint32_t seed_fallback)
+{
+  uint32_t x = *state ? *state : (0x9E3779B9u ^ seed_fallback);
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  *state = x;
+  return x;
+}
+
 static void config_preamble_index(nr_mac_ue_t *mac)
 {
   RA_config_t *ra = &mac->ra;
-  // Random seed generation
-  unsigned int seed;
-  // if (IS_SOFTMODEM_IQPLAYER || IS_SOFTMODEM_IQRECORDER) {
-  //   // Overwrite seed with non-random seed for IQ player/recorder
-    // seed = 1;
-  // } else {
-    // & to truncate the int64_t and keep only the LSB bits, up to sizeof(int)
-    seed = (unsigned int)(rdtsc_oai() & ~0);
-  // }
+  /* Псевдослучайный, но детерминированный выбор преамбулы: раньше seed брался
+   * из rdtsc() (реальное время CPU) — прогоны одного конфига расходились. */
 
   NR_RACH_ConfigCommon_t *nr_rach_ConfigCommon = mac->current_UL_BWP->rach_ConfigCommon;
   int nb_of_preambles = 64;
@@ -343,7 +349,7 @@ static void config_preamble_index(nr_mac_ue_t *mac)
     }
   }
   int pream_per_ssb = min(ra->ssb_ro_config.preambles_per_ssb, nb_of_preambles);
-  int rand_preamb = rand_r(&seed) % pream_per_ssb;
+  int rand_preamb = (int)(ra_rng_next(&ra->proc_rng, (uint32_t)(mac->id + 1)) % (uint32_t)pream_per_ssb);
   if (ra->ssb_ro_config.ssb_per_ro < 1)
     ra->ra_PreambleIndex = groupOffset + rand_preamb;
   else {
@@ -454,26 +460,18 @@ static void select_prach_occasion(RA_config_t *ra,
                                   int num_ra_occasions_period,
                                   int ue_id)
 {
-  unsigned int seed;
-  // if (IS_SOFTMODEM_IQPLAYER || IS_SOFTMODEM_IQRECORDER) {
-    // Overwrite seed with non-random seed for IQ player/recorder
-    // seed = 1;
-  // } else {
-    // & to truncate the int64_t and keep only the LSB bits, up to sizeof(int)
-    seed = (unsigned int)(rdtsc_oai() & ~0);
-  // }
-
+  /* Выбор RO псевдослучайный, но детерминированный (раньше — rdtsc-seed). */
   int num_ros_per_ssb = 0;
   int idx_ssb = 0;
   int temp_idx = 0;
   if (ra->ssb_ro_config.ssb_per_ro < 1) {
     num_ros_per_ssb = (int)(1 / ra->ssb_ro_config.ssb_per_ro);
-    idx_ssb = (rand_r(&seed) % num_ros_per_ssb);
+    idx_ssb = (int)(ra_rng_next(&ra->proc_rng, (uint32_t)(ue_id + 1)) % (uint32_t)num_ros_per_ssb);
     temp_idx = ra->ra_ssb * num_ros_per_ssb + idx_ssb;
   } else {
     int ssb_per_ro = nb_tx_ssb < ra->ssb_ro_config.ssb_per_ro ? nb_tx_ssb : ra->ssb_ro_config.ssb_per_ro;
     num_ros_per_ssb = ra->association_periods * ssb_per_ro * num_ra_occasions_period / nb_tx_ssb;
-    idx_ssb = (rand_r(&seed) % num_ros_per_ssb);
+    idx_ssb = (int)(ra_rng_next(&ra->proc_rng, (uint32_t)(ue_id + 1)) % (uint32_t)num_ros_per_ssb);
     int eq_ssb = ra->ra_ssb + (idx_ssb * nb_tx_ssb);
     temp_idx = eq_ssb / ra->ssb_ro_config.ssb_per_ro;
   }
@@ -1172,12 +1170,23 @@ void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot)
   // nr_mac_rrc_ra_ind(mac->ue_id, true); // rrc timers
 }
 
-void nr_ra_backoff_setting(RA_config_t *ra)
+void nr_ra_backoff_setting(nr_mac_ue_t *mac)
 {
-  // select a random backoff time according to a uniform distribution
-  // between 0 and the PREAMBLE_BACKOFF
-  uint32_t seed = (unsigned int)(rdtsc_oai() & ~0);
-  uint32_t random_backoff = ra->RA_backoff_limit ? rand_r(&seed) % ra->RA_backoff_limit : 0; // in slots
+  RA_config_t *ra = &mac->ra;
+  /* select a random backoff time according to a uniform distribution
+   * between 0 and the PREAMBLE_BACKOFF.
+   * Детерминированно: раньше seed брался из rdtsc() (реальное время CPU),
+   * поэтому прогоны одного конфига расходились. Теперь — per-UE xorshift,
+   * засидированный id UE. */
+  uint32_t x = ra->backoff_rng ? ra->backoff_rng
+                               : (0x9E3779B9u ^ (uint32_t)(mac->id + 1));
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  ra->backoff_rng = x;
+  uint32_t random_backoff = ra->RA_backoff_limit
+                                ? x % (uint32_t)ra->RA_backoff_limit
+                                : 0; // in slots
   nr_timer_setup(&ra->RA_backoff_timer, random_backoff, 1);
   nr_timer_start(&ra->RA_backoff_timer);
 }
@@ -1189,7 +1198,7 @@ static void nr_ra_preamble_trans_max_reached(nr_mac_ue_t *mac)
     LOG_W(MAC, "UE %d: RA problem (preambleTransMax=%d reached), disable_rlf -> "
                "restarting RA attempts\n", mac->id, ra->preambleTransMax);
     ra->prach_resources.preamble_tx_counter = 1;
-    nr_ra_backoff_setting(ra);
+    nr_ra_backoff_setting(mac);
   } else {
     LOG_W(MAC, "UE %d: RA problem (preambleTransMax=%d reached) -> declaring RLF, "
                "re-attaching\n", mac->id, ra->preambleTransMax);
@@ -1214,7 +1223,7 @@ void nr_ra_contention_resolution_failed(nr_mac_ue_t *mac)
   } else {
     // TODO handle msgA-TransMax (go back to 4-step if the threshold is reached)
     // starting backoff time
-    nr_ra_backoff_setting(ra);
+    nr_ra_backoff_setting(mac);
   }
 }
 
@@ -1231,7 +1240,7 @@ void nr_rar_not_successful(nr_mac_ue_t *mac)
     return;
   }
   // 38.321 5.1.5: неуспешный приём RAR -> backoff и повторная попытка
-  nr_ra_backoff_setting(ra);
+  nr_ra_backoff_setting(mac);
 }
 
 void trigger_MAC_UE_RA(nr_mac_ue_t *mac, dci_pdu_rel15_t *pdcch_order)

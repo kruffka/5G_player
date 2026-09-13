@@ -88,6 +88,12 @@ typedef struct rlc_entity_conf_s {
 
 typedef struct rlc_config_s {
     uint32_t id;
+    /* Seed детерминированного ГПСЧ генератора трафика этого RLC-инстанса.
+     * Для UE берётся из channel_model.seed (или задаётся ключом "seed" в
+     * rlc_config), для gNB — фиксированный/по gNB. Один и тот же конфиг даёт
+     * один и тот же поток пакетов (per-entity RNG, см. rlc_sdu_arrival_tick).
+     * 0 = сидировать по умолчанию (смесь id RB и константы). */
+    uint32_t seed;
     rlc_entity_conf_t *srb[MAX_SRBS_PER_INST];
     rlc_entity_conf_t *drb[MAX_DRBS_PER_INST];
 } rlc_config_t;

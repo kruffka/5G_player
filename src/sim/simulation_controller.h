@@ -31,6 +31,11 @@ public:
     void reset();
     void setSpeed(double multiplier);
     void setTargetTick(uint64_t target);
+
+    // Снять снимок статистики немедленно (детерминированно, вне stats-потока).
+    // Используется после остановки симуляции для финального дампа счётчиков:
+    // в отличие от периодического сбора, снимок привязан к конкретному тику.
+    void collectStatsNow();
     
     // Состояние симуляции
     bool isRunning() const { return running_; }
@@ -38,13 +43,17 @@ public:
     uint64_t getTicksCompleted() const { return ticks_completed_; }
     double getSpeed() const { return speed_multiplier_; }
     int getTargetTick() const { return target_tick_; }
+    // Длительность одного тика (симуляционного слота) в секундах
+    double getTickDuration() const { return time_of_tick_s_; }
 
     // Число рабочих потоков, созданных в пуле обработки UE (см. model.c)
     int getUEThreadCount() const { return model_ ? model_->num_threads : 0; }
 
     // Получить время симуляции [секунды]
+    // atomic: читается из run_sim/GUI потока при работающем тик-потоке
+    // (иначе гонка «рваного» double делала длину прогона недетерминированной).
     double getSimulationTime() const {
-        return sim_time_;
+        return sim_time_.load();
     }
     
     // Получить реальное время работы [секунды]
@@ -55,18 +64,18 @@ public:
     
     // Обновить время симуляции (вызывать после каждого тика)
     void updateSimulationTime() {
-        sim_time_ += time_of_tick_s_;
+        sim_time_.store(sim_time_.load() + time_of_tick_s_);
     }
     
     // Сбросить время симуляции
     void resetSimulationTime() {
-        sim_time_ = 0.0;
+        sim_time_.store(0.0);
         start_time_ = std::chrono::steady_clock::now();
     }
     
     // Получить время симуляции в формате
     void getSimulationTimeFormatted(int& hours, int& minutes, int& seconds) const {
-        double t = sim_time_;
+        double t = sim_time_.load();
         hours = (int)(t / 3600);
         minutes = (int)((t - hours * 3600) / 60);
         seconds = (int)(t - hours * 3600 - minutes * 60);
@@ -97,7 +106,7 @@ private:
     std::atomic_uint64_t ticks_completed_{0};
     std::atomic_uint64_t target_tick_{0};
     double time_of_tick_s_ = 1;
-    double sim_time_ = 0.0;
+    std::atomic<double> sim_time_{0.0};
     std::chrono::steady_clock::time_point start_time_ = std::chrono::steady_clock::now();
 
     std::thread simulation_thread_;

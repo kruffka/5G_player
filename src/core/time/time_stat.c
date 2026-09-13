@@ -133,10 +133,27 @@ double time_average_get_average(time_average_t *t, uint64_t time)
   return (double)t->accumulated_value / t->r.size;
 }
 
+/* Время симуляции в микросекундах (задаётся моделью раз в тик через
+ * time_average_set_sim_time()). Если не задано — берётся реальное время. */
+static uint64_t g_sim_time_us = 0;
+static int      g_sim_time_set = 0;
+
+void time_average_set_sim_time(uint64_t us)
+{
+  g_sim_time_us = us;
+  g_sim_time_set = 1;
+}
+
 uint64_t time_average_now(void)
 {
   struct timespec t;
   uint64_t ret;
+
+  /* В симуляции время берётся из модели: задержки RLC (E[D], D95, HOL) должны
+   * измеряться в игровом времени, иначе они зависят от реальной скорости CPU и
+   * прогоны одного конфига не воспроизводятся. */
+  if (g_sim_time_set)
+    return g_sim_time_us;
 
   if (clock_gettime(CLOCK_REALTIME, &t)) {
     LOG_E(UTIL, "clock_gettime failed\n");

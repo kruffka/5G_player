@@ -1406,6 +1406,16 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
 
 }
 
+/* NR_UL_IND_t is ~516 KB (the UCI sub-struct dominates). It used to be
+ * zero-initialised on the stack for every UL PDU of every slot (~3 × 516 KB
+ * per tick, ≈17 % of the whole run). It is now a per-thread scratch that is
+ * zeroed once; each indication resets only the "there is an indication"
+ * counters, because the handlers dispatch on exactly those
+ * (rach_ind.number_of_pdus / rx_ind.number_of_pdus / crc_ind.number_crcs /
+ * uci_ind.num_ucis / srs_ind.number_of_pdus) and rx/crc are cleared by
+ * handle_nr_ulsch() itself after use. */
+static _Thread_local NR_UL_IND_t g_ul_ind_scratch;
+
 void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
   // LOG_I(MAC_gNB, "mac rx tick\n");
 
@@ -1420,15 +1430,27 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
   }
 
   for (int pdu = 0; pdu < ul_req->nPDUs; pdu++) {
+    /* Reused scratch instead of a 516 KB stack object per PDU: reset only the
+     * dispatch counters (see g_ul_ind_scratch above). */
+    NR_UL_IND_t *UL_INFO = &g_ul_ind_scratch;
+    UL_INFO->module_id = gNB->id;
+    UL_INFO->CC_id = 0;
+    UL_INFO->frame = gNB->rx_frame;
+    UL_INFO->slot = gNB->rx_slot;
+    UL_INFO->rach_ind.number_of_pdus = 0;
+    UL_INFO->rx_ind.number_of_pdus = 0;
+    UL_INFO->crc_ind.number_crcs = 0;
+    UL_INFO->uci_ind.num_ucis = 0;
+    UL_INFO->srs_ind.number_of_pdus = 0;
+
     switch (ul_req->ul_req_body[pdu].PDUType)
     {
     case NR_MODEL_MAC_PRACH_PDU:
       nfapi_nr_prach_indication_pdu_t *prach = &ul_req->ul_req_body[pdu].prach_pdu;
       if (prach->num_preamble > 0) {
         LOG_I(MAC_gNB, "Got prach with preamble idx %d\n", prach->preamble_list[0].preamble_index);
-        NR_UL_IND_t UL_INFO = {.frame = gNB->rx_frame, .slot = gNB->rx_slot, .module_id = gNB->id, .CC_id = 0};
-        UL_INFO.rach_ind.pdu_list = UL_INFO.prach_pdu_indication_list;
-        nfapi_nr_rach_indication_t *rach_ind = &UL_INFO.rach_ind;
+        UL_INFO->rach_ind.pdu_list = UL_INFO->prach_pdu_indication_list;
+        nfapi_nr_rach_indication_t *rach_ind = &UL_INFO->rach_ind;
         rach_ind->sfn = gNB->rx_frame;
         rach_ind->slot = gNB->rx_slot;
         rach_ind->number_of_pdus = 0;
@@ -1451,19 +1473,23 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
         ind->one_way_slots = gNB->cellSpecificKoffset_slots;
         rach_ind->number_of_pdus++;
         // rach_ind->slot = prach_start_slot;
-        NR_UL_indication(gNB, &UL_INFO);
+        NR_UL_indication(gNB, UL_INFO);
       }
       break;
     
     case NR_MODEL_MAC_RX_IND_PDU: {
-      NR_UL_IND_t UL_INFO = {.frame = gNB->rx_frame, .slot = gNB->rx_slot, .module_id = gNB->id, .CC_id = 0};
-
       nfapi_nr_rx_data_pdu_t *rx_ind = &ul_req->ul_req_body[pdu].rx_ind;
-      UL_INFO.rx_ind.number_of_pdus = 1;
-      UL_INFO.rx_ind.pdu_list = UL_INFO.rx_pdu_list;
-      UL_INFO.crc_ind.crc_list = UL_INFO.crc_pdu_list;
+      UL_INFO->rx_ind.number_of_pdus = 1;
+      UL_INFO->rx_ind.pdu_list = UL_INFO->rx_pdu_list;
+      /* The stack reads rx_ind.sfn/slot for nr_rx_sdu(); the old code passed
+       * the values of a freshly zeroed struct, so keep them zero explicitly. */
+      UL_INFO->rx_ind.sfn = 0;
+      UL_INFO->rx_ind.slot = 0;
+      UL_INFO->crc_ind.crc_list = UL_INFO->crc_pdu_list;
+      UL_INFO->crc_ind.sfn = 0;
+      UL_INFO->crc_ind.slot = 0;
 
-      nfapi_nr_rx_data_pdu_t *rx = &UL_INFO.rx_ind.pdu_list[0];
+      nfapi_nr_rx_data_pdu_t *rx = &UL_INFO->rx_ind.pdu_list[0];
 
       memcpy(rx, rx_ind, sizeof(*rx));
       /* Payload живёт в куче (см. mac_ue_tx_tick): указатель валиден после
@@ -1490,23 +1516,22 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
               gNB->rx_frame, gNB->rx_slot, ul_req->ul_bler, rx->rnti, rx->harq_id);
       }
 
-      UL_INFO.crc_ind.number_crcs = 1;
-      nfapi_nr_crc_t *crc = &UL_INFO.crc_ind.crc_list[0];
+      UL_INFO->crc_ind.number_crcs = 1;
+      nfapi_nr_crc_t *crc = &UL_INFO->crc_ind.crc_list[0];
       crc->rnti = rx->rnti;
       crc->harq_id = rx->harq_id;
       crc->tb_crc_status = tb_lost ? 1 : 0; // 0 == ok, 1 == CRC error
       crc->timing_advance = 0;
       crc->ul_cqi = 0;
       crc->rssi = 0xff;
-      NR_UL_indication(gNB, &UL_INFO);
+      NR_UL_indication(gNB, UL_INFO);
       free(payload_to_free);
       break;
     }
     case NR_MODEL_MAC_UCI_IND_PDU: {
-      NR_UL_IND_t UL_INFO = {.frame = gNB->rx_frame, .slot = gNB->rx_slot, .module_id = gNB->id, .CC_id = 0};
       nfapi_nr_uci_indication_t *uci_ind = &ul_req->ul_req_body[pdu].uci_ind;
-      memcpy(&UL_INFO.uci_ind, uci_ind, sizeof(UL_INFO.uci_ind));
-      NR_UL_indication(gNB, &UL_INFO);
+      memcpy(&UL_INFO->uci_ind, uci_ind, sizeof(UL_INFO->uci_ind));
+      NR_UL_indication(gNB, UL_INFO);
       break;
     }
   

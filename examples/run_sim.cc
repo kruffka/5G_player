@@ -5,6 +5,7 @@
 // usage: run_sim <config.json> [sim_seconds=150] [wall_timeout_sec=900]
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
 #include <unistd.h>
 #include <ctime>
 #include "sim/simulation_controller.h"
@@ -35,8 +36,20 @@ int main(int argc, char* argv[]) {
     simulator.start();
     simulator.resume();
 
+    /* Stop at an exact tick instead of polling the (wall-clock paced) loop:
+     * target = sim_seconds / slot_duration. This makes batch runs
+     * reproducible — the same config always ends at the same tick, so logs
+     * and counters can be diffed across code versions. */
+    const double tick_s = simulator.getTickDuration();
+    if (tick_s > 0.0) {
+        const uint64_t target =
+            (uint64_t)llround(sim_seconds / tick_s);
+        simulator.setTargetTick(target);
+    }
+
     time_t t0 = time(NULL);
-    while (simulator.getSimulationTime() < sim_seconds) {
+    while (simulator.getSimulationTime() < sim_seconds &&
+           !simulator.isPaused()) {
         usleep(10000);
         if ((int)(time(NULL) - t0) > wall_timeout_s) {
             printf("\n===== RUN WALL TIMEOUT sim=%.3f s =====\n",
@@ -45,11 +58,17 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    /* Stop the sim + periodic stats threads first: the final snapshot below is
+     * then taken on a quiet model and always corresponds to the same tick (the
+     * periodic stats thread samples at wall-clock instants, so its delta
+     * windows differ slightly between runs). */
+    simulator.stop();
+    simulator.collectStatsNow();
+
     printf("\n===== RUN DONE sim=%.3f s ticks=%llu =====\n",
            simulator.getSimulationTime(),
            (unsigned long long)simulator.getTicksCompleted());
     printf("===== FINAL COUNTERS ABOVE THESE LINES =====\n");
-    simulator.stop();
     simulator.shutdown();
     return 0;
 }

@@ -1065,21 +1065,29 @@ typedef struct {
 
 /* returns the first RX PDU with rx_next <= sn <= rx_highest_status
  * returns NULL if none is found
- */
+ *
+ * Массив rx_list обходится напрямую: последовательные SN лежат в соседних
+ * ячейках кругового буфера (см. get_pos()), поэтому вызов get_pdu_from_sn на
+ * каждый SN и повторные операции % не нужны. Результат тот же. */
 static nr_rlc_pdu_t *get_first_rx_pdu(nr_rlc_entity_am_t *entity)
 {
-  int first_sn = entity->rx_next;
-  int last_sn = entity->rx_highest_status;
-  int sn = first_sn;
+  nr_rlc_rx_manager_t *m = entity->rx;
+  const int size = m->size;
+  int pos = (m->start + (entity->rx_next - m->sn_start + m->size * 2))
+            % m->size;
+  const int last_sn = entity->rx_highest_status;
+  const int n =
+      (last_sn - entity->rx_next + entity->sn_modulus) % entity->sn_modulus;
 
-  while (sn != last_sn) {
-    nr_rlc_pdu_t *ret = nr_rlc_rx_manager_get_pdu_from_sn(entity->rx, sn);
+  for (int i = 0; i < n; i++) {
+    nr_rlc_pdu_t *ret = m->rx_list[pos];
     if (ret)
       return ret;
-    sn = (sn + 1) % entity->sn_modulus;
+    if (++pos == size)
+      pos = 0;
   }
 
-  return nr_rlc_rx_manager_get_pdu_from_sn(entity->rx, sn);
+  return m->rx_list[pos];
 }
 
 /* find the next RX PDU coming after 'cur'

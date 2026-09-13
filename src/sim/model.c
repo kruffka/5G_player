@@ -1274,6 +1274,11 @@ void nr_model_tick(nr_model_t *model) {
 
     double time_sec = model->elapsed_time_s;
 
+    /* RLC-метрики задержки (E[D], D95, HOL) используют time_average_now():
+     * переводим его на игровое время, иначе они измерялись бы по реальным
+     * часам и зависели от скорости CPU. */
+    time_average_set_sim_time((uint64_t)(time_sec * 1e6));
+
     for (int g = 0; g < model->cfg->num_gNBs; g++) {
         nr_gnb_t *gNB = model->gNBs[g];
         orbital_elements_t *orb = &gNB->orbit;

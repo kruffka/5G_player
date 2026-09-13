@@ -2801,6 +2801,9 @@ NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rn
   sched_ctrl->ta_update = 31;
   if (rlc_cfg) {
     UE->rlc_inst = new_nr_rlc_entity(rlc_cfg);
+    /* Воспроизводимый генератор трафика: gNB-side RLC один на все UE, поэтому
+     * пере-сидируем его уникальным per-UE seed'ом (uid детерминирован). */
+    nr_rlc_set_traffic_seed(UE->rlc_inst, rlc_cfg->seed + (uint32_t)UE->uid);
     UE->rlc_inst->srb0_recv_func = nr_rrc_gnb_proc_msg3_send_msg4;
     UE->rlc_inst->stack_p = stack_p;
     /* RLF (max RLC retx) handling: register rnti + deferred release handler.
@@ -4119,15 +4122,20 @@ bool nr_mac_remove_lcid(NR_UE_sched_ctrl_t *sched_ctrl, long lcid)
 
 bool nr_mac_get_new_rnti(NR_UEs_t *UEs, rnti_t *rnti)
 {
-  int loop = 0;
-  bool exist_connected_ue, exist_in_pending_ra_ue;
-  do {
-    *rnti = rand() % 0xffef + 1;// (taus() % 0xffef) + 1;
-    exist_connected_ue = find_nr_UE(UEs, *rnti) != NULL;
-    exist_in_pending_ra_ue = find_ra_UE(UEs, *rnti) != NULL;
-    loop++;
-  } while (loop < 100 && (exist_connected_ue || exist_in_pending_ra_ue));
-  return loop < 100; // nothing found: loop count 100
+  /* Детерминированная выдача RNTI (раньше rand() — значение зависело от
+   * порядка вызовов в потоках, ломая воспроизводимость прогонов). Идём
+   * монотонно по диапазону и берём первый свободный; RNTI — только
+   * идентификатор, на решения планировщика не влияет. */
+  static uint32_t next_rnti = 1;
+  for (uint32_t i = 0; i < 0xffefu; i++) {
+    rnti_t cand = (rnti_t)(((next_rnti - 1 + i) % 0xffefu) + 1);
+    if (find_nr_UE(UEs, cand) == NULL && find_ra_UE(UEs, cand) == NULL) {
+      next_rnti = (uint32_t)(cand % 0xffefu) + 1;
+      *rnti = cand;
+      return true;
+    }
+  }
+  return false; // nothing found: no free RNTI
 }
 
 /// @brief Orders PDCCH aggregation levels so that we first check desired aggregation level according to

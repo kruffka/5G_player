@@ -3642,7 +3642,7 @@ static int nr_ue_validate_successrar(uint8_t *pduP,
           nr_timer_stop(&ra->response_window_timer);
           nr_ra_succeeded(mac, frameP, slot);
         } else if (!ra_success) {
-          nr_ra_backoff_setting(ra);
+          nr_ra_backoff_setting(mac);
         }
       }
     } else { // RAPID

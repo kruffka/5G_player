@@ -37,6 +37,12 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             LOG_E(UE_APP, "Error calloc RLC vars\n");
             goto exit;
         }
+        /* Воспроизводимый генератор трафика: seed из конфига (parser берёт его
+         * из channel_model.seed), иначе — из ue_id. */
+        nr_rlc_set_traffic_seed(ue->stack.rlc,
+                                ue_cfg->rlc->seed
+                                    ? ue_cfg->rlc->seed
+                                    : (0x5eed0000u + (uint32_t)ue_cfg->ue_id));
         // nr_rlc_activate_srb0(ue->stack.rlc, ue_cfg->ue_id, NULL);
 
         ue->stack.rlc->stack_p = &ue->stack;
