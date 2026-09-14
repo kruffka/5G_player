@@ -45,6 +45,10 @@ typedef struct {
    * таймеры, если RTT не изменился). */
   bool   dynamic_timers;
   double status_prohibit_alpha;
+  /* Порог «пренебрежимого» t-StatusProhibit (мс): ниже него таймер квантуется
+   * в 0 («запрет снят»), иначе округляется вверх к сетке TS 38.331.
+   * См. nr_rlc_am_adapt_timers(). */
+  double status_prohibit_zero_band_ms;
   double delta_pr_ms;
   double delta_ry_ms;
   double t_proc_ms;
@@ -59,6 +63,24 @@ typedef struct {
   double last_rtt_ms;
   uint64_t last_timer_update_ms;
   bool timer_update_initialized;
+  /* Диагностика последнего пересчёта (для таблицы [AM timer adaptation] в
+   * отчёте): цели до квантования/гистерезиса, RTT и признак того, что
+   * гистерезис отклонил смену. Применённые значения — это сами t_* (их читает
+   * nr_rlc_am_get_timer_state()). Заполняется в nr_rlc_am_adapt_timers(). */
+  bool   dyn_have_rtt;
+  double dyn_rtt_ms;
+  double dyn_target_reasm_ms;
+  double dyn_target_poll_ms;
+  double dyn_target_sp_ms;
+  /* Квантованная к допустимым значениям TS 38.331 и ограниченная диапазоном
+   * [min..max] цель — то, что реально может быть поставлено (может отличаться
+   * от dyn_target_* и от t_*, если мешает гистерезис). */
+  int    dyn_legal_reasm;
+  int    dyn_legal_poll;
+  int    dyn_legal_sp;
+  bool   dyn_blocked_reasm;
+  bool   dyn_blocked_poll;
+  bool   dyn_blocked_sp;
 
   int sn_modulus;
   int window_size;

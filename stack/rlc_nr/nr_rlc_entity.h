@@ -33,9 +33,17 @@
 /* Гистограмма задержки доставки RLC SDU (от прихода SDU в TX-буфер до полного
  * ACK в AM / выдачи в MAC в UM/TM), единица - микросекунды.
  * Бин i покрывает [i*NR_RLC_SDU_DELAY_HIST_BIN_US, (i+1)*NR_RLC_SDU_DELAY_HIST_BIN_US);
- * значения >= NR_RLC_SDU_DELAY_HIST_BINS*BIN_US клампаются в последний бин. */
-#define NR_RLC_SDU_DELAY_HIST_BINS 512
+ * значения >= NR_RLC_SDU_DELAY_HIST_MAX_US клампаются в последний бин И
+ * дополнительно считаются в txsdu_delay_overflow. Без этого счётчика E[D]/D95
+ * молча упирались в верхнюю границу (в LEO-прогонах задержка >0.5 с, поэтому
+ * старый диапазон 512 мс был полностью насыщен).
+ * Диапазон 4096 мс × 1 мс выбран так, чтобы покрывать очередные задержки LEO
+ * (RTT + накопление очереди) и при этом оставаться детальным на масштабе
+ * миллисекунд. Память: 32 КБ на RLC-сущность. */
+#define NR_RLC_SDU_DELAY_HIST_BINS 4096
 #define NR_RLC_SDU_DELAY_HIST_BIN_US 1000
+#define NR_RLC_SDU_DELAY_HIST_MAX_US \
+  ((uint64_t)NR_RLC_SDU_DELAY_HIST_BINS * NR_RLC_SDU_DELAY_HIST_BIN_US)
 
 /* Порог "near-stall" для метрик окна AM (в процентах от размера окна).
  * Используется при накоплении window_near_stall_ms. */
@@ -182,8 +190,22 @@ typedef struct nr_rlc_entity_t {
   int             avg_time_is_on;
   /* Гистограмма задержки доставки RLC SDU (мкс) для расчёта среднего и
    * 95-го процентиля в print_gnb_counters_table(). Накопленная, сбрасывается
-   * только вместе с сущностью RLC. */
+   * только вместе с сущностью RLC.
+   * txsdu_delay_overflow — подмножество последнего бина: замеры с задержкой
+   * >= NR_RLC_SDU_DELAY_HIST_MAX_US. Нужен, чтобы отчёт мог честно показать
+   * долю замеров за пределами диапазона гистограммы (иначе E[D] — нижняя
+   * оценка, а D95 «прилипает» к верхней границе). */
   uint64_t txsdu_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
+  uint64_t txsdu_delay_overflow;
+  /* Гистограмма "MAC scheduling delay" (мкс): время от прихода SDU в RLC/MAC до
+   * момента, когда MAC-планировщик фактически выделил под него грант (Resource
+   * Grant), т.е. до выдачи RLC data PDU в MAC в generate_tx_pdu(). Единицы и
+   * диапазон те же, что у txsdu_delay_hist (см. выше).
+   * txsdu_sched_delay_overflow — подмножество последнего бина: замеры с задержкой
+   * >= NR_RLC_SDU_DELAY_HIST_MAX_US. Накопленная, сбрасывается вместе с
+   * сущностью RLC. */
+  uint64_t txsdu_sched_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
+  uint64_t txsdu_sched_delay_overflow;
   traffic_mode_t traffic_mode;
   bool is_active;
 
@@ -201,15 +223,19 @@ typedef struct nr_rlc_entity_t {
   uint64_t traffic_rng;
 } nr_rlc_entity_t;
 
-/* Добавляет измеренную задержку доставки SDU (мкс) в гистограмму сущности. */
+/* Добавляет измеренную задержку доставки SDU (мкс) в гистограмму сущности.
+ * Значения за верхней границей диапазона клампаются в последний бин и
+ * дополнительно учитываются в txsdu_delay_overflow (см. комментарий к полю). */
 static inline void nr_rlc_record_sdu_delay_us(nr_rlc_entity_t *entity, uint64_t delay_us)
 {
   if (entity == NULL)
     return;
-  uint32_t bin = (uint32_t)(delay_us / NR_RLC_SDU_DELAY_HIST_BIN_US);
-  if (bin >= NR_RLC_SDU_DELAY_HIST_BINS)
-    bin = NR_RLC_SDU_DELAY_HIST_BINS - 1;
-  entity->txsdu_delay_hist[bin]++;
+  if (delay_us >= NR_RLC_SDU_DELAY_HIST_MAX_US) {
+    entity->txsdu_delay_overflow++;
+    entity->txsdu_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS - 1]++;
+    return;
+  }
+  entity->txsdu_delay_hist[delay_us / NR_RLC_SDU_DELAY_HIST_BIN_US]++;
 }
 
 /* Вычисляет задержку доставки по моменту прихода SDU (мкс) и записывает её в
@@ -220,6 +246,33 @@ static inline void nr_rlc_record_sdu_delay_from_arrival(nr_rlc_entity_t *entity,
     return;
   const uint64_t now = time_average_now();
   nr_rlc_record_sdu_delay_us(entity, now > arrival_us ? now - arrival_us : 0);
+}
+
+/* Добавляет измеренную задержку MAC-планирования SDU (мкс) в гистограмму
+ * сущности. Значения за верхней границей диапазона клампаются в последний бин и
+ * дополнительно учитываются в txsdu_sched_delay_overflow. */
+static inline void nr_rlc_record_sched_delay_us(nr_rlc_entity_t *entity, uint64_t delay_us)
+{
+  if (entity == NULL)
+    return;
+  if (delay_us >= NR_RLC_SDU_DELAY_HIST_MAX_US) {
+    entity->txsdu_sched_delay_overflow++;
+    entity->txsdu_sched_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS - 1]++;
+    return;
+  }
+  entity->txsdu_sched_delay_hist[delay_us / NR_RLC_SDU_DELAY_HIST_BIN_US]++;
+}
+
+/* Вычисляет задержку MAC-планирования по моменту прихода SDU (мкс) и записывает
+ * её в гистограмму: время от прихода пакета в RLC/MAC до фактического выделения
+ * под него гранта (Resource Grant) MAC-планировщиком. arrival_us == 0 означает,
+ * что момент прихода не зафиксирован. */
+static inline void nr_rlc_record_sched_delay_from_arrival(nr_rlc_entity_t *entity, uint64_t arrival_us)
+{
+  if (entity == NULL || arrival_us == 0)
+    return;
+  const uint64_t now = time_average_now();
+  nr_rlc_record_sched_delay_us(entity, now > arrival_us ? now - arrival_us : 0);
 }
 
 nr_rlc_entity_t *new_nr_rlc_entity_am(
@@ -277,6 +330,7 @@ void nr_rlc_entity_am_reconfigure(nr_rlc_entity_t *_entity,
 void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
                                         bool enable,
                                         double status_prohibit_alpha,
+                                        double status_prohibit_zero_band_ms,
                                         double delta_pr_ms,
                                         double delta_ry_ms,
                                         double t_proc_ms,
@@ -286,6 +340,60 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
                                         int poll_min,  int poll_max,
                                         int sp_min,    int sp_max);
 void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms);
+
+/* Снимок состояния RTT-адаптации таймеров AM — для таблицы отчёта.
+ *   cur_*      — текущие значения таймеров сущности (мс);
+ *   target_*   — цели, посчитанные из последнего RTT (уравнения (13)-(15)),
+ *                ДО квантования к допустимым значениям TS 38.331 и ДО
+ *                гистерезиса: по разнице cur/target видно, что и почему
+ *                не применилось;
+ *   legal_*    — та же цель, но квантованная к TS 38.331 и ограниченная
+ *                диапазоном [min..max] — то, что реально может быть поставлено
+ *                (если диапазон не задан, равно cur);
+ *   blocked_*  — цель была законной, но гистерезис (не менять таймер, если
+ *                разница <= 2 соседних допустимых значений) её не пропустил;
+ *   range_*    — диапазон адаптации; min<0 или max<0 = таймер не адаптируется.
+ * have_rtt == false означает, что пересчёта ещё не было (target_* не валидны). */
+typedef struct {
+  bool     dynamic;
+  bool     have_rtt;
+  double   rtt_ms;
+  uint64_t last_update_ms;
+  double   target_reasm_ms;
+  double   target_poll_ms;
+  double   target_sp_ms;
+  int      legal_reasm_ms;
+  int      legal_poll_ms;
+  int      legal_sp_ms;
+  int      cur_reasm_ms;
+  int      cur_poll_ms;
+  int      cur_sp_ms;
+  bool     blocked_reasm;
+  bool     blocked_poll;
+  bool     blocked_sp;
+  int      range_reasm_min;
+  int      range_reasm_max;
+  int      range_poll_min;
+  int      range_poll_max;
+  int      range_sp_min;
+  int      range_sp_max;
+  /* Коэффициенты уравнений (11)-(13) из конфига: t_StatusProhibit = alpha*RTT,
+   * t_PollRetransmit = RTT + T_proc + T_sched,UL + t_StatusProhibit + delta_PR,
+   * t_Reassembly = T_grant + delta_RY (мс). Печатаются в отчёте, чтобы tgt из
+   * таблицы можно было проверить вручную. */
+  double   alpha;
+  double   delta_pr_ms;
+  double   delta_ry_ms;
+  double   t_proc_ms;
+  double   t_sched_ul_ms;
+  double   t_grant_ms;
+  uint32_t reconfigs;
+} nr_rlc_am_timer_state_t;
+
+/* Заполняет снимок для AM-сущности. false — если entity == NULL или это не AM
+ * (снимок в этом случае не изменяется). Безопасна для любого режима. */
+bool nr_rlc_am_get_timer_state(const nr_rlc_entity_t *entity,
+                               nr_rlc_am_timer_state_t *out);
 
 /* Сбросить защёлку "один RLF-отчёт на эпизод" (rlf_reported) AM-сущности:
  * вызывается при re-attach на стороне UE, чтобы следующий эпизод исчерпания

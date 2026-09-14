@@ -1543,57 +1543,80 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
 }
 
 
-/* Возвращает число доставленных SDU, среднюю задержку и 95-й процентиль
- * задержки доставки RLC SDU по накопленной гистограмме. */
-static void rlc_hist_stats(const uint64_t *hist, uint64_t *total, double *avg_us, double *p95_us)
+/* Статистика по гистограмме задержки доставки RLC SDU.
+ *   n        — число замеров (включая вышедшие за диапазон гистограммы);
+ *   avg_us   — среднее; при clip_pct > 0 это НИЖНЯЯ оценка (замеры за
+ *              диапазоном посчитаны по верхней границе);
+ *   p95_us   — 95-й процентиль в пределах диапазона (при clip_pct > 0 может
+ *              быть верхней границей — тогда ориентироваться на clip_pct);
+ *   clip_pct — доля замеров, чья задержка >= верхней границы гистограммы. */
+typedef struct {
+  uint64_t n;
+  double   avg_us;
+  double   p95_us;
+  double   clip_pct;
+} rlc_delay_stats_t;
+
+/* Статистика по разности двух гистограмм (поэлементно cur - prev с клампом в 0).
+ * prev == NULL — накопленная статистика «от нуля». cur_overflow/prev_overflow —
+ * счётчики замеров за диапазоном (подмножество последнего бина), вычитаются
+ * так же; поэтому n учитывает и их (они уже входят в последний бин). */
+static void rlc_delay_stats_diff(const uint64_t *cur, const uint64_t *prev,
+                                 uint64_t cur_overflow, uint64_t prev_overflow,
+                                 rlc_delay_stats_t *out)
 {
   uint64_t n = 0;
   double wsum = 0.0;
   for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++) {
-    n += hist[b];
-    wsum += (double)hist[b] * ((double)b + 0.5) * NR_RLC_SDU_DELAY_HIST_BIN_US;
+    const uint64_t h = prev ? (cur[b] >= prev[b] ? cur[b] - prev[b] : 0) : cur[b];
+    n += h;
+    wsum += (double)h * ((double)b + 0.5) * NR_RLC_SDU_DELAY_HIST_BIN_US;
   }
-  if (total)
-    *total = n;
-  if (avg_us)
-    *avg_us = n ? wsum / (double)n : 0.0;
-  if (!p95_us)
-    return;
-  *p95_us = 0.0;
+  const uint64_t ov = (cur_overflow >= prev_overflow)
+                          ? cur_overflow - prev_overflow : 0;
+
+  out->n        = n;
+  out->avg_us   = n ? wsum / (double)n : 0.0;
+  out->clip_pct = n ? 100.0 * (double)ov / (double)n : 0.0;
+  out->p95_us   = 0.0;
   if (n) {
     const uint64_t threshold = (95 * n + 99) / 100; /* ceil(0.95 * N) */
     uint64_t cum = 0;
     for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++) {
-      cum += hist[b];
+      const uint64_t h = prev ? (cur[b] >= prev[b] ? cur[b] - prev[b] : 0) : cur[b];
+      cum += h;
       if (cum >= threshold) {
-        *p95_us = (double)b * NR_RLC_SDU_DELAY_HIST_BIN_US;
+        out->p95_us = (double)b * NR_RLC_SDU_DELAY_HIST_BIN_US;
         break;
       }
     }
   }
 }
 
-/* Суммирует гистограммы задержки всех RLC-сущностей одного UE и считает по ним
- * суммарные E[D] и D_95 (для разделения «зенит/горизонт» по SINR). */
-static void ue_rlc_delay_stats(const nr_rlc_t *rlc, uint64_t *total, double *avg_us, double *p95_us)
+/* Суммирует гистограммы задержки всех RLC-сущностей одного UE.
+ * hist_out — вызывающий буфер на NR_RLC_SDU_DELAY_HIST_BINS элементов.
+ * Возвращает суммарный счётчик замеров за диапазоном гистограммы. */
+static uint64_t ue_rlc_delay_hist_fill(const nr_rlc_t *rlc, uint64_t *hist_out)
 {
-  uint64_t hist[NR_RLC_SDU_DELAY_HIST_BINS] = {0};
-  if (rlc) {
-    nr_rlc_entity_t *entities[MAX_SRBS_PER_INST + MAX_DRBS_PER_INST];
-    int n = 0;
-    for (int i = 0; i < MAX_SRBS_PER_INST; i++)
-      entities[n++] = rlc->srb[i];
-    for (int i = 0; i < MAX_DRBS_PER_INST; i++)
-      entities[n++] = rlc->drb[i];
-    for (int i = 0; i < n; i++) {
-      const nr_rlc_entity_t *e = entities[i];
-      if (!e)
-        continue;
-      for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
-        hist[b] += e->txsdu_delay_hist[b];
-    }
+  memset(hist_out, 0, sizeof(uint64_t) * NR_RLC_SDU_DELAY_HIST_BINS);
+  if (!rlc)
+    return 0;
+  uint64_t overflow = 0;
+  nr_rlc_entity_t *entities[MAX_SRBS_PER_INST + MAX_DRBS_PER_INST];
+  int n = 0;
+  for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+    entities[n++] = rlc->srb[i];
+  for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+    entities[n++] = rlc->drb[i];
+  for (int i = 0; i < n; i++) {
+    const nr_rlc_entity_t *e = entities[i];
+    if (!e)
+      continue;
+    for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
+      hist_out[b] += e->txsdu_delay_hist[b];
+    overflow += e->txsdu_delay_overflow;
   }
-  rlc_hist_stats(hist, total, avg_us, p95_us);
+  return overflow;
 }
 
 /* Дельта накопленного счётчика за окно отчёта. Возвращает 0, если счётчик
@@ -1603,6 +1626,136 @@ static void ue_rlc_delay_stats(const nr_rlc_t *rlc, uint64_t *total, double *avg
 static inline uint64_t nr_mac_win_delta(uint64_t cur, uint64_t prev)
 {
   return cur >= prev ? cur - prev : 0;
+}
+
+/* Форматирование ячейки таймера для [AM timer adaptation]:
+ * динамика включена -> "cur->tgt(legal) [min..max]", где tgt — цель по RTT до
+ * квантования, legal — она же, квантованная к значениям TS 38.331 и
+ * ограниченная диапазоном (то, что реально может быть поставлено);
+ * '*' после legal = цель законна, но гистерезис не дал её применить;
+ * диапазон "n/a" = таймер не адаптируется; tgt "-" = пересчёта ещё не было.
+ * Динамика выключена -> "cur (static)". */
+static void am_timer_cell(char *buf, size_t buflen, int cur_ms, double tgt_ms,
+                          int legal_ms, bool blocked, int mn, int mx, bool dynamic)
+{
+  if (!dynamic) {
+    snprintf(buf, buflen, "%d (static)", cur_ms);
+    return;
+  }
+  char range[20];
+  if (mn >= 0 && mx >= 0)
+    snprintf(range, sizeof(range), "%d..%d", mn, mx);
+  else
+    snprintf(range, sizeof(range), "n/a");
+  if (tgt_ms >= 0.0)
+    snprintf(buf, buflen, "%d->%.0f(%d)%s [%s]", cur_ms, tgt_ms, legal_ms,
+             blocked ? "*" : "", range);
+  else
+    snprintf(buf, buflen, "%d->- [%s]", cur_ms, range);
+}
+
+/* Печатает одну строку [AM timer adaptation] для AM-сущности; для не-AM
+ * (например SRB0 = TM) не печатает ничего. */
+static void am_timer_row(uint32_t rnti, const char *rb, int rb_index,
+                         const nr_rlc_entity_t *entity)
+{
+  nr_rlc_am_timer_state_t st;
+  if (!nr_rlc_am_get_timer_state(entity, &st))
+    return;
+  char reasm[40], poll[40], sp[40], rtt[16], rb_name[8];
+  am_timer_cell(reasm, sizeof(reasm), st.cur_reasm_ms,
+                st.have_rtt ? st.target_reasm_ms : -1.0, st.legal_reasm_ms,
+                st.blocked_reasm, st.range_reasm_min, st.range_reasm_max, st.dynamic);
+  am_timer_cell(poll, sizeof(poll), st.cur_poll_ms,
+                st.have_rtt ? st.target_poll_ms : -1.0, st.legal_poll_ms,
+                st.blocked_poll, st.range_poll_min, st.range_poll_max, st.dynamic);
+  am_timer_cell(sp, sizeof(sp), st.cur_sp_ms,
+                st.have_rtt ? st.target_sp_ms : -1.0, st.legal_sp_ms,
+                st.blocked_sp, st.range_sp_min, st.range_sp_max, st.dynamic);
+  if (st.have_rtt)
+    snprintf(rtt, sizeof(rtt), "%.2f", st.rtt_ms);
+  else
+    snprintf(rtt, sizeof(rtt), "-");
+  snprintf(rb_name, sizeof(rb_name), "%s%d", rb, rb_index);
+  LOG_I(NR_MAC, "| %6u | %-4s | %-3s | %6s | %-20s | %-20s | %-20s | %6u |\n",
+        rnti, rb_name, st.dynamic ? "on" : "off", rtt, reasm, poll, sp,
+        st.reconfigs);
+}
+
+/* Печатает текущие RLC AM таймеры и цели, посчитанные из RTT (динамическая
+ * адаптация). Нужна, чтобы видеть, что именно адаптация пытается поставить и
+ * почему таймер не меняется (гистерезис / диапазон не задан / квантование).
+ * Цели пересчитываются с периодом Tupd = 1 с, поэтому могут отставать от
+ * текущего RTT не более чем на секунду. */
+static void print_gnb_am_timer_table(nr_mac_gnb_t *gNB)
+{
+  /* Сначала проверяем, есть ли AM-сущности, чтобы не печатать пустую таблицу,
+   * и запоминаем коэффициенты адаптации (одинаковые для всех сущностей одного
+   * конфига) для строки с уравнениями.
+   * Имя переменной итератора отличается от второго прохода (макрос UE_iterator
+   * объявляет переменную в текущей области видимости). */
+  int am_count = 0;
+  bool dyn_seen = false;
+  nr_rlc_am_timer_state_t dyn_first = {0};
+  UE_iterator(gNB->UE_info.connected_ue_list, CNT_UE) {
+    const nr_rlc_t *rlc = CNT_UE->rlc_inst;
+    if (!rlc)
+      continue;
+    for (int i = 0; i < MAX_SRBS_PER_INST; i++) {
+      nr_rlc_am_timer_state_t st;
+      if (!nr_rlc_am_get_timer_state(rlc->srb[i], &st))
+        continue;
+      am_count++;
+      if (st.dynamic && !dyn_seen) {
+        dyn_first = st;
+        dyn_seen = true;
+      }
+    }
+    for (int i = 0; i < MAX_DRBS_PER_INST; i++) {
+      nr_rlc_am_timer_state_t st;
+      if (!nr_rlc_am_get_timer_state(rlc->drb[i], &st))
+        continue;
+      am_count++;
+      if (st.dynamic && !dyn_seen) {
+        dyn_first = st;
+        dyn_seen = true;
+      }
+    }
+  }
+  if (!am_count)
+    return;
+
+  LOG_I(NR_MAC,
+      "\n[AM timer adaptation] cur->tgt(legal) [min..max] в мс; tgt = цель по RTT "
+      "(до квантования к TS 38.331); legal = она же, квантованная и ограниченная "
+      "диапазоном (то, что может быть поставлено); '*' = гистерезис отклонил смену; "
+      "'n/a' = таймер не адаптируется; tgt '-' = пересчёта ещё не было (Tupd=1 с)\n"
+      "+--------+------+-----+--------+----------------------+----------------------+----------------------+--------+\n"
+      "| UE     | RB   | dyn | RTT ms | t-Reassembly         | t-PollRetx           | t-StatusProhib       | reconf |\n"
+      "+--------+------+-----+--------+----------------------+----------------------+----------------------+--------+\n");
+
+  /* Коэффициенты и сами уравнения (11)-(13) — чтобы tgt/legal из таблицы можно
+   * было проверить вручную. Печатаем, только если адаптация где-то включена. */
+  if (dyn_seen) {
+    LOG_I(NR_MAC,
+        "[AM timer adaptation] alpha=%.2f delta_PR=%.1f ms delta_RY=%.1f ms "
+        "T_proc=%.1f ms T_sched,UL=%.1f ms T_grant=%.1f ms\n"
+        "  t_StatusProhibit = alpha*RTT; t_PollRetransmit = RTT + T_proc + T_sched,UL "
+        "+ t_StatusProhibit + delta_PR; t_Reassembly = T_grant + delta_RY\n",
+        dyn_first.alpha, dyn_first.delta_pr_ms, dyn_first.delta_ry_ms,
+        dyn_first.t_proc_ms, dyn_first.t_sched_ul_ms, dyn_first.t_grant_ms);
+  }
+
+  UE_iterator(gNB->UE_info.connected_ue_list, AM_UE) {
+    const nr_rlc_t *rlc = AM_UE->rlc_inst;
+    if (!rlc)
+      continue;
+    for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+      am_timer_row(AM_UE->rnti, "SRB", i, rlc->srb[i]);
+    for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+      am_timer_row(AM_UE->rnti, "DRB", i, rlc->drb[i]);
+  }
+  LOG_I(NR_MAC, "+--------+------+-----+--------+----------------------+----------------------+----------------------+--------+\n");
 }
 
 void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
@@ -1652,12 +1805,30 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       (unsigned long long)gNB->counters.nof_ues_connected
   );
 
-  /* mac2mac TB/slot loss simulation (SINR/BLER): per-UE DL/UL table. */
+  /* Длина окна отчёта (окно = интервал между печатями, обычно 1 c сим. времени).
+   * Нужна уже для заголовков таблиц, поэтому считаем её здесь; дельты
+   * rate/share-метрик — в блоке «Окно 1 c» ниже.
+   * elapsed_slots — монотонный счётчик слотов TX (SFN tx_frame периодически
+   * сбрасывается в 0, из-за чего раньше были выбросы). */
+  const uint64_t elapsed_slots = gNB->tx_slot_abs;
+  const uint64_t win_slots = nr_mac_win_delta(elapsed_slots, gNB->counters.rlc_win_prev_slot);
+  const double win_ms = gNB->frame_structure.numb_slots_frame > 0
+                            ? 10.0 * (double)win_slots / gNB->frame_structure.numb_slots_frame
+                            : 0.0;
+  const double win_s = win_ms / 1000.0;
+
+  /* mac2mac TB/slot loss simulation (SINR/BLER): per-UE DL/UL table.
+   * E[D]/D95 — за окно отчёта (дельта per-UE гистограмм задержки), а не
+   * накопленные: накопленное среднее зависит от длительности прогона и не
+   * годится для сравнения UE/сценариев. clip % — доля SDU с задержкой за
+   * верхней границей гистограммы (тогда E[D] — нижняя оценка). */
   LOG_I(NR_MAC,
-      "\n[UE radio quality + RLC delay]\n"
-      "+--------+----------+---------+---------+----------+---------+------------+------------+\n"
-      "| UE ID  | Elev deg | SINR DL | BLER DL | SINR UL  | BLER UL | E[D] DL us | D95 DL us  |\n"
-      "+--------+----------+---------+---------+----------+---------+------------+------------+\n");
+      "\n[UE radio quality + RLC delay] (SDU delay за окно %u мс, гистограмма 0..%u мс)\n"
+      "+--------+----------+---------+---------+----------+---------+------------+------------+--------+\n"
+      "| UE ID  | Elev deg | SINR DL | BLER DL | SINR UL  | BLER UL | E[D] us    | D95 us     | clip %% |\n"
+      "+--------+----------+---------+---------+----------+---------+------------+------------+--------+\n",
+      (unsigned)(win_ms > 0.0 ? (unsigned)(win_ms + 0.5) : 0u),
+      (unsigned)(NR_RLC_SDU_DELAY_HIST_MAX_US / 1000));
   UE_iterator(gNB->UE_info.connected_ue_list, UE) {
     const uint32_t uid = UE->uid;
     if (uid >= MAX_MOBILES_PER_GNB)
@@ -1669,13 +1840,23 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     const double bler_ul = s->ul_nof_bler_total_blocks
         ? (double)s->ul_nof_bler_error_blocks / (double)s->ul_nof_bler_total_blocks
         : 0.0;
-    double ue_avg_us = 0.0, ue_p95_us = 0.0;
-    ue_rlc_delay_stats(UE->rlc_inst, NULL, &ue_avg_us, &ue_p95_us);
-    LOG_I(NR_MAC, "| %6u | %8.2f | %7.2f | %7.3f | %7.2f | %7.3f | %10.2f | %10.2f |\n",
+    /* per-UE агрегат гистограмм + окно (дельта к снимку предыдущей печати) */
+    uint64_t ue_hist[NR_RLC_SDU_DELAY_HIST_BINS];
+    const uint64_t ue_ov = ue_rlc_delay_hist_fill(UE->rlc_inst, ue_hist);
+    rlc_delay_stats_t ue_delay;
+    rlc_delay_stats_diff(ue_hist,
+                         gNB->counters.ue_stats[uid].rlc_win_prev_delay_hist,
+                         ue_ov,
+                         gNB->counters.ue_stats[uid].rlc_win_prev_delay_overflow,
+                         &ue_delay);
+    memcpy(gNB->counters.ue_stats[uid].rlc_win_prev_delay_hist, ue_hist,
+           sizeof(ue_hist));
+    gNB->counters.ue_stats[uid].rlc_win_prev_delay_overflow = ue_ov;
+    LOG_I(NR_MAC, "| %6u | %8.2f | %7.2f | %7.3f | %7.2f | %7.3f | %10.2f | %10.2f | %6.2f |\n",
           UE->rnti, s->beam_elev_deg, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul,
-          ue_avg_us, ue_p95_us);
+          ue_delay.avg_us, ue_delay.p95_us, ue_delay.clip_pct);
   }
-  LOG_I(NR_MAC, "+--------+----------+---------+---------+----------+---------+------------+------------+\n");
+  LOG_I(NR_MAC, "+--------+----------+---------+---------+----------+---------+------------+------------+--------+\n");
 
   uint64_t dl_rbs = 0;
   uint64_t ul_rbs = 0;
@@ -1720,8 +1901,15 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   if (gNB->counters.rlc_window_max_dist > window_max_dist)
     window_max_dist = gNB->counters.rlc_window_max_dist;
   /* Гистограмма задержки доставки RLC SDU, агрегированная по всем сущностям
-   * всех подключённых UE. По ней считаем E[D] и 95-й процентиль D_95. */
+   * всех подключённых UE. delay_hist — снимок «на сейчас»: из него считаем
+   * накопленные E[D]/D95, а из дельты к rlc_win_prev_delay_hist — оконные
+   * (за последний интервал отчёта). delay_overflow — замеры за диапазоном. */
   uint64_t delay_hist[NR_RLC_SDU_DELAY_HIST_BINS] = {0};
+  uint64_t delay_overflow = 0;
+  /* Гистограмма MAC Scheduling Delay, агрегированная по всем сущностям всех
+   * подключённых UE: время от прихода SDU в RLC/MAC до выделения гранта. */
+  uint64_t sched_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS] = {0};
+  uint64_t sched_delay_overflow = 0;
   UE_iterator(gNB->UE_info.connected_ue_list, RLC_UE) {
     dl_rbs += RLC_UE->mac_stats.dl.total_rbs;
     ul_rbs += RLC_UE->mac_stats.ul.total_rbs;
@@ -1766,25 +1954,20 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       timer_reconfig_count += s->timer_reconfig_count;
       for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
         delay_hist[b] += entity->txsdu_delay_hist[b];
+      delay_overflow += entity->txsdu_delay_overflow;
+      for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
+        sched_delay_hist[b] += entity->txsdu_sched_delay_hist[b];
+      sched_delay_overflow += entity->txsdu_sched_delay_overflow;
     }
   }
 
-  /* Монотонный счётчик слотов (не tx_frame): SFN периодически сбрасывается в 0,
-   * и деление кумулятивных счётчиков на обнулившееся время давало выбросы. */
-  const uint64_t elapsed_slots = gNB->tx_slot_abs;
-  const double elapsed_ms = gNB->frame_structure.numb_slots_frame > 0
-                                ? 10.0 * elapsed_slots / gNB->frame_structure.numb_slots_frame
-                                : 0.0;
   /* --- Окно 1 c для rate/share-метрик отчёта ---------------------------------
    * print_gnb_counters_table() вызывается раз в 100 кадров (= 1 c сим. времени),
    * поэтому дельты сумм к предыдущей печати дают среднее именно за последнюю
    * секунду. Абсолютные накопленные значения (bytes), максимумы и счётчики
-   * событий остаются кумулятивными за прогон. -------------------------------- */
-  const uint64_t win_slots = nr_mac_win_delta(elapsed_slots, gNB->counters.rlc_win_prev_slot);
-  const double win_ms = gNB->frame_structure.numb_slots_frame > 0
-                            ? 10.0 * (double)win_slots / gNB->frame_structure.numb_slots_frame
-                            : 0.0;
-  const double win_s = win_ms / 1000.0;
+   * событий остаются кумулятивными за прогон. Длину окна (elapsed_slots,
+   * win_slots, win_ms, win_s) считаем в начале функции — она нужна заголовкам.
+   * -------------------------------------------------------------------------- */
   const uint64_t win_dl_rbs      = nr_mac_win_delta(dl_rbs, gNB->counters.rlc_win_prev_dl_rbs);
   const uint64_t win_ul_rbs      = nr_mac_win_delta(ul_rbs, gNB->counters.rlc_win_prev_ul_rbs);
   const uint64_t win_dl_retx_rbs = nr_mac_win_delta(dl_retx_rbs, gNB->counters.rlc_win_prev_dl_retx_rbs);
@@ -1824,13 +2007,24 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
             ((double)window_size_sn * (double)win_observed_ms) : 0.0;
   const double window_max_occ = window_size_sn
       ? 100.0 * (double)window_max_dist / (double)window_size_sn : 0.0;
-  (void)elapsed_ms; /* elapsed_ms больше не нужен: rate/share-метрики — за окно */
 
-  /* E[D] и 95-й процентиль задержки доставки RLC SDU. */
-  uint64_t hist_total = 0;
-  double avg_delay_us = 0.0;
-  double p95_delay_us = 0.0;
-  rlc_hist_stats(delay_hist, &hist_total, &avg_delay_us, &p95_delay_us);
+  /* E[D] и 95-й процентиль задержки доставки RLC SDU: и за окно отчёта
+   * (дельты гистограммы — именно эти значения годятся для сравнения
+   * сценариев), и накопленные за прогон (для справки). clip % показывает,
+   * какая доля замеров ушла за верхнюю границу гистограммы. */
+  rlc_delay_stats_t delay_win, delay_cum;
+  rlc_delay_stats_diff(delay_hist, NULL, delay_overflow, 0, &delay_cum);
+  rlc_delay_stats_diff(delay_hist, gNB->counters.rlc_win_prev_delay_hist,
+                       delay_overflow, gNB->counters.rlc_win_prev_delay_overflow,
+                       &delay_win);
+
+  /* MAC Scheduling Delay (приход SDU -> выделение гранта MAC-планировщиком):
+   * оконная (за последний интервал отчёта) и накопленная статистика. */
+  rlc_delay_stats_t sched_delay_win, sched_delay_cum;
+  rlc_delay_stats_diff(sched_delay_hist, NULL, sched_delay_overflow, 0, &sched_delay_cum);
+  rlc_delay_stats_diff(sched_delay_hist, gNB->counters.rlc_win_prev_sched_delay_hist,
+                       sched_delay_overflow, gNB->counters.rlc_win_prev_sched_delay_overflow,
+                       &sched_delay_win);
 
   /* Накопленное (за прогон) разложение TX-трафика (DL): печатается в байтах.
    * txpdu_bytes включает и повторы, и STATUS. */
@@ -1922,8 +2116,6 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       "| TX window max dist (SN)          | %15u |\n"
       "| TX window size (SN)              | %15u |\n"
       "| TX window stall episodes         | %15llu |\n"
-      "| Avg RLC SDU delivery delay (us)  | %15.2f |\n"
-      "| 95th pct RLC SDU delivery (us)   | %15.2f |\n"
       "| STATUS PDU bytes received in UL  | %15llu |\n"
       "| RLF events (max RLC retx)        | %15llu |\n"
       "+----------------------------------+-----------------+\n",
@@ -1943,8 +2135,66 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
         window_stall_pct,
         window_near_stall_pct, window_avg_occ, window_max_occ,
         window_max_dist, window_size_sn,
-        (unsigned long long)window_stall_events, avg_delay_us, p95_delay_us,
+        (unsigned long long)window_stall_events,
         (unsigned long long)status_ul_bytes, (unsigned long long)rlf_events);
+
+  /* --- Задержка доставки RLC SDU — отдельной таблицей ------------------------
+   * Вынесено из [RLC counters] намеренно: каждая таблица печатается одной
+   * записью лога, а LOG_MSG_MAX = 2048 байт — расширенный вариант (>2400 байт)
+   * обрезался посреди строки. Здесь печатаются и оконные (годные для сравнения
+   * сценариев), и накопленные значения, и доля замеров за верхней границей
+   * гистограммы (clip): при clip > 0 E[D] — нижняя оценка. ------------------ */
+  LOG_I(NR_MAC,
+      "\n[RLC SDU delay] window %u ms; histogram 0..%u ms step %u ms; "
+      "clip = доля замеров за верхней границей гистограммы\n"
+      "+----------------------------------+-----------------+\n"
+      "| Metric                           | Value           |\n"
+      "+----------------------------------+-----------------+\n"
+      "| Avg RLC SDU delay (window) [us]  | %15.2f |\n"
+      "| 95th pct RLC SDU delay (window)  | %15.2f |\n"
+      "| SDU delivered (window)           | %15llu |\n"
+      "| SDU delay clipped (window) [%%]   | %15.2f |\n"
+      "| Avg RLC SDU delay (cumulative)   | %15.2f |\n"
+      "| 95th pct RLC SDU delay (cumul)   | %15.2f |\n"
+      "| SDU delay clipped (cumul) [%%]    | %15.2f |\n"
+      "+----------------------------------+-----------------+\n",
+      (unsigned)(win_ms > 0.0 ? (unsigned)(win_ms + 0.5) : 0u),
+      (unsigned)(NR_RLC_SDU_DELAY_HIST_MAX_US / 1000),
+      (unsigned)(NR_RLC_SDU_DELAY_HIST_BIN_US / 1000),
+      delay_win.avg_us, delay_win.p95_us, (unsigned long long)delay_win.n,
+      delay_win.clip_pct,
+      delay_cum.avg_us, delay_cum.p95_us, delay_cum.clip_pct);
+
+  /* --- MAC Scheduling Delay — отдельной таблицей -----------------------------
+   * Время от прихода пакета в RLC/MAC до момента, когда MAC-планировщик
+   * фактически выделил под него грант (Resource Grant): измеряется в
+   * nr_rlc_entity_{am,um,tm}.c (generate_tx_pdu) в момент выдачи RLC data PDU
+   * в MAC, т.е. когда грант уже выделен. Как и для задержки доставки SDU,
+   * печатаются и оконные (годные для сравнения сценариев), и накопленные
+   * значения, и доля замеров за верхней границей гистограммы (clip). --------- */
+  LOG_I(NR_MAC,
+      "\n[MAC scheduling delay] window %u ms; histogram 0..%u ms step %u ms; "
+      "clip = доля замеров за верхней границей гистограммы\n"
+      "+----------------------------------+-----------------+\n"
+      "| Metric                           | Value           |\n"
+      "+----------------------------------+-----------------+\n"
+      "| MAC Scheduling Delay (win) [us]  | %15.2f |\n"
+      "| MAC Sched Delay D95 (win) [us]   | %15.2f |\n"
+      "| MAC Sched Delay samples (win)    | %15llu |\n"
+      "| MAC Sched Delay clip (win) [%%]   | %15.2f |\n"
+      "| MAC Scheduling Delay (cum) [us]  | %15.2f |\n"
+      "| MAC Sched Delay D95 (cum) [us]   | %15.2f |\n"
+      "| MAC Sched Delay clip (cum) [%%]   | %15.2f |\n"
+      "+----------------------------------+-----------------+\n",
+      (unsigned)(win_ms > 0.0 ? (unsigned)(win_ms + 0.5) : 0u),
+      (unsigned)(NR_RLC_SDU_DELAY_HIST_MAX_US / 1000),
+      (unsigned)(NR_RLC_SDU_DELAY_HIST_BIN_US / 1000),
+      sched_delay_win.avg_us, sched_delay_win.p95_us,
+      (unsigned long long)sched_delay_win.n, sched_delay_win.clip_pct,
+      sched_delay_cum.avg_us, sched_delay_cum.p95_us, sched_delay_cum.clip_pct);
+
+  /* Текущие RLC AM таймеры и цели по RTT (важно для dynamic_timers). */
+  print_gnb_am_timer_table(gNB);
 
   /* Обновляем снимок для окна 1 c (rlc_win_prev_* в gNB->counters): следующая
    * печать посчитает дельты к этим значениям. */
@@ -1964,6 +2214,11 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   gNB->counters.rlc_win_prev_window_near_stall_ms = window_near_stall_ms;
   gNB->counters.rlc_win_prev_window_util_sum    = window_util_sum;
   gNB->counters.rlc_win_prev_window_observed_ms = window_observed_ms;
+  memcpy(gNB->counters.rlc_win_prev_delay_hist, delay_hist, sizeof(delay_hist));
+  gNB->counters.rlc_win_prev_delay_overflow     = delay_overflow;
+  memcpy(gNB->counters.rlc_win_prev_sched_delay_hist, sched_delay_hist,
+         sizeof(sched_delay_hist));
+  gNB->counters.rlc_win_prev_sched_delay_overflow = sched_delay_overflow;
 }
 
 void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {

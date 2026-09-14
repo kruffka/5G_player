@@ -159,6 +159,19 @@ typedef struct nr_mac_gnb_s {
         uint64_t rlc_win_prev_window_near_stall_ms;
         uint64_t rlc_win_prev_window_util_sum;
         uint64_t rlc_win_prev_window_observed_ms;
+        /* Снимок агрегированной (по всем подключённым UE) гистограммы
+         * задержки доставки SDU на момент предыдущей печати — для оконных
+         * (1 c) E[D]/D95 и доли замеров за диапазоном гистограммы.
+         * Абсолютные (накопленные) значения остаются в rlc_*_delay_hist
+         * per-entity (nr_rlc_entity_t). */
+        uint64_t rlc_win_prev_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
+        uint64_t rlc_win_prev_delay_overflow;
+        /* Снимок агрегированной (по всем подключённым UE) гистограммы MAC
+         * Scheduling Delay (приход SDU -> выделение гранта MAC-планировщиком)
+         * на момент предыдущей печати — для оконных (1 c) E[D]/D95. Абсолютные
+         * значения остаются в txsdu_sched_delay_hist per-entity (nr_rlc_entity_t). */
+        uint64_t rlc_win_prev_sched_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
+        uint64_t rlc_win_prev_sched_delay_overflow;
         // Метрики PDCCH (общие)
         uint64_t nof_dci_false_alarm; // Ошибки управления (PDCCH False Alarm)
 
@@ -288,6 +301,14 @@ typedef struct nr_mac_gnb_s {
             uint64_t nof_rlc_window_stalls; // Кол-во блокировок окна RLC
             uint64_t rlc_window_stall_time_ms; // Суммарное время блокировки (мс)
             uint64_t rlc_total_time_ms; // Общее время наблюдения
+            /* Снимок per-UE гистограммы задержки доставки SDU на момент
+             * предыдущей печати: даёт оконные (1 c) E[D]/D95 в таблице
+             * [UE radio quality + RLC delay] — иначе накопленное среднее
+             * зависит от длительности прогона и «размазывается» по времени.
+             * Обнуляется вместе с остальной per-UE статистикой при создании
+             * UE-контекста (gNB_scheduler_primitives.c). */
+            uint64_t rlc_win_prev_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
+            uint64_t rlc_win_prev_delay_overflow;
         } ue_stats[MAX_MOBILES_PER_GNB];
 
     } counters;

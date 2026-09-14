@@ -1155,6 +1155,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
         nr_rlc_am_configure_dynamic_timers(rlc->srb[i],
                                            rlc_cfg->srb[i]->dynamic_timers,
                                            rlc_cfg->srb[i]->status_prohibit_alpha,
+                                           rlc_cfg->srb[i]->status_prohibit_zero_band_ms,
                                            rlc_cfg->srb[i]->delta_pr_ms,
                                            rlc_cfg->srb[i]->delta_ry_ms,
                                            rlc_cfg->srb[i]->t_proc_ms,
@@ -1200,6 +1201,7 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
         nr_rlc_am_configure_dynamic_timers(rlc->drb[i],
                                            rlc_cfg->drb[i]->dynamic_timers,
                                            rlc_cfg->drb[i]->status_prohibit_alpha,
+                                           rlc_cfg->drb[i]->status_prohibit_zero_band_ms,
                                            rlc_cfg->drb[i]->delta_pr_ms,
                                            rlc_cfg->drb[i]->delta_ry_ms,
                                            rlc_cfg->drb[i]->t_proc_ms,
@@ -1516,6 +1518,30 @@ static void rlc_full_buffer_tick(nr_rlc_entity_t *rb,
 /* Потолок числа пакетов, генерируемых за один TTI на RB (защита CPU). */
 #define NR_RLC_TRAFFIC_MAX_PKT_PER_TTI 256
 
+/* Несмещённое случайное число приходов за слот для POISSON / POISSON_PARETO:
+ * n ~ Poisson(lambda), E[n] = lambda. Алгоритм Кнута; lambda в наших конфигах
+ * мала (доли — единицы пакетов на слот), поэтому цикл делает в среднем ~1+lambda
+ * итераций. Верхняя граница k <= NR_RLC_TRAFFIC_MAX_PKT_PER_TTI — защита CPU.
+ *
+ * Историческая справка: раньше число приходов считалось как
+ * floor(acc + lambda + U) с acc = дробный остаток — из-за добавки U ПОВЕРХ
+ * аккумулятора E[n] получалось lambda + 0.5, т.е. нагрузка завышалась на
+ * 0.5 * slots_per_s (~+4000 пакетов/с при numerology 3) независимо от
+ * traffic_rate_pps. */
+static int rlc_traffic_poisson_count(nr_rlc_entity_t *rb, double lambda)
+{
+    if (rb == NULL || lambda <= 0.0)
+        return 0;
+    const double L = exp(-lambda);
+    int k = 0;
+    double p = 1.0;
+    do {
+        k++;
+        p *= (double)rlc_traffic_rand(rb) / ((double)UINT32_MAX + 1.0);
+    } while (p > L && k <= NR_RLC_TRAFFIC_MAX_PKT_PER_TTI);
+    return k - 1;
+}
+
 
 /* ===================================================================
  *  ГЛАВНЫЙ ТИКЕР — вызывать один раз за TTI
@@ -1568,17 +1594,24 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
 
         default: {
             /* POISSON / POISSON_PARETO / CBR: среднее число приходов за слот
-             * берём из интенсивности traffic_rate_pps. Дробный аккумулятор +
-             * случайное округление дают верное среднее и «пуассоновские»
-             * всплески (CBR — без джиттера, строго по темпу). */
+             * lambda = traffic_rate_pps / slots_per_s.
+             *   CBR            — строго по темпу: дробный аккумулятор без
+             *                    джиттера (мат.ожидание приходов = lambda);
+             *   POISSON/PARETO — число приходов за слот ~ Poisson(lambda),
+             *                    т.е. несмещённо и с «пуассоновскими»
+             *                    всплесками (см. rlc_traffic_poisson_count()). */
             const double slots_per_s = (rlc->slots_in_ms > 0)
                                            ? (double)rlc->slots_in_ms * 1000.0
                                            : 1000.0;
-            double x = rb->traffic_acc + rb->traffic_rate_pps / slots_per_s;
-            if (rb->traffic_mode != TRAFFIC_CBR)
-                x += (double)rlc_traffic_rand(rb) / ((double)UINT32_MAX + 1.0);
-            int n = (int)x;
-            rb->traffic_acc = x - (double)n;
+            const double lambda = rb->traffic_rate_pps / slots_per_s;
+            int n;
+            if (rb->traffic_mode == TRAFFIC_CBR) {
+                rb->traffic_acc += lambda;
+                n = (int)rb->traffic_acc;
+                rb->traffic_acc -= (double)n;
+            } else {
+                n = rlc_traffic_poisson_count(rb, lambda);
+            }
             if (n > NR_RLC_TRAFFIC_MAX_PKT_PER_TTI)
                 n = NR_RLC_TRAFFIC_MAX_PKT_PER_TTI;
             rlc_traffic_arrivals(rb, n, sdu_buf, sizeof(sdu_buf), &rlc->stats);

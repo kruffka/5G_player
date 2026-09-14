@@ -282,6 +282,7 @@ void nr_rlc_entity_am_reconfigure(nr_rlc_entity_t *_entity,
 void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
                                         bool enable,
                                         double status_prohibit_alpha,
+                                        double status_prohibit_zero_band_ms,
                                         double delta_pr_ms,
                                         double delta_ry_ms,
                                         double t_proc_ms,
@@ -296,6 +297,7 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
     return;
   entity->dynamic_timers           = enable;
   entity->status_prohibit_alpha = status_prohibit_alpha;
+  entity->status_prohibit_zero_band_ms = status_prohibit_zero_band_ms;
   entity->delta_pr_ms = delta_pr_ms;
   entity->delta_ry_ms = delta_ry_ms;
   entity->t_proc_ms = t_proc_ms;
@@ -310,11 +312,35 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
   entity->last_rtt_ms             = -1.0; /* применить на первом вызове */
   entity->last_timer_update_ms    = 0;
   entity->timer_update_initialized = false;
+  /* Диагностика адаптации (см. nr_rlc_am_timer_state_t) — обнуляем, чтобы
+   * отчёт до первого пересчёта показывал have_rtt=false, а не мусор. */
+  entity->dyn_have_rtt    = false;
+  entity->dyn_rtt_ms      = 0.0;
+  entity->dyn_target_reasm_ms = 0.0;
+  entity->dyn_target_poll_ms  = 0.0;
+  entity->dyn_target_sp_ms    = 0.0;
+  entity->dyn_legal_reasm     = entity->t_reassembly;
+  entity->dyn_legal_poll      = entity->t_poll_retransmit;
+  entity->dyn_legal_sp        = entity->t_status_prohibit;
+  entity->dyn_blocked_reasm = false;
+  entity->dyn_blocked_poll  = false;
+  entity->dyn_blocked_sp    = false;
 }
 
+/* Выбор допустимого значения сетки TS 38.331.
+ *   round_up == false — обычное округление к ближайшему (t-Reassembly,
+ *                        t-PollRetransmit);
+ *   round_up == true  — округление ВВЕРХ: берётся минимальное допустимое
+ *                        значение >= target (t-StatusProhibit). Запрет — это
+ *                        нижняя граница интервала, поэтому округление вниз
+ *                        «в 0» полностью его выключает (на сетке 5 мс любая
+ *                        малая alpha*RTT схлопывалась в 0 и ручка alpha
+ *                        переставала влиять). Безопаснее пере-задержать STATUS
+ *                        на <=1 шаг сетки. Если цель выше верхней границы
+ *                        диапазона, берём максимальное допустимое значение. */
 static int nearest_timer_value(double target_ms, int current_ms,
                                const int *values, int value_count,
-                               int mn, int mx, bool *valid)
+                               int mn, int mx, bool round_up, bool *valid)
 {
   *valid = false;
   if (mn < 0 || mx < 0 || mn > mx)
@@ -325,6 +351,8 @@ static int nearest_timer_value(double target_ms, int current_ms,
   for (int i = 0; i < value_count; i++) {
     if (values[i] < mn || values[i] > mx)
       continue;
+    if (round_up && (double)values[i] < target_ms)
+      continue;
     const double distance = fabs((double)values[i] - target_ms);
     if (!*valid || distance < best_distance) {
       best = values[i];
@@ -332,17 +360,44 @@ static int nearest_timer_value(double target_ms, int current_ms,
       *valid = true;
     }
   }
+  if (!*valid && round_up) {
+    /* Цель выше сетки — минимально возможная пере-задержка: максимум. */
+    for (int i = 0; i < value_count; i++) {
+      if (values[i] < mn || values[i] > mx)
+        continue;
+      if (!*valid || values[i] > best) {
+        best = values[i];
+        *valid = true;
+      }
+    }
+  }
   return best;
 }
 
+/* Применение цели к текущему таймеру.
+ *   round_up    — округлять вверх (см. nearest_timer_value);
+ *   block_steps — гистерезис: смена, при которой между cur и legal лежит не
+ *                 более block_steps допустимых значений сетки (считая сами
+ *                 cur/legal), не применяется. block_steps=2 (только
+ *                 t-Reassembly) — шаг на один соседний элемент TS 38.331
+ *                 подавляется; block_steps=1 — разрешена смена на один шаг
+ *                 (t-StatusProhibit: 0 <-> 5 <-> 10 и t-PollRetransmit:
+ *                 10 <-> 15; иначе таймер «залипает» на стартовом значении и
+ *                 не может догнать RTT — а t_PR ещё и задаёт темп повторных
+ *                 передач, см. check_t_poll_retransmit()). */
 static int apply_timer_target(int current_ms, double target_ms,
                               const int *values, int value_count,
-                              int mn, int mx)
+                              int mn, int mx, bool round_up, int block_steps,
+                              bool *blocked, int *legal_out)
 {
+  if (blocked)
+    *blocked = false;
   bool target_valid;
   const int target_ms_legal = nearest_timer_value(target_ms, current_ms,
                                                   values, value_count,
-                                                  mn, mx, &target_valid);
+                                                  mn, mx, round_up, &target_valid);
+  if (legal_out)
+    *legal_out = target_ms_legal; /* при невалидном диапазоне = current_ms */
   if (!target_valid)
     return current_ms;
 
@@ -357,9 +412,17 @@ static int apply_timer_target(int current_ms, double target_ms,
       steps++;
   }
 
-  /* Hysteresis: one adjacent 38.331 value is not enough to reconfigure. */
-  if (current_valid && steps > 0 && steps <= 2)
+  /* Hysteresis: change over <= block_steps grid values is not enough.
+   * Текущее значение вне [min..max] гистерезисом не защищаем: диапазон — это
+   * жёсткое ограничение, и таймер обязан в него вернуться (иначе, подняв,
+   * например, t_poll_retransmit_min выше стартового значения, таймер «залипнет»
+   * ниже минимума). */
+  const bool current_in_range = (current_ms >= mn && current_ms <= mx);
+  if (current_valid && current_in_range && steps > 0 && steps <= block_steps) {
+    if (blocked)
+      *blocked = (target_ms_legal != current_ms);
     return current_ms;
+  }
   return target_ms_legal;
 }
 
@@ -381,7 +444,9 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
   static const int reassembly_values[] = {VALUES_NR_RLC_T_REASSEMBLY};
   static const int status_values[] = {VALUES_NR_RLC_T_STATUS_PROHIBIT};
 
-  /* Target equations (13)-(15), in milliseconds. */
+  /* Целевые выражения (11)-(13): t_SP = α·RTT; t_PR = RTT + T_proc + T_sched,UL +
+   * t_SP + δ_PR; t_RY = T_grant + δ_RY. в t_PR подставляется СЫРАЯ цель
+   * t_SP = α·RTT (как в (11)), а не квантованное/ограниченное значение. */
   const double status_prohibit_target = entity->status_prohibit_alpha * rtt_ms;
   const double poll_retransmit_target = rtt_ms + entity->t_proc_ms
                                       + entity->t_sched_ul_ms
@@ -391,15 +456,43 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
   const int reasm = apply_timer_target(entity->t_reassembly,
                                        reassembly_target,
                                        reassembly_values, INT_LIST_SIZE(VALUES_NR_RLC_T_REASSEMBLY),
-                                       entity->t_reassembly_min, entity->t_reassembly_max);
+                                       entity->t_reassembly_min, entity->t_reassembly_max,
+                                       /*round_up=*/false, /*block_steps=*/2,
+                                       &entity->dyn_blocked_reasm, &entity->dyn_legal_reasm);
   const int poll  = apply_timer_target(entity->t_poll_retransmit,
                                        poll_retransmit_target,
                                        poll_values, INT_LIST_SIZE(VALUES_NR_RLC_T_POLL_RETRANSMIT),
-                                       entity->t_poll_retransmit_min, entity->t_poll_retransmit_max);
+                                       entity->t_poll_retransmit_min, entity->t_poll_retransmit_max,
+                                       /*round_up=*/false, /*block_steps=*/1,
+                                       &entity->dyn_blocked_poll, &entity->dyn_legal_poll);
+
+  /* t-StatusProhibit: округляем ВВЕРХ к сетке TS 38.331 и разрешаем смену на
+   * один шаг сетки (0 <-> 5 <-> 10), чтобы таймер реально следовал за RTT.
+   * 0 («запрет снят») допускаем только когда цель ниже шумового порога
+   * status_prohibit_zero_band_ms и 0 входит в [min..max]. Иначе старая логика
+   * «ближайшего» значения схлопывала любую малую alpha*RTT в 0, запрет
+   * отключался и alpha перестала влиять на поведение. */
+  double sp_target = status_prohibit_target;
+  if (entity->status_prohibit_zero_band_ms > 0.0 &&
+      sp_target < entity->status_prohibit_zero_band_ms &&
+      entity->t_status_prohibit_min <= 0)
+    sp_target = 0.0;
   const int sp    = apply_timer_target(entity->t_status_prohibit,
-                                       status_prohibit_target,
+                                       sp_target,
                                        status_values, INT_LIST_SIZE(VALUES_NR_RLC_T_STATUS_PROHIBIT),
-                                       entity->t_status_prohibit_min, entity->t_status_prohibit_max);
+                                       entity->t_status_prohibit_min, entity->t_status_prohibit_max,
+                                       /*round_up=*/true, /*block_steps=*/1,
+                                       &entity->dyn_blocked_sp, &entity->dyn_legal_sp);
+
+  /* Диагностика для отчёта: RTT, цели до квантования и то, что реально встало.
+   * Печатается в [AM timer adaptation] — по ней видно, почему адаптация
+   * «молчит» (цель в пределах гистерезиса / диапазон не задан / таймер
+   * квантуется обратно в текущее значение). */
+  entity->dyn_have_rtt        = true;
+  entity->dyn_rtt_ms          = rtt_ms;
+  entity->dyn_target_reasm_ms = reassembly_target;
+  entity->dyn_target_poll_ms  = poll_retransmit_target;
+  entity->dyn_target_sp_ms    = status_prohibit_target;
 
   int changed = 0;
   if (reasm != entity->t_reassembly) {
@@ -423,6 +516,48 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
   LOG_D(RLC, "RLC AM dynamic timers: RTT=%.2fms -> t_Reassembly=%dms "
              "t_PollRetransmit=%dms t_StatusProhibit=%dms\n",
         rtt_ms, reasm, poll, sp);
+}
+
+/* Снимок состояния RTT-адаптации таймеров AM для отчётной таблицы
+ * ([AM timer adaptation] в print_gnb_counters_table). Возвращает false и не
+ * трогает *out, если сущность не AM (или NULL) — вызывающий код по этому
+ * признаку пропускает не-AM сущности (SRB0 = TM). */
+bool nr_rlc_am_get_timer_state(const nr_rlc_entity_t *entity,
+                               nr_rlc_am_timer_state_t *out)
+{
+  if (!entity || !out || entity->stats.mode != NR_RLC_AM)
+    return false;
+  const nr_rlc_entity_am_t *e = (const nr_rlc_entity_am_t *)entity;
+  out->dynamic         = e->dynamic_timers;
+  out->have_rtt        = e->dyn_have_rtt;
+  out->rtt_ms          = e->dyn_rtt_ms;
+  out->last_update_ms  = e->last_timer_update_ms;
+  out->target_reasm_ms = e->dyn_target_reasm_ms;
+  out->target_poll_ms  = e->dyn_target_poll_ms;
+  out->target_sp_ms    = e->dyn_target_sp_ms;
+  out->legal_reasm_ms  = e->dyn_legal_reasm;
+  out->legal_poll_ms   = e->dyn_legal_poll;
+  out->legal_sp_ms     = e->dyn_legal_sp;
+  out->cur_reasm_ms    = e->t_reassembly;
+  out->cur_poll_ms     = e->t_poll_retransmit;
+  out->cur_sp_ms       = e->t_status_prohibit;
+  out->blocked_reasm   = e->dyn_blocked_reasm;
+  out->blocked_poll    = e->dyn_blocked_poll;
+  out->blocked_sp      = e->dyn_blocked_sp;
+  out->range_reasm_min = e->t_reassembly_min;
+  out->range_reasm_max = e->t_reassembly_max;
+  out->range_poll_min  = e->t_poll_retransmit_min;
+  out->range_poll_max  = e->t_poll_retransmit_max;
+  out->range_sp_min    = e->t_status_prohibit_min;
+  out->range_sp_max    = e->t_status_prohibit_max;
+  out->alpha           = e->status_prohibit_alpha;
+  out->delta_pr_ms     = e->delta_pr_ms;
+  out->delta_ry_ms     = e->delta_ry_ms;
+  out->t_proc_ms       = e->t_proc_ms;
+  out->t_sched_ul_ms   = e->t_sched_ul_ms;
+  out->t_grant_ms      = e->t_grant_ms;
+  out->reconfigs       = entity->stats.timer_reconfig_count;
+  return true;
 }
 
 /* Re-arm the "one RLF report per episode" latch: after the owner (UE MAC)

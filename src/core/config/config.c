@@ -131,12 +131,20 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
             break;
     }
 
-    /* Динамические таймеры RLC AM — опционально, по умолчанию выключено. */
+    /* Динамические таймеры RLC AM — опционально, по умолчанию выключено.
+     * alpha (t_SP = alpha*RTT) — параметр исследования: по умолчанию 0.1
+     * (частый STATUS), допустимый диапазон [0; 1]. */
     cJSON *dyn = cJSON_GetObjectItem(entity_json, "dynamic_timers");
     entity->dynamic_timers = (dyn && cJSON_IsTrue(dyn));
-    entity->status_prohibit_alpha = opt_double(entity_json, "status_prohibit_alpha", 0.5);
-    if (entity->status_prohibit_alpha < 0.3) entity->status_prohibit_alpha = 0.3;
-    if (entity->status_prohibit_alpha > 0.7) entity->status_prohibit_alpha = 0.7;
+    entity->status_prohibit_alpha = opt_double(entity_json, "status_prohibit_alpha", 0.1);
+    if (entity->status_prohibit_alpha < 0.0) entity->status_prohibit_alpha = 0.0;
+    if (entity->status_prohibit_alpha > 1.0) entity->status_prohibit_alpha = 1.0;
+    /* Порог «пренебрежимого» запрета: ниже него t_StatusProhibit квантуется
+     * в 0 («запрет снят»), иначе — вверх к сетке TS 38.331. */
+    entity->status_prohibit_zero_band_ms =
+        opt_double(entity_json, "status_prohibit_zero_band_ms", 1.0);
+    if (entity->status_prohibit_zero_band_ms < 0.0)
+        entity->status_prohibit_zero_band_ms = 0.0;
     entity->delta_pr_ms = opt_double(entity_json, "delta_pr_ms", 5.0);
     entity->delta_ry_ms = opt_double(entity_json, "delta_ry_ms", 5.0);
     entity->t_proc_ms = opt_double(entity_json, "t_proc_ms", 0.0);
@@ -917,6 +925,7 @@ void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
     else
         cJSON_AddFalseToObject(root, "dynamic_timers");
     cJSON_AddNumberToObject(root, "status_prohibit_alpha", entity->status_prohibit_alpha);
+    cJSON_AddNumberToObject(root, "status_prohibit_zero_band_ms", entity->status_prohibit_zero_band_ms);
     cJSON_AddNumberToObject(root, "delta_pr_ms", entity->delta_pr_ms);
     cJSON_AddNumberToObject(root, "delta_ry_ms", entity->delta_ry_ms);
     cJSON_AddNumberToObject(root, "t_proc_ms", entity->t_proc_ms);
@@ -1077,6 +1086,44 @@ nr_model_config_t *parse_json_file(const char *filename) {
     return config;
 }
 
+/* Печатает параметры RTT-адаптации AM-таймеров (уравнения (11)-(13)):
+ *   t_StatusProhibit = alpha * RTT
+ *   t_PollRetransmit = RTT + T_proc + T_sched,UL + t_StatusProhibit + delta_PR
+ *   t_Reassembly     = T_grant + delta_RY
+ * Раньше эти поля не попадали в текстовый дамп конфига (они были только в JSON
+ * при сохранении), поэтому alpha и защитные интервалы не были видны в логе
+ * прогона. Печатаем их в том же формате key: value, что и остальной конфиг —
+ * чтобы значения можно было разобрать из лога и проверить расчёт вручную. */
+static void print_rlc_dynamic_params(const rlc_entity_conf_t *e) {
+    if (!e) {
+        return;
+    }
+    printf("    dynamic_timers: %s\n", e->dynamic_timers ? "true" : "false");
+    if (!e->dynamic_timers) {
+        return;
+    }
+    printf("    status_prohibit_alpha: %.2f\n", e->status_prohibit_alpha);
+    printf("    status_prohibit_zero_band_ms: %.2f\n", e->status_prohibit_zero_band_ms);
+    printf("    delta_pr_ms: %.2f\n", e->delta_pr_ms);
+    printf("    delta_ry_ms: %.2f\n", e->delta_ry_ms);
+    printf("    t_proc_ms: %.2f\n", e->t_proc_ms);
+    printf("    t_sched_ul_ms: %.2f\n", e->t_sched_ul_ms);
+    printf("    t_grant_ms: %.2f\n", e->t_grant_ms);
+    /* Диапазоны [_min,_max] в мс; < 0 = таймер не адаптируется. */
+    if (e->t_reassembly_min >= 0)
+        printf("    t_reassembly_min: %d\n", e->t_reassembly_min);
+    if (e->t_reassembly_max >= 0)
+        printf("    t_reassembly_max: %d\n", e->t_reassembly_max);
+    if (e->t_poll_retransmit_min >= 0)
+        printf("    t_poll_retransmit_min: %d\n", e->t_poll_retransmit_min);
+    if (e->t_poll_retransmit_max >= 0)
+        printf("    t_poll_retransmit_max: %d\n", e->t_poll_retransmit_max);
+    if (e->t_status_prohibit_min >= 0)
+        printf("    t_status_prohibit_min: %d\n", e->t_status_prohibit_min);
+    if (e->t_status_prohibit_max >= 0)
+        printf("    t_status_prohibit_max: %d\n", e->t_status_prohibit_max);
+}
+
 void print_config_rlc(rlc_config_t *rlc) {
     if (!rlc) {
         return;
@@ -1098,8 +1145,9 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    traffic_mode: %d\n", rlc->srb[s]->traffic_mode);
             printf("    traffic_pkt_size: %d\n", rlc->srb[s]->traffic_pkt_size);
             printf("    traffic_pkt_size_min: %d\n", rlc->srb[s]->traffic_pkt_size_min);
-            printf("    traffic_rate_pps: %.1f\n", rlc->srb[s]->traffic_rate_pps);
+            printf("    traffic_rate_pps: %.2f\n", rlc->srb[s]->traffic_rate_pps);
             printf("    traffic_pareto_alpha: %.2f\n", rlc->srb[s]->traffic_pareto_alpha);
+            print_rlc_dynamic_params(rlc->srb[s]);
             printf("\n");
         }
     }
@@ -1118,8 +1166,9 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    traffic_mode: %d\n", rlc->drb[d]->traffic_mode);
             printf("    traffic_pkt_size: %d\n", rlc->drb[d]->traffic_pkt_size);
             printf("    traffic_pkt_size_min: %d\n", rlc->drb[d]->traffic_pkt_size_min);
-            printf("    traffic_rate_pps: %.1f\n", rlc->drb[d]->traffic_rate_pps);
+            printf("    traffic_rate_pps: %.2f\n", rlc->drb[d]->traffic_rate_pps);
             printf("    traffic_pareto_alpha: %.2f\n", rlc->drb[d]->traffic_pareto_alpha);
+            print_rlc_dynamic_params(rlc->drb[d]);
             printf("\n");
         }
     }

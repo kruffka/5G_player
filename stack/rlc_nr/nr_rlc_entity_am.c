@@ -1852,6 +1852,13 @@ static int generate_tx_pdu(nr_rlc_entity_am_t *entity, char *buffer, int size)
         pdu_header_size,
         size - pdu_header_size);
 
+  /* MAC Scheduling Delay: приход SDU -> первый грант MAC-планировщика.
+   * Считаем только реально отданные в MAC новые данные (ret_size > 0) и только
+   * первый сегмент SDU (is_first): ретрансмиссии идут через generate_retx_pdu()
+   * и здесь не учитываются, а разбитый на N сегментов пакет не даёт N замеров. */
+  if (ret_size > 0 && sdu->is_first)
+    nr_rlc_record_sched_delay_from_arrival(&entity->common, sdu->sdu->time_of_arrival);
+
   return ret_size;
 //  return serialize_sdu(entity, sdu, buffer, size, p);
 }

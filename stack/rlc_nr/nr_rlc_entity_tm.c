@@ -88,6 +88,11 @@ static int generate_tx_pdu(nr_rlc_entity_tm_t *entity, char *buffer, int size)
   }
   /* Задержка доставки SDU для гистограммы (не зависит от avg_time_is_on). */
   nr_rlc_record_sdu_delay_from_arrival(&entity->common, sdu->sdu->time_of_arrival);
+  /* MAC Scheduling Delay: приход SDU -> первый грант MAC-планировщика. Считаем
+   * только первый сегмент SDU (is_first), иначе пакет, разбитый на N сегментов,
+   * дал бы N замеров. */
+  if (sdu->is_first)
+    nr_rlc_record_sched_delay_from_arrival(&entity->common, sdu->sdu->time_of_arrival);
 
   /* update buffer status */
   entity->common.bstatus.tx_size -= sdu->size;
