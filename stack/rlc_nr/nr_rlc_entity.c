@@ -283,6 +283,7 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
                                         bool enable,
                                         double status_prohibit_alpha,
                                         double status_prohibit_zero_band_ms,
+                                        double timer_quantum_ms,
                                         double delta_pr_ms,
                                         double delta_ry_ms,
                                         double t_proc_ms,
@@ -298,6 +299,7 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
   entity->dynamic_timers           = enable;
   entity->status_prohibit_alpha = status_prohibit_alpha;
   entity->status_prohibit_zero_band_ms = status_prohibit_zero_band_ms;
+  entity->timer_quantum_ms = timer_quantum_ms;
   entity->delta_pr_ms = delta_pr_ms;
   entity->delta_ry_ms = delta_ry_ms;
   entity->t_proc_ms = t_proc_ms;
@@ -340,11 +342,24 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
  *                        диапазона, берём максимальное допустимое значение. */
 static int nearest_timer_value(double target_ms, int current_ms,
                                const int *values, int value_count,
-                               int mn, int mx, bool round_up, bool *valid)
+                               int mn, int mx, bool round_up, double quantum_ms,
+                               bool *valid)
 {
   *valid = false;
   if (mn < 0 || mx < 0 || mn > mx)
     return current_ms;
+
+  /* Без «квантования к 3GPP»: арифметическая сетка с шагом quantum_ms.
+   * round_up сохраняет смысл (для t-StatusProhibit — не опускаться ниже цели),
+   * значения зажимаются [mn..mx]. */
+  if (quantum_ms > 0.0) {
+    double t = round_up ? ceil(target_ms / quantum_ms) * quantum_ms
+                        : floor(target_ms / quantum_ms + 0.5) * quantum_ms;
+    if (t < (double)mn) t = (double)mn;
+    if (t > (double)mx) t = (double)mx;
+    *valid = true;
+    return (int)lround(t);
+  }
 
   int best = current_ms;
   double best_distance = 0.0;
@@ -388,6 +403,7 @@ static int nearest_timer_value(double target_ms, int current_ms,
 static int apply_timer_target(int current_ms, double target_ms,
                               const int *values, int value_count,
                               int mn, int mx, bool round_up, int block_steps,
+                              double quantum_ms,
                               bool *blocked, int *legal_out)
 {
   if (blocked)
@@ -395,7 +411,8 @@ static int apply_timer_target(int current_ms, double target_ms,
   bool target_valid;
   const int target_ms_legal = nearest_timer_value(target_ms, current_ms,
                                                   values, value_count,
-                                                  mn, mx, round_up, &target_valid);
+                                                  mn, mx, round_up, quantum_ms,
+                                                  &target_valid);
   if (legal_out)
     *legal_out = target_ms_legal; /* при невалидном диапазоне = current_ms */
   if (!target_valid)
@@ -403,13 +420,19 @@ static int apply_timer_target(int current_ms, double target_ms,
 
   bool current_valid = false;
   int steps = 0;
-  for (int i = 0; i < value_count; i++) {
-    if (values[i] == current_ms)
-      current_valid = true;
-    if (values[i] >= mn && values[i] <= mx &&
-        values[i] >= (current_ms < target_ms_legal ? current_ms : target_ms_legal) &&
-        values[i] <= (current_ms < target_ms_legal ? target_ms_legal : current_ms))
-      steps++;
+  if (quantum_ms > 0.0) {
+    /* Своя сетка: допустимо любое целое значение, шаг = quantum_ms. */
+    current_valid = true;
+    steps = (int)(fabs((double)(target_ms_legal - current_ms)) / quantum_ms + 0.5) + 1;
+  } else {
+    for (int i = 0; i < value_count; i++) {
+      if (values[i] == current_ms)
+        current_valid = true;
+      if (values[i] >= mn && values[i] <= mx &&
+          values[i] >= (current_ms < target_ms_legal ? current_ms : target_ms_legal) &&
+          values[i] <= (current_ms < target_ms_legal ? target_ms_legal : current_ms))
+        steps++;
+    }
   }
 
   /* Hysteresis: change over <= block_steps grid values is not enough.
@@ -458,12 +481,14 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
                                        reassembly_values, INT_LIST_SIZE(VALUES_NR_RLC_T_REASSEMBLY),
                                        entity->t_reassembly_min, entity->t_reassembly_max,
                                        /*round_up=*/false, /*block_steps=*/2,
+                                       entity->timer_quantum_ms,
                                        &entity->dyn_blocked_reasm, &entity->dyn_legal_reasm);
   const int poll  = apply_timer_target(entity->t_poll_retransmit,
                                        poll_retransmit_target,
                                        poll_values, INT_LIST_SIZE(VALUES_NR_RLC_T_POLL_RETRANSMIT),
                                        entity->t_poll_retransmit_min, entity->t_poll_retransmit_max,
                                        /*round_up=*/false, /*block_steps=*/1,
+                                       entity->timer_quantum_ms,
                                        &entity->dyn_blocked_poll, &entity->dyn_legal_poll);
 
   /* t-StatusProhibit: округляем ВВЕРХ к сетке TS 38.331 и разрешаем смену на
@@ -482,6 +507,7 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
                                        status_values, INT_LIST_SIZE(VALUES_NR_RLC_T_STATUS_PROHIBIT),
                                        entity->t_status_prohibit_min, entity->t_status_prohibit_max,
                                        /*round_up=*/true, /*block_steps=*/1,
+                                       entity->timer_quantum_ms,
                                        &entity->dyn_blocked_sp, &entity->dyn_legal_sp);
 
   /* Диагностика для отчёта: RTT, цели до квантования и то, что реально встало.

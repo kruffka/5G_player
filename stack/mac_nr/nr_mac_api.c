@@ -1,5 +1,6 @@
 #include "nr_mac_api.h"
 #include "log.h"
+#include <math.h>
 #include "stack/mac_nr/NR_MAC_UE/mac_proto.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_mac_gNB.h"
 #include "src/gnb/gnb_api.h"
@@ -1758,6 +1759,38 @@ static void print_gnb_am_timer_table(nr_mac_gnb_t *gNB)
   LOG_I(NR_MAC, "+--------+------+-----+--------+----------------------+----------------------+----------------------+--------+\n");
 }
 
+/* ============================================================================
+ * NTN: требуемое число HARQ-процессов и эффективность их использования
+ * ----------------------------------------------------------------------------
+ *   N_HARQ,req(ε) = ceil( (RTT(ε) + T_proc) / T_slot ) + K1
+ *   n_HARQ(ε)     = min{ 1, N_HARQ,max / N_HARQ,req(ε) }
+ *
+ *   RTT(ε) — round-trip задержка распространения для текущего угла места ε
+ *            (= 2·d(ε)/c). Per-UE значение публикует модель в
+ *            counters.ue_stats[uid].beam_rtt_ms (src/sim/model.c);
+ *   T_slot — длительность слота текущей нумерологии (= 10/numb_slots_frame мс);
+ *   T_proc — время обработки UE+gNB (мс). В JSON-сценариях проекта (и в
+ *            README, где T_proc ↔ t_proc_ms RLC) значение 0.0; в MAC-цикле
+ *            HARQ «процессинг+фидбек» уже учтён смещением K1 (см. ниже),
+ *            поэтому по умолчанию T_proc = 0 и формула сводится к
+ *            ceil(RTT/T_slot) + K1. Кратно увеличивать не нужно — значение
+ *            вынесено в макрос, чтобы можно было выставить бюджет обработки;
+ *   K1     — минимальное смещение HARQ-фидбека (PDSCH→PUCCH), слотов.
+ *            По умолчанию 6 (= minRXTXTIME в сценариях: dl_DataToUL_ACK
+ *            строится как {minRXTXTIME .. minRXTXTIME+7});
+ *   N_HARQ,max — число HARQ-процессов UE (num_dlharq в сценариях = 32).
+ *
+ * Смысл: HARQ-процесс занят от передачи PDSCH до прихода фидбека, т.е.
+ * ~RTT + K1 слотов. Если доступных процессов (N_HARQ,max) меньше требуемого
+ * числа, планировщик часть времени не может выдать новую передачу и линк
+ * «простаивает» → n_HARQ(ε) < 1 есть доля времени «безостановочной» передачи.
+ * Печатается в таблице [UE radio quality + RLC delay] в
+ * print_gnb_counters_table() вместе с углом места и BLER.
+ * ========================================================================== */
+#define NR_MAC_HARQ_N_MAX      32    /* N_HARQ,max (num_dlharq)        */
+#define NR_MAC_HARQ_K1_SLOTS   6     /* K1: минимальное PDSCH→HARQ-feedback, слотов */
+#define NR_MAC_HARQ_T_PROC_MS  0.0   /* T_proc: время обработки UE+gNB, мс */
+
 void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     LOG_I(NR_MAC, "[gNB counters] frame %d slot %d\n"
       "+----------------------------------+-----------------+\n"
@@ -1821,14 +1854,38 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
    * E[D]/D95 — за окно отчёта (дельта per-UE гистограмм задержки), а не
    * накопленные: накопленное среднее зависит от длительности прогона и не
    * годится для сравнения UE/сценариев. clip % — доля SDU с задержкой за
-   * верхней границей гистограммы (тогда E[D] — нижняя оценка). */
+   * верхней границей гистограммы (тогда E[D] — нижняя оценка).
+   * Колонки NTN HARQ (RTT/N_HARQ,req/n_HARQ) — см. блок «NTN: требуемое число
+   * HARQ-процессов» выше: N_HARQ,req(ε) считается по текущему RTT(ε) этого UE
+   * (публикует модель: beam_rtt_ms = 2·d(ε)/c), n_HARQ(ε) — эффективность
+   * использования HARQ-процессов (1.0 = процессов хватает, < 1 = линк
+   * простаивает в ожидании фидбека).
+   * Колонки BLER DL / chBLER DL / MCS DL — чтобы одну строку можно было
+   * использовать для оценки BLER: BLER DL измеряется по HARQ-фидбеку (при
+   * disable_harq его нет и он 0), chBLER DL даёт BLER канальной модели для MCS,
+   * которым реально передаёт планировщик (адаптивным при adaptive_mcs_dl=true
+   * либо фиксированным при adaptive_mcs_dl=false — например QPSK). */
+  const double t_slot_ms = gNB->frame_structure.numb_slots_frame > 0
+                               ? 10.0 / (double)gNB->frame_structure.numb_slots_frame
+                               : 1.0;
+  const double t_proc_ms = NR_MAC_HARQ_T_PROC_MS;
+  const int    k1_slots  = NR_MAC_HARQ_K1_SLOTS;
+  const int    n_harq_max = NR_MAC_HARQ_N_MAX;
+
   LOG_I(NR_MAC,
       "\n[UE radio quality + RLC delay] (SDU delay за окно %u мс, гистограмма 0..%u мс)\n"
-      "+--------+----------+---------+---------+----------+---------+------------+------------+--------+\n"
-      "| UE ID  | Elev deg | SINR DL | BLER DL | SINR UL  | BLER UL | E[D] us    | D95 us     | clip %% |\n"
-      "+--------+----------+---------+---------+----------+---------+------------+------------+--------+\n",
+      "  NTN HARQ: N_HARQ,req(e) = ceil((RTT(e) + T_proc)/T_slot) + K1;  "
+      "n_HARQ(e) = min{1, N_HARQ,max/N_HARQ,req(e)}\n"
+      "  T_slot = %.4f ms  T_proc = %.2f ms  K1 = %d slots  N_HARQ,max = %d\n"
+      "  BLER DL = измеренный BLER первой передачи (из HARQ-фидбека; при "
+      "disable_harq фидбека нет и он равен 0); chBLER DL = BLER канальной модели "
+      "для текущего MCS (он же используется при drop-sim и MCS-адаптации)\n"
+      "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+\n"
+      "| UE ID  | Elev deg | SINR DL | BLER DL | SINR UL  | BLER UL | RTT ms | N_HARQ,req | n_HARQ | chBLER DL | MCS DL| E[D] us    | D95 us     | clip %% |\n"
+      "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+\n",
       (unsigned)(win_ms > 0.0 ? (unsigned)(win_ms + 0.5) : 0u),
-      (unsigned)(NR_RLC_SDU_DELAY_HIST_MAX_US / 1000));
+      (unsigned)(NR_RLC_SDU_DELAY_HIST_MAX_US / 1000),
+      t_slot_ms, t_proc_ms, k1_slots, n_harq_max);
   UE_iterator(gNB->UE_info.connected_ue_list, UE) {
     const uint32_t uid = UE->uid;
     if (uid >= MAX_MOBILES_PER_GNB)
@@ -1840,6 +1897,14 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     const double bler_ul = s->ul_nof_bler_total_blocks
         ? (double)s->ul_nof_bler_error_blocks / (double)s->ul_nof_bler_total_blocks
         : 0.0;
+    /* N_HARQ,req(ε) = ceil((RTT(ε) + T_proc)/T_slot) + K1; n_HARQ(ε) =
+     * min{1, N_HARQ,max/N_HARQ,req(ε)}. RTT(ε) — round-trip задержка
+     * распространения этого UE (мс), T_slot — длительность слота (мс). */
+    const double rtt_ms = s->beam_rtt_ms;
+    const int n_harq_req = (int)ceil((rtt_ms + t_proc_ms) / t_slot_ms) + k1_slots;
+    const double n_harq = n_harq_req > 0
+                              ? fmin(1.0, (double)n_harq_max / (double)n_harq_req)
+                              : 1.0;
     /* per-UE агрегат гистограмм + окно (дельта к снимку предыдущей печати) */
     uint64_t ue_hist[NR_RLC_SDU_DELAY_HIST_BINS];
     const uint64_t ue_ov = ue_rlc_delay_hist_fill(UE->rlc_inst, ue_hist);
@@ -1852,11 +1917,13 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     memcpy(gNB->counters.ue_stats[uid].rlc_win_prev_delay_hist, ue_hist,
            sizeof(ue_hist));
     gNB->counters.ue_stats[uid].rlc_win_prev_delay_overflow = ue_ov;
-    LOG_I(NR_MAC, "| %6u | %8.2f | %7.2f | %7.3f | %7.2f | %7.3f | %10.2f | %10.2f | %6.2f |\n",
+    LOG_I(NR_MAC, "| %6u | %8.2f | %7.2f | %7.3f | %7.2f | %7.3f | %6.2f | %10d | %6.3f | %9.3f | %5d | %10.2f | %10.2f | %6.2f |\n",
           UE->rnti, s->beam_elev_deg, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul,
+          rtt_ms, n_harq_req, n_harq,
+          UE->UE_sched_ctrl.channel_bler_dl, (int)UE->UE_sched_ctrl.last_mcs_dl,
           ue_delay.avg_us, ue_delay.p95_us, ue_delay.clip_pct);
   }
-  LOG_I(NR_MAC, "+--------+----------+---------+---------+----------+---------+------------+------------+--------+\n");
+  LOG_I(NR_MAC, "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+\n");
 
   uint64_t dl_rbs = 0;
   uint64_t ul_rbs = 0;

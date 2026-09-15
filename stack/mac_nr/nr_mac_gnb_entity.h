@@ -233,6 +233,16 @@ typedef struct nr_mac_gnb_s {
             // обновляется каждые N слотов независимо от RLF/состояния UE.
             float    beam_elev_deg;
 
+            // Текущий RTT(ε) этого UE, мс — round-trip задержка распространения
+            // для текущего угла места ε: 2·d(ε)/c (d — наклонная дальность
+            // спутник-UE). Публикуется моделью в
+            // nr_model_recompute_channel_bler() рядом с beam_elev_deg.
+            // Используется для NTN-оценки требуемого числа HARQ-процессов
+            // N_HARQ,req(ε) и эффективности n_HARQ(ε) в
+            // print_gnb_counters_table() (nr_mac_api.c). 0 = линк без NTN-
+            // задержки (mode "none") либо геометрия ещё не посчитана.
+            float    beam_rtt_ms;
+
             // =========================== MAC/HARQ (UE) ===========================
 
             uint64_t nof_harq_total; // Всего HARQ попыток

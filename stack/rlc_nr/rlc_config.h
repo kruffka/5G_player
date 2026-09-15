@@ -80,6 +80,10 @@ typedef struct rlc_entity_conf_s {
      * TS 38.331. 0 допускается только при t_status_prohibit_min <= 0.
      * См. nr_rlc_am_adapt_timers(). */
     double status_prohibit_zero_band_ms;
+    /* Шаг квантования таймеров, мс: 0 = сетка TS 38.331 (5 мс);
+     * > 0 = арифметическая сетка с этим шагом («без квантования к 3GPP»).
+     * Значения по-прежнему зажимаются диапазоном [min..max]. */
+    double timer_quantum_ms;
     double delta_pr_ms;
     double delta_ry_ms;
     double t_proc_ms;

@@ -49,6 +49,9 @@ typedef struct {
    * в 0 («запрет снят»), иначе округляется вверх к сетке TS 38.331.
    * См. nr_rlc_am_adapt_timers(). */
   double status_prohibit_zero_band_ms;
+  /* Шаг квантования таймеров (мс): 0 = сетка TS 38.331, > 0 = арифметическая
+   * сетка с этим шагом. См. apply_timer_target(). */
+  double timer_quantum_ms;
   double delta_pr_ms;
   double delta_ry_ms;
   double t_proc_ms;

@@ -184,6 +184,12 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                     gNB->stack.mac->counters.ue_stats[nrUE->uid].ul_last_sinr_db = (float)sinr_ul_db;
                     gNB->stack.mac->counters.ue_stats[nrUE->uid].beam_elev_deg =
                         (float)nr_model_ue_elev_deg(model, g, u);
+                    /* RTT(ε) = 2·d(ε)/c, мс: round-trip задержка
+                     * распространения для текущей наклонной дальности
+                     * (d_m посчитан выше; в static-режиме задержка в слотах
+                     * заморожена, но геометрия и RTT(ε) обновляются). */
+                    gNB->stack.mac->counters.ue_stats[nrUE->uid].beam_rtt_ms =
+                        (d_m > 0.0) ? (float)(2.0 * d_m / C_LIGHT * 1000.0) : 0.0f;
                 }
             }
         }

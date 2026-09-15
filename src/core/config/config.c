@@ -145,6 +145,11 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
         opt_double(entity_json, "status_prohibit_zero_band_ms", 1.0);
     if (entity->status_prohibit_zero_band_ms < 0.0)
         entity->status_prohibit_zero_band_ms = 0.0;
+    /* Шаг квантования таймеров, мс: 0 = сетка TS 38.331 (5 мс),
+     * > 0 = арифметическая сетка с этим шагом. */
+    entity->timer_quantum_ms = opt_double(entity_json, "timer_quantum_ms", 0.0);
+    if (entity->timer_quantum_ms < 0.0)
+        entity->timer_quantum_ms = 0.0;
     entity->delta_pr_ms = opt_double(entity_json, "delta_pr_ms", 5.0);
     entity->delta_ry_ms = opt_double(entity_json, "delta_ry_ms", 5.0);
     entity->t_proc_ms = opt_double(entity_json, "t_proc_ms", 0.0);
@@ -1104,6 +1109,7 @@ static void print_rlc_dynamic_params(const rlc_entity_conf_t *e) {
     }
     printf("    status_prohibit_alpha: %.2f\n", e->status_prohibit_alpha);
     printf("    status_prohibit_zero_band_ms: %.2f\n", e->status_prohibit_zero_band_ms);
+    printf("    timer_quantum_ms: %.2f\n", e->timer_quantum_ms);
     printf("    delta_pr_ms: %.2f\n", e->delta_pr_ms);
     printf("    delta_ry_ms: %.2f\n", e->delta_ry_ms);
     printf("    t_proc_ms: %.2f\n", e->t_proc_ms);
