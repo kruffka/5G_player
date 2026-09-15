@@ -445,15 +445,25 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                     int target_delay_samples = fp->get_samples_slot_timestamp(slots_delay, fp, 0);
                     double distance_for_one_slot = (target_delay_samples * SPEED_OF_LIGHT) / sample_rate;
 
+                    /* Несущая [Гц] для NTN-линка. Основной источник — конфиг UE
+                     * (dl_CarrierFreq задан в Гц); frame_parms может содержать
+                     * 0 или дефолт другого диапазона, из-за чего доплер
+                     * считался не в том масштабе (40 кГц вместо ~600 кГц). */
+                    const double dl_cf_hz = (cfg->UEs[j].mac && cfg->UEs[j].mac->dl_CarrierFreq > 1000000ull)
+                                                ? (double)cfg->UEs[j].mac->dl_CarrierFreq
+                                                : (double)fp->dl_CarrierFreq;
+                    const double ul_cf_fp = (double)fp->ul_CarrierFreq;
+                    const double ul_cf_hz = (ul_cf_fp > 0.25 * dl_cf_hz && ul_cf_fp < 4.0 * dl_cf_hz)
+                                                ? ul_cf_fp : dl_cf_hz;
                     ntn_params_t prm_dl = {
-                        .carrier_freq_hz = fp->dl_CarrierFreq,
+                        .carrier_freq_hz = dl_cf_hz,
                         .sample_rate_hz  = sample_rate,
                         .distance_m      = distance_for_one_slot,
                         .velocity_ms     = 0.0,
                         .tx_power_scale  = 1.0,
                     };
                     ntn_params_t prm_ul = {
-                        .carrier_freq_hz = fp->ul_CarrierFreq,
+                        .carrier_freq_hz = ul_cf_hz,
                         .sample_rate_hz  = sample_rate,
                         .distance_m      = distance_for_one_slot,
                         .velocity_ms     = 0.0,

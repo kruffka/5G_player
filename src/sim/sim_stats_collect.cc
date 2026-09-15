@@ -402,11 +402,24 @@ void collect_impl(nr_model_t *model) {
                             &ch->sinr_cache, dist, sat_ecef_km);
                         n.sinr_db = (float)link_sinr;
                         n.ssb_sinr_db = (float)link_sinr;
-                        // Convert the link-budget result to a stable signal
-                        // power estimate; cumul_rsrp is a raw PHY accumulator.
-                        n.rsrp_dbm = (float)(link_sinr + ch->sinr_cache.n0_dbm
-                                             + NR_CHANNEL_NF_DB + NR_CHANNEL_I_DB);
-                        n.rssi_db = n.rsrp_dbm;
+                        /* Принятая мощность. SINR посчитан относительно шума во
+                         * всей полосе (N0 = -174 + 10log10(bw)), поэтому
+                         * SINR + N0 + NF + I — это широкополосная принятая
+                         * мощность, т.е. RSSI [dBm]. RSRP нормируется на один RE
+                         * (поднесущую): RSRP = RSSI - 10*log10(12*N_RB).
+                         * Раньше обе величины были одной и той же wideband
+                         * мощностью, из-за чего RSRP выглядел завышенным. */
+                        const double rssi_dbm = link_sinr + ch->sinr_cache.n0_dbm
+                                                + NR_CHANNEL_NF_DB + NR_CHANNEL_I_DB;
+                        double n_sc = 0.0;
+                        if (model->cfg && model->cfg->UEs && ch_ue >= 0 &&
+                            ch_ue < model->cfg->num_UEs && model->cfg->UEs[ch_ue].mac)
+                            n_sc = 12.0 * (double)model->cfg->UEs[ch_ue].mac->N_RB_DL;
+                        else if (ch->sinr_cache.bw_hz > 0.0)
+                            n_sc = ch->sinr_cache.bw_hz / 15000.0;   // грубый fallback
+                        if (n_sc < 1.0) n_sc = 1.0;
+                        n.rssi_db  = (float)rssi_dbm;
+                        n.rsrp_dbm = (float)(rssi_dbm - 10.0 * log10(n_sc));
                     }
                     n.rtt_ms      = (float)(2.0 * dist / c_light * 1000.0);
                     n.ta_delay_us = (float)(dist / c_light * 1e6);   // one-way delay
@@ -462,10 +475,25 @@ void collect_impl(nr_model_t *model) {
                             }
                         }
                     }
-                    const double fc_dl = ch->dl.p.carrier_freq_hz > 0.0
+                    /* Несущие для доплера [Гц]. ch->dl.p.carrier_freq_hz берётся
+                     * из frame_parms и там может быть 0/дефолт другого диапазона
+                     * (в fallback подставлялись 2 ГГц и доплер выходил ~40 кГц
+                     * вместо ~600 кГц на Ka 27.5 ГГц). Основной источник — частота
+                     * из конфига UE (тот же, что и для SINR-кеша), затем f_hz кеша,
+                     * и только в самом конце frame_parms. */
+                    double fc_cfg_dl = 0.0;
+                    if (model->cfg && model->cfg->UEs && ch_ue >= 0 &&
+                        ch_ue < model->cfg->num_UEs && model->cfg->UEs[ch_ue].mac)
+                        fc_cfg_dl = (double)model->cfg->UEs[ch_ue].mac->dl_CarrierFreq;
+                    const double fc_dl = fc_cfg_dl > 1.0e6    ? fc_cfg_dl
+                                       : ch->sinr_cache.f_hz  > 1.0e6 ? ch->sinr_cache.f_hz
+                                       : ch->dl.p.carrier_freq_hz > 1.0e6
                                              ? ch->dl.p.carrier_freq_hz : 2.0e9;
-                    const double fc_ul = ch->ul.p.carrier_freq_hz > 0.0
-                                             ? ch->ul.p.carrier_freq_hz : fc_dl;
+                    /* UL-несущая отличается в FDD; если из frame_parms пришёл
+                     * дефолт другого диапазона — используем DL. */
+                    const double fc_ul_raw = ch->ul.p.carrier_freq_hz;
+                    const double fc_ul = (fc_ul_raw > 0.25 * fc_dl && fc_ul_raw < 4.0 * fc_dl)
+                                             ? fc_ul_raw : fc_dl;
                     if (ch->dl.doppler_hz != 0.0) {
                         n.doppler_hz = (float)ch->dl.doppler_hz;     // PHY-mode measurement
                     } else if (have_range_rate) {
@@ -510,6 +538,10 @@ void collect_impl(nr_model_t *model) {
                 n.harq_rtt_ms    = n.rtt_ms;
                 n.mcs            = (std::uint8_t)std::max(last_mcs, (int)sc.dl_bler_stats.mcs);
                 n.rb_alloc       = (std::uint16_t)std::max(last_rb, 0);
+                /* UL MCS — тот же источник, что и в консольной таблице. */
+                n.mcs_ul         = (std::uint8_t)(sc.ul_bler_stats.mcs > 0
+                                                      ? sc.ul_bler_stats.mcs
+                                                      : (sc.last_mcs_ul > 0 ? sc.last_mcs_ul : 0));
 
                 n.ta_value = sc.ta_update;
 
@@ -1160,11 +1192,15 @@ void collect(void *pmodel) {
     (void)locked;
 }
 
-Snapshot getSnapshot() {
+void getSnapshotInto(Snapshot &out) {
     Storage &st = store();
-    Snapshot out;
     std::lock_guard<std::mutex> lk(st.m);
     out = st.s;
+}
+
+Snapshot getSnapshot() {
+    Snapshot out;
+    getSnapshotInto(out);
     return out;
 }
 

@@ -1789,7 +1789,7 @@ static void print_gnb_am_timer_table(nr_mac_gnb_t *gNB)
  * ========================================================================== */
 #define NR_MAC_HARQ_N_MAX      32    /* N_HARQ,max (num_dlharq)        */
 #define NR_MAC_HARQ_K1_SLOTS   6     /* K1: минимальное PDSCH→HARQ-feedback, слотов */
-#define NR_MAC_HARQ_T_PROC_MS  0.0   /* T_proc: время обработки UE+gNB, мс */
+#define NR_MAC_HARQ_T_PROC_MS  1.0   /* T_proc: время обработки UE+gNB, мс */
 
 void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     LOG_I(NR_MAC, "[gNB counters] frame %d slot %d\n"
@@ -1873,13 +1873,10 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   const int    n_harq_max = NR_MAC_HARQ_N_MAX;
 
   LOG_I(NR_MAC,
-      "\n[UE radio quality + RLC delay] (SDU delay за окно %u мс, гистограмма 0..%u мс)\n"
+      "\n[UE radio quality + RLC delay] (SDU delay за окно %u мс, gist 0..%u мс)\n"
       "  NTN HARQ: N_HARQ,req(e) = ceil((RTT(e) + T_proc)/T_slot) + K1;  "
       "n_HARQ(e) = min{1, N_HARQ,max/N_HARQ,req(e)}\n"
       "  T_slot = %.4f ms  T_proc = %.2f ms  K1 = %d slots  N_HARQ,max = %d\n"
-      "  BLER DL = измеренный BLER первой передачи (из HARQ-фидбека; при "
-      "disable_harq фидбека нет и он равен 0); chBLER DL = BLER канальной модели "
-      "для текущего MCS (он же используется при drop-sim и MCS-адаптации)\n"
       "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+\n"
       "| UE ID  | Elev deg | SINR DL | BLER DL | SINR UL  | BLER UL | RTT ms | N_HARQ,req | n_HARQ | chBLER DL | MCS DL| E[D] us    | D95 us     | clip %% |\n"
       "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+\n",

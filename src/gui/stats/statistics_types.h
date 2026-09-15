@@ -186,8 +186,8 @@ struct Snapshot {
         float    doppler_hz = 0.0f;     // DL doppler (measured or range-rate estimate)
         float    doppler_dl_hz = 0.0f;  // DL (gNB->UE) doppler [Hz]
         float    doppler_ul_hz = 0.0f;  // UL (UE->gNB) doppler [Hz]
-        float    rsrp_dbm = 0.0f;       // SSB/CSI RSRP [dBm] (gNB-side average)
-        float    rssi_db = 0.0f;        // UL wideband RSSI [dB]
+        float    rsrp_dbm = 0.0f;       // SSB/CSI RSRP [dBm] на RE: RSSI - 10log10(12*N_RB)
+        float    rssi_db = 0.0f;        // wideband принятая мощность [dBm] (SINR + N0 + NF + I)
         float    ssb_sinr_db = 0.0f;    // DL SSB SINR if reported
         float    bler_dl = 0.0f;        // live BLER (MCS-adaptation EWMA, scheduler)
         float    bler_ul = 0.0f;
@@ -219,6 +219,7 @@ struct Snapshot {
         float         az_deg = 0.0f;            // satellite azimuth from the UE [deg, 0=N]
         float         el_deg = -90.0f;          // satellite elevation from the UE [deg]
         std::uint8_t  mcs = 0;                  // last scheduled DL MCS
+        std::uint8_t  mcs_ul = 0;               // last scheduled UL MCS
         std::uint16_t rb_alloc = 0;             // last scheduled DL RBs
 
         // RLC (aggregated over DRBs, cumulative counters)
@@ -326,5 +327,10 @@ void collect(void *model);
 
 // Thread-safe copy of the latest snapshot for the GUI thread.
 Snapshot getSnapshot();
+
+// Same, but copies into a caller-provided buffer. Lets a per-frame GUI caller
+// keep one `Snapshot` around instead of default-constructing a fresh 1.6 MB
+// value every frame (the constructor initialises all history samples).
+void getSnapshotInto(Snapshot &out);
 
 }  // namespace simstats
