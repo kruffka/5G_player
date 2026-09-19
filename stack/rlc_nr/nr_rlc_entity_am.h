@@ -52,11 +52,52 @@ typedef struct {
   /* Шаг квантования таймеров (мс): 0 = сетка TS 38.331, > 0 = арифметическая
    * сетка с этим шагом. См. apply_timer_target(). */
   double timer_quantum_ms;
+  /* Слагаемые формул адаптации (мс), см. rlc_entity_conf_t:
+   *   t_SP = clamp(status_prohibit_alpha * RTT, SP_min, SP_max)
+   *   t_PR = clamp(RTT + t_SP + delta_pr_ms, PR_min, PR_max)
+   *   t_RA = clamp(RTT + delta_ra_ms, RA_min, RA_max)
+   * Планировочные/процессинговые слагаемые (T_proc/T_align/T_sched/T_grant) в
+   * формулы не входят: их не знает ни UE, ни gNB — при измеренном RTT они уже в
+   * самом замере, при эфемеридном их покрывает защитный интервал delta_*_ms.
+   * В t_PR подставляется ПРИМЕНЁННЫЙ t_SP (после квантования/зажима), а не
+   * сырая цель alpha*RTT; при t-StatusProhibit = infinity слагаемое = 0. */
   double delta_pr_ms;
-  double delta_ry_ms;
-  double t_proc_ms;
-  double t_sched_ul_ms;
-  double t_grant_ms;
+  double delta_ra_ms;
+  /* Источник RTT (rlc_rtt_source_t) и константа фидерного плеча (мс). */
+  int    rtt_source;
+  double rtt_offset_ms;
+  double rtt_ewma_beta;
+  /* --- Измерение RTT уровнем RLC (rtt_source == RLC_RTT_SRC_MEASURED) -----
+   * Передатчик ставит poll (include_poll) и запоминает время и poll_sn; когда
+   * приходит STATUS, подтверждающий этот SN, получаем замер сквозного цикла
+   * «poll -> STATUS» (включая эфир, обработку, ожидание гранта и запрет
+   * STATUS). Замеры сглаживаются EWMA (rtt_ewma_beta) — это и есть «линейная
+   * адаптация по замеру». poll_rtt_pending=false => замера в полёте нет. */
+  bool     poll_rtt_pending;
+  uint64_t poll_rtt_tx_us;
+  int      poll_rtt_sn;
+  /* Независимая от rtt_source метка poll -> STATUS: по приходу STATUS,
+   * подтверждающего polled SN, накапливается компонента acc_poll_status. */
+  bool     poll_cyc_pending;
+  uint64_t poll_cyc_tx_us;
+  int      poll_cyc_sn;
+  bool     rtt_meas_valid;
+  double   rtt_meas_ms;
+  uint32_t rtt_meas_samples;
+  uint32_t rtt_meas_last_ms;
+  /* Отбракованные замеры: sample < физического (эфемеридного) RTT — значит,
+   * замер закрыл «чужой» STATUS, сгенерированный до прихода нашего poll'а
+   * (например, запоздавший отчёт на предыдущий poll). Такие замеры не
+   * применяются. */
+  uint32_t rtt_meas_rejected;
+  /* Время последнего принятого замера (us) и «срок годности» замера
+   * (NR_RLC_AM_RTT_MEAS_TTL_MS): у «молчащей» сущности (нет данных -> нет
+   * poll'ов) измерение стареет, и вместо него используется эфемеридный RTT. */
+  uint64_t rtt_meas_last_t_us;
+  /* Последний известный физический («эфемеридный») RTT, мс: обновляется в
+   * nr_rlc_am_adapt_timers() каждый такт; используется как нижняя граница
+   * валидности замеров и как значение-запасное при отсутствии свежих замеров. */
+  double   rtt_phy_ms;
   int    t_reassembly_min;
   int    t_reassembly_max;
   int    t_poll_retransmit_min;
@@ -95,6 +136,15 @@ typedef struct {
   int rx_next_highest;
 
   int status_triggered;
+  /* STATUS PDU запрошен poll'ом (P=1) в принятом data PDU. Нужен, чтобы при
+   * t-StatusProhibit = infinity (см. rlc_config.h) отвечать на poll, но не
+   * отправлять «самостоятельные» отчёты: status_to_report() в этом режиме
+   * смотрит только на этот флаг. */
+  bool status_poll_triggered;
+  /* Момент первого триггера STATUS, ещё не отправленного (0 = нет).
+   * От него до фактической отправки STATUS PDU измеряется ожидание
+   * запрета t-StatusProhibit (компонента acc_status_wait). */
+  uint64_t status_trigger_us;
 
   /* runtime tx */
   int tx_next;
@@ -132,6 +182,18 @@ typedef struct {
    * max_retx_threshold. Иначе лог заваливается повторными max-retx событиями и
    * счётчик rlf_events многократно завышается для одного и того же сбоя. */
   bool rlf_reported;
+
+  /* --- Учёт незакрытых «дыр» (пропусков SN) в RX-окне сборки ---------------
+   * hole_sn — устойчивый идентификатор дыры: голова несобранного окна
+   * (entity->rx_next — первый SN, который ещё не собран целиком; он не
+   * сдвигается, пока дыра не закроется). -1 = открытой дыры нет;
+   * hole_retries — сколько истечений t-Reassembly подряд упёрлись в эту же
+   * голову (то есть сколько раз NACK/STATUS был повторён впустую);
+   * hole_start_us — момент, когда дыра была впервые замечена (для метрики
+   * «сколько живёт дыра», t_reassembly_hole_open_ms). */
+  int      hole_sn;
+  uint32_t hole_retries;
+  uint64_t hole_start_us;
 
   /* rx management */
   nr_rlc_rx_manager_t *rx;

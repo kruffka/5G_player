@@ -31,6 +31,11 @@
 #include "assertions.h"
 
 /* for a given SDU/SDU segment, computes the corresponding PDU header size */
+/* Прототипы компонент задержки (определения — ниже, рядом с замером RTT):
+ * используются в reception_actions()/check_t_reassembly() выше по файлу. */
+static void am_status_trigger_mark(nr_rlc_entity_am_t *entity);
+static void am_reasm_close(nr_rlc_entity_am_t *entity);
+
 static int compute_pdu_header_size(nr_rlc_entity_am_t *entity,
                                    nr_rlc_sdu_segment_t *sdu)
 {
@@ -281,7 +286,7 @@ static void reception_actions(nr_rlc_entity_am_t *entity, nr_rlc_pdu_t *pdu)
         (!sn_in_recv_window(entity, entity->rx_next_status_trigger) &&
          entity->rx_next_status_trigger !=
            (entity->rx_next + entity->window_size) % entity->sn_modulus)) {
-      entity->t_reassembly_start = 0;
+      am_reasm_close(entity);
     }
   }
 
@@ -307,6 +312,94 @@ static int so_overlap(int s1, int e1, int s2, int e2)
   if (e2 == -1 || s1 <= e2)
     return 1;
   return 0;
+}
+
+/* ==========================================================================
+ * Измерение RTT уровнем RLC (rtt_source == RLC_RTT_SRC_MEASURED)
+ * --------------------------------------------------------------------------
+ * Передатчик выставляет poll (P=1) и запускает t-PollRetransmit: он обязан
+ * дождаться STATUS PDU. Время от отправки poll'а до прихода STATUS — это и есть
+ * фактический сквозной цикл обратной связи, включающий эфир (RTT), ожидание
+ * слота/гранта на UL у приемника (T_align), запрет STATUS (t-StatusProhibit) и
+ * обработку (T_proc). Именно такое измерение («линейная адаптация по замеру»)
+ * использует nr_rlc_am_adapt_timers() вместо эфемеридного RTT.
+ *
+ * Замер закрывается только STATUS'ом, который подтверждает polled SN
+ * (ACK_SN > poll_sn). Это единственный критерий, который доказывает, что отчёт
+ * сгенерирован ПОСЛЕ приёма нашего polled PDU: SN > poll_sn передаются уже
+ * после poll'а, значит ACK на них не мог быть сформирован до нашей отправки.
+ * (Более слабый критерий «любой NACK на SN <= poll_sn» давал ложные замеры:
+ * STATUS'ы, сгенерированные приемником по своим таймерам, приходили почти
+ * сразу и «измеряли» не полный цикл, а паузу до ближайшего чужого STATUS'а.)
+ *
+ * Замеры сглаживаются EWMA с коэффициентом rtt_ewma_beta (1.0 = «последний
+ * замер»): джиттер планирования не должен напрямую двигать таймеры.
+ * ========================================================================== */
+/* Отметка момента первого триггера STATUS (poll / таймер / приём PDU):
+ * от него до фактической отправки STATUS PDU измеряется ожидание запрета
+ * t-StatusProhibit (компонента acc_status_wait). */
+static void am_status_trigger_mark(nr_rlc_entity_am_t *entity)
+{
+  if (entity->status_trigger_us == 0)
+    entity->status_trigger_us = entity->t_current;
+}
+
+/* Остановка/закрытие t-Reassembly: накапливаем «время жизни дырки» —
+ * компоненту, которой нет в модели (8)-(9), но которая эмпирически
+ * двигает задержку SDU (см. tools/compare_traffic_modes.py). */
+static void am_reasm_close(nr_rlc_entity_am_t *entity)
+{
+  if (entity->t_reassembly_start && entity->t_current > entity->t_reassembly_start)
+    nr_rlc_acc_add(&entity->common.acc_reasm_wait_us,
+                   &entity->common.acc_reasm_wait_n,
+                   entity->t_current - entity->t_reassembly_start);
+  entity->t_reassembly_start = 0;
+}
+
+static void nr_rlc_am_rtt_meas_start(nr_rlc_entity_am_t *entity)
+{
+  if (entity->rtt_source != RLC_RTT_SRC_MEASURED)
+    return;
+  entity->poll_rtt_pending = true;
+  entity->poll_rtt_tx_us   = entity->t_current;
+  entity->poll_rtt_sn      = entity->poll_sn;
+}
+
+/* Завершить замер (status_answers_poll = STATUS подтверждает polled SN).
+ * Замеры меньше физического RTT (rtt_phy_ms) отбраковываются: STATUS не мог
+ * сходить «быстрее света», значит его сгенерировали до прихода нашего poll'а. */
+static void nr_rlc_am_rtt_meas_complete(nr_rlc_entity_am_t *entity,
+                                        bool status_answers_poll)
+{
+  if (entity->rtt_source != RLC_RTT_SRC_MEASURED || !entity->poll_rtt_pending)
+    return;
+  if (!status_answers_poll)
+    return;
+  entity->poll_rtt_pending = false;
+  if (entity->t_current <= entity->poll_rtt_tx_us)
+    return;
+  const double sample_ms =
+      (double)(entity->t_current - entity->poll_rtt_tx_us) / 1000.0;
+  if (sample_ms < entity->rtt_phy_ms) {
+    /* «Чужой»/устаревший STATUS: замер физически невозможен -> не применяем. */
+    entity->rtt_meas_rejected++;
+    LOG_D(RLC, "RLC AM measured RTT: reject sample=%.2f ms < rtt_phy=%.2f ms\n",
+          sample_ms, entity->rtt_phy_ms);
+    return;
+  }
+  const double beta = entity->rtt_ewma_beta;
+  const double b = (beta < 0.0) ? 0.0 : (beta > 1.0 ? 1.0 : beta);
+  if (entity->rtt_meas_valid)
+    entity->rtt_meas_ms = b * sample_ms + (1.0 - b) * entity->rtt_meas_ms;
+  else {
+    entity->rtt_meas_ms = sample_ms;
+    entity->rtt_meas_valid = true;
+  }
+  entity->rtt_meas_samples++;
+  entity->rtt_meas_last_ms = (uint32_t)(sample_ms + 0.5);
+  entity->rtt_meas_last_t_us = entity->t_current;
+  LOG_D(RLC, "RLC AM measured RTT: sample=%.2f ms ewma=%.2f ms (n=%u)\n",
+        sample_ms, entity->rtt_meas_ms, entity->rtt_meas_samples);
 }
 
 static void process_control_pdu(nr_rlc_entity_am_t *entity,
@@ -470,6 +563,24 @@ static void process_control_pdu(nr_rlc_entity_am_t *entity,
    */
   if (sn_compare_tx(entity, entity->poll_sn, ack_sn) < 0)
     entity->t_poll_retransmit_start = 0;
+
+  /* Измерение RTT RLC-уровнем: ACK_SN подтверждает polled SN => STATUS пришёл
+   * в ответ на наш poll (см. nr_rlc_am_rtt_meas_complete). */
+  const bool poll_acked =
+      (entity->rtt_source == RLC_RTT_SRC_MEASURED && entity->poll_rtt_pending &&
+       sn_compare_tx(entity, entity->poll_rtt_sn, ack_sn) < 0);
+
+  /* Компонента «poll -> STATUS» для сверки с моделью: считаем всегда
+   * (независимо от rtt_source). Критерий тот же — ACK_SN подтверждает
+   * polled SN, значит STATUS сгенерирован после приёма нашего poll. */
+  if (entity->poll_cyc_pending &&
+      sn_compare_tx(entity, entity->poll_cyc_sn, ack_sn) < 0) {
+    entity->poll_cyc_pending = false;
+    if (entity->t_current > entity->poll_cyc_tx_us)
+      nr_rlc_acc_add(&entity->common.acc_poll_status_us,
+                     &entity->common.acc_poll_status_n,
+                     entity->t_current - entity->poll_cyc_tx_us);
+  }
 
   while (e1) {
     nack_sn = nr_rlc_pdu_decoder_get_bits(&decoder, entity->sn_field_length);
@@ -784,6 +895,10 @@ lists_over:
     tx_next_ack = ack_sn;
   entity->tx_next_ack = tx_next_ack;
 
+  /* Замер RTT RLC-уровнем: STATUS подтверждает polled SN => закрываем
+   * измерение (см. nr_rlc_am_rtt_meas_complete). */
+  nr_rlc_am_rtt_meas_complete(entity, poll_acked);
+
   return;
 
 err:
@@ -899,6 +1014,8 @@ void nr_rlc_entity_am_recv_pdu(nr_rlc_entity_t *_entity,
      */
     int v = (entity->rx_next + entity->window_size) % entity->sn_modulus;
     entity->status_triggered = 1;
+    entity->status_poll_triggered = true;
+    am_status_trigger_mark(entity);
     if (!(sn_compare_rx(entity, sn, entity->rx_highest_status) < 0 ||
           sn_compare_rx(entity, sn, v) >= 0)) {
       LOG_D(RLC, "warning: STATUS triggerered but should be delayed according to specs\n");
@@ -912,8 +1029,11 @@ err:
   goto discard;
 
 discard:
-  if (p)
+  if (p) {
     entity->status_triggered = 1;
+    entity->status_poll_triggered = true;
+    am_status_trigger_mark(entity);
+  }
 
   entity->common.stats.rxpdu_dd_pkts++;
   entity->common.stats.rxpdu_dd_bytes += size;
@@ -959,6 +1079,16 @@ static void include_poll(nr_rlc_entity_am_t *entity, char *buffer)
 
   /* start/restart t_poll_retransmit */
   entity->t_poll_retransmit_start = entity->t_current;
+
+  /* Замер RTT RLC-уровнем (rtt_source = MEASURED): запоминаем время и
+   * polled SN, замер закроется на приходе ответного STATUS PDU. */
+  nr_rlc_am_rtt_meas_start(entity);
+
+  /* Независимо от rtt_source — метка poll -> STATUS для сверки с моделью
+   * (компонента acc_poll_status). */
+  entity->poll_cyc_pending = true;
+  entity->poll_cyc_tx_us   = entity->t_current;
+  entity->poll_cyc_sn      = entity->poll_sn;
 }
 
 static int check_poll_after_pdu_assembly(nr_rlc_entity_am_t *entity)
@@ -1504,8 +1634,16 @@ static int generate_status(nr_rlc_entity_am_t *entity, char *buffer, int size)
     buffer[2] |= (ack_sn & 0x3f) << 2;
   }
 
+  /* Ожидание запрета t-StatusProhibit: от первого триггера до отправки. */
+  if (entity->status_trigger_us && entity->t_current > entity->status_trigger_us)
+    nr_rlc_acc_add(&entity->common.acc_status_wait_us,
+                   &entity->common.acc_status_wait_n,
+                   entity->t_current - entity->status_trigger_us);
+  entity->status_trigger_us = 0;
+
   /* reset the trigger */
   entity->status_triggered = 0;
+  entity->status_poll_triggered = false;
 
   /* start t_status_prohibit */
   entity->t_status_prohibit_start = entity->t_current;
@@ -1518,12 +1656,24 @@ static int generate_status(nr_rlc_entity_am_t *entity, char *buffer, int size)
   return encoder.byte;
 }
 
+/* Пора ли отправлять STATUS PDU.
+ *   status_triggered       — что-то произошло (событие/таймер/poll);
+ *   status_poll_triggered  — это событие — полученный poll (P=1).
+ *
+ * При t-StatusProhibit = infinity (TS 38.331) запрет не истекает, поэтому
+ * отвечаем ТОЛЬКО на poll: иначе передатчик вообще не получил бы отчёт (его
+ * t-PollRetransmit пришлось бы делать больше запрета, а это уже «шторм»
+ * повторов при малейшей ошибке). При конечном запрете поведение прежнее:
+ * отчёт ждёт истечения t-StatusProhibit (в том числе отчёт по poll'у). */
 static int status_to_report(nr_rlc_entity_am_t *entity)
 {
-  return entity->status_triggered &&
-         (entity->t_status_prohibit_start == 0 ||
-          entity->t_current - entity->t_status_prohibit_start >
-              (uint64_t)entity->t_status_prohibit * 1000);
+  if (!entity->status_triggered)
+    return 0;
+  if (entity->t_status_prohibit == NR_RLC_T_STATUS_PROHIBIT_INFINITY)
+    return entity->status_poll_triggered;
+  return entity->t_status_prohibit_start == 0 ||
+         entity->t_current - entity->t_status_prohibit_start >
+             (uint64_t)entity->t_status_prohibit * 1000;
 }
 
 static int missing_size(nr_rlc_entity_am_t *entity, missing_data_t *m,
@@ -2063,8 +2213,9 @@ static void check_t_reassembly(nr_rlc_entity_am_t *entity)
                                (uint64_t)entity->t_reassembly * 1000)
     return;
 
-  /* stop timer */
-  entity->t_reassembly_start = 0;
+  /* stop timer (с накоплением компоненты «время жизни дырки») */
+  am_reasm_close(entity);
+  entity->common.stats.t_reassembly_expiries++;
 
   LOG_D(RLC, "%s:%d:%s: t_reassembly expired\n",
         __FILE__, __LINE__, __FUNCTION__);
@@ -2085,6 +2236,26 @@ static void check_t_reassembly(nr_rlc_entity_am_t *entity)
        sdu_has_missing_bytes(entity, entity->rx_highest_status))) {
     entity->t_reassembly_start = entity->t_current;
     entity->rx_next_status_trigger = entity->rx_next_highest;
+
+    /* Дыра НЕ закрылась за отведённое окно: сборка «застряла», NACK/STATUS будет
+     * повторён. Идентификатор дыры — голова несобранного окна (rx_next): она не
+     * сдвигается, пока дыра не закроется, поэтому повторные истечения видны как
+     * одна и та же дыра (иначе каждое истечение выглядело бы «новым» SN).
+     * Закрытие дыры отслеживается только по продвижению rx_next в set_time()
+     * (см. nr_rlc_entity_am_set_time), здесь трекер не сбрасывается — иначе при
+     * малом t-Reassembly одна физическая дыра перерегистрировалась бы на каждом
+     * втором истечении. */
+    entity->common.stats.t_reassembly_expiry_with_hole++;
+    if (entity->hole_sn == entity->rx_next) {
+      entity->hole_retries++;
+    } else {
+      entity->hole_sn = entity->rx_next;
+      entity->hole_retries = 1;
+      entity->hole_start_us = entity->t_current;
+      entity->common.stats.t_reassembly_holes++;
+    }
+    if (entity->hole_retries > entity->common.stats.t_reassembly_hole_retry_max)
+      entity->common.stats.t_reassembly_hole_retry_max = entity->hole_retries;
   }
 }
 
@@ -2143,6 +2314,19 @@ void nr_rlc_entity_am_set_time(nr_rlc_entity_t *_entity, uint64_t now)
   check_t_poll_retransmit(entity);
 
   check_t_reassembly(entity);
+
+  /* Закрытие дыры: голова несобранного окна сдвинулась (rx_next ушёл вперёд
+   * после прихода ретрансмиссии) → накапливаем время её жизни. Это метрика
+   * «сколько ждёт выдача последующих SDU»; среднее = t_reassembly_hole_open_ms
+   * / t_reassembly_holes. */
+  if (entity->hole_sn >= 0 && entity->rx_next != entity->hole_sn) {
+    if (entity->hole_start_us != 0 && now >= entity->hole_start_us)
+      entity->common.stats.t_reassembly_hole_open_ms +=
+          (now - entity->hole_start_us) / 1000;
+    entity->hole_sn = -1;
+    entity->hole_retries = 0;
+    entity->hole_start_us = 0;
+  }
 
   rlc_am_window_stats_update(entity, now);
 }
@@ -2204,6 +2388,12 @@ static void clear_entity(nr_rlc_entity_am_t *entity)
   entity->rx_next_highest        = 0;
 
   entity->status_triggered = 0;
+  entity->status_poll_triggered = false;
+
+  /* Трекер незакрытой дыры относится к старому SN-пространству. */
+  entity->hole_sn = -1;
+  entity->hole_retries = 0;
+  entity->hole_start_us = 0;
 
   entity->tx_next           = 0;
   entity->tx_next_ack       = 0;
@@ -2221,6 +2411,10 @@ static void clear_entity(nr_rlc_entity_am_t *entity)
   entity->t_reassembly_start      = 0;
   entity->t_status_prohibit_start = 0;
   entity->rlf_reported            = false;
+  /* Замер RTT (rtt_source = MEASURED) тоже относится к старому SN-пространству:
+   * замер в полёте отбрасываем, накопленное EWMA сохраняем (физика канала та
+   * же, и таймеры не должны «прыгать» назад к дефолту после RLF). */
+  entity->poll_rtt_pending = false;
   /* Перезапуск интегратора окна после сброса SN (re-establishment). */
   entity->win_util_last_t    = 0;
   entity->win_util_last_dist = 0;

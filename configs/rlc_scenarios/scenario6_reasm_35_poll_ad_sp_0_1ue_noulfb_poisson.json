@@ -29,10 +29,7 @@
                         "dynamic_timers": true,
                         "status_prohibit_alpha": 0.1,
                         "delta_pr_ms": 2.0,
-                        "delta_ry_ms": 2.0,
-                        "t_proc_ms": 0.0,
-                        "t_sched_ul_ms": 0.0,
-                        "t_grant_ms": 5.0
+                        "delta_ra_ms": 2.0
                     }
                 },
                 "drb": {
@@ -53,10 +50,7 @@
                         "dynamic_timers": true,
                         "status_prohibit_alpha": 0.1,
                         "delta_pr_ms": 2.0,
-                        "delta_ry_ms": 2.0,
-                        "t_proc_ms": 0.0,
-                        "t_sched_ul_ms": 0.0,
-                        "t_grant_ms": 5.0
+                        "delta_ra_ms": 2.0
                     }
                 }
             },
@@ -112,10 +106,7 @@
                         "dynamic_timers": true,
                         "status_prohibit_alpha": 0.1,
                         "delta_pr_ms": 2.0,
-                        "delta_ry_ms": 2.0,
-                        "t_proc_ms": 0.0,
-                        "t_sched_ul_ms": 0.0,
-                        "t_grant_ms": 5.0
+                        "delta_ra_ms": 2.0
                     }
                 },
                 "drb": {
@@ -136,10 +127,7 @@
                         "dynamic_timers": true,
                         "status_prohibit_alpha": 0.1,
                         "delta_pr_ms": 2.0,
-                        "delta_ry_ms": 2.0,
-                        "t_proc_ms": 0.0,
-                        "t_sched_ul_ms": 0.0,
-                        "t_grant_ms": 5.0
+                        "delta_ra_ms": 2.0
                     }
                 }
             },

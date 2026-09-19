@@ -139,6 +139,13 @@ typedef struct nr_mac_gnb_s {
         /* Persistent gNB-level счётчик переданных AM poll'ов (data PDU с P=1 ==
          * старты/перезапуски t-PollRetransmit) от UE, релизнутых по RLF. */
         uint64_t rlc_poll_pkts;
+        /* Persistent gNB-level счётчики t-Reassembly / незакрытых дыр от UE,
+         * релизнутых по RLF (см. nr_rlc_statistics_t.t_reassembly_*). */
+        uint64_t rlc_t_reassembly_expiries;
+        uint64_t rlc_t_reassembly_expiry_with_hole;
+        uint64_t rlc_t_reassembly_holes;
+        uint32_t rlc_t_reassembly_hole_retry_max;
+        uint64_t rlc_t_reassembly_hole_open_ms;
         /* --- Снимок сумм отчёта [RLC counters] на момент предыдущей печати.
          * Нужен для rate/share-метрик в окне 1 c: функция вызывается раз в
          * 100 кадров (= 1 c сим. времени), поэтому (текущая сумма - снимок)
@@ -155,6 +162,9 @@ typedef struct nr_mac_gnb_s {
         uint64_t rlc_win_prev_false_retx_bytes;
         uint64_t rlc_win_prev_poll_expiries;
         uint64_t rlc_win_prev_poll_pkts;
+        /* Снимок счётчиков t-Reassembly/дыр для оконных метрик отчёта. */
+        uint64_t rlc_win_prev_t_reassembly_expiries;
+        uint64_t rlc_win_prev_t_reassembly_expiry_with_hole;
         uint64_t rlc_win_prev_window_stall_ms;
         uint64_t rlc_win_prev_window_near_stall_ms;
         uint64_t rlc_win_prev_window_util_sum;
@@ -319,6 +329,12 @@ typedef struct nr_mac_gnb_s {
              * UE-контекста (gNB_scheduler_primitives.c). */
             uint64_t rlc_win_prev_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
             uint64_t rlc_win_prev_delay_overflow;
+            /* Снимок компонент задержки RLC AM (сумма мкс + число замеров)
+             * на момент предыдущей печати: [0]=poll->STATUS, [1]=ожидание
+             * запрета STATUS, [2]=время жизни дырки t-Reassembly. Даёт
+             * оконные средние в таблице [UE radio quality + RLC delay]. */
+            uint64_t rlc_win_prev_comp_us[3];
+            uint64_t rlc_win_prev_comp_n[3];
         } ue_stats[MAX_MOBILES_PER_GNB];
 
     } counters;

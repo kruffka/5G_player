@@ -1360,8 +1360,22 @@ void nr_model_tick(nr_model_t *model) {
                 ntn_mac_link_t *mlu = &model->channel[g][u].mac_link;
                 if (!ntn_mac_link_active(mlu))
                     continue;
-                double rtt_ms = 2.0 * (double)mlu->delay_slots
-                              * mlu->slot_duration_s * 1000.0;
+                /* Прогностический («эфемеридный») RTT: мгновенное значение
+                 * 2·d_UE-Sat(t)/c. distance_m пересчитывается КАЖДЫЙ такт из
+                 * эфемерид спутника и геопозиции UE (см.
+                 * ntn_mac_link_update_distance), поэтому значение мгновенное и
+                 * без джиттера измерений — в отличие от задержки в слотах, где
+                 * есть ceil до слота (0.125 мс) и «заморозка» в static-режиме.
+                 * Раньше сюда передавался именно слот-квантованный delay_slots;
+                 * для RTT-адаптации нужен физический RTT.
+                 * Плечо «спутник <-> шлюз» модель не считает (gNB здесь — сам
+                 * спутник, регенеративная ПН): 2·D_Sat-GW/c задаётся константой
+                 * rlc_config.rtt_offset_ms (0 для LEO на борту, ~540 мс для GEO
+                 * с прозрачной ПН). */
+                double rtt_ms = (mlu->distance_m > 0.0)
+                              ? 2.0 * mlu->distance_m / C_LIGHT * 1000.0
+                              : 2.0 * (double)mlu->delay_slots
+                                    * mlu->slot_duration_s * 1000.0;
                 if (model->UEs[u]->stack.rlc)
                     nr_rlc_adapt_am_timers(model->UEs[u]->stack.rlc, rtt_ms);
                 if (gNB->stack.mac && model->UEs[u]->stack.mac) {

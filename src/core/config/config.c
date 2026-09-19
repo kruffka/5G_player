@@ -112,13 +112,22 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     entity->traffic_rate_pps     = opt_double(entity_json, "traffic_rate_pps", 1000.0);
     entity->traffic_pareto_alpha = opt_double(entity_json, "traffic_pareto_alpha", 1.5);
     switch (entity->mode) {
-        case RLC_MODE_AM:
+        case RLC_MODE_AM: {
+            /* t_status_prohibit может быть строкой "infinity" (TS 38.331) —
+             * запрет STATUS не истекает: отчёты только в ответ на poll. */
+            cJSON *sp = cJSON_GetObjectItem(entity_json, "t_status_prohibit");
+            if (sp && cJSON_IsString(sp) && sp->valuestring &&
+                (strcmp(sp->valuestring, "infinity") == 0 ||
+                 strcmp(sp->valuestring, "inf") == 0))
+                entity->t_status_prohibit = NR_RLC_T_STATUS_PROHIBIT_INFINITY;
+            else
+                entity->t_status_prohibit = sp ? sp->valueint
+                                               : NR_RLC_T_STATUS_PROHIBIT_INFINITY;
             entity->t_poll_retransmit = cJSON_GetObjectItem(entity_json, "t_poll_retransmit")->valueint;
-            entity->t_status_prohibit = cJSON_GetObjectItem(entity_json, "t_status_prohibit")->valueint;
             entity->poll_pdu = cJSON_GetObjectItem(entity_json, "poll_pdu")->valueint;
             entity->poll_byte = cJSON_GetObjectItem(entity_json, "poll_byte")->valueint;
             entity->max_retx_threshold = cJSON_GetObjectItem(entity_json, "max_retx_threshold")->valueint;
-            // fallthrough
+        } // fallthrough
         case RLC_MODE_UM:
             entity->t_reassembly = cJSON_GetObjectItem(entity_json, "t_reassembly")->valueint;
             entity->sn_field_length = cJSON_GetObjectItem(entity_json, "sn_field_length")->valueint;
@@ -150,11 +159,36 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     entity->timer_quantum_ms = opt_double(entity_json, "timer_quantum_ms", 0.0);
     if (entity->timer_quantum_ms < 0.0)
         entity->timer_quantum_ms = 0.0;
+    /* Слагаемые формул адаптации (мс), см. rlc_config.h:
+     *   t_SP = clamp(alpha * RTT, SP_min, SP_max);
+     *   t_PR = clamp(RTT + t_SP + delta_pr_ms, PR_min, PR_max);
+     *   t_RA = clamp(RTT + delta_ra_ms, RA_min, RA_max). */
     entity->delta_pr_ms = opt_double(entity_json, "delta_pr_ms", 5.0);
-    entity->delta_ry_ms = opt_double(entity_json, "delta_ry_ms", 5.0);
-    entity->t_proc_ms = opt_double(entity_json, "t_proc_ms", 0.0);
-    entity->t_sched_ul_ms = opt_double(entity_json, "t_sched_ul_ms", 0.0);
-    entity->t_grant_ms = opt_double(entity_json, "t_grant_ms", 0.0);
+    entity->delta_ra_ms = opt_double(entity_json, "delta_ra_ms", 5.0);
+    /* Источник RTT для адаптации: "ephemeris" (по умолчанию — модель считает
+     * RTT из эфемерид/геопозиции) или "measured" (RLC измеряет сам, poll ->
+     * STATUS). Число трактуется как индекс rlc_rtt_source_t. */
+    entity->rtt_source = RLC_RTT_SRC_EPHEMERIS;
+    cJSON *rtt_src = cJSON_GetObjectItem(entity_json, "rtt_source");
+    if (rtt_src) {
+        if (cJSON_IsString(rtt_src) && rtt_src->valuestring) {
+            if (strcmp(rtt_src->valuestring, "measured") == 0 ||
+                strcmp(rtt_src->valuestring, "linear") == 0 ||
+                strcmp(rtt_src->valuestring, "MEASURED") == 0)
+                entity->rtt_source = RLC_RTT_SRC_MEASURED;
+        } else if (cJSON_IsNumber(rtt_src)) {
+            entity->rtt_source = rtt_src->valueint ? RLC_RTT_SRC_MEASURED
+                                                   : RLC_RTT_SRC_EPHEMERIS;
+        }
+    }
+    /* Константа фидерного плеча 2·D_Sat-GW/c (мс); на измеренный RTT не влияет. */
+    entity->rtt_offset_ms = opt_double(entity_json, "rtt_offset_ms", 0.0);
+    if (entity->rtt_offset_ms < 0.0)
+        entity->rtt_offset_ms = 0.0;
+    /* Weight EWMA измеренного RTT: [0; 1], 1.0 = «последний замер». */
+    entity->rtt_ewma_beta = opt_double(entity_json, "rtt_ewma_beta", 0.3);
+    if (entity->rtt_ewma_beta < 0.0) entity->rtt_ewma_beta = 0.0;
+    if (entity->rtt_ewma_beta > 1.0) entity->rtt_ewma_beta = 1.0;
     entity->t_reassembly_min       = opt_int(entity_json, "t_reassembly_min", -1);
     entity->t_reassembly_max       = opt_int(entity_json, "t_reassembly_max", -1);
     entity->t_poll_retransmit_min  = opt_int(entity_json, "t_poll_retransmit_min", -1);
@@ -906,7 +940,10 @@ void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
     switch (entity->mode) {
         case RLC_MODE_AM:
             cJSON_AddNumberToObject(root, "t_poll_retransmit", entity->t_poll_retransmit);
-            cJSON_AddNumberToObject(root, "t_status_prohibit", entity->t_status_prohibit);
+            if (entity->t_status_prohibit == NR_RLC_T_STATUS_PROHIBIT_INFINITY)
+                cJSON_AddStringToObject(root, "t_status_prohibit", "infinity");
+            else
+                cJSON_AddNumberToObject(root, "t_status_prohibit", entity->t_status_prohibit);
             cJSON_AddNumberToObject(root, "poll_pdu", entity->poll_pdu);
             cJSON_AddNumberToObject(root, "poll_byte", entity->poll_byte);
             cJSON_AddNumberToObject(root, "max_retx_threshold", entity->max_retx_threshold);
@@ -931,11 +968,14 @@ void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
         cJSON_AddFalseToObject(root, "dynamic_timers");
     cJSON_AddNumberToObject(root, "status_prohibit_alpha", entity->status_prohibit_alpha);
     cJSON_AddNumberToObject(root, "status_prohibit_zero_band_ms", entity->status_prohibit_zero_band_ms);
+    cJSON_AddNumberToObject(root, "timer_quantum_ms", entity->timer_quantum_ms);
     cJSON_AddNumberToObject(root, "delta_pr_ms", entity->delta_pr_ms);
-    cJSON_AddNumberToObject(root, "delta_ry_ms", entity->delta_ry_ms);
-    cJSON_AddNumberToObject(root, "t_proc_ms", entity->t_proc_ms);
-    cJSON_AddNumberToObject(root, "t_sched_ul_ms", entity->t_sched_ul_ms);
-    cJSON_AddNumberToObject(root, "t_grant_ms", entity->t_grant_ms);
+    cJSON_AddNumberToObject(root, "delta_ra_ms", entity->delta_ra_ms);
+    cJSON_AddStringToObject(root, "rtt_source",
+                            entity->rtt_source == RLC_RTT_SRC_MEASURED
+                                ? "measured" : "ephemeris");
+    cJSON_AddNumberToObject(root, "rtt_offset_ms", entity->rtt_offset_ms);
+    cJSON_AddNumberToObject(root, "rtt_ewma_beta", entity->rtt_ewma_beta);
     cJSON_AddNumberToObject(root, "t_reassembly_min", entity->t_reassembly_min);
     cJSON_AddNumberToObject(root, "t_reassembly_max", entity->t_reassembly_max);
     cJSON_AddNumberToObject(root, "t_poll_retransmit_min", entity->t_poll_retransmit_min);
@@ -1111,10 +1151,18 @@ static void print_rlc_dynamic_params(const rlc_entity_conf_t *e) {
     printf("    status_prohibit_zero_band_ms: %.2f\n", e->status_prohibit_zero_band_ms);
     printf("    timer_quantum_ms: %.2f\n", e->timer_quantum_ms);
     printf("    delta_pr_ms: %.2f\n", e->delta_pr_ms);
-    printf("    delta_ry_ms: %.2f\n", e->delta_ry_ms);
-    printf("    t_proc_ms: %.2f\n", e->t_proc_ms);
-    printf("    t_sched_ul_ms: %.2f\n", e->t_sched_ul_ms);
-    printf("    t_grant_ms: %.2f\n", e->t_grant_ms);
+    printf("    delta_ra_ms: %.2f\n", e->delta_ra_ms);
+    /* Формулы (для проверки вручную; см. rlc_config.h):
+     *   t_SP = clamp(alpha*RTT, SP_min, SP_max)
+     *   t_PR = clamp(RTT + t_SP + delta_PR, PR_min, PR_max)
+     *   t_RA = clamp(RTT + delta_RA, RA_min, RA_max) */
+    printf("    formulas: t_SP = clamp(alpha*RTT, min, max); "
+           "t_PR = clamp(RTT + t_SP + delta_PR, min, max); "
+           "t_RA = clamp(RTT + delta_RA, min, max)\n");
+    printf("    rtt_source: %s\n",
+           e->rtt_source == RLC_RTT_SRC_MEASURED ? "measured" : "ephemeris");
+    printf("    rtt_offset_ms: %.2f\n", e->rtt_offset_ms);
+    printf("    rtt_ewma_beta: %.2f\n", e->rtt_ewma_beta);
     /* Диапазоны [_min,_max] в мс; < 0 = таймер не адаптируется. */
     if (e->t_reassembly_min >= 0)
         printf("    t_reassembly_min: %d\n", e->t_reassembly_min);
@@ -1140,7 +1188,10 @@ void print_config_rlc(rlc_config_t *rlc) {
         if (rlc->srb[s]) {
             printf("  SRB%d Configuration:\n", s);
             printf("    t_poll_retransmit: %d\n", rlc->srb[s]->t_poll_retransmit);
-            printf("    t_status_prohibit: %d\n", rlc->srb[s]->t_status_prohibit);
+            if (rlc->srb[s]->t_status_prohibit == NR_RLC_T_STATUS_PROHIBIT_INFINITY)
+                printf("    t_status_prohibit: infinity\n");
+            else
+                printf("    t_status_prohibit: %d\n", rlc->srb[s]->t_status_prohibit);
             printf("    poll_pdu: %d\n", rlc->srb[s]->poll_pdu);
             printf("    poll_byte: %d\n", rlc->srb[s]->poll_byte);
             printf("    max_retx_threshold: %d\n", rlc->srb[s]->max_retx_threshold);
@@ -1161,7 +1212,10 @@ void print_config_rlc(rlc_config_t *rlc) {
         if (rlc->drb[d]) {
             printf("  DRB%d Configuration:\n", d);
             printf("    t_poll_retransmit: %d\n", rlc->drb[d]->t_poll_retransmit);
-            printf("    t_status_prohibit: %d\n", rlc->drb[d]->t_status_prohibit);
+            if (rlc->drb[d]->t_status_prohibit == NR_RLC_T_STATUS_PROHIBIT_INFINITY)
+                printf("    t_status_prohibit: infinity\n");
+            else
+                printf("    t_status_prohibit: %d\n", rlc->drb[d]->t_status_prohibit);
             printf("    poll_pdu: %d\n", rlc->drb[d]->poll_pdu);
             printf("    poll_byte: %d\n", rlc->drb[d]->poll_byte);
             printf("    max_retx_threshold: %d\n", rlc->drb[d]->max_retx_threshold);

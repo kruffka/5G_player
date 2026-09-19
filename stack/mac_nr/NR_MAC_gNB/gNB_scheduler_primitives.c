@@ -3166,6 +3166,12 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
           mac->counters.rlc_window_observed_ms   += e->stats.window_observed_ms;
           mac->counters.rlc_window_stall_events  += e->stats.window_stall_events;
           mac->counters.rlc_poll_pkts            += e->stats.txpdu_poll_pkts;
+          mac->counters.rlc_t_reassembly_expiries += e->stats.t_reassembly_expiries;
+          mac->counters.rlc_t_reassembly_expiry_with_hole += e->stats.t_reassembly_expiry_with_hole;
+          mac->counters.rlc_t_reassembly_holes   += e->stats.t_reassembly_holes;
+          mac->counters.rlc_t_reassembly_hole_open_ms += e->stats.t_reassembly_hole_open_ms;
+          if (e->stats.t_reassembly_hole_retry_max > mac->counters.rlc_t_reassembly_hole_retry_max)
+            mac->counters.rlc_t_reassembly_hole_retry_max = e->stats.t_reassembly_hole_retry_max;
           if (e->stats.window_max_dist > mac->counters.rlc_window_max_dist)
             mac->counters.rlc_window_max_dist = e->stats.window_max_dist;
         }
@@ -3179,6 +3185,12 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
           mac->counters.rlc_window_observed_ms   += e->stats.window_observed_ms;
           mac->counters.rlc_window_stall_events  += e->stats.window_stall_events;
           mac->counters.rlc_poll_pkts            += e->stats.txpdu_poll_pkts;
+          mac->counters.rlc_t_reassembly_expiries += e->stats.t_reassembly_expiries;
+          mac->counters.rlc_t_reassembly_expiry_with_hole += e->stats.t_reassembly_expiry_with_hole;
+          mac->counters.rlc_t_reassembly_holes   += e->stats.t_reassembly_holes;
+          mac->counters.rlc_t_reassembly_hole_open_ms += e->stats.t_reassembly_hole_open_ms;
+          if (e->stats.t_reassembly_hole_retry_max > mac->counters.rlc_t_reassembly_hole_retry_max)
+            mac->counters.rlc_t_reassembly_hole_retry_max = e->stats.t_reassembly_hole_retry_max;
           if (e->stats.window_max_dist > mac->counters.rlc_window_max_dist)
             mac->counters.rlc_window_max_dist = e->stats.window_max_dist;
         }

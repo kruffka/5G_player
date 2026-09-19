@@ -74,6 +74,30 @@ typedef struct {
   uint32_t txpdu_false_retx_bytes;
   uint32_t timer_reconfig_count; /* число фактических изменений таймеров AM (адаптация) */
   uint32_t t_poll_retransmit_expiries;
+  /* --- t-Reassembly и незакрытые «дыры» (пропуски SN) на RX стороне AM ------
+   *   t_reassembly_expiries           — всего истечений t-Reassembly;
+   *   t_reassembly_expiry_with_hole   — из них с НЕзакрытой дырой: окно сборки
+   *                                     сдвинуть не удалось, таймер перезапущен,
+   *                                     NACK/STATUS повторяется (при слишком
+   *                                     малом t-Reassembly это вырождается в
+   *                                     «NACK-шторм», при слишком большом —
+   *                                     в долгую задержку всех последующих SDU);
+   *   t_reassembly_holes              — сколько дыр потребовало хотя бы одного
+   *                                     повторного истечения (худший случай
+   *                                     «выживания» дыры);
+   *   t_reassembly_hole_retry_max     — максимум повторных истечений на одну дыру;
+   *   t_reassembly_hole_open_ms       — суммарное время жизни дыр (от первого
+   *                                     истечения до закрытия головы окна).
+   *                                     Среднее = /число дыр: показывает, сколько
+   *                                     ждёт выдача последующих SDU.
+   * NB: в этой реализации незакрытая дыра НЕ «выбрасывается» с выдачей SDU вверх
+   * (rx_next не сдвигается через пропуск), поэтому цена дыры — остановка выдачи
+   * последующих SDU и повторные STATUS, а не разрыв в потоке наверху. */
+  uint32_t t_reassembly_expiries;
+  uint32_t t_reassembly_expiry_with_hole;
+  uint32_t t_reassembly_holes;
+  uint32_t t_reassembly_hole_retry_max;
+  uint64_t t_reassembly_hole_open_ms;
   /* Число переданных RLC data PDU с выставленным poll'ом (P=1). Это ровно число
    * стартов/перезапусков t-PollRetransmit (include_poll()), т.е. верхняя граница
    * для числа срабатываний таймера: expiries <= polls. only applicable to AM. */
@@ -221,6 +245,20 @@ typedef struct nr_rlc_entity_t {
    * общий rand(), из-за чего два прогона одного конфига расходились).
    * Сидируется из rlc_config_t.seed + id RB, см. nr_rlc_set_traffic_seed(). */
   uint64_t traffic_rng;
+
+  /* --- Компоненты задержки для сверки с аналитической моделью
+   * (analit_model.txt): накопленные суммы (мкс) и счётчики. Оконные средние
+   * считает nr_mac_api.c (diff к предыдущему отчёту):
+   *   poll_status — poll (P=1) -> приход ответного STATUS;
+   *   status_wait — первый триггер STATUS -> фактическая отправка STATUS PDU
+   *                 (ожидание запрета t-StatusProhibit на приёмнике);
+   *   reasm_wait  — старт t-Reassembly (дырка) -> остановка/закрытие таймера. */
+  uint64_t acc_poll_status_us;
+  uint64_t acc_poll_status_n;
+  uint64_t acc_status_wait_us;
+  uint64_t acc_status_wait_n;
+  uint64_t acc_reasm_wait_us;
+  uint64_t acc_reasm_wait_n;
 } nr_rlc_entity_t;
 
 /* Добавляет измеренную задержку доставки SDU (мкс) в гистограмму сущности.
@@ -273,6 +311,15 @@ static inline void nr_rlc_record_sched_delay_from_arrival(nr_rlc_entity_t *entit
     return;
   const uint64_t now = time_average_now();
   nr_rlc_record_sched_delay_us(entity, now > arrival_us ? now - arrival_us : 0);
+}
+
+/* Накопление компоненты задержки (мкс): сумма + счётчик замеров. */
+static inline void nr_rlc_acc_add(uint64_t *sum, uint64_t *n, uint64_t v)
+{
+  if (sum == NULL || n == NULL)
+    return;
+  *sum += v;
+  (*n)++;
 }
 
 nr_rlc_entity_t *new_nr_rlc_entity_am(
@@ -333,10 +380,10 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
                                         double status_prohibit_zero_band_ms,
                                         double timer_quantum_ms,
                                         double delta_pr_ms,
-                                        double delta_ry_ms,
-                                        double t_proc_ms,
-                                        double t_sched_ul_ms,
-                                        double t_grant_ms,
+                                        double delta_ra_ms,
+                                        int rtt_source,
+                                        double rtt_offset_ms,
+                                        double rtt_ewma_beta,
                                         int reasm_min, int reasm_max,
                                         int poll_min,  int poll_max,
                                         int sp_min,    int sp_max);
@@ -378,16 +425,24 @@ typedef struct {
   int      range_poll_max;
   int      range_sp_min;
   int      range_sp_max;
-  /* Коэффициенты уравнений (11)-(13) из конфига: t_StatusProhibit = alpha*RTT,
-   * t_PollRetransmit = RTT + T_proc + T_sched,UL + t_StatusProhibit + delta_PR,
-   * t_Reassembly = T_grant + delta_RY (мс). Печатаются в отчёте, чтобы tgt из
-   * таблицы можно было проверить вручную. */
+  /* Коэффициенты формул адаптации из конфига (мс):
+   *   t_StatusProhibit = clamp(alpha*RTT, SP_min, SP_max);
+   *   t_PollRetransmit = clamp(RTT + t_StatusProhibit + delta_PR, PR_min, PR_max);
+   *   t_Reassembly     = clamp(RTT + delta_RA, RA_min, RA_max).
+   * Печатаются в отчёте, чтобы tgt из таблицы можно было проверить вручную. */
   double   alpha;
   double   delta_pr_ms;
-  double   delta_ry_ms;
-  double   t_proc_ms;
-  double   t_sched_ul_ms;
-  double   t_grant_ms;
+  double   delta_ra_ms;
+  /* Источник RTT (rlc_rtt_source_t) и константа фидерного плеча (мс). */
+  int      rtt_source;
+  double   rtt_offset_ms;
+  /* Δ_PR / Δ_RA и шаг квантования из конфига — печатаются в шапке отчёта. */
+  double   quantum_ms;
+  /* Измеренный RLC-уровнем RTT (только при rtt_source = MEASURED):
+   * have_meas_rtt = был хотя бы один замер; meas_samples — их число. */
+  bool     have_meas_rtt;
+  double   meas_rtt_ms;
+  uint32_t meas_samples;
   uint32_t reconfigs;
 } nr_rlc_am_timer_state_t;
 

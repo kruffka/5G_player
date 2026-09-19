@@ -1,0 +1,318 @@
+{
+    "UEs": [
+        {
+            "ue_id": 0,
+            "cell_id": 123,
+            "latitude": 54.572876,
+            "longitude": 82.788079,
+            "rlc_config": {
+                "srb": {
+                    "0": {
+                        "mode": "TM",
+                        "tx_maxsize": 100000,
+                        "traffic_mode": 0
+                    },
+                    "1": {
+                        "mode": "AM",
+                        "t_poll_retransmit": 5,
+                        "t_status_prohibit": 15,
+                        "poll_pdu": -1,
+                        "poll_byte": -1,
+                        "max_retx_threshold": 8,
+                        "t_reassembly": 20,
+                        "sn_field_length": 12,
+                        "rx_maxsize": 100000,
+                        "tx_maxsize": 100000,
+                        "traffic_mode": 0
+                    }
+                },
+                "drb": {
+                    "0": {
+                        "mode": "AM",
+                        "t_reassembly": 20,
+                        "sn_field_length": 18,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
+                        "traffic_mode": 4,
+                        "traffic_rate_pps": 550,
+                        "t_poll_retransmit": 5,
+                        "t_status_prohibit": 15,
+                        "poll_pdu": -1,
+                        "poll_byte": -1,
+                        "max_retx_threshold": 8
+                    }
+                }
+            },
+            "mac_config": {
+                "dl_CarrierFreq": 19051680000,
+                "N_RB_DL": 66,
+                "numerology": 3,
+                "rlf_watchdog_slots": 8000
+            },
+            "channel_model": {
+                "static": false,
+                "sinr_dl_db": 12.0,
+                "sinr_ul_db": 12.0,
+                "mcs_dl": -1,
+                "mcs_ul": -1,
+                "seed": 12340
+            }
+        },
+        {
+            "ue_id": 1,
+            "cell_id": 123,
+            "latitude": 55.1319,
+            "longitude": 82.979,
+            "rlc_config": {
+                "srb": {
+                    "0": {
+                        "mode": "TM",
+                        "tx_maxsize": 100000,
+                        "traffic_mode": 0
+                    },
+                    "1": {
+                        "mode": "AM",
+                        "t_poll_retransmit": 5,
+                        "t_status_prohibit": 15,
+                        "poll_pdu": -1,
+                        "poll_byte": -1,
+                        "max_retx_threshold": 8,
+                        "t_reassembly": 20,
+                        "sn_field_length": 12,
+                        "rx_maxsize": 100000,
+                        "tx_maxsize": 100000,
+                        "traffic_mode": 0
+                    }
+                },
+                "drb": {
+                    "0": {
+                        "mode": "AM",
+                        "t_reassembly": 20,
+                        "sn_field_length": 18,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
+                        "traffic_mode": 4,
+                        "traffic_rate_pps": 550,
+                        "t_poll_retransmit": 5,
+                        "t_status_prohibit": 15,
+                        "poll_pdu": -1,
+                        "poll_byte": -1,
+                        "max_retx_threshold": 8
+                    }
+                }
+            },
+            "mac_config": {
+                "dl_CarrierFreq": 19051680000,
+                "N_RB_DL": 66,
+                "numerology": 3,
+                "rlf_watchdog_slots": 8000
+            },
+            "channel_model": {
+                "static": false,
+                "sinr_dl_db": 12.0,
+                "sinr_ul_db": 12.0,
+                "mcs_dl": -1,
+                "mcs_ul": -1,
+                "seed": 12341
+            }
+        }
+    ],
+    "gNBs": [
+        {
+            "gNB_id": 0,
+            "cell_id": 123,
+            "altitude_km": 600.0,
+            "inclination_deg": 56.0,
+            "raan_deg": 8.302,
+            "arg_perigee_deg": 0.0,
+            "mean_anomaly_deg": 65.2,
+            "eccentricity": 0.001,
+            "initial_latitude": 48.81,
+            "initial_longitude": 58.73,
+            "rlc_config": {
+                "srb": {
+                    "0": {
+                        "mode": "TM",
+                        "tx_maxsize": 100000,
+                        "traffic_mode": 0
+                    },
+                    "1": {
+                        "mode": "AM",
+                        "t_poll_retransmit": 5,
+                        "t_status_prohibit": 15,
+                        "poll_pdu": -1,
+                        "poll_byte": -1,
+                        "max_retx_threshold": 8,
+                        "t_reassembly": 20,
+                        "sn_field_length": 12,
+                        "rx_maxsize": 100000,
+                        "tx_maxsize": 100000,
+                        "traffic_mode": 0
+                    }
+                },
+                "drb": {
+                    "0": {
+                        "mode": "AM",
+                        "t_reassembly": 20,
+                        "sn_field_length": 18,
+                        "rx_maxsize": 10000000,
+                        "tx_maxsize": 10000000,
+                        "traffic_mode": 4,
+                        "traffic_rate_pps": 550,
+                        "t_poll_retransmit": 5,
+                        "t_status_prohibit": 15,
+                        "poll_pdu": -1,
+                        "poll_byte": -1,
+                        "max_retx_threshold": 8
+                    }
+                }
+            },
+            "mac_config": {
+                "dl_min_mcs": 0,
+                "dl_max_mcs": 16,
+                "ul_min_mcs": 0,
+                "ul_max_mcs": 16,
+                "id": 12345,
+                "numerology": 3,
+                "minRXTXTIME": 6,
+                "ssb_bitmap": "ff",
+                "enable_TCI": 0,
+                "scc": {
+                    "physCellId": 123,
+                    "n_TimingAdvanceOffset": 0,
+                    "ssbSubcarrierSpacing": 3,
+                    "absoluteFrequencySSB": 1667520,
+                    "dl_frequencyBand": 512,
+                    "dl_absoluteFrequencyPointA": 1666944,
+                    "dl_offsetToCarrier": 0,
+                    "dl_subcarrierSpacing": 3,
+                    "dl_carrierBandwidth": 66,
+                    "initialDLBWPlocationAndBandwidth": 17875,
+                    "initialDLBWPsubcarrierSpacing": 3,
+                    "initialDLBWPcontrolResourceSetZero": 2,
+                    "initialDLBWPsearchSpaceZero": 0,
+                    "ul_frequencyBand": 512,
+                    "ul_absoluteFrequencyPointA": 2087500,
+                    "ul_offsetToCarrier": 0,
+                    "ul_subcarrierSpacing": 3,
+                    "ul_carrierBandwidth": 66,
+                    "pMax": 20,
+                    "initialULBWPlocationAndBandwidth": 17875,
+                    "initialULBWPsubcarrierSpacing": 3,
+                    "prach_ConfigurationIndex": 170,
+                    "prach_msg1_FDM": 0,
+                    "prach_msg1_FrequencyStart": 0,
+                    "zeroCorrelationZoneConfig": 0,
+                    "preambleReceivedTargetPower": -100,
+                    "preambleTransMax": 6,
+                    "powerRampingStep": 1,
+                    "ra_ResponseWindow": 7,
+                    "ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR": 4,
+                    "ssb_perRACH_OccasionAndCB_PreamblesPerSSB": 15,
+                    "ra_ContentionResolutionTimer": 7,
+                    "rsrp_ThresholdSSB": 19,
+                    "prach_RootSequenceIndex_PR": 1,
+                    "prach_RootSequenceIndex": 1,
+                    "msg1_SubcarrierSpacing": 3,
+                    "restrictedSetConfig": 0,
+                    "msg3_DeltaPreamble": 1,
+                    "p0_NominalWithGrant": -90,
+                    "pucchGroupHopping": 0,
+                    "hoppingId": 40,
+                    "p0_nominal": -90,
+                    "ssb_periodicityServingCell": 2,
+                    "dmrs_TypeA_Position": 0,
+                    "subcarrierSpacing": 3,
+                    "referenceSubcarrierSpacing": 3,
+                    "dl_UL_TransmissionPeriodicity": 0,
+                    "nrofDownlinkSlots": 0,
+                    "nrofDownlinkSymbols": 0,
+                    "nrofUplinkSlots": 0,
+                    "nrofUplinkSymbols": 0,
+                    "ssPBCH_BlockPower": -25
+                },
+                "sib1_tda": 1,
+                "pdsch_AntennaPorts": {
+                    "N1": 1,
+                    "N2": 1,
+                    "XP": 1
+                },
+                "pusch_AntennaPorts": 1,
+                "do_CSIRS": 0,
+                "do_SRS": 0,
+                "force_256qam_off": false,
+                "force_UL256qam_off": false,
+                "use_deltaMCS": true,
+                "maxMIMO_layers": 4,
+                "disable_harq": true,
+                "ul_full_buffer": false,
+                "timer_config": {
+                    "sr_ProhibitTimer": 64,
+                    "sr_TransMax": 64,
+                    "sr_ProhibitTimer_v1700": 192,
+                    "t300": 1000,
+                    "t301": 1000,
+                    "t310": 1000,
+                    "n310": 1,
+                    "t311": 30000,
+                    "n311": 1,
+                    "t319": 1000
+                },
+                "num_dlharq": 32,
+                "num_ulharq": 32,
+                "dl_harq_rounds": 4,
+                "ul_harq_rounds": 4,
+                "adaptive_mcs_dl": true,
+                "adaptive_mcs_ul": true,
+                "dl_bler_lower": 0.05,
+                "dl_bler_upper": 0.15,
+                "ul_bler_lower": 0.05,
+                "ul_bler_upper": 0.15,
+                "nb_bfw": [
+                    2,
+                    2
+                ],
+                "bw_list": [
+                    10,
+                    20,
+                    40
+                ],
+                "num_agg_level_candidates": [
+                    0,
+                    0,
+                    5,
+                    2,
+                    1
+                ],
+                "beam_config": {
+                    "num_beams": 1,
+                    "duration_slots": 80
+                },
+                "beam_cells": [
+                    {
+                        "lat": 54.851302,
+                        "lon": 82.885892,
+                        "beam": 0,
+                        "time_s": -1
+                    }
+                ],
+                "redcap": {
+                    "cellBarredRedCap1Rx_r17": 0,
+                    "cellBarredRedCap2Rx_r17": 0,
+                    "intraFreqReselectionRedCap_r17": 1
+                },
+                "do_SINR": true,
+                "cellSpecificKoffset_r17": 10,
+                "ntn_delay_mode": "dynamic",
+                "disable_rlf": true,
+                "ntn_ephemeris": {
+                    "kmac_r17": 1,
+                    "ntn_UlSyncValidityDuration_r17": 10,
+                    "ta_Common_r17": 0,
+                    "ta_CommonDrift_r17": 0,
+                    "ta_CommonDriftVariant_r17": 0
+                }
+            }
+        }
+    ]
+}

@@ -1620,6 +1620,35 @@ static uint64_t ue_rlc_delay_hist_fill(const nr_rlc_t *rlc, uint64_t *hist_out)
   return overflow;
 }
 
+/* Суммы компонент задержки RLC AM по всем сущностям UE (мкс + счётчики):
+ * [0/1] poll -> STATUS (цикл обратной связи), [2/3] ожидание запрета STATUS
+ * (t-StatusProhibit), [4/5] время жизни дырки (t-Reassembly). Оконные средние
+ * считаются как дельта к снимку предыдущей печати (см. print_gnb_counters_table).
+ * Нужны для сверки (8)-(9) с симуляцией: tools/compare_traffic_modes.py. */
+static void ue_rlc_delay_components(const nr_rlc_t *rlc, uint64_t out[6])
+{
+  memset(out, 0, sizeof(uint64_t) * 6);
+  if (rlc == NULL)
+    return;
+  nr_rlc_entity_t *entities[MAX_SRBS_PER_INST + MAX_DRBS_PER_INST];
+  int n = 0;
+  for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+    entities[n++] = rlc->srb[i];
+  for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+    entities[n++] = rlc->drb[i];
+  for (int i = 0; i < n; i++) {
+    const nr_rlc_entity_t *e = entities[i];
+    if (e == NULL)
+      continue;
+    out[0] += e->acc_poll_status_us;
+    out[1] += e->acc_poll_status_n;
+    out[2] += e->acc_status_wait_us;
+    out[3] += e->acc_status_wait_n;
+    out[4] += e->acc_reasm_wait_us;
+    out[5] += e->acc_reasm_wait_n;
+  }
+}
+
 /* Дельта накопленного счётчика за окно отчёта. Возвращает 0, если счётчик
  * уменьшился (например, UE с накопленной статистикой ушёл из connected list
  * либо его counters перенесены в persistent-счётчики gNB), чтобы не получить
@@ -1639,8 +1668,17 @@ static inline uint64_t nr_mac_win_delta(uint64_t cur, uint64_t prev)
 static void am_timer_cell(char *buf, size_t buflen, int cur_ms, double tgt_ms,
                           int legal_ms, bool blocked, int mn, int mx, bool dynamic)
 {
+  char cur[12], legal[12];
+  if (cur_ms < 0)
+    snprintf(cur, sizeof(cur), "inf");   /* t-StatusProhibit = infinity */
+  else
+    snprintf(cur, sizeof(cur), "%d", cur_ms);
+  if (legal_ms < 0)
+    snprintf(legal, sizeof(legal), "inf");
+  else
+    snprintf(legal, sizeof(legal), "%d", legal_ms);
   if (!dynamic) {
-    snprintf(buf, buflen, "%d (static)", cur_ms);
+    snprintf(buf, buflen, "%s (static)", cur);
     return;
   }
   char range[20];
@@ -1649,10 +1687,10 @@ static void am_timer_cell(char *buf, size_t buflen, int cur_ms, double tgt_ms,
   else
     snprintf(range, sizeof(range), "n/a");
   if (tgt_ms >= 0.0)
-    snprintf(buf, buflen, "%d->%.0f(%d)%s [%s]", cur_ms, tgt_ms, legal_ms,
+    snprintf(buf, buflen, "%s->%.1f(%s)%s [%s]", cur, tgt_ms, legal,
              blocked ? "*" : "", range);
   else
-    snprintf(buf, buflen, "%d->- [%s]", cur_ms, range);
+    snprintf(buf, buflen, "%s->- [%s]", cur, range);
 }
 
 /* Печатает одну строку [AM timer adaptation] для AM-сущности; для не-AM
@@ -1663,7 +1701,7 @@ static void am_timer_row(uint32_t rnti, const char *rb, int rb_index,
   nr_rlc_am_timer_state_t st;
   if (!nr_rlc_am_get_timer_state(entity, &st))
     return;
-  char reasm[40], poll[40], sp[40], rtt[16], rb_name[8];
+  char reasm[40], poll[40], sp[40], rtt[16], rb_name[8], dyn[4];
   am_timer_cell(reasm, sizeof(reasm), st.cur_reasm_ms,
                 st.have_rtt ? st.target_reasm_ms : -1.0, st.legal_reasm_ms,
                 st.blocked_reasm, st.range_reasm_min, st.range_reasm_max, st.dynamic);
@@ -1677,9 +1715,17 @@ static void am_timer_row(uint32_t rnti, const char *rb, int rb_index,
     snprintf(rtt, sizeof(rtt), "%.2f", st.rtt_ms);
   else
     snprintf(rtt, sizeof(rtt), "-");
+  /* Источник RTT: off — адаптация выключена; eph — эфемериды (модель);
+   * mea — измерение RLC-уровнем (poll -> STATUS). */
+  if (!st.dynamic)
+    snprintf(dyn, sizeof(dyn), "off");
+  else if (st.rtt_source == RLC_RTT_SRC_MEASURED)
+    snprintf(dyn, sizeof(dyn), "mea");
+  else
+    snprintf(dyn, sizeof(dyn), "eph");
   snprintf(rb_name, sizeof(rb_name), "%s%d", rb, rb_index);
   LOG_I(NR_MAC, "| %6u | %-4s | %-3s | %6s | %-20s | %-20s | %-20s | %6u |\n",
-        rnti, rb_name, st.dynamic ? "on" : "off", rtt, reasm, poll, sp,
+        rnti, rb_name, dyn, rtt, reasm, poll, sp,
         st.reconfigs);
 }
 
@@ -1731,20 +1777,24 @@ static void print_gnb_am_timer_table(nr_mac_gnb_t *gNB)
       "(до квантования к TS 38.331); legal = она же, квантованная и ограниченная "
       "диапазоном (то, что может быть поставлено); '*' = гистерезис отклонил смену; "
       "'n/a' = таймер не адаптируется; tgt '-' = пересчёта ещё не было (Tupd=1 с)\n"
+      "колонка dyn: off = адаптация выключена, eph = RTT из эфемерид (модель), "
+      "mea = RTT измерен RLC (poll -> STATUS)\n"
       "+--------+------+-----+--------+----------------------+----------------------+----------------------+--------+\n"
       "| UE     | RB   | dyn | RTT ms | t-Reassembly         | t-PollRetx           | t-StatusProhib       | reconf |\n"
       "+--------+------+-----+--------+----------------------+----------------------+----------------------+--------+\n");
 
-  /* Коэффициенты и сами уравнения (11)-(13) — чтобы tgt/legal из таблицы можно
+  /* Коэффициенты и сами формулы адаптации — чтобы tgt/legal из таблицы можно
    * было проверить вручную. Печатаем, только если адаптация где-то включена. */
   if (dyn_seen) {
     LOG_I(NR_MAC,
-        "[AM timer adaptation] alpha=%.2f delta_PR=%.1f ms delta_RY=%.1f ms "
-        "T_proc=%.1f ms T_sched,UL=%.1f ms T_grant=%.1f ms\n"
-        "  t_StatusProhibit = alpha*RTT; t_PollRetransmit = RTT + T_proc + T_sched,UL "
-        "+ t_StatusProhibit + delta_PR; t_Reassembly = T_grant + delta_RY\n",
-        dyn_first.alpha, dyn_first.delta_pr_ms, dyn_first.delta_ry_ms,
-        dyn_first.t_proc_ms, dyn_first.t_sched_ul_ms, dyn_first.t_grant_ms);
+        "[AM timer adaptation] alpha=%.2f delta_PR=%.1f ms delta_RA=%.1f ms "
+        "RTT_src=%s RTT_off=%.1f ms quantum=%.1f ms\n"
+        "  t_StatusProhibit = clamp(alpha*RTT, min, max); "
+        "t_PollRetransmit = clamp(RTT + t_StatusProhibit + delta_PR, min, max); "
+        "t_Reassembly = clamp(RTT + delta_RA, min, max)\n",
+        dyn_first.alpha, dyn_first.delta_pr_ms, dyn_first.delta_ra_ms,
+        dyn_first.rtt_source == RLC_RTT_SRC_MEASURED ? "measured" : "ephemeris",
+        dyn_first.rtt_offset_ms, dyn_first.quantum_ms);
   }
 
   UE_iterator(gNB->UE_info.connected_ue_list, AM_UE) {
@@ -1768,13 +1818,11 @@ static void print_gnb_am_timer_table(nr_mac_gnb_t *gNB)
  *   RTT(ε) — round-trip задержка распространения для текущего угла места ε
  *            (= 2·d(ε)/c). Per-UE значение публикует модель в
  *            counters.ue_stats[uid].beam_rtt_ms (src/sim/model.c);
- *   T_slot — длительность слота текущей нумерологии (= 10/numb_slots_frame мс);
- *   T_proc — время обработки UE+gNB (мс). В JSON-сценариях проекта (и в
- *            README, где T_proc ↔ t_proc_ms RLC) значение 0.0; в MAC-цикле
- *            HARQ «процессинг+фидбек» уже учтён смещением K1 (см. ниже),
- *            поэтому по умолчанию T_proc = 0 и формула сводится к
- *            ceil(RTT/T_slot) + K1. Кратно увеличивать не нужно — значение
- *            вынесено в макрос, чтобы можно было выставить бюджет обработки;
+ *   T_slot — длительность слота текущей нумералогии (= 10/numb_slots_frame мс);
+ *   T_proc — время обработки UE+gNB в MAC/HARQ-цикле (мс), макрос
+ *            NR_MAC_HARQ_T_PROC_MS — независимая от RLC величина (у RLC-таймеров
+ *            «процессинг» из формул убран, там только Δ_PR/Δ_RA, см.
+ *            stack/rlc_nr/rlc_config.h);
  *   K1     — минимальное смещение HARQ-фидбека (PDSCH→PUCCH), слотов.
  *            По умолчанию 6 (= minRXTXTIME в сценариях: dl_DataToUL_ACK
  *            строится как {minRXTXTIME .. minRXTXTIME+7});
@@ -1868,7 +1916,7 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   const double t_slot_ms = gNB->frame_structure.numb_slots_frame > 0
                                ? 10.0 / (double)gNB->frame_structure.numb_slots_frame
                                : 1.0;
-  const double t_proc_ms = NR_MAC_HARQ_T_PROC_MS;
+  const double harq_t_proc_ms = NR_MAC_HARQ_T_PROC_MS;
   const int    k1_slots  = NR_MAC_HARQ_K1_SLOTS;
   const int    n_harq_max = NR_MAC_HARQ_N_MAX;
 
@@ -1877,12 +1925,12 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       "  NTN HARQ: N_HARQ,req(e) = ceil((RTT(e) + T_proc)/T_slot) + K1;  "
       "n_HARQ(e) = min{1, N_HARQ,max/N_HARQ,req(e)}\n"
       "  T_slot = %.4f ms  T_proc = %.2f ms  K1 = %d slots  N_HARQ,max = %d\n"
-      "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+\n"
-      "| UE ID  | Elev deg | SINR DL | BLER DL | SINR UL  | BLER UL | RTT ms | N_HARQ,req | n_HARQ | chBLER DL | MCS DL| E[D] us    | D95 us     | clip %% |\n"
-      "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+\n",
+      "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+--------------+-----------------+----------------+\n"
+      "| UE ID  | Elev deg | SINR DL | BLER DL | SINR UL  | BLER UL | RTT ms | N_HARQ,req | n_HARQ | chBLER DL | MCS DL| E[D] us    | D95 us     | clip %% | poll->STATUS |   wait STATUS   |    hole t-RA   |\n"
+      "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+--------------+-----------------+----------------+\n",
       (unsigned)(win_ms > 0.0 ? (unsigned)(win_ms + 0.5) : 0u),
       (unsigned)(NR_RLC_SDU_DELAY_HIST_MAX_US / 1000),
-      t_slot_ms, t_proc_ms, k1_slots, n_harq_max);
+      t_slot_ms, harq_t_proc_ms, k1_slots, n_harq_max);
   UE_iterator(gNB->UE_info.connected_ue_list, UE) {
     const uint32_t uid = UE->uid;
     if (uid >= MAX_MOBILES_PER_GNB)
@@ -1898,7 +1946,7 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
      * min{1, N_HARQ,max/N_HARQ,req(ε)}. RTT(ε) — round-trip задержка
      * распространения этого UE (мс), T_slot — длительность слота (мс). */
     const double rtt_ms = s->beam_rtt_ms;
-    const int n_harq_req = (int)ceil((rtt_ms + t_proc_ms) / t_slot_ms) + k1_slots;
+    const int n_harq_req = (int)ceil((rtt_ms + harq_t_proc_ms) / t_slot_ms) + k1_slots;
     const double n_harq = n_harq_req > 0
                               ? fmin(1.0, (double)n_harq_max / (double)n_harq_req)
                               : 1.0;
@@ -1914,13 +1962,29 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     memcpy(gNB->counters.ue_stats[uid].rlc_win_prev_delay_hist, ue_hist,
            sizeof(ue_hist));
     gNB->counters.ue_stats[uid].rlc_win_prev_delay_overflow = ue_ov;
-    LOG_I(NR_MAC, "| %6u | %8.2f | %7.2f | %7.3f | %7.2f | %7.3f | %6.2f | %10d | %6.3f | %9.3f | %5d | %10.2f | %10.2f | %6.2f |\n",
+    /* Оконные средние компонент задержки RLC AM (poll->STATUS, ожидание
+     * запрета STATUS, время жизни дырки t-Reassembly), мс. -1 = замеров
+     * в окне не было. Нужны для сверки аналитической модели (analit_model.txt)
+     * с симуляцией: tools/compare_traffic_modes.py. */
+    uint64_t comp[6];
+    ue_rlc_delay_components(UE->rlc_inst, comp);
+    typeof(gNB->counters.ue_stats[0]) *srw = &gNB->counters.ue_stats[uid];
+    double comp_ms[3];
+    for (int ci = 0; ci < 3; ci++) {
+      const uint64_t dn = comp[2 * ci + 1] - srw->rlc_win_prev_comp_n[ci];
+      const uint64_t ds = comp[2 * ci] - srw->rlc_win_prev_comp_us[ci];
+      comp_ms[ci] = dn ? (double)ds / 1000.0 / (double)dn : -1.0;
+      srw->rlc_win_prev_comp_us[ci] = comp[2 * ci];
+      srw->rlc_win_prev_comp_n[ci]  = comp[2 * ci + 1];
+    }
+    LOG_I(NR_MAC, "| %6u | %8.2f | %7.2f | %7.3f | %7.2f | %7.3f | %6.2f | %10d | %6.3f | %9.3f | %5d | %10.2f | %10.2f | %6.2f | %12.2f | %15.2f | %14.2f |\n",
           UE->rnti, s->beam_elev_deg, s->last_sinr_db, bler_dl, s->ul_last_sinr_db, bler_ul,
           rtt_ms, n_harq_req, n_harq,
           UE->UE_sched_ctrl.channel_bler_dl, (int)UE->UE_sched_ctrl.last_mcs_dl,
-          ue_delay.avg_us, ue_delay.p95_us, ue_delay.clip_pct);
+          ue_delay.avg_us, ue_delay.p95_us, ue_delay.clip_pct,
+          comp_ms[0], comp_ms[1], comp_ms[2]);
   }
-  LOG_I(NR_MAC, "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+\n");
+  LOG_I(NR_MAC, "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+--------------+-----------------+----------------+\n");
 
   uint64_t dl_rbs = 0;
   uint64_t ul_rbs = 0;
@@ -1947,6 +2011,12 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   uint64_t useful_retx_bytes = 0;
   uint64_t false_retx_bytes = 0;
   uint64_t timer_reconfig_count = 0;
+  /* t-Reassembly / незакрытые дыры (см. nr_rlc_statistics_t). */
+  uint64_t t_reassembly_expiries = gNB->counters.rlc_t_reassembly_expiries;
+  uint64_t t_reassembly_with_hole = gNB->counters.rlc_t_reassembly_expiry_with_hole;
+  uint64_t t_reassembly_holes = gNB->counters.rlc_t_reassembly_holes;
+  uint32_t t_reassembly_retry_max = gNB->counters.rlc_t_reassembly_hole_retry_max;
+  uint64_t t_reassembly_hole_open_ms = gNB->counters.rlc_t_reassembly_hole_open_ms;
   double jain_sum_d = 0.0;
   double jain_sq_sum_d = 0.0;
   uint32_t jain_n = 0;
@@ -2016,6 +2086,12 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       useful_retx_bytes += s->txpdu_useful_retx_bytes;
       false_retx_bytes += s->txpdu_false_retx_bytes;
       timer_reconfig_count += s->timer_reconfig_count;
+      t_reassembly_expiries += s->t_reassembly_expiries;
+      t_reassembly_with_hole += s->t_reassembly_expiry_with_hole;
+      t_reassembly_holes += s->t_reassembly_holes;
+      t_reassembly_hole_open_ms += s->t_reassembly_hole_open_ms;
+      if (s->t_reassembly_hole_retry_max > t_reassembly_retry_max)
+        t_reassembly_retry_max = s->t_reassembly_hole_retry_max;
       for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
         delay_hist[b] += entity->txsdu_delay_hist[b];
       delay_overflow += entity->txsdu_delay_overflow;
@@ -2047,6 +2123,8 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   const uint64_t win_near_stall_ms = nr_mac_win_delta(window_near_stall_ms, gNB->counters.rlc_win_prev_window_near_stall_ms);
   const uint64_t win_util_sum    = nr_mac_win_delta(window_util_sum, gNB->counters.rlc_win_prev_window_util_sum);
   const uint64_t win_observed_ms = nr_mac_win_delta(window_observed_ms, gNB->counters.rlc_win_prev_window_observed_ms);
+  const uint64_t win_reasm_exp   = nr_mac_win_delta(t_reassembly_expiries, gNB->counters.rlc_win_prev_t_reassembly_expiries);
+  const uint64_t win_reasm_hole  = nr_mac_win_delta(t_reassembly_with_hole, gNB->counters.rlc_win_prev_t_reassembly_expiry_with_hole);
   const uint64_t win_retx_status = win_retx_bytes + win_status_bytes;
   const uint64_t win_new_data    = win_tx_bytes >= win_retx_status ? win_tx_bytes - win_retx_status : 0;
   const uint64_t dl_prbs_per_slot = gNB->mac_config ? gNB->mac_config->scc.dl_carrierBandwidth : MAX_BWP_SIZE;
@@ -2202,6 +2280,36 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
         (unsigned long long)window_stall_events,
         (unsigned long long)status_ul_bytes, (unsigned long long)rlf_events);
 
+  /* --- t-Reassembly и незакрытые «дыры» (отдельной таблицей) ----------------
+   * Дыра = пропуск SN: приёмник не смог сдвинуть окно сборки, NACK/STATUS
+   * повторяется, а выдача последующих SDU ждёт. Метрики нужны, чтобы отделить
+   * «слишком малый t-Reassembly» (много повторных истечений на одну дыру —
+   * NACK-шторм) от «слишком большого» (истечений мало, но растёт E[D]).
+   * Вынесено из [RLC counters] из-за лимита LOG_MSG_MAX = 2048 байт на запись. */
+  LOG_I(NR_MAC,
+      "\n[RLC t-Reassembly holes] сумма по всем AM-сущностям подключённых UE; "
+      "окно отчёта 1000 мс; 'win' = за окно, 'cum' = за прогон\n"
+      "+----------------------------------+-----------------+\n"
+      "| Metric                           | Value           |\n"
+      "+----------------------------------+-----------------+\n"
+      "| t-Reassembly expiries (cum)      | %15llu |\n"
+      "| t-Reassembly expiries (win) 1/s  | %15llu |\n"
+      "| expiries w/ unresolved hole (cum)| %15llu |\n"
+      "| expiries w/ unresolved hole (win)| %15llu |\n"
+      "| hole retry share (win) [%%]       | %15.2f |\n"
+      "| holes needing retry (cum)        | %15llu |\n"
+      "| max retries for one hole (cum)   | %15u |\n"
+      "| mean hole lifetime (cum) [ms]    | %15.2f |\n"
+      "+----------------------------------+-----------------+\n",
+      (unsigned long long)t_reassembly_expiries,
+      (unsigned long long)win_reasm_exp,
+      (unsigned long long)t_reassembly_with_hole,
+      (unsigned long long)win_reasm_hole,
+      win_reasm_exp ? 100.0 * (double)win_reasm_hole / (double)win_reasm_exp : 0.0,
+      (unsigned long long)t_reassembly_holes,
+      t_reassembly_retry_max,
+      t_reassembly_holes ? (double)t_reassembly_hole_open_ms / (double)t_reassembly_holes : 0.0);
+
   /* --- Задержка доставки RLC SDU — отдельной таблицей ------------------------
    * Вынесено из [RLC counters] намеренно: каждая таблица печатается одной
    * записью лога, а LOG_MSG_MAX = 2048 байт — расширенный вариант (>2400 байт)
@@ -2278,6 +2386,8 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   gNB->counters.rlc_win_prev_window_near_stall_ms = window_near_stall_ms;
   gNB->counters.rlc_win_prev_window_util_sum    = window_util_sum;
   gNB->counters.rlc_win_prev_window_observed_ms = window_observed_ms;
+  gNB->counters.rlc_win_prev_t_reassembly_expiries = t_reassembly_expiries;
+  gNB->counters.rlc_win_prev_t_reassembly_expiry_with_hole = t_reassembly_with_hole;
   memcpy(gNB->counters.rlc_win_prev_delay_hist, delay_hist, sizeof(delay_hist));
   gNB->counters.rlc_win_prev_delay_overflow     = delay_overflow;
   memcpy(gNB->counters.rlc_win_prev_sched_delay_hist, sched_delay_hist,

@@ -56,5 +56,9 @@ dkms.conf
 
 build/
 
+# Прогоны run_sim (логи исследований) и кэш python-скриптов tools/
+logs/
+tools/__pycache__/
+
 # imgui config
 imgui.ini

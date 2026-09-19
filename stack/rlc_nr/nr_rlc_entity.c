@@ -121,6 +121,9 @@ nr_rlc_entity_t *new_nr_rlc_entity_am(
   ret->window_size = ret->sn_modulus / 2;
   /* Размер окна доступен из статистики (для нормировки метрик окна). */
   ret->common.stats.window_size = (uint32_t)ret->window_size;
+  /* Трекер незакрытой дыры сборки: -1 = дыры нет (см. nr_rlc_entity_am.h). */
+  ret->hole_sn = -1;
+  ret->hole_retries = 0;
 
   ret->common.recv_pdu           = nr_rlc_entity_am_recv_pdu;
   ret->common.buffer_status      = nr_rlc_entity_am_buffer_status;
@@ -285,10 +288,10 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
                                         double status_prohibit_zero_band_ms,
                                         double timer_quantum_ms,
                                         double delta_pr_ms,
-                                        double delta_ry_ms,
-                                        double t_proc_ms,
-                                        double t_sched_ul_ms,
-                                        double t_grant_ms,
+                                        double delta_ra_ms,
+                                        int rtt_source,
+                                        double rtt_offset_ms,
+                                        double rtt_ewma_beta,
                                         int reasm_min, int reasm_max,
                                         int poll_min,  int poll_max,
                                         int sp_min,    int sp_max)
@@ -301,10 +304,22 @@ void nr_rlc_am_configure_dynamic_timers(nr_rlc_entity_t *_entity,
   entity->status_prohibit_zero_band_ms = status_prohibit_zero_band_ms;
   entity->timer_quantum_ms = timer_quantum_ms;
   entity->delta_pr_ms = delta_pr_ms;
-  entity->delta_ry_ms = delta_ry_ms;
-  entity->t_proc_ms = t_proc_ms;
-  entity->t_sched_ul_ms = t_sched_ul_ms;
-  entity->t_grant_ms = t_grant_ms;
+  entity->delta_ra_ms = delta_ra_ms;
+  entity->rtt_source = rtt_source;
+  entity->rtt_offset_ms = rtt_offset_ms;
+  entity->rtt_ewma_beta = rtt_ewma_beta;
+  /* Измерение RTT уровнем RLC (rtt_source == MEASURED): замеров ещё нет,
+   * первый poll после подключения запустит измерение (см. include_poll). */
+  entity->poll_rtt_pending = false;
+  entity->poll_rtt_tx_us = 0;
+  entity->poll_rtt_sn = 0;
+  entity->rtt_meas_valid = false;
+  entity->rtt_meas_ms = 0.0;
+  entity->rtt_meas_samples = 0;
+  entity->rtt_meas_last_ms = 0;
+  entity->rtt_meas_rejected = 0;
+  entity->rtt_phy_ms = 0.0;
+  entity->rtt_meas_last_t_us = 0;
   entity->t_reassembly_min       = reasm_min;
   entity->t_reassembly_max       = reasm_max;
   entity->t_poll_retransmit_min  = poll_min;
@@ -449,8 +464,34 @@ static int apply_timer_target(int current_ms, double target_ms,
   return target_ms_legal;
 }
 
+/* «Срок годности» измеренного RTT (мс): если замеров не было дольше (сущность
+ * молчит — нет данных, а значит и poll'ов), измерение считается устаревшим и
+ * вместо него берётся эфемеридный RTT (см. nr_rlc_am_adapt_timers). Значение
+ * заметно больше периода пересчёта таймеров (Tupd = 1 с), чтобы не терять
+ * свежие замеры на «рваном» трафике. */
+#define NR_RLC_AM_RTT_MEAS_TTL_MS 2000
+
 /* Recalculate RLC AM timers from RTT. Updates are sampled at Tupd=1 s,
- * quantized to TS 38.331 values, and do not touch already running timers. */
+ * quantized to TS 38.331 values, and do not touch already running timers.
+ *
+ * Формулы (см. rlc_config.h):
+ *   t_SP = clamp(alpha * RTT, SP_min, SP_max)
+ *   t_PR = clamp(RTT + t_SP + Δ_PR, PR_min, PR_max)
+ *   t_RA = clamp(RTT + Δ_RA, RA_min, RA_max)
+ * В правой части — только известные самой сущности величины: RTT и собственный
+ * (ПРИМЕНЁННЫЙ) запрет STATUS t_SP. Планировочные задержки (T_align/T_sched) и
+ * время обработки (T_proc) в формулы не входят: при измеренном RTT они уже в
+ * замере, при эфемеридном — покрываются Δ_PR/Δ_RA.
+ *
+ * Источник RTT:
+ *   RLC_RTT_SRC_EPHEMERIS — аргумент rtt_ms (модель считает его из эфемерид
+ *       спутника и геопозиции UE) + rtt_offset_ms (фидерное плечо);
+ *   RLC_RTT_SRC_MEASURED  — собственный замер RLC (poll -> STATUS, EWMA), но
+ *       не ниже физического RTT: если последний замер меньше эфемеридного RTT
+ *       (устаревший/«чужой» STATUS или замеров давно не было), используется
+ *       эфемеридный. Так таймер гарантированно не опускается ниже реального
+ *       цикла обратной связи (иначе — «шторм» ложных повторов poll).
+ */
 void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
 {
   nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
@@ -458,6 +499,23 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
     return;
   if (rtt_ms < 0.0)
     rtt_ms = 0.0;
+  /* Физический («эфемеридный») RTT = 2·d_UE-Sat/c + 2·D_Sat-GW/c: нижняя
+   * граница для замеров и запасное значение при их отсутствии. Обновляем
+   * каждый такт (модель зовёт эту функцию каждый такт), фильтр замеров
+   * (nr_rlc_am_rtt_meas_complete) берёт его отсюда. */
+  const double rtt_phy_ms = rtt_ms + entity->rtt_offset_ms;
+  entity->rtt_phy_ms = rtt_phy_ms;
+  double rtt_used_ms = rtt_phy_ms;
+  if (entity->rtt_source == RLC_RTT_SRC_MEASURED && entity->rtt_meas_valid) {
+    const uint64_t ttl_us = (uint64_t)NR_RLC_AM_RTT_MEAS_TTL_MS * 1000;
+    const bool fresh = entity->t_current <= entity->rtt_meas_last_t_us ||
+                       entity->t_current - entity->rtt_meas_last_t_us <= ttl_us;
+    /* Измерение не может быть меньше физического RTT (иначе таймеры уйдут
+     * ниже реального цикла обратной связи). */
+    if (fresh && entity->rtt_meas_ms > rtt_phy_ms)
+      rtt_used_ms = entity->rtt_meas_ms;
+  }
+  rtt_ms = rtt_used_ms;
   const uint64_t now_ms = entity->common.set_time ? entity->t_current / 1000 : 0;
   if (entity->timer_update_initialized &&
       now_ms < entity->last_timer_update_ms + 1000)
@@ -467,15 +525,19 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
   static const int reassembly_values[] = {VALUES_NR_RLC_T_REASSEMBLY};
   static const int status_values[] = {VALUES_NR_RLC_T_STATUS_PROHIBIT};
 
-  /* Целевые выражения (11)-(13): t_SP = α·RTT; t_PR = RTT + T_proc + T_sched,UL +
-   * t_SP + δ_PR; t_RY = T_grant + δ_RY. в t_PR подставляется СЫРАЯ цель
-   * t_SP = α·RTT (как в (11)), а не квантованное/ограниченное значение. */
+  /* Целевые выражения (см. rlc_config.h), порядок принципиален:
+   *   t_SP = clamp(α·RTT, SP_min, SP_max)      — считается ПЕРВЫМ;
+   *   t_PR = clamp(RTT + t_SP + Δ_PR, PR_min, PR_max);
+   *   t_RA = clamp(RTT + Δ_RA, RA_min, RA_max).
+   * В t_PR подставляется ПРИМЕНЁННЫЙ t_SP (после квантования к сетке, зажима
+   * диапазоном и гистерезиса) — именно он будет действовать у приемника, и poll
+   * обязан его пережить; иначе начинается «шторм» ложных повторов (NTN-защита от
+   * устаревших NACK в process_control_pdu тоже завязана на t_poll_retransmit).
+   * Исключение: t-StatusProhibit = infinity — STATUS уходит только в ответ на
+   * poll, слагаемое запрета обнуляется. Планирование/процессинг в формулы не
+   * входят (их не знает ни UE, ни gNB): их покрывают Δ_PR и Δ_RA. */
   const double status_prohibit_target = entity->status_prohibit_alpha * rtt_ms;
-  const double poll_retransmit_target = rtt_ms + entity->t_proc_ms
-                                      + entity->t_sched_ul_ms
-                                      + status_prohibit_target
-                                      + entity->delta_pr_ms;
-  const double reassembly_target = entity->t_grant_ms + entity->delta_ry_ms;
+  const double reassembly_target = rtt_ms + entity->delta_ra_ms;
   const int reasm = apply_timer_target(entity->t_reassembly,
                                        reassembly_target,
                                        reassembly_values, INT_LIST_SIZE(VALUES_NR_RLC_T_REASSEMBLY),
@@ -483,13 +545,6 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
                                        /*round_up=*/false, /*block_steps=*/2,
                                        entity->timer_quantum_ms,
                                        &entity->dyn_blocked_reasm, &entity->dyn_legal_reasm);
-  const int poll  = apply_timer_target(entity->t_poll_retransmit,
-                                       poll_retransmit_target,
-                                       poll_values, INT_LIST_SIZE(VALUES_NR_RLC_T_POLL_RETRANSMIT),
-                                       entity->t_poll_retransmit_min, entity->t_poll_retransmit_max,
-                                       /*round_up=*/false, /*block_steps=*/1,
-                                       entity->timer_quantum_ms,
-                                       &entity->dyn_blocked_poll, &entity->dyn_legal_poll);
 
   /* t-StatusProhibit: округляем ВВЕРХ к сетке TS 38.331 и разрешаем смену на
    * один шаг сетки (0 <-> 5 <-> 10), чтобы таймер реально следовал за RTT.
@@ -509,6 +564,43 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
                                        /*round_up=*/true, /*block_steps=*/1,
                                        entity->timer_quantum_ms,
                                        &entity->dyn_blocked_sp, &entity->dyn_legal_sp);
+
+  /* t-PollRetransmit — от ПРИМЕНЁННОГО t_SP (sp): см. комментарий выше. Если
+   * запрета нет (infinity), слагаемое равно 0. */
+  const double sp_applied = (entity->t_status_prohibit == NR_RLC_T_STATUS_PROHIBIT_INFINITY)
+                                ? 0.0 : (double)sp;
+  const double poll_retransmit_target = rtt_ms + sp_applied + entity->delta_pr_ms;
+  int poll  = apply_timer_target(entity->t_poll_retransmit,
+                                 poll_retransmit_target,
+                                 poll_values, INT_LIST_SIZE(VALUES_NR_RLC_T_POLL_RETRANSMIT),
+                                 entity->t_poll_retransmit_min, entity->t_poll_retransmit_max,
+                                 /*round_up=*/false, /*block_steps=*/1,
+                                 entity->timer_quantum_ms,
+                                 &entity->dyn_blocked_poll, &entity->dyn_legal_poll);
+
+  /* Защита инварианта «poll переживает запрет STATUS»: на грубой сетке TS 38.331
+   * квантование к ближайшему может дать t_PR < RTT + t_SP (например, RTT = 5.1,
+   * t_SP = 10 -> цель 15.1, а ближайшее допустимое 15). Тогда берём МИНИМАЛЬНОЕ
+   * допустимое значение >= RTT + t_SP (не выходя за PR_max): таймер длиннее
+   * безопасен — он лишь реже шлёт poll, а короткий даёт «шторм» холостых poll'ов
+   * и преждевременные ретрансмиссии. */
+  const double poll_min_needed = rtt_ms + sp_applied;
+  if (sp_applied > 0.0 && (double)poll < poll_min_needed) {
+    bool guard_valid = false;
+    const int guarded = nearest_timer_value(poll_min_needed, poll,
+                                            poll_values, INT_LIST_SIZE(VALUES_NR_RLC_T_POLL_RETRANSMIT),
+                                            entity->t_poll_retransmit_min,
+                                            entity->t_poll_retransmit_max,
+                                            /*round_up=*/true,
+                                            entity->timer_quantum_ms, &guard_valid);
+    if (guard_valid && guarded > poll) {
+      LOG_D(RLC, "RLC AM t_PollRetransmit guard: %d -> %d ms (нужно >= RTT+ t_SP = %.1f)\n",
+            poll, guarded, poll_min_needed);
+      poll = guarded;
+      if (entity->dyn_legal_poll < poll)
+        entity->dyn_legal_poll = poll;
+    }
+  }
 
   /* Диагностика для отчёта: RTT, цели до квантования и то, что реально встало.
    * Печатается в [AM timer adaptation] — по ней видно, почему адаптация
@@ -578,10 +670,13 @@ bool nr_rlc_am_get_timer_state(const nr_rlc_entity_t *entity,
   out->range_sp_max    = e->t_status_prohibit_max;
   out->alpha           = e->status_prohibit_alpha;
   out->delta_pr_ms     = e->delta_pr_ms;
-  out->delta_ry_ms     = e->delta_ry_ms;
-  out->t_proc_ms       = e->t_proc_ms;
-  out->t_sched_ul_ms   = e->t_sched_ul_ms;
-  out->t_grant_ms      = e->t_grant_ms;
+  out->delta_ra_ms     = e->delta_ra_ms;
+  out->rtt_source      = e->rtt_source;
+  out->rtt_offset_ms   = e->rtt_offset_ms;
+  out->quantum_ms      = e->timer_quantum_ms;
+  out->have_meas_rtt   = e->rtt_meas_valid;
+  out->meas_rtt_ms     = e->rtt_meas_ms;
+  out->meas_samples    = e->rtt_meas_samples;
   out->reconfigs       = entity->stats.timer_reconfig_count;
   return true;
 }
