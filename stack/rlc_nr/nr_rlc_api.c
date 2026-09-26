@@ -23,6 +23,13 @@
 // #include "nr_rlc_asn1_utils.h"
 #include <stdbool.h>
 #include <stdlib.h>
+/* Явные заголовки обязательны: в этом файле используются log()/pow()/exp()
+ * (генератор трафика) и memset() (заполнение буферов SDU). Без <math.h> и
+ * <string.h> функции объявлялись неявно (C89-расширение) — на GCC ≥ 14 это
+ * ошибка сборки (-Werror=implicit-function-declaration), а возвращаемое
+ * значение по умолчанию (int) портит, например, pow()/log() для double. */
+#include <math.h>
+#include <string.h>
 #include "log.h"
 #include "nr_rlc_api.h"
 #include "platform_types.h"
@@ -1094,9 +1101,20 @@ void print_nr_rlc_entity_stats(const char* title, const nr_rlc_statistics_t* sta
 #define NR_RLC_TRAFFIC_DEFAULT_PKT_MIN  100
 #define NR_RLC_TRAFFIC_DEFAULT_RATE_PPS 1000.0
 #define NR_RLC_TRAFFIC_DEFAULT_PARETO_A 1.5
+#define NR_RLC_TRAFFIC_DEFAULT_ON_MS    200.0
+#define NR_RLC_TRAFFIC_DEFAULT_OFF_MS   400.0
+/* Минимальная средняя длительность ON/OFF-фазы (мс) для TRAFFIC_ONOFF.
+ * Защита от вырожденного цикла в генераторе трафика: при mean ≈ 0 разыгранная
+ * фаза тоже ≈ 0, и `while (phase_left <= 0)` за один слот делал миллионы
+ * переключений ON/OFF — прогон фактически зависал (фаза «съедалась» быстрее,
+ * чем разыгрывалась). 0.01 мс = 10 мкс при μ=3 (слот 125 мкс), т.е. минимум на
+ * порядок короче слота; скважность traffic_on_ratio при клампе сохраняется. */
+#define NR_RLC_TRAFFIC_MIN_PHASE_MS     0.01
 
-/* forward declaration: определена в секции генератора трафика ниже. */
+/* forward declarations: определены в секции генератора трафика ниже. */
 static void rlc_traffic_rng_seed(nr_rlc_entity_t *rb, uint32_t seed, uint32_t rb_id);
+static inline uint32_t rlc_traffic_rand(nr_rlc_entity_t *rb);
+static double rlc_traffic_expo_ms(nr_rlc_entity_t *rb, bool on_phase);
 
 /* Скопировать параметры трафика из конфига RB в сущность (с дефолтами) и
  * засидировать её генератор трафика (seed инстанса + id RB). */
@@ -1120,6 +1138,34 @@ static void rlc_apply_traffic_cfg(nr_rlc_entity_t *rb, const rlc_entity_conf_t *
                                  ? cfg->traffic_pareto_alpha
                                  : NR_RLC_TRAFFIC_DEFAULT_PARETO_A;
   rb->traffic_acc          = 0.0;
+
+  /* ON/OFF: длительности фаз. Если ratio не задан, выводим из средних.
+   * Значения ниже NR_RLC_TRAFFIC_MIN_PHASE_MS клампим снизу (не подменяем
+   * дефолтом): иначе разыгранная фаза вырождается и цикл переключений
+   * в TRAFFIC_ONOFF фактически не завершается. */
+  double on_ms  = (cfg->traffic_on_mean_ms > 0.0)
+                      ? cfg->traffic_on_mean_ms
+                      : NR_RLC_TRAFFIC_DEFAULT_ON_MS;
+  double off_ms = (cfg->traffic_off_mean_ms > 0.0)
+                      ? cfg->traffic_off_mean_ms
+                      : NR_RLC_TRAFFIC_DEFAULT_OFF_MS;
+  if (on_ms < NR_RLC_TRAFFIC_MIN_PHASE_MS)
+    on_ms = NR_RLC_TRAFFIC_MIN_PHASE_MS;
+  if (off_ms < NR_RLC_TRAFFIC_MIN_PHASE_MS)
+    off_ms = NR_RLC_TRAFFIC_MIN_PHASE_MS;
+  rb->traffic_on_mean_ms  = on_ms;
+  rb->traffic_off_mean_ms = off_ms;
+  double ratio = cfg->traffic_on_ratio;
+  if (!(ratio > 0.0 && ratio < 1.0)) {
+    ratio = rb->traffic_on_mean_ms / (rb->traffic_on_mean_ms + rb->traffic_off_mean_ms);
+    if (!(ratio > 0.0 && ratio < 1.0))
+      ratio = 0.33;
+  }
+  rb->traffic_on_ratio = ratio;
+  /* Фаза при старте случайна, но с вероятностью ratio — «ON»: иначе все UE
+   * начинают синхронно в OFF и первые секунды UL пуст. */
+  rb->traffic_on = (rlc_traffic_rand(rb) / ((double)UINT32_MAX + 1.0)) < ratio;
+  rb->traffic_phase_left_ms = rlc_traffic_expo_ms(rb, rb->traffic_on);
 }
 
 nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
@@ -1404,6 +1450,22 @@ static void rlc_traffic_rng_seed(nr_rlc_entity_t *rb, uint32_t seed, uint32_t rb
     rb->traffic_rng = s;
 }
 
+/* Экспоненциальная длительность ON/OFF-фазы (мс) для TRAFFIC_ONOFF.
+ * Кламп снизу (см. NR_RLC_TRAFFIC_MIN_PHASE_MS) обязателен и здесь: вызов
+ * делается и из rlc_apply_traffic_cfg (стартовая фаза), и из тика трафика. */
+static double rlc_traffic_expo_ms(nr_rlc_entity_t *rb, bool on_phase)
+{
+    double mean = on_phase ? rb->traffic_on_mean_ms : rb->traffic_off_mean_ms;
+    if (!(mean >= NR_RLC_TRAFFIC_MIN_PHASE_MS))
+        mean = NR_RLC_TRAFFIC_MIN_PHASE_MS;
+    double u = (double)rlc_traffic_rand(rb) / ((double)UINT32_MAX + 1.0);
+    if (u <= 0.0)
+        u = 1e-9;
+    const double phase = -mean * log(u);
+    return (phase >= NR_RLC_TRAFFIC_MIN_PHASE_MS) ? phase
+                                                  : NR_RLC_TRAFFIC_MIN_PHASE_MS;
+}
+
 /* SRB: редкие управляющие сообщения (Measurement Report раз в ~200 TTI,
  * 3GPP TS 38.331). Размер SDU фиксирован ~120 Б. */
 static size_t rlc_srb_traffic(nr_rlc_entity_t *rb, char *buf, size_t max_size,
@@ -1593,6 +1655,52 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
             /* Full buffer: доливаем пачку пакетов, пока в RLC есть место. */
             rlc_full_buffer_tick(rb, sdu_buf, sizeof(sdu_buf), &rlc->stats);
             break;
+
+        case TRAFFIC_ONOFF: {
+            /* Пачки данных с простоями. Длительности фаз — экспоненциальные
+             * (марковская цепь on/off, что и предполагает прогноз активности в
+             * планировщике). За слот тратим slot_duration_us от фазы; на ON
+             * доливаем трафик с пиковой интенсивностью rate/π, так что средняя
+             * скорость остаётся traffic_rate_pps при любой скважности. */
+            const double slot_ms = (rlc->slot_duration_us > 0)
+                                       ? (double)rlc->slot_duration_us / 1000.0
+                                       : 1.0;
+            rb->traffic_phase_left_ms -= slot_ms;
+            /* Защитный счётчик: даже при клампе фазы (NR_RLC_TRAFFIC_MIN_PHASE_MS)
+             * цикл ограничен сверху, чтобы вырожденный конфиг не «съел» прогон. */
+            int phase_guard = 0;
+            while (rb->traffic_phase_left_ms <= 0.0 && phase_guard++ < 1000) {
+                rb->traffic_on = !rb->traffic_on;
+                rb->traffic_phase_left_ms += rlc_traffic_expo_ms(rb, rb->traffic_on);
+                rb->traffic_acc = 0.0;   /* дробный аккумулятор сбрасываем на смене фазы */
+                if (rb->traffic_on) {
+                    /* Старт ON-фазы = появление данных в пустой очереди после
+                     * простоя. Отмечаем начало всплеска для метрики задержки
+                     * доступа UL (снимается первым SDU, отданным в MAC). */
+                    rb->burst_pending = true;
+                    rb->burst_start_us = rlc->nr_rlc_current_time;
+                }
+            }
+            /* Если ограничение всё же сработало, оставляем положительный остаток
+             * фазы: иначе следующий слот снова упрётся в тот же цикл. */
+            if (rb->traffic_phase_left_ms < NR_RLC_TRAFFIC_MIN_PHASE_MS)
+                rb->traffic_phase_left_ms = NR_RLC_TRAFFIC_MIN_PHASE_MS;
+            if (!rb->traffic_on)
+                break;
+
+            const double slots_per_s = (rlc->slots_in_ms > 0)
+                                           ? (double)rlc->slots_in_ms * 1000.0
+                                           : 1000.0;
+            const double ratio = (rb->traffic_on_ratio > 0.0) ? rb->traffic_on_ratio : 0.33;
+            const double lambda_on = rb->traffic_rate_pps / ratio / slots_per_s;
+            rb->traffic_acc += lambda_on;
+            int n_on = (int)rb->traffic_acc;
+            rb->traffic_acc -= (double)n_on;
+            if (n_on > NR_RLC_TRAFFIC_MAX_PKT_PER_TTI)
+                n_on = NR_RLC_TRAFFIC_MAX_PKT_PER_TTI;
+            rlc_traffic_arrivals(rb, n_on, sdu_buf, sizeof(sdu_buf), &rlc->stats);
+            break;
+        }
 
         default: {
             /* POISSON / POISSON_PARETO / CBR: среднее число приходов за слот

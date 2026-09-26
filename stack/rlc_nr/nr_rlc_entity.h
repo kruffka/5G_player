@@ -70,6 +70,11 @@ typedef struct {
   /* Повторы с разбиением по причине: NACK = «полезные», t-PollRetransmit = «ложные». */
   uint32_t txpdu_useful_retx_pkts;
   uint32_t txpdu_useful_retx_bytes;
+  /* Наблюдаемая на gNB потеря DL ((19б)): число SDU, впервые
+   * потребовавших NACK-инициированного повтора. В отличие от
+   * txpdu_useful_retx_* не содержит «хвостовой» инфляции от повторных STATUS
+   * по одной и той же дыре, поэтому используется как оценка доли потерь. */
+  uint32_t txpdu_loss_events;
   uint32_t txpdu_false_retx_pkts;
   uint32_t txpdu_false_retx_bytes;
   uint32_t timer_reconfig_count; /* число фактических изменений таймеров AM (адаптация) */
@@ -230,6 +235,22 @@ typedef struct nr_rlc_entity_t {
    * сущностью RLC. */
   uint64_t txsdu_sched_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
   uint64_t txsdu_sched_delay_overflow;
+
+  /* --- Задержка доступа UL: приход ПЕРВОГО пакета «всплеска» -> первый грант.
+   * В NTN именно она определяется рукопожатием «данные -> SR/BSR -> грант»
+   * (см. работу, разд. 2.5, формула (5а)): пока очередь пуста, UE без гранта
+   * обязан сначала попросить ресурс, и это стоит ≈RTT. Всплеск отделяем по
+   * разрыву между моментами прихода пакетов (очередь успела опустеть), поэтому
+   * метрика не смешивается с «хвостом» уже идущего потока. */
+  uint64_t txsdu_first_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS];
+  uint64_t txsdu_first_delay_n;
+  /* (поле last_sdu_arrival_us и эвристика по разрыву удалены: всплеск теперь
+   *  определяется началом ON-фазы, см. burst_pending ниже) */
+  /* Начало всплеска (появление данных в ПУСТОЙ очереди после простоя).
+   * burst_pending поднимает генератор трафика (начало ON-фазы), а снимает
+   * первый SDU, реально отданный в MAC: их разница и есть задержка доступа UL. */
+  bool     burst_pending;
+  uint64_t burst_start_us;
   traffic_mode_t traffic_mode;
   bool is_active;
 
@@ -240,6 +261,16 @@ typedef struct nr_rlc_entity_t {
   double traffic_rate_pps;
   double traffic_pareto_alpha;
   double traffic_acc;   /* дробный аккумулятор числа пакетов за слот */
+
+  /* --- ON/OFF источник (TRAFFIC_ONOFF): пачки данных с простоями.
+   * Простои нужны, чтобы очереди UE реально опустошались и MAC UE выдавал SR
+   * (см. nr_ue_scheduler.c, триггер SR только при пустых очередях). Без
+   * простоев метрика SR->grant инертна, а рукопожатие (5а) не измеримо. */
+  bool   traffic_on;             /* текущая фаза: true = ON (данные идут) */
+  double traffic_on_mean_ms;     /* средняя длительность фазы ON, мс */
+  double traffic_off_mean_ms;    /* средняя длительность фазы OFF, мс */
+  double traffic_on_ratio;       /* π = доля времени ON (пик rate_on = rate/π) */
+  double traffic_phase_left_ms;  /* остаток текущей фазы, мс */
   /* Детерминированный ГПСЧ генератора трафика (xorshift64*), свой на каждую
    * сущность: результат больше не зависит от interleaving потоков (раньше был
    * общий rand(), из-за чего два прогона одного конфига расходились).
@@ -311,6 +342,21 @@ static inline void nr_rlc_record_sched_delay_from_arrival(nr_rlc_entity_t *entit
     return;
   const uint64_t now = time_average_now();
   nr_rlc_record_sched_delay_us(entity, now > arrival_us ? now - arrival_us : 0);
+}
+
+/* Задержка доступа UL для первого пакета всплеска (мкс). Признак всплеска
+ * поднимает генератор трафика (начало ON-фазы), а не эвристика по разрыву
+ * между выдачами в MAC — иначе пачки уже идущего потока давали ложные замеры. */
+static inline void nr_rlc_record_first_sched_delay_us(nr_rlc_entity_t *entity, uint64_t delay_us)
+{
+  if (entity == NULL)
+    return;
+  entity->txsdu_first_delay_n++;
+  if (delay_us >= NR_RLC_SDU_DELAY_HIST_MAX_US) {
+    entity->txsdu_first_delay_hist[NR_RLC_SDU_DELAY_HIST_BINS - 1]++;
+    return;
+  }
+  entity->txsdu_first_delay_hist[delay_us / NR_RLC_SDU_DELAY_HIST_BIN_US]++;
 }
 
 /* Накопление компоненты задержки (мкс): сумма + счётчик замеров. */

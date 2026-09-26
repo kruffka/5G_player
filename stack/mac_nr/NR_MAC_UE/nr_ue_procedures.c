@@ -2544,6 +2544,7 @@ static int8_t nr_ue_get_SR(nr_mac_ue_t*mac, frame_t frame, slot_t slot, NR_Sched
 
   if (sr_info->counter < sr_info->maxTransmissions) {
     sr_info->counter++;
+    sr_info->sr_tx_occasions++;   /* метрика SR-конвейера: SR ушёл в PHY */
     // start the sr-prohibittimer
     nr_timer_start(&sr_info->prohibitTimer);
     LOG_D(NR_MAC, "[UE %d] Frame %d slot %d instruct the physical layer to signal the SR (counter/sr_TransMax %d/%d)\n",

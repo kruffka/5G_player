@@ -716,6 +716,12 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->tx_frame = mac->tx_slot = mac->rx_frame = mac->rx_slot = 0;
   mac->tx_slot_abs = 0;
   mac->min_grant_prb = 6;
+  /* Проактивный минимальный UL-грант: размер задаётся конфигом
+   * (ul_min_grant_prb), но применяется только при включённом режиме
+   * (ul_min_grant_mode > 0) — иначе сохраняется штатное значение 6 PRB.
+   * См. gnb_mac_config_t и pf_ul() в gNB_scheduler_ulsch.c. */
+  if (mac->mac_config->ul_min_grant_mode > 0 && mac->mac_config->ul_min_grant_prb > 0)
+    mac->min_grant_prb = (uint16_t)mac->mac_config->ul_min_grant_prb;
   NR_bler_options_t *dl_bler_options = &mac->dl_bler;
   NR_bler_options_t *ul_bler_options = &mac->ul_bler;
 
@@ -775,7 +781,15 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
         ul_bler_options->lower, ul_bler_options->upper,
         mac_cfg->disable_harq ? 1 : 0);
 
-  mac->ulsch_max_frame_inactivity = 1;
+  /* Период «поллинга» UL для UE без данных: gNB выдаёт малый UL-грант не реже,
+   * чем раз в ulsch_max_frame_inactivity кадров, чтобы UE мог прислать BSR.
+   * В реальном NTN такой поллинг дорог (ресурс на каждом UE), поэтому период
+   * задаётся конфигом (mac_config: ulsch_max_frame_inactivity). Значение 1
+   * (штатное) означает «поллинг каждый кадр» — тогда цена рукопожатия
+   * SR/BSR -> грант замаскирована и не видна в метрике задержки доступа UL. */
+  mac->ulsch_max_frame_inactivity =
+      (mac->mac_config->ulsch_max_frame_inactivity > 0)
+          ? (uint32_t)mac->mac_config->ulsch_max_frame_inactivity : 1;
   RCconfig_nr_macrlc(mac, mac_cfg);
 
   mac->tag = calloc(1,sizeof(NR_TAG_t));
@@ -1181,6 +1195,161 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
 
 fapi_nr_ul_config_request_pdu_t *lockGet_ul_iterator(nr_mac_ue_t *mac, frame_t frame_tx, int slot_tx);
 
+/* --- Учёт занятости сетки по типам каналов (см. nr_grid_types.h) -------------
+ * Точный учёт через БИТМАПУ PRB-символов: каждый PRB-символ (PRB × символ OFDM)
+ * помечается один раз, поэтому перекрытия (например, PDSCH-диапазон символов,
+ * накрывающий область CORESET/PDCCH) НЕ удваиваются. Сравнение с прежней
+ * (суммарной) схемой: там PDCCH и PDSCH складывались, и на полной загрузке
+ * выходило 101.7 %.
+ *
+ * МАСКИ РАЗДЕЛЕНЫ ПО НАПРАВЛЕНИЮ (DL/UL) и сбрасываются в счётчики при смене
+ * ключа СВОЕГО направления. Это принципиально: вызывающие передают в качестве
+ * ключа разные величины — DL-планировщик номер слота кадра (0..N-1),
+ * UL-планировщик индекс UL-буфера (ul_buffer_index = абс. слот mod size). При
+ * ОБЩЕЙ маске эти последовательности чередовались, и маска сбрасывалась
+ * НЕСКОЛЬКО раз за один слот: PDSCH, PDCCH и SSB одного слота попадали в разные
+ * «кадры» и складывались, т.е. U_grid снова мог превышать 100 % — ровно тот
+ * дефект, который объединение масок должно было устранить. Разделение по
+ * направлению убирает смешение ключей, не требуя правки всех мест вызова.
+ *
+ * Внутри направления: счётчик направления = popcount(данные ∪ накладные),
+ * строки по каналам = маска канала минус данные абонентов (накладные между
+ * собой могут частично совпадать — в отчёте это оговорено), U_data = данные.
+ * Размер маски: 275 PRB × 14 символов = 3850 бит → 64 слова uint64_t. */
+#define NR_MAC_OVH_BITS     4096
+#define NR_MAC_OVH_WORDS    (NR_MAC_OVH_BITS / 64)
+#define NR_MAC_OVH_NDIR     2   /* 0 = UL, 1 = DL */
+
+#define NR_MAC_OVH_NTYPES   (CHANNEL_SRS + 1)
+
+static uint64_t g_ovh_bm_data[NR_MAC_OVH_NDIR][NR_MAC_OVH_WORDS]; /* данные UE */
+static uint64_t g_ovh_bm_type[NR_MAC_OVH_NDIR][NR_MAC_OVH_NTYPES][NR_MAC_OVH_WORDS];
+static uint64_t g_ovh_bm_ovh_all[NR_MAC_OVH_NDIR][NR_MAC_OVH_WORDS]; /* накладные */
+static uint64_t g_ovh_acc_data[NR_MAC_OVH_NDIR];   /* данные за окно */
+static uint64_t g_ovh_acc_ovh[NR_MAC_OVH_NDIR];    /* накладные за окно */
+static uint64_t g_ovh_acc_tot[NR_MAC_OVH_NDIR];    /* данные ∪ накладные (U_dir) */
+static uint64_t g_ovh_acc_type[NR_MAC_OVH_NTYPES]; /* по каналам (минус данные) */
+static int      g_ovh_cur_slot[NR_MAC_OVH_NDIR] = { -1, -1 };
+
+static inline int nr_mac_ovh_dir(int is_dl)
+{
+  return is_dl ? 1 : 0;
+}
+
+static inline void nr_mac_ovh_flush_dir(int dir)
+{
+  for (int w = 0; w < NR_MAC_OVH_WORDS; w++) {
+    const uint64_t d = g_ovh_bm_data[dir][w];
+    const uint64_t o = g_ovh_bm_ovh_all[dir][w];
+    g_ovh_acc_data[dir] += (uint64_t)__builtin_popcountll(d);
+    /* Накладные — объединение минус данные; направление целиком — объединение
+     * данных и накладных. Каждый PRB-символ попадает в счёт за окно ровно один
+     * раз, поэтому U_dir = acc_tot[dir]/capacity не превышает 100 %. */
+    g_ovh_acc_ovh[dir] += (uint64_t)__builtin_popcountll(o & ~d);
+    g_ovh_acc_tot[dir] += (uint64_t)__builtin_popcountll(o | d);
+    /* Строки по каналам: маска канала минус данные (накладные между собой могут
+     * частично совпадать — в отчёте это оговорено, U_dir считается по точному
+     * объединению выше). */
+    for (int t = 0; t < NR_MAC_OVH_NTYPES; t++)
+      g_ovh_acc_type[t] += (uint64_t)__builtin_popcountll(
+          g_ovh_bm_type[dir][t][w] & ~d);
+    g_ovh_bm_data[dir][w] = 0;
+    g_ovh_bm_ovh_all[dir][w] = 0;
+    for (int t = 0; t < NR_MAC_OVH_NTYPES; t++)
+      g_ovh_bm_type[dir][t][w] = 0;
+  }
+}
+
+void nr_mac_ovh_add(int type, int is_dl, uint16_t rnti, int start_rb, int num_rb,
+                    int start_sym, int num_sym, int slot)
+{
+  const int dir = nr_mac_ovh_dir(is_dl);
+  if (num_rb <= 0 || num_sym <= 0)
+    return;
+  /* Смена ключа СВОЕГО направления: сбросить маску в счётчики. Ключи разных
+   * направлений несравнимы (DL — номер слота кадра, UL — индекс UL-буфера),
+   * поэтому и маски разделены (см. комментарий выше). */
+  if (slot != g_ovh_cur_slot[dir]) {
+    if (g_ovh_cur_slot[dir] >= 0)
+      nr_mac_ovh_flush_dir(dir);
+    g_ovh_cur_slot[dir] = slot;
+  }
+  /* Данные абонента: PDSCH/PUSCH не с rnti 0xffff (0xffff = SIB/SI). */
+  const bool is_data =
+      ((type == CHANNEL_PDSCH || type == CHANNEL_PUSCH) && rnti != 0xffff);
+  if (start_rb < 0)
+    start_rb = 0;
+  if (start_sym < 0)
+    start_sym = 0;
+  /* Точная битовая маска: индекс = (абсолютный PRB)·14 + (абсолютный символ),
+   * т.е. позиции учитываются, поэтому разные PRB-диапазоны не «схлопываются»,
+   * а любые перекрытия (PDCCH внутри символов PDSCH) помечаются один раз. */
+  for (int s = 0; s < num_sym; s++) {
+    const int sym = start_sym + s;
+    if (sym >= 14)
+      break;
+    for (int r = 0; r < num_rb; r++) {
+      const int idx = ((start_rb + r) * 14 + sym) % NR_MAC_OVH_BITS;
+      const int w = idx >> 6;
+      const uint64_t m = 1ull << (idx & 63);
+      if (is_data) {
+        g_ovh_bm_data[dir][w] |= m;
+      } else {
+        /* Накладные: помечаем и тип, и объединение. Данные и накладные могут
+         * указывать на один PRB-символ (PDSCH-диапазон накрывает CORESET) —
+         * в popcount это учтётся один раз (см. flush: o | d и o & ~d). */
+        if (type >= 0 && type < NR_MAC_OVH_NTYPES)
+          g_ovh_bm_type[dir][type][w] |= m;
+        g_ovh_bm_ovh_all[dir][w] |= m;
+      }
+    }
+  }
+}
+
+uint64_t nr_mac_ovh_get(int type)
+{
+  /* Накопленная занятость конкретного канала (без наложения на данные), в
+   * PRB-символах за окно. Пример: nr_mac_ovh_get(CHANNEL_SSB) — сколько
+   * PRB-символов занял SSB. Тип канала однозначно принадлежит направлению
+   * (SSB/PDCCH/PDSCH/CSI-RS — DL, PRACH/PUCCH/PUSCH/SRS — UL), поэтому сумма
+   * по направлениям корректна. */
+  return (type >= 0 && type < NR_MAC_OVH_NTYPES) ? g_ovh_acc_type[type] : 0;
+}
+
+uint64_t nr_mac_ovh_get_data(void)
+{
+  return g_ovh_acc_data[0] + g_ovh_acc_data[1];
+}
+
+uint64_t nr_mac_ovh_get_overhead(void)
+{
+  return g_ovh_acc_ovh[0] + g_ovh_acc_ovh[1];
+}
+
+uint64_t nr_mac_ovh_get_dir_total(int is_dl)
+{
+  /* Занятость направления целиком (данные ∪ накладные) в PRB-символах за окно:
+   * основа строк U_DL/U_UL в [Grid occupancy]. По построению не превышает
+   * вместимости (slots × PRB × 14) — если превысила, значит DL- и UL-аллокации
+   * перекрываются по PRB-символам (FDD-подобный шаблон), и это видно по
+   * предупреждению в отчёте. */
+  return g_ovh_acc_tot[nr_mac_ovh_dir(is_dl)];
+}
+
+void nr_mac_ovh_win_reset(void)
+{
+  memset(g_ovh_bm_data, 0, sizeof(g_ovh_bm_data));
+  memset(g_ovh_bm_type, 0, sizeof(g_ovh_bm_type));
+  memset(g_ovh_bm_ovh_all, 0, sizeof(g_ovh_bm_ovh_all));
+  memset(g_ovh_acc_type, 0, sizeof(g_ovh_acc_type));
+  for (int dir = 0; dir < NR_MAC_OVH_NDIR; dir++) {
+    g_ovh_acc_data[dir] = 0;
+    g_ovh_acc_ovh[dir] = 0;
+    g_ovh_acc_tot[dir] = 0;
+    g_ovh_cur_slot[dir] = -1;
+  }
+}
+
 void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
 
   nr_ue_slot_indication(mac, true);
@@ -1262,10 +1431,15 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
       ++ul_model_req->nPDUs;
       switch (pucch_pdu->format_type) {
           case 0:
+          /* Формат 1 — тот же PDU-тип в nFAPI (NFAPI_NR_UCI_FORMAT_0_1_PDU_TYPE),
+           * см. SCF 222 table 3-67/3-69. Раньше ветки для case 1 не было:
+           * PUCCH format 1 (в т.ч. положительный SR) вообще не превращался в UCI
+           * indication, и gNB его не получал — SR «терялся» на ровном месте. */
+          case 1:
             uci->pdu_type = NFAPI_NR_UCI_FORMAT_0_1_PDU_TYPE;
             uci->pdu_size = sizeof(nfapi_nr_uci_pucch_pdu_format_0_1_t);
             nfapi_nr_uci_pucch_pdu_format_0_1_t *uci_pdu_format0 = &uci->pucch_pdu_format_0_1;
-            uci_pdu_format0->pucch_format = 0;
+            uci_pdu_format0->pucch_format = pucch_pdu->format_type;
             uci_pdu_format0->rnti = pucch_pdu->rnti;
             uci_pdu_format0->ul_cqi = 0xff;
             uci_pdu_format0->timing_advance = 0xffff; // currently not valid
@@ -1283,6 +1457,17 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
             uci_pdu_format0->pduBitmap = 2; // 0b10 -> harq, 0b01 -> SR
             if (pucch_pdu->sr_flag > 0) {
               uci_pdu_format0->pduBitmap |= 1;
+              /* Положительный SR, переданный UE в PUCCH (см. nr_ue_procedures.c:
+               * pucch_pdu->sr_flag = pucch->n_sr). Раньше поля sr_indication /
+               * sr_confidence_level не заполнялись вообще: структура UCI
+               * обнуляется memset'ом, поэтому gNB ВСЕГДА видел sr_indication=0
+               * и SR никогда не подтверждался (handle_nr_uci_pucch_0_1 требует
+               * sr_indication && sr_confidence_level == 0 && ul_cqi >= 148).
+               * Из-за этого метрика SR->grant была тождественно нулевой, а
+               * «рукопожатие» SR->BSR->грант в NTN не измерялось. */
+              uci_pdu_format0->sr.sr_indication = 1;
+              uci_pdu_format0->sr.sr_confidence_level = 0; // 0 == good
+
             }
 
           break;
@@ -1986,6 +2171,55 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   }
   LOG_I(NR_MAC, "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+--------------+-----------------+----------------+\n");
 
+  /* --- SDM: многолучевая геометрия и межлучевые помехи ---------------------
+   * Печатается, только когда SDM включён в конфиге (beam_config.sdm.mode = 1
+   * И >= 2 лучей). Значения — на текущий слот, публикует их модель
+   * (src/sim/model.c, nr_model_sdm_slot_update). Колонки:
+   *   C/N      — линк-бюджет без помех (относительно теплового шума);
+   *   C/I      — отношение сигнал/межлучевая помеха (120 => помех нет);
+   *   I/N      — суммарная межлучевая помеха, дБ при шуме 0 дБ (-120 => нет);
+   *   UL C/I   — то же для UL (помехи по обратной диаграмме приёма);
+   *   N_int    — сколько соседних лучей внесли вклад в I/N;
+   *   N_UE     — активных UE на обслуживающем луче (делят его ресурс);
+   *   A(θ)     — диаграмма своего луча к UE, дБ (<= 0);
+   *   sw       — число смен луча по SSB-RSRP в модели SDM (гистерезис
+   *              beam_hyst_db) за прогон. Выбор модели «советующий»: он идёт в
+   *              метрики и в помехи, но в стек MAC (UE_beam_index) не пишется —
+   *              иначе SSB-логика MAC и модель переключали бы UE каждый слот;
+   *   столбец beam — обслуживающий луч по выбору модели (не обязательно
+   *              равен UE_beam_index стека MAC).
+   * Ниже — занятость лучей в слоте: act_dl — доля занятых PRB (источник
+   * помех), act_ul — по выданным UL-грантам, ue — активных UE на луче. */
+  if (gNB->mac_config && gNB->mac_config->sdm.mode == 1 &&
+      gNB->mac_config->beam_num >= 2) {
+    const int n_sdm_beams = gNB->mac_config->beam_num <= MAX_NUM_BEAM_PERIODS
+                                ? gNB->mac_config->beam_num : MAX_NUM_BEAM_PERIODS;
+    LOG_I(NR_MAC,
+        "\n[SDM: multi-beam interference] beams=%d (метрики на текущий слот; "
+        "C/I=120 dB и I/N=-120 dB => помех нет)\n"
+        "+--------+------+---------+---------+---------+---------+-------+------+---------+------+\n"
+        "| UE ID  | beam | C/N dB  | C/I dB  | I/N dB  | UL C/I  | N_int | N_UE | A(th)dB |  sw  |\n"
+        "+--------+------+---------+---------+---------+---------+-------+------+---------+------+\n",
+        n_sdm_beams);
+    UE_iterator(gNB->UE_info.connected_ue_list, UE) {
+      const uint32_t uid = UE->uid;
+      if (uid >= MAX_MOBILES_PER_GNB)
+        continue;
+      const typeof(gNB->counters.ue_stats[0]) *ss = &gNB->counters.ue_stats[uid];
+      LOG_I(NR_MAC,
+          "| %6u | %4u | %7.2f | %7.2f | %7.2f | %7.2f | %5u | %4.0f | %7.2f | %4llu |\n",
+          UE->rnti, (unsigned)ss->beam_idx, ss->beam_cn_db, ss->beam_ci_db,
+          ss->beam_inter_db, ss->beam_ul_ci_db, (unsigned)ss->beam_n_interf,
+          ss->beam_n_ue, ss->beam_rolloff_db,
+          (unsigned long long)ss->beam_switches);
+    }
+    LOG_I(NR_MAC, "+--------+------+---------+---------+---------+---------+-------+------+---------+------+\n");
+    for (int b = 0; b < n_sdm_beams; b++)
+      LOG_I(NR_MAC, "  beam%d: act_dl=%.3f act_ul=%.3f ue=%u\n",
+            b, gNB->beam_activity_dl[b], gNB->beam_activity_ul[b],
+            (unsigned)gNB->beam_ue_count[b]);
+  }
+
   uint64_t dl_rbs = 0;
   uint64_t ul_rbs = 0;
   uint64_t dl_retx_rbs = 0;
@@ -2098,6 +2332,9 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
         sched_delay_hist[b] += entity->txsdu_sched_delay_hist[b];
       sched_delay_overflow += entity->txsdu_sched_delay_overflow;
+      /* txsdu_first_delay_hist (задержка доступа UL) заполняется
+       * только UE-сторонними сущностями (источник UL-трафика — UE-стек),
+       * поэтому здесь он не агрегируется. См. model.c, строка [UL access]. */
     }
   }
 
@@ -2168,6 +2405,17 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
                        sched_delay_overflow, gNB->counters.rlc_win_prev_sched_delay_overflow,
                        &sched_delay_win);
 
+  /* Задержка доступа UL (первый пакет всплеска -> первый грант): кумулятивная
+   * статистика. Это прямая измеряемая оценка «рукопожатия» «данные -> грант»
+   * в NTN: при пустом буфере UE обязан сначала попросить ресурс (SR/BSR), что
+   * стоит порядка RTT. Сравнение legacy vs. проактивного минимального гранта
+   * в работе (разд. 2.5/5) опирается именно на этот замер. */
+  /* Задержка доступа UL (D_first) считается и печатается НА СТОРОНЕ UE —
+   * в model.c (`[UL access]`): источник UL-трафика живёт в UE-стеке, а
+   * gNB-сторонние RLC-сущности своих UL-гистограмм не заполняют. Здесь
+   * агрегировать нечего, поэтому ни объявления first_delay_hist, ни суммы по
+   * нему больше нет (раньше в отчёт попадали вечные нули, см. также
+   * примечание в цикле агрегации выше). */
   /* Накопленное (за прогон) разложение TX-трафика (DL): печатается в байтах.
    * txpdu_bytes включает и повторы, и STATUS. */
   const uint64_t retx_status = tx_retx_bytes_total + tx_status_bytes;
@@ -2280,6 +2528,68 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
         (unsigned long long)window_stall_events,
         (unsigned long long)status_ul_bytes, (unsigned long long)rlf_events);
 
+  /* --- Метрики планировщика по каждому UE (отдельной таблицей) --------------
+   * Scheduling Opportunity Gap — интервал между последовательными фактическими
+   * DL-грантами UE (простой ресурса «для этого UE»); SR->grant — задержка от
+   * приёма SR до выдачи UL-гранта; «потери DL-гранта» — доля выданного TBS, не
+   * заполненная данными (паддинг/недозагрузка). */
+  if (jain_n > 0) {
+    LOG_I(NR_MAC,
+          "\n[MAC scheduler KPI] per UE: opp_gap (opportunity gap DL), "
+          "SR->grant, DL grant waste, newDL\n"
+          "newDL = дельта dl_useful_bytes за окно / окно — полезные НОВЫЕ данные\n"
+          "(без повторов). Именно по newDL считается Jain справедливости\n"
+          "(tools/perue_report.py): «достигнутая» скорость награждает повторы.\n"
+          "SR->gr: от ПЕРВОГО необслуженного SR до UL-гранта, среднее по числу\n"
+          "обслуженных SR (nof_sr_served); «DL grant waste samples» = число\n"
+          "выданных новых DL-грантов (по ним же считается средняя opp_gap).\n"
+          "+------+---------+---------+---------+---------+---------+---------+"
+          "---------+---------+\n"
+          "| UE   | opp_gap | opp_gap | opp_gap | SR->gr  | SR->gr  | DL grant|"
+          " DL grant|  newDL  |\n"
+          "|      | mean us | max us  | samples | mean us | max us  | waste %% |"
+          " samples |  Mbps   |\n"
+          "+------+---------+---------+---------+---------+---------+---------+"
+          "---------+---------+\n");
+    UE_iterator(gNB->UE_info.connected_ue_list, KPI_UE) {
+      __typeof__(gNB->counters.ue_stats[0]) *uc =
+          &gNB->counters.ue_stats[KPI_UE->uid];
+      const double opp_mean = uc->sched_opportunity_gap_count
+                                  ? (double)uc->total_sched_opportunity_gap_us /
+                                        (double)uc->sched_opportunity_gap_count
+                                  : 0.0;
+      /* SR->grant: знаменатель — nof_sr_served (число SR, закрытых грантом), а
+       * не nof_sr_received: UE повторяет SR до гранта, поэтому деление на число
+       * принятых реакций занижало бы среднее в число повторов. Тайминг ведётся
+       * от первого необслуженного SR (gNB_scheduler_uci.c). */
+      const double sr_mean = uc->nof_sr_served
+                                 ? (double)uc->total_sr_to_grant_delay_us /
+                                       (double)uc->nof_sr_served
+                                 : 0.0;
+      const double waste = uc->dl_granted_bytes
+                               ? 100.0 * (1.0 - (double)uc->dl_useful_bytes /
+                                                    (double)uc->dl_granted_bytes)
+                               : 0.0;
+      /* newDL: полезные новые данные за окно, Мбит/с (без повторов). */
+      const uint64_t useful_now = uc->dl_useful_bytes;
+      const uint64_t useful_d = (useful_now >= uc->kpi_dl_useful_prev)
+                                    ? (useful_now - uc->kpi_dl_useful_prev) : 0;
+      uc->kpi_dl_useful_prev = useful_now;
+      const double newdl_mbps = (win_ms > 0.0)
+                                    ? (double)useful_d * 8.0 / (win_ms * 1000.0) : 0.0;
+      LOG_I(NR_MAC, "| %04x | %7.2f | %7u | %7llu | %7.2f | %7llu | %7.2f | %8llu | %7.2f |\n",
+            KPI_UE->rnti, opp_mean,
+            (unsigned)uc->sched_opportunity_gap_max_us,
+            (unsigned long long)uc->sched_opportunity_gap_count,
+            sr_mean,
+            (unsigned long long)uc->sr_to_grant_delay_max_us,
+            waste,
+            (unsigned long long)uc->dl_grant_count,
+            newdl_mbps);
+    }
+    LOG_I(NR_MAC, "+------+---------+---------+---------+---------+---------+---------+---------+---------+\n");
+  }
+
   /* --- t-Reassembly и незакрытые «дыры» (отдельной таблицей) ----------------
    * Дыра = пропуск SN: приёмник не смог сдвинуть окно сборки, NACK/STATUS
    * повторяется, а выдача последующих SDU ждёт. Метрики нужны, чтобы отделить
@@ -2365,7 +2675,110 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
       (unsigned long long)sched_delay_win.n, sched_delay_win.clip_pct,
       sched_delay_cum.avg_us, sched_delay_cum.p95_us, sched_delay_cum.clip_pct);
 
-  /* Текущие RLC AM таймеры и цели по RTT (важно для dynamic_timers). */
+  /* Задержка доступа UL (D_first) печатается со стороны UE — см. model.c,
+   * строка `[UL access]`: там доступны и UE-стек (источник UL-трафика), и gNB.
+   * Здесь, в gNB-отчёте, её печатать нечем: gNB-сторонние RLC-сущности не
+   * заполняют UL-гистограммы (был вечный ноль). */
+
+  /* --- Проактивный минимальный UL-грант: счётчики и корректор ---------------
+   * Печатается всегда (нули = режим выключен). pro_* считаются в pf_ul
+   * (gNB_scheduler_ulsch.c): сколько минимальных грантов выдано, сколько из них
+   * оказались полезны (пришли данные/BSR) и сколько пусты; theta — текущий
+   * порог решения (логит), сходящийся так, чтобы доля пустых грантов = w*. */
+  {
+    LOG_I(NR_MAC,
+        "\n[UL min-grant] проактивный минимальный UL-грант (0 = режим выключен)\n"
+        "issued = фактически выданные гранты; useful/waste — вердикты, waste%%\n"
+        "считается по вердиктам (judged), а не по issued-useful; гранты режима 2\n"
+        "(STATUS-минимум) в вердикты не входят.\n"
+        "+------+---------+---------+---------+---------+---------+---------+---------+\n"
+        "| UE   | issued  | useful  | waste %% | judged  | skip_low| theta   | act N01 |\n"
+        "+------+---------+---------+---------+---------+---------+---------+---------+\n");
+    UE_iterator(gNB->UE_info.connected_ue_list, MG_UE) {
+      const NR_UE_sched_ctrl_t *sc = &MG_UE->UE_sched_ctrl;
+      const uint64_t judged = sc->pro_grants_useful + sc->pro_grants_waste;
+      LOG_I(NR_MAC, "| %04x | %7llu | %7llu | %7.2f | %7llu | %7llu | %7.3f | %7llu |\n",
+            MG_UE->rnti,
+            (unsigned long long)sc->pro_grants,
+            (unsigned long long)sc->pro_grants_useful,
+            judged ? 100.0 * (double)sc->pro_grants_waste / (double)judged : 0.0,
+            (unsigned long long)judged,
+            (unsigned long long)sc->pro_skip_low_p,
+            sc->pro_th_theta,
+            (unsigned long long)sc->act_N01);
+    }
+    LOG_I(NR_MAC, "+------+---------+---------+---------+---------+---------+---------+---------+\n");
+  }
+
+  /* --- Занятость сетки: данные абонентов против накладных ((33)) -----
+   * Единица — PRB-символы; U_grid нормируется на вместимость (slots x PRB x 14)
+   * по одному лучу. Смысл метрики: «PRB DL» в отчёте считает только PDSCH
+   * абонентов, а накладные (SSB на каждый луч, SIB1/SIB19, PRACH с расширенным
+   * окном, PUCCH, SRS) занимают сетку, но в полезную работу не входят. */
+  {
+    const uint64_t data_ps = nr_mac_ovh_get_data();
+    const uint64_t ovh_ps  = nr_mac_ovh_get_overhead();
+    /* Занятость по направлениям (данные ∪ накладные внутри направления). */
+    const uint64_t tot_dl  = nr_mac_ovh_get_dir_total(1);
+    const uint64_t tot_ul  = nr_mac_ovh_get_dir_total(0);
+    /* Вместимость сетки ЗА ОКНО: слоты окна x PRB несущей x 14 символов (один
+     * луч). счётчики занятости оконные (обнуляются ниже), поэтому и
+     * знаменатель обязан быть оконным — с накопленным elapsed_slots проценты
+     * «усыхали» бы к нулю с каждым отчётом. */
+    const uint64_t cap_ps  = (uint64_t)win_slots * dl_prbs_per_slot * 14ull;
+    const double u_grid = cap_ps ? 100.0 * (double)(data_ps + ovh_ps) / (double)cap_ps : 0.0;
+    const double u_data = cap_ps ? 100.0 * (double)data_ps / (double)cap_ps : 0.0;
+    LOG_I(NR_MAC,
+        "\n[Grid occupancy] окно %u ms; PRB-символы; вместимость = slots x %d PRB x 14\n"
+        "+----------------------------------+-----------------+\n"
+        "| Metric                           | Value           |\n"
+        "+----------------------------------+-----------------+\n"
+        "| U_grid (данные+накладные) [%%]    | %15.2f |\n"
+        "| U_DL (DL-сетка) [%%]              | %15.2f |\n"
+        "| U_UL (UL-сетка) [%%]              | %15.2f |\n"
+        "| U_data (PDSCH/PUSCH UE) [%%]      | %15.2f |\n"
+        "| OVH доля занятого [%%]            | %15.2f |\n"
+        "| SSB [%%]                          | %15.2f |\n"
+        "| SIB1/SI [%%]                      | %15.2f |\n"
+        "| PDCCH [%%]                        | %15.2f |\n"
+        "| PUCCH [%%]                        | %15.2f |\n"
+        "| PRACH [%%]                        | %15.2f |\n"
+        "| SRS [%%]                          | %15.2f |\n"
+        "+----------------------------------+-----------------+\n",
+        (unsigned)(win_ms > 0.0 ? (unsigned)(win_ms + 0.5) : 0u),
+        (int)dl_prbs_per_slot,
+        u_grid,
+        cap_ps ? 100.0 * (double)tot_dl / (double)cap_ps : 0.0,
+        cap_ps ? 100.0 * (double)tot_ul / (double)cap_ps : 0.0,
+        u_data,
+        (data_ps + ovh_ps) ? 100.0 * (double)ovh_ps / (double)(data_ps + ovh_ps) : 0.0,
+        cap_ps ? 100.0 * (double)nr_mac_ovh_get(CHANNEL_SSB) / (double)cap_ps : 0.0,
+        cap_ps ? 100.0 * (double)nr_mac_ovh_get(CHANNEL_PDSCH) / (double)cap_ps : 0.0,
+        cap_ps ? 100.0 * (double)nr_mac_ovh_get(CHANNEL_PDCCH) / (double)cap_ps : 0.0,
+        cap_ps ? 100.0 * (double)nr_mac_ovh_get(CHANNEL_PUCCH) / (double)cap_ps : 0.0,
+        cap_ps ? 100.0 * (double)nr_mac_ovh_get(CHANNEL_PRACH) / (double)cap_ps : 0.0,
+        /* CSI-RS умышленно НЕ печатается строкой (в сетку стенда не пишется —
+         * был бы структурный ноль как метрика, см. Ф5, §8.1), поэтому и
+         * аргумента для него в printf нет. Значение всё равно учитывается
+         * счётчиком nr_mac_ovh_get(CHANNEL_CSIRS) и входит в OVH-объединение. */
+        cap_ps ? 100.0 * (double)nr_mac_ovh_get(CHANNEL_SRS) / (double)cap_ps : 0.0);
+    /* Контроль инварианта. U_grid — сумма занятости двух НАПРАВЛЕНИЙ по одной
+     * вместимости, поэтому он может превысить 100 % только если DL- и
+     * UL-аллокации перекрываются по PRB-символам (FDD-подобный шаблон или
+     * неверный TDD-шаблон). Внутри направления перекрытия не удваиваются
+     * (см. nr_mac_ovh_add), так что «молча» невозможного числа в отчёте быть
+     * не должно — печатаем явное предупреждение. */
+    if (u_grid > 100.5)
+      LOG_W(NR_MAC,
+            "[Grid occupancy] U_grid = %.2f %% > 100 %%: DL и UL занимают одни и "
+            "те же PRB-символы (U_DL = %.2f %%, U_UL = %.2f %% при вместимости "
+            "одного направления) — проверьте TDD-шаблон/ключи сброса масок.\n",
+            u_grid,
+            cap_ps ? 100.0 * (double)tot_dl / (double)cap_ps : 0.0,
+            cap_ps ? 100.0 * (double)tot_ul / (double)cap_ps : 0.0);
+    /* Начало нового окна: счётчики занятости обнуляем (они оконные). */
+    nr_mac_ovh_win_reset();
+  }
   print_gnb_am_timer_table(gNB);
 
   /* Обновляем снимок для окна 1 c (rlc_win_prev_* в gNB->counters): следующая

@@ -660,6 +660,11 @@ process_wait_list_head:
          * несколько раз (иначе многосегментный SDU расходует порог RLF на
          * потерях отдельных сегментов даже при низком BLER). */
         if (cur_wait_list->sdu != status_retx_sdu) {
+          /* Наблюдение потери DL на gNB (для корректора λ, работа (19б)):
+           * первый NACK-инициированный повтор этого SDU = факт потери,
+           * повторные STATUS по той же дыре счётчик не увеличивают. */
+          if (cur_wait_list->sdu->retx_count == 0)
+            entity->common.stats.txpdu_loss_events++;
           cur_wait_list->sdu->retx_count++;
           status_retx_sdu = cur_wait_list->sdu;
         }
@@ -2006,8 +2011,23 @@ static int generate_tx_pdu(nr_rlc_entity_am_t *entity, char *buffer, int size)
    * Считаем только реально отданные в MAC новые данные (ret_size > 0) и только
    * первый сегмент SDU (is_first): ретрансмиссии идут через generate_retx_pdu()
    * и здесь не учитываются, а разбитый на N сегментов пакет не даёт N замеров. */
-  if (ret_size > 0 && sdu->is_first)
+  if (ret_size > 0 && sdu->is_first) {
     nr_rlc_record_sched_delay_from_arrival(&entity->common, sdu->sdu->time_of_arrival);
+
+    /* Задержка доступа UL: от начала всплеска (данные пришли в ПУСТУЮ очередь
+     * после простоя) до первого SDU, реально отданного в MAC. Пока очередь
+     * пуста и гранта нет, UE обязан сначала попросить ресурс (SR/BSR) — это
+     * стоит порядка RTT (см. работу, разд. 2.5, (5а)). Флаг burst_pending
+     * поднимает генератор трафика на старте ON-фазы, поэтому в замер не
+     * попадают «всплески», порождённые пачками уже идущего потока. */
+    if (entity->common.burst_pending) {
+      const uint64_t now = time_average_now();
+      const uint64_t start = entity->common.burst_start_us;
+      nr_rlc_record_first_sched_delay_us(&entity->common,
+                                         now > start ? now - start : 0);
+      entity->common.burst_pending = false;
+    }
+  }
 
   return ret_size;
 //  return serialize_sdu(entity, sdu, buffer, size, p);

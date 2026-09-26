@@ -976,6 +976,17 @@ void handle_nr_uci_pucch_0_1(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, co
     if (uci_01->sr.sr_indication && uci_01->sr.sr_confidence_level == 0 && uci_01->ul_cqi >= 148) {
       // SR detected with SNR >= 10dB
       sched_ctrl->SR |= true;
+      /* Метрика SR→грант. Задержка доступа отсчитывается от ПЕРВОГО
+       * необслуженного SR: UE повторяет SR каждую sr-Periodicity, пока не
+       * получит грант (38.321), и именно первое ожидание — та задержка,
+       * которую видит приложение. Если слот перезаписывать «последним» SR,
+       * среднее получается заниженным в число повторов. Знаменатель среднего —
+       * nof_sr_served (счётчик в gNB_scheduler_ulsch.c), а nof_sr_received
+       * остаётся числом принятых реакций для диагностики. */
+      if (sched_ctrl->sr_rx_slot == 0)
+        sched_ctrl->sr_rx_slot =
+            (uint64_t)frame * nrmac->frame_structure.numb_slots_frame + slot;
+      nrmac->counters.ue_stats[UE->uid].nof_sr_received++;
       LOG_D(NR_MAC, "SR UE %04x ul_cqi %d\n", uci_01->rnti, uci_01->ul_cqi);
     }
 

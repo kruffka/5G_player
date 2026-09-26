@@ -34,14 +34,20 @@ typedef struct nr_lcid_rb_t {
  *   FULL_LOAD      — full buffer: буфер RLC постоянно забит MTU-пакетами;
  *   POISSON        — пуассоновский поток пакетов со случайным размером;
  *   POISSON_PARETO — пуассоновские приходы с тяжёлым (Pareto) хвостом размера;
- *   CBR            — постоянная скорость (fixed size, детерминированные приходы).
+ *   CBR            — постоянная скорость (fixed size, детерминированные приходы);
+ *   ONOFF          — пачки данных, чередующиеся с простоями (экспоненциальные
+ *                    длительности фаз, см. traffic_on_mean_ms/off_mean_ms).
+ *                    Единственный режим, при котором очереди LCG опустошаются
+ *                    и MAC UE генерирует SR (нужен для метрики SR->grant и
+ *                    измерения рукопожатия «данные -> первый байт» в NTN).
  * Параметры потока (traffic_*) опциональны и имеют разумные дефолты. */
 typedef enum {
     TRAFFIC_OFF,
     TRAFFIC_FULL_LOAD,
     TRAFFIC_POISSON,
     TRAFFIC_POISSON_PARETO,
-    TRAFFIC_CBR
+    TRAFFIC_CBR,
+    TRAFFIC_ONOFF
 } traffic_mode_t;
 
 /* Источник RTT для адаптации таймеров RLC AM (поле "rtt_source"):
@@ -67,6 +73,13 @@ typedef struct rlc_entity_conf_s {
     int    traffic_pkt_size_min;  /* мин. размер для POISSON/PARETO, байт */
     double traffic_rate_pps;      /* интенсивность прихода, пакетов/с */
     double traffic_pareto_alpha;  /* форма хвоста распределения Pareto */
+
+    /* ONOFF: средние длительности фаз в мс и доля времени ON (traffic_on_ratio
+     * задаёт пиковую интенсивность: rate_on = rate / ratio). */
+    double traffic_on_mean_ms;    /* средняя длительность пачки, мс (дефолт 200) */
+    double traffic_off_mean_ms;   /* средний простой, мс (дефолт 400) */
+    double traffic_on_ratio;      /* π = доля времени ON (дефолт 0.33);
+                                   * 0 => вывести из on/off_mean_ms */
 
     /* AM */
     int t_poll_retransmit;

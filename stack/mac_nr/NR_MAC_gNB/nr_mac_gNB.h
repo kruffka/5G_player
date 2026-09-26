@@ -587,6 +587,9 @@ typedef struct {
   /// монополизирует ресурсы. 0 = грант ещё не выдавался (ленивая инициализация).
   uint64_t last_dl_sched_slot;
   uint64_t last_ul_sched_slot;
+  /// Слот приёма последнего Scheduling Request (0 = нет активного SR).
+  /// Нужен для метрики SR→UL-грант: задержка = слот выдачи гранта − слот SR.
+  uint64_t sr_rx_slot;
 
   /// total amount of data awaiting for this UE
   uint32_t num_total_bytes;
@@ -608,6 +611,47 @@ typedef struct {
   /// HARQ-статистика (rounds/errors) недоступна и всегда равна нулю.
   double channel_bler_dl;
   double channel_bler_ul;
+
+  /// --- Прямое управление MCS внешним контроллером (пилот исследования) ------
+  /// >= 0: планировщик обязан использовать ровно это значение MCS и НЕ
+  /// вызывать внутреннюю петлю BLER (get_mcs_from_bler); -1: штатное поведение
+  /// (значение по умолчанию; при выключенных ключах стенда ничего не меняется).
+  int8_t mcs_override_dl;
+  int8_t mcs_override_ul;
+
+  /// Risk-aware PF ((23)): вес UE в PF умножается на ожидаемую полезную
+  /// долю (1 − Ē) с BLER, который планировщик получил от правила/прогноза.
+  /// Ключ mac_config: risk_aware_pf (0 = прежнее поведение).
+  bool risk_aware_pf;
+
+  /// --- Честные счётчики объёма UL (для метрик выданного/полезного) ----------
+  /// ul_granted_bytes: суммарный размер выданных UL-транспортных блоков;
+  /// ul_useful_bytes: принятые полезные байты данных (DTCH/DCCH payload).
+  /// Позволяют считать «потери гранта» = 1 - useful/granted без прокси.
+  uint64_t ul_granted_bytes;
+  uint64_t ul_useful_bytes;
+
+  /// --- Проактивный минимальный UL-грант (см. gnb_mac_config_t) ---------------
+  /// Оценка цепи on/off по наблюдаемой активности UE на приёмнике gNB:
+  ///   act_on      — текущее наблюдённое состояние (есть полезные байты/BSR);
+  ///   act_N0/N1   — сколько слотов наблюдалось в off/on;
+  ///   act_N01/N10 — число переходов off->on и on->off;
+  ///   act_last_change_slot — слот последнего перехода (для tau в прогнозе).
+  /// Корректор порога: theta (логит) обновляется по факту «пустой/полезный»
+  /// грант, чтобы доля пустых грантов сходилась к цели w* при любом трафике.
+  bool     act_on;
+  uint64_t act_N0, act_N1, act_N01, act_N10;
+  uint64_t act_last_change_slot;
+  uint64_t act_last_useful_slot;
+  uint64_t min_grant_last_slot;      /* слот последнего минимального гранта */
+  uint64_t min_grant_verdict_slot;   /* когда вынести вердикт по последнему (0 = нет) */
+  bool     min_grant_useful;         /* был ли он полезен */
+  bool     min_grant_is_status_only; /* выдан как STATUS-минимум (без прогноза) */
+  bool     min_grant_pending;        /* решение «дать минимальный грант» в этом слоте */
+  uint64_t ul_useful_seen;           /* снимок ul_useful_bytes для детекции приёма */
+  double   pro_th_theta;             /* порог решения в единицах логита */
+  uint64_t pro_grants, pro_grants_useful, pro_grants_waste;
+  uint64_t pro_skip_low_p;           /* решений «не давать» из-за низкого p_on */
 
   uint16_t ta_frame;
   int16_t ta_update;

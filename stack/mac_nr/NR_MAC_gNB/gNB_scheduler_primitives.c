@@ -593,6 +593,17 @@ void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
 {
   uint16_t *vrb_map = mac->common_channels[CC_id].vrb_map[beam];
 
+  /* Учёт занятости PDCCH для метрик планировщика: один CCE = 6 REG = 6 PRB-
+   * символов (REG = 1 PRB x 1 символ). PDCCH не проходит через
+   * fill_resourceGridData(), поэтому без этого хука строка «PDCCH» в отчёте
+   * [Grid occupancy] была структурно нулевой. См. nr_mac_ovh_add() в
+   * stack/mac_nr/nr_mac_api.c и работу, разд. 2.6. */
+  /* PDCCH: 1 CCE = 6 REG = 6 PRB в одном символе. Начало берём из first_cce
+   * (CCE нумеруются по частоте в CORESET), длину ограничиваем CORESET. */
+  nr_mac_ovh_add(CHANNEL_PDCCH, 1, (uint16_t)rnti,
+                 (first_cce >= 0) ? (first_cce * 6) : 0, 6 * aggregation,
+                 0, 1, slot);
+
   int N_rb = pdcch->n_rb; // nb of rbs of coreset per symbol
   int L = pdcch->RegBundleSize;
   int R = pdcch->InterleaverSize;
@@ -2825,6 +2836,10 @@ NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rn
    * моделью не даём MCS-адаптации слепо разгоняться при disable_harq. */
   sched_ctrl->channel_bler_dl = 0.5;
   sched_ctrl->channel_bler_ul = 0.5;
+  sched_ctrl->mcs_override_dl = -1;   /* -1 = штатная адаптация MCS */
+  sched_ctrl->mcs_override_ul = -1;
+  sched_ctrl->ul_granted_bytes = 0;
+  sched_ctrl->ul_useful_bytes = 0;
 
   /* Set default BWPs */
   AssertFatal(UE->sc_info.n_ul_bwp <= NR_MAX_NUM_BWP, "uplinkBWP_ToAddModList has %d BWP!\n", UE->sc_info.n_ul_bwp);

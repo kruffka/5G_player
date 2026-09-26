@@ -729,7 +729,12 @@ static void pf_dl(nr_mac_gnb_t *mac,
       const NR_bler_options_t *bo = &mac->dl_bler;
       const int max_mcs_table = current_BWP->mcsTableIdx == 1 ? 27 : 28;
       const int max_mcs = min(sched_ctrl->dl_max_mcs, max_mcs_table);
-      if (!bo->adaptive_mcs) {
+      if (sched_ctrl->mcs_override_dl >= 0) {
+        /* Прямое управление MCS внешним контроллером (пилот): обход внутренней
+         * петли BLER. По умолчанию -1 => поведение не меняется. */
+        sched_pdsch->mcs = min((int)sched_ctrl->mcs_override_dl, max_mcs);
+        sched_ctrl->dl_bler_stats.mcs = sched_pdsch->mcs;
+      } else if (!bo->adaptive_mcs) {
         sched_pdsch->mcs = min(bo->max_mcs, max_mcs);
         sched_ctrl->dl_bler_stats.mcs = sched_pdsch->mcs;
       } else {
@@ -760,6 +765,18 @@ static void pf_dl(nr_mac_gnb_t *mac,
       const float starve_w =
           nr_pf_starvation_weight(now_slot, &sched_ctrl->last_dl_sched_slot);
       float coeff_ue = (float) tbs / UE->dl_thr_ue * starve_w;
+      /* Risk-aware PF ((23)): приоритет по ОЖИДАЕМОЙ полезной скорости,
+       * а не номинальной. Абонент с неопределённым/плохим каналом реально
+       * доставит меньше, поэтому его вес умножается на (1 − Ē), где Ē —
+       * ожидаемый BLER из правила (channel_bler_dl). При штатном режиме
+       * (канал ~ nominal) множитель близок к 1 и поведение почти не меняется. */
+      sched_ctrl->risk_aware_pf = (mac->mac_config && mac->mac_config->risk_aware_pf);
+      if (sched_ctrl->risk_aware_pf) {
+        double e_bler = sched_ctrl->channel_bler_dl;
+        if (e_bler < 0.0) e_bler = 0.0;
+        if (e_bler > 1.0) e_bler = 1.0;
+        coeff_ue *= (float)(1.0 - e_bler);
+      }
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, thr_ue %f, tbs %d, coeff_ue %f\n",
             UE->rnti,
             frame,
@@ -941,8 +958,37 @@ static void pf_dl(nr_mac_gnb_t *mac,
     sched_pdsch->rbSize = rbSize;
     sched_pdsch->rbStart = rbStart;
     sched_pdsch->tb_size = TBS;
-    /* starvation-aware PF: отмечаем фактическую выдачу DL-гранта */
-    sched_ctrl->last_dl_sched_slot = (uint64_t)frame * slots_per_frame + slot;
+    /* starvation-aware PF: отмечаем фактическую выдачу DL-гранта.
+     * Здесь же копим метрики планировщика по каждому UE:
+     *  - Scheduling Opportunity Gap: интервал между последовательными
+     *    фактическими DL-грантами данного UE (простой ресурса «для этого UE»);
+     *  - «потери гранта»: выданный TBS против фактически отправленных данных
+     *    (разница — паддинг/недозагрузка). */
+    {
+      const uint64_t now_slot = (uint64_t)frame * slots_per_frame + slot;
+      __typeof__(mac->counters.ue_stats[0]) *uc =
+          &mac->counters.ue_stats[iterator->UE->uid];
+      if (sched_ctrl->last_dl_sched_slot > 0 &&
+          now_slot > sched_ctrl->last_dl_sched_slot) {
+        /* Микросекунды: при μ=3 слот = 125 мкс, целых миллисекунд мало. */
+        const uint32_t gap_us =
+            (uint32_t)((now_slot - sched_ctrl->last_dl_sched_slot) * 10000ull /
+                       (uint64_t)slots_per_frame);
+        uc->sched_opportunity_gap_us = gap_us;
+        uc->total_sched_opportunity_gap_us += gap_us;
+        uc->sched_opportunity_gap_count++;
+        if (gap_us > uc->sched_opportunity_gap_max_us)
+          uc->sched_opportunity_gap_max_us = gap_us;
+      }
+      const int data_bytes = (sched_ctrl->num_total_bytes > 0)
+                                 ? (sched_ctrl->num_total_bytes < (int)TBS
+                                        ? sched_ctrl->num_total_bytes : (int)TBS)
+                                 : 0;
+      uc->dl_granted_bytes += TBS;
+      uc->dl_grant_count++;
+      uc->dl_useful_bytes += (uint64_t)data_bytes;
+      sched_ctrl->last_dl_sched_slot = now_slot;
+    }
     /* transmissions: directly allocate */
     n_rb_sched[beam.idx] -= sched_pdsch->rbSize;
 

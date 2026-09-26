@@ -226,6 +226,13 @@ typedef struct {
   NR_timer_t prohibitTimer;
   // Maximum number of SR transmissions
   uint32_t maxTransmissions;
+  /* --- Диагностика/метрики SR-конвейера (NTN, устаревшая очередь) ---
+   * В NTN задержка SR->grant — главная часть задержки первого байта при
+   * пакетном трафике (см. работу, разд. 2.5). Счётчики нужны, чтобы отделить
+   * «SR не сработал» от «сработал, но не дошёл/не был обслужен». */
+  uint64_t sr_triggered;   // SR поднят (pending = true) в MAC UE
+  uint64_t sr_tx_occasions;// положительных SR реально отдано в PHY
+  uint64_t sr_cancelled;   // SR снят без обслуживания (пустая очередь/лимит)
 } nr_sr_info_t;
 
 typedef struct {

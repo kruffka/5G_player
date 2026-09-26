@@ -1255,6 +1255,7 @@ static void nr_update_sr(nr_mac_ue_t *mac, bool BSRsent)
         LOG_D(NR_MAC, "Triggering SR for ID %d\n", lc_info->sr_id);
         sr->pending = true;
         sr->counter = 0;
+        sr->sr_triggered++;   /* метрика SR-конвейера (NTN, пакетный UL) */
       } else {
         // initiate a Random Access procedure on the SpCell and cancel the pending SR
         // if the MAC entity has no valid PUCCH resource configured for the pending SR

@@ -21,6 +21,17 @@ typedef struct nr_mac_gnb_s {
     NR_beam_info_t beam_info;
     /// DL RB utilization per beam (0..1), updated by the DL scheduler each slot
     float beam_dl_load[MAX_NUM_BEAM_PERIODS];
+    /// SDM: занятость полосы по лучам в текущем слоте (доля занятых PRB, 0..1).
+    /// Публикуется моделью (src/sim/model.c, nr_model_sdm_slot_update) каждый
+    /// слот при beam_config.sdm.mode = 1; вне SDM остаётся нулями. Это
+    /// ФАКТИЧЕСКАЯ переиспользуемость ресурса между лучами: именно она, а не
+    /// номинальная загрузка, определяет межлучевые помехи (их считает
+    /// nr_sdm_ue_sinr в src/sim/ntn_channel.c).
+    float beam_activity_dl[MAX_NUM_BEAM_PERIODS];
+    float beam_activity_ul[MAX_NUM_BEAM_PERIODS];
+    /// SDM: число активных UE на луч в текущем слоте (для печати и оценки
+    /// «сколько UE делит луч»); заполняется моделью.
+    uint8_t beam_ue_count[MAX_NUM_BEAM_PERIODS];
     frame_structure_t frame_structure;
     /// maximum number of slots before a UE will be scheduled ULSCH automatically
     uint32_t ulsch_max_frame_inactivity;
@@ -253,6 +264,20 @@ typedef struct nr_mac_gnb_s {
             // задержки (mode "none") либо геометрия ещё не посчитана.
             float    beam_rtt_ms;
 
+            // --- SDM: многолучевая геометрия и межлучевые помехи (по UE) ----
+            // Заполняется моделью (src/sim/model.c, nr_model_sdm_slot_update)
+            // каждый слот при включённом SDM (beam_config.sdm.mode = 1).
+            // Вне SDM остаются нулями. Значения — на текущий слот.
+            uint8_t  beam_idx;          // Обслуживающий луч UE (0..beams-1)
+            float    beam_rolloff_db;   // Диаграмма своего луча к UE, дБ (<= 0)
+            float    beam_cn_db;        // C/N без помех (относительно шума), дБ
+            float    beam_ci_db;        // C/I = C/N - I/N, дБ (120 => помех нет)
+            float    beam_inter_db;     // I/N (шум = 0 дБ), дБ (-120 => нет помех)
+            float    beam_ul_ci_db;     // C/I UL (обратная диаграмма), дБ
+            uint8_t  beam_n_interf;     // Число лучей, внесших вклад в I/N
+            float    beam_n_ue;         // UE на обслуживающем луче (n_ue[beam])
+            uint64_t beam_switches;     // Смен луча по SSB-RSRP (по этому UE)
+
             // =========================== MAC/HARQ (UE) ===========================
 
             uint64_t nof_harq_total; // Всего HARQ попыток
@@ -284,16 +309,35 @@ typedef struct nr_mac_gnb_s {
             uint32_t k_offset_max;
             uint64_t k_offset_count;
 
-            // SR (Scheduling Request) to Grant Delay - ГЛАВНЫЙ KPI
-            uint64_t total_sr_to_grant_delay_ms; // Сумма задержек SR->Grant (в мс)
-            uint64_t nof_sr_received; // Кол-во SR для деления
-            uint64_t sr_to_grant_delay_max_ms; // Максимальная задержка
+            // SR (Scheduling Request) to Grant Delay - ГЛАВНЫЙ KPI.
+            // Единицы — МИКРОсекунды (при μ=3 слот = 125 мкс, целых мс мало).
+            uint64_t total_sr_to_grant_delay_us; // Сумма задержек SR->Grant (мкс)
+            // Число ПРИНЯТЫХ SR: UE повторяет SR каждую sr-Periodicity, пока не
+            // получит грант (38.321), поэтому это «реакции», а не «рукопожатия».
+            // Для диагностики (сравнение с sr_triggered на стороне UE).
+            uint64_t nof_sr_received;
+            // Число SR, ЗАКРЫТЫХ грантом — знаменатель среднего SR->grant
+            // (тайминг ведётся от первого необслуженного SR, см. gNB_scheduler_uci.c).
+            uint64_t nof_sr_served;
+            uint64_t sr_to_grant_delay_max_us; // Максимальная задержка (мкс)
 
-            // Scheduling Opportunity Gap ("голодание" планировщика)
-            uint32_t sched_opportunity_gap_ms; // Последнее значение
-            uint64_t total_sched_opportunity_gap_ms;
+            // Scheduling Opportunity Gap ("голодание" планировщика), мкс
+            uint32_t sched_opportunity_gap_us; // Последнее значение
+            uint64_t total_sched_opportunity_gap_us;
             uint64_t sched_opportunity_gap_count;
-            uint64_t sched_opportunity_gap_max_ms;
+            uint64_t sched_opportunity_gap_max_us;
+
+            // «Потери» DL-гранта: Σ TBS выданных грантов против Σ фактически
+            // отправленных байт данных (разница — паддинг/недозагрузка гранта).
+            uint64_t dl_granted_bytes;
+            uint64_t dl_useful_bytes;
+            // Число выданных (новых) DL-грантов: «waste samples» в таблице KPI.
+            uint64_t dl_grant_count;
+            /* Снимок dl_useful_bytes для оконной метрики «новые данные» (Мбит/с)
+             * в per-UE таблице KPI: Jain справедливости считается по НОВЫМ
+             * данным, а не по «достигнутой» скорости (последняя награждает
+             * повторные передачи — см. Ф3/F5 в docs). */
+            uint64_t kpi_dl_useful_prev;
             
             // Новизна: Pre-scheduling
             uint64_t nof_pre_scheduled_grants;

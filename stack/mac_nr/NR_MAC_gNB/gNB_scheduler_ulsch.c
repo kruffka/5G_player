@@ -411,6 +411,7 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
 
           UE->mac_stats.ul.total_sdu_bytes += mac_len;
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
+          sched_ctrl->ul_useful_bytes += mac_len;   /* честный счётчик полезного */
         }
         break;
 
@@ -429,6 +430,7 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
           LOG_I(NR_MAC, "RNTI %04x LCID %d: ignoring %d bytes\n", UE->rnti, lcid, mac_len);
         } else {
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
+          sched_ctrl->ul_useful_bytes += mac_len;   /* честный счётчик полезного */
 
           nr_mac_rlc_data_ind(UE->rlc_inst, lcid, (char *)(pduP + mac_subheader_len), mac_len);
 
@@ -1964,6 +1966,116 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     if (sched_ctrl->ul_failure)
       continue;
 
+    /* --- Проактивный минимальный UL-грант (см. gnb_mac_config_t) -------------
+     * В NTN первый байт всплеска ждёт «данные -> SR/BSR -> грант», а это
+     * порядка RTT (разд. 2.5, (5а)). Здесь планировщик сам выдаёт малый
+     * грант, когда вероятность активности UE высока, а доля пустых грантов
+     * удерживается онлайн-корректором порога на цель w* ((27)-(30)).
+     * Всё состояние — несколько целых счётчиков на UE, никаких аллокаций;
+     * функция выключена по умолчанию (ul_min_grant_mode = 0). */
+    const gnb_mac_config_t *umc = nr_mac->mac_config;
+    if (umc && umc->ul_min_grant_mode > 0) {
+      /* ДЕЙСТВУЮЩЕЕ время — ФИЗИЧЕСКИЙ слот (frame, slot), а не целевой
+       * (sched_frame, sched_slot): целевой слот «прыгает» по K2, из-за чего
+       * условие периода `now > last && now - last >= T_min` выполнялось в ~10
+       * раз чаще и минимальные гранты выдавались чаще настройки (проверено:
+       * T_min = 40 слотов давал ≈2000 грантов/с на UE вместо ≈200). Все
+       * временные метки решения (период, дедлайн вердикта) — по физическому
+       * слоту; для самого распределения ресурса по-прежнему используется
+       * sched_frame/sched_slot. */
+      const uint64_t now_min = (uint64_t)frame * slots_per_frame + slot;
+
+      /* (1) Наблюдение активности: пришли полезные UL-байты (данные/BSR). */
+      const bool got_useful = sched_ctrl->ul_useful_bytes > sched_ctrl->ul_useful_seen;
+      sched_ctrl->ul_useful_seen = sched_ctrl->ul_useful_bytes;
+      const bool act_obs = got_useful || sched_ctrl->estimated_ul_buffer > 0;
+      if (got_useful) {
+        sched_ctrl->act_last_useful_slot = now_min;
+        if (sched_ctrl->min_grant_verdict_slot)
+          sched_ctrl->min_grant_useful = true;   /* выданный грант оказался нужен */
+      }
+      if (act_obs != sched_ctrl->act_on) {
+        if (act_obs)
+          sched_ctrl->act_N01++;
+        else
+          sched_ctrl->act_N10++;
+        sched_ctrl->act_on = act_obs;
+        sched_ctrl->act_last_change_slot = now_min;
+      }
+      if (act_obs)
+        sched_ctrl->act_N1++;
+      else
+        sched_ctrl->act_N0++;
+
+      /* (2) Вердикт по ранее выданному минимальному гранту: полезен или пуст.
+       * Пустые (и только они) двигают порог: theta += eta*(waste - w*). */
+      if (sched_ctrl->min_grant_verdict_slot &&
+          now_min >= sched_ctrl->min_grant_verdict_slot) {
+        if (!sched_ctrl->min_grant_is_status_only) {
+          const double waste = sched_ctrl->min_grant_useful ? 0.0 : 1.0;
+          sched_ctrl->pro_th_theta += umc->ul_proactive_eta * (waste - umc->ul_proactive_w_target);
+          if (sched_ctrl->pro_th_theta > 6.0)
+            sched_ctrl->pro_th_theta = 6.0;
+          if (sched_ctrl->pro_th_theta < -6.0)
+            sched_ctrl->pro_th_theta = -6.0;
+          if (sched_ctrl->min_grant_useful)
+            sched_ctrl->pro_grants_useful++;
+          else
+            sched_ctrl->pro_grants_waste++;
+        }
+        sched_ctrl->min_grant_verdict_slot = 0;
+      }
+
+      /* (3) Решение: выдавать ли минимальный грант в этом слоте. */
+      const uint64_t prd = (umc->ul_min_grant_prd > 0)
+                               ? (uint64_t)umc->ul_min_grant_prd : 1;
+      /* due: слот решения. Условие строго по возрастанию номера слота — иначе
+       * при перестановке (frame,slot) разных sub-slot-планирований решение
+       * срабатывало по несколько раз за период и счётчики раздувались. */
+      const bool due = (sched_ctrl->min_grant_last_slot == 0) ||
+                       (now_min > sched_ctrl->min_grant_last_slot &&
+                        now_min - sched_ctrl->min_grant_last_slot >= prd);
+      if (due) {
+        /* Режим 2: STATUS-минимум для UE с активным DL-потоком — канал
+         * обратной связи RLC (иначе STATUS не получает UL-грант вовремя и
+         * таймерные повторы t-PollRetransmit уводят UE в RLF). Прогноз не нужен. */
+        const bool status_only = (umc->ul_min_grant_mode == 2) &&
+                                 (UE->mac_stats.dl.current_bytes > 0);
+        bool want = status_only;
+        if (!status_only) {
+          /* Прогноз активности (28): p_on = pi + (a - pi)*(1-alpha-beta)^tau.
+           * alpha, beta — оценки переходов по наблюдениям gNB, tau — горизонт
+           * до следующего возможного гранта (период). */
+          const double n0 = (double)sched_ctrl->act_N0 + 1.0;
+          const double n1 = (double)sched_ctrl->act_N1 + 1.0;
+          const double al = (double)sched_ctrl->act_N01 / n0;
+          const double be = (double)sched_ctrl->act_N10 / n1;
+          double rr = 1.0 - al - be;
+          if (rr < 0.0) rr = 0.0;
+          if (rr > 1.0) rr = 1.0;
+          const double pi = (al + be > 0.0) ? al / (al + be) : 0.5;
+          const double a = sched_ctrl->act_on ? 1.0 : 0.0;
+          const double p_on = pi + (a - pi) * pow(rr, (double)prd);
+          const double p_th = 1.0 / (1.0 + exp(-sched_ctrl->pro_th_theta));
+          want = (p_on >= p_th);
+          if (!want)
+            sched_ctrl->pro_skip_low_p++;
+        }
+
+        if (want) {
+          /* Флаг потребляется ниже: UE попадает в список кандидатов даже при
+           * BSR = 0 (иначе грант не выдать), а размер гранта получается ровно
+           * nr_mac->min_grant_prb, т.к. nr_find_nb_rb() получает B = 0. */
+          sched_ctrl->min_grant_pending = true;
+          sched_ctrl->min_grant_is_status_only = status_only;
+          sched_ctrl->min_grant_last_slot = now_min;
+          /* verdict_slot/useful выставляются в момент ФАКТИЧЕСКОЙ выдачи
+           * (ветка «B == 0 && do_sched» ниже), иначе вердикт мог бы считаться по
+           * гранту, который не удалось разместить. */
+        }
+      }
+    }
+
     LOG_D(NR_MAC,"pf_ul: preparing UL scheduling for UE %04x\n",UE->rnti);
     NR_UE_UL_BWP_t *current_BWP = &UE->current_UL_BWP;
 
@@ -2026,6 +2138,10 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
 
       /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
       remainUEs[beam.idx]--;
+      /* Ретрансмиссия уже даёт UE UL-ресурс, поэтому отложенное решение о
+       * минимальном гранте снимаем: иначе «залипший» флаг выдал бы лишний
+       * минимальный грант в одном из следующих слотов. */
+      sched_ctrl->min_grant_pending = false;
       continue;
     }
 
@@ -2041,12 +2157,21 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
 
     const int B = ul_effective_backlog(nr_mac, sched_ctrl);
     /* preprocessor computed sched_frame/sched_slot */
-    const bool do_sched = nr_UE_is_to_be_scheduled(&nr_mac->frame_structure,
-                                                   UE,
-                                                   sched_frame,
-                                                   sched_slot,
-                                                   nr_mac->ulsch_max_frame_inactivity,
-                                                   ul_full_buffer);
+    bool do_sched = nr_UE_is_to_be_scheduled(&nr_mac->frame_structure,
+                                             UE,
+                                             sched_frame,
+                                             sched_slot,
+                                             nr_mac->ulsch_max_frame_inactivity,
+                                             ul_full_buffer);
+    /* Проактивный минимальный грант: решение принято выше (предиктор активности
+     * + корректор доли пустых грантов). Такой UE обязан попасть в кандидаты
+     * даже при BSR = 0 — иначе грант не выдать; размер получается ровно
+     * nr_mac->min_grant_prb (ветка «B == 0 && do_sched» ниже). Флаг одноразовый. */
+    const bool proactive_poll = sched_ctrl->min_grant_pending;
+    if (proactive_poll) {
+      do_sched = true;
+      sched_ctrl->min_grant_pending = false;
+    }
 
     LOG_D(NR_MAC,"pf_ul: do_sched UE %04x => %s\n", UE->rnti, do_sched ? "yes" : "no");
     if ((B == 0 && !do_sched) || nr_timer_is_active(&sched_ctrl->transm_interrupt)) {
@@ -2058,7 +2183,12 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     const NR_bler_options_t *bo = &nr_mac->ul_bler;
     const int max_mcs_table = (current_BWP->mcs_table == 0 || current_BWP->mcs_table == 2) ? 28 : 27;
     const int max_mcs = min(sched_ctrl->ul_max_mcs, max_mcs_table); /* no per-user maximum MCS yet */
-    if (!bo->adaptive_mcs) {
+    if (sched_ctrl->mcs_override_ul >= 0) {
+      /* Прямое управление MCS UL внешним контроллером (пилот): см. DL-ветвь. */
+      sched_pusch->mcs = min((int)sched_ctrl->mcs_override_ul, max_mcs);
+      sched_ctrl->last_mcs_ul = sched_pusch->mcs;
+      sched_ctrl->ul_bler_stats.mcs = sched_pusch->mcs;
+    } else if (!bo->adaptive_mcs) {
       sched_pusch->mcs = max_mcs;
       sched_ctrl->last_mcs_ul = sched_pusch->mcs;
       sched_ctrl->ul_bler_stats.mcs = sched_pusch->mcs;
@@ -2176,6 +2306,18 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       set_last_allocation_beam(&nr_mac->resourceGridData, beam.idx);
       nr_mac->counters.nof_pusch_scheduled++;
 
+      /* Фактическая выдача минимального гранта: только здесь считаем «issued» и
+       * заводим вердикт «полезен/пуст» для корректора порога (см. выше). */
+      if (proactive_poll) {
+        /* Дедлайн вердикта — тоже по физическому слоту (см. теперь now_min). */
+        const uint64_t now_b = (uint64_t)frame * slots_per_frame + slot;
+        const uint64_t prd_b = (umc && umc->ul_min_grant_prd > 0)
+                                   ? (uint64_t)umc->ul_min_grant_prd : 1;
+        sched_ctrl->pro_grants++;
+        sched_ctrl->min_grant_useful = false;
+        sched_ctrl->min_grant_verdict_slot = now_b + prd_b;
+      }
+
       remainUEs[beam.idx]--;
       continue;
     }
@@ -2189,6 +2331,15 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     const float starve_w =
         nr_pf_starvation_weight(now_slot, &sched_ctrl->last_ul_sched_slot);
     float coeff_ue = (float) tbs / UE->ul_thr_ue * starve_w;
+    /* Risk-aware PF ((23)): см. DL-ветку — вес по ожидаемой полезной
+     * скорости, (1 − Ē) на BLER UL. Включается ключом risk_aware_pf. */
+    sched_ctrl->risk_aware_pf = (nr_mac->mac_config && nr_mac->mac_config->risk_aware_pf);
+    if (sched_ctrl->risk_aware_pf) {
+      double e_bler = sched_ctrl->channel_bler_ul;
+      if (e_bler < 0.0) e_bler = 0.0;
+      if (e_bler > 1.0) e_bler = 1.0;
+      coeff_ue *= (float)(1.0 - e_bler);
+    }
     LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, ul_thr_ue %f, tbs %d, coeff_ue %f\n",
           UE->rnti,
           frame,
@@ -2388,8 +2539,24 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
                         nr_mac->vrb_map_UL_size));
     set_last_allocation_beam(&nr_mac->resourceGridData, beam.idx);
     nr_mac->counters.nof_pusch_scheduled++;
-    /* starvation-aware PF: отмечаем фактическую выдачу UL-гранта */
-    sched_ctrl->last_ul_sched_slot = (uint64_t)sched_frame * slots_per_frame + sched_slot;
+    /* starvation-aware PF: отмечаем фактическую выдачу UL-гранта.
+     * Если у UE был необработанный SR, закрываем метрику SR→грант. */
+    {
+      const uint64_t now_slot = (uint64_t)sched_frame * slots_per_frame + sched_slot;
+      if (sched_ctrl->sr_rx_slot > 0 && now_slot > sched_ctrl->sr_rx_slot) {
+        /* Микросекунды (см. DL-ветвь: при μ=3 слот = 125 мкс). */
+        const uint32_t d_us = (uint32_t)((now_slot - sched_ctrl->sr_rx_slot) * 10000ull /
+                                         (uint64_t)slots_per_frame);
+        __typeof__(nr_mac->counters.ue_stats[0]) *uc =
+            &nr_mac->counters.ue_stats[iterator->UE->uid];
+        uc->total_sr_to_grant_delay_us += d_us;
+        uc->nof_sr_served++;
+        if (d_us > uc->sr_to_grant_delay_max_us)
+          uc->sr_to_grant_delay_max_us = d_us;
+        sched_ctrl->sr_rx_slot = 0;
+      }
+      sched_ctrl->last_ul_sched_slot = now_slot;
+    }
     /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
     remainUEs[beam.idx]--;
     iterator++;
@@ -2673,6 +2840,7 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
       cur_harq->sched_pusch.nrOfLayers = sched_pusch->nrOfLayers;
       cur_harq->sched_pusch.tpmi = sched_pusch->tpmi;
       sched_ctrl->sched_ul_bytes += sched_pusch->tb_size;
+      sched_ctrl->ul_granted_bytes += sched_pusch->tb_size;  /* честный счётчик */
       UE->mac_stats.ul.total_rbs += sched_pusch->rbSize;
     } else {
       LOG_D(NR_MAC,
