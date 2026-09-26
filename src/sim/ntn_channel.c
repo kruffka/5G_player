@@ -159,12 +159,375 @@ void nr_sinr_cache_init(nr_sinr_cache_t *cache,
 }
 
 /* ============================================================================
- * nr_channel_calc_sinr_fast — быстрый расчёт SINR с использованием кеша.
+ * Добавочные потери канала (Ф0-пилот): AR(1) логнормальная сцинтилляция/
+ * затенение поверх геометрического SINR. При ex_mode == 0 — тождественный
+ * ноль, поведение прежнее.
+ * ============================================================================ */
+
+/* xorshift32: детерминированный, без libc rand (не зависит от глобального
+ * состояния и потоков). */
+static inline uint32_t ntn_rng_u32(uint32_t *s) {
+    uint32_t x = (*s != 0) ? *s : 0x9E3779B9u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *s = x;
+    return x;
+}
+
+/* N(0,1) через Box-Muller (используется один из двух отсчётов). */
+static inline double ntn_rng_gauss(uint32_t *s) {
+    double u1 = ((double)(ntn_rng_u32(s) >> 8) + 0.5) / 16777216.0;
+    double u2 = ((double)(ntn_rng_u32(s) >> 8) + 0.5) / 16777216.0;
+    return sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
+}
+
+void nr_sinr_cache_set_extra(nr_sinr_cache_t *cache, int mode,
+                             double sigma0_db, double exponent,
+                             double tau_ms, uint32_t seed, double static_db) {
+    if (!cache)
+        return;
+    cache->ex_mode       = (mode == 1) ? 1 : 0;
+    cache->ex_static_db  = static_db;
+    cache->ex_sigma0_db  = sigma0_db;
+    cache->ex_exponent   = exponent;
+    cache->ex_tau_s      = (tau_ms > 0.0) ? tau_ms / 1000.0 : 0.1;
+    cache->ex_db         = 0.0;
+    cache->ex_rng        = seed ? seed : 0x9E3779B9u;
+}
+
+double nr_channel_scint_sigma_db(const nr_sinr_cache_t *cache) {
+    if (!cache || cache->ex_mode != 1)
+        return 0.0;
+    double el = cache->elev_deg;
+    if (el < NR_CHANNEL_MIN_ELEVATION_DEG)
+        el = NR_CHANNEL_MIN_ELEVATION_DEG;
+    return cache->ex_sigma0_db / pow(sin(DEG2RAD(el)), cache->ex_exponent);
+}
+
+void nr_channel_scint_step(nr_sinr_cache_t *cache, double dt_s) {
+    if (!cache || cache->ex_mode != 1) {
+        if (cache)
+            cache->ex_db = 0.0;
+        return;
+    }
+    const double sigma = nr_channel_scint_sigma_db(cache);
+    const double rho = exp(-dt_s / cache->ex_tau_s);
+    const double g = ntn_rng_gauss(&cache->ex_rng);
+    cache->ex_db = rho * cache->ex_db + sigma * sqrt(1.0 - rho * rho) * g;
+    /* Ограничение ±3σ: выбросы не должны «ломать» линк-бюджет демо-сценария. */
+    if (cache->ex_db > 3.0 * sigma)  cache->ex_db = 3.0 * sigma;
+    if (cache->ex_db < -3.0 * sigma) cache->ex_db = -3.0 * sigma;
+}
+
+/* ============================================================================
+ * SDM: многолучевая геометрия и помехи (MAC2MAC).
+ *
+ * Диаграмма луча (3GPP-подобная, TS 38.901 ант. модель, упрощённо):
+ *     A(θ) = -min(12·(θ/θ_3dB)², SLL)                       [дБ, ≤ 0]
+ * где θ — угол между направлением на точку и boresight луча. Реализация без
+ * acos в области боковиков: если cos(θ) <= cos(θ_SLL), сразу возвращаем -SLL
+ * (θ_SLL = θ_3dB·sqrt(SLL/12) — угол, где 12(θ/θ3)² = SLL).
+ * ============================================================================ */
+
+/* LLA -> ECEF (км): центры лучей и точки UE в одной системе координат. */
+static void nr_sdm_lla_to_ecef(double lat_deg, double lon_deg, double alt_km,
+                               double out[3])
+{
+    const double lat = DEG2RAD(lat_deg);
+    const double lon = DEG2RAD(lon_deg);
+    const double r = EARTH_RADIUS_KM + alt_km;
+    out[0] = r * cos(lat) * cos(lon);
+    out[1] = r * cos(lat) * sin(lon);
+    out[2] = r * sin(lat);
+}
+
+int nr_sdm_build_geometry(nr_sdm_beams_t *sdm, int n_beams,
+                          const double *cell_lat, const double *cell_lon,
+                          const int *cell_beam, int n_cells,
+                          const double *ue_lat, const double *ue_lon, int n_ue,
+                          double fallback_radius_km)
+{
+    if (!sdm)
+        return 0;
+    if (n_beams > NR_SDM_MAX_BEAMS)
+        n_beams = NR_SDM_MAX_BEAMS;
+    if (n_beams < 1)
+        return 0;
+
+    /* 1. Центр луча = центроид обслуживаемых сот конфига (beam_cells). */
+    double acc[NR_SDM_MAX_BEAMS][3];
+    memset(acc, 0, sizeof(acc));
+    for (int b = 0; b < NR_SDM_MAX_BEAMS; b++)
+        sdm->beam_cells_n[b] = 0;
+    for (int c = 0; c < n_cells; c++) {
+        const int b = cell_beam ? cell_beam[c] : -1;
+        if (b < 0 || b >= n_beams)
+            continue;
+        double p[3];
+        nr_sdm_lla_to_ecef(cell_lat[c], cell_lon[c], 0.0, p);
+        acc[b][0] += p[0];
+        acc[b][1] += p[1];
+        acc[b][2] += p[2];
+        sdm->beam_cells_n[b]++;
+    }
+
+    /* 2. Синтетическая раскладка для лучей без сот: кольцо вокруг центроида UE.
+     * Радиус — не меньше половины разброса UE, иначе все UE окажутся в
+     * boresight и SDM-помехи исчезнут. */
+    double lat_c = 0.0, lon_c = 0.0, max_r_km = 0.0;
+    for (int u = 0; u < n_ue; u++) {
+        lat_c += ue_lat[u];
+        lon_c += ue_lon[u];
+    }
+    if (n_ue > 0) {
+        lat_c /= (double)n_ue;
+        lon_c /= (double)n_ue;
+        const double cos_lat_c0 = cos(DEG2RAD(lat_c));
+        for (int u = 0; u < n_ue; u++) {
+            const double dx = DEG2RAD(ue_lon[u] - lon_c) * EARTH_RADIUS_KM * cos_lat_c0;
+            const double dy = DEG2RAD(ue_lat[u] - lat_c) * EARTH_RADIUS_KM;
+            const double r = sqrt(dx * dx + dy * dy);
+            if (r > max_r_km)
+                max_r_km = r;
+        }
+    }
+    double ring_r_km = (fallback_radius_km > 0.0) ? fallback_radius_km : 100.0;
+    if (0.5 * max_r_km > ring_r_km)
+        ring_r_km = 0.5 * max_r_km;
+    const double cos_lat_c = cos(DEG2RAD(lat_c));
+
+    /* 3. Итоговые центры лучей + флаг синтетики. */
+    sdm->synthetic = false;
+    for (int b = 0; b < n_beams; b++) {
+        if (sdm->beam_cells_n[b] > 0) {
+            const double n = (double)sdm->beam_cells_n[b];
+            const double x = acc[b][0] / n;
+            const double y = acc[b][1] / n;
+            const double z = acc[b][2] / n;
+            sdm->cell_ecef_km[b][0] = x;
+            sdm->cell_ecef_km[b][1] = y;
+            sdm->cell_ecef_km[b][2] = z;
+            const double r = sqrt(x * x + y * y + z * z);
+            sdm->cell_lat[b] = (r > 1e-9) ? asin(z / r) * 180.0 / M_PI : 0.0;
+            sdm->cell_lon[b] = (r > 1e-9) ? atan2(y, x) * 180.0 / M_PI : 0.0;
+        } else {
+            const double az = 2.0 * M_PI * (double)b / (double)n_beams;
+            sdm->cell_lat[b] = lat_c
+                + (ring_r_km * cos(az) / EARTH_RADIUS_KM) * 180.0 / M_PI;
+            sdm->cell_lon[b] = lon_c
+                + (ring_r_km * sin(az) / (EARTH_RADIUS_KM * (fabs(cos_lat_c) > 1e-6 ? cos_lat_c : 1e-6)))
+                  * 180.0 / M_PI;
+            nr_sdm_lla_to_ecef(sdm->cell_lat[b], sdm->cell_lon[b], 0.0,
+                               sdm->cell_ecef_km[b]);
+            sdm->synthetic = true;
+        }
+    }
+    sdm->n_beams = n_beams;
+    return n_beams;
+}
+
+void nr_sdm_init(nr_sdm_beams_t *sdm, int mode, int n_beams,
+                 int n_az, int n_el, double eta, double theta_3db_deg,
+                 double sll_db, double iso_extra_db, int activity_mode,
+                 const double *cell_lat, const double *cell_lon,
+                 const int *cell_beam, int n_cells,
+                 const double *ue_lat, const double *ue_lon, int n_ue,
+                 double fallback_radius_km)
+{
+    if (!sdm)
+        return;
+    memset(sdm, 0, sizeof(*sdm));
+
+    sdm->theta_3db_deg = (theta_3db_deg > 0.0) ? theta_3db_deg : 1.5;
+    sdm->theta_3db_rad = DEG2RAD(sdm->theta_3db_deg);
+    sdm->sll_db = (sll_db > 0.0) ? sll_db : 25.0;
+    sdm->theta_sll_rad = sdm->theta_3db_rad * sqrt(sdm->sll_db / 12.0);
+    sdm->cos_theta_sll = cos(sdm->theta_sll_rad);
+    if (sdm->cos_theta_sll < -1.0)
+        sdm->cos_theta_sll = -1.0;
+    sdm->iso_extra_db = (iso_extra_db > 0.0) ? iso_extra_db : 0.0;
+    sdm->activity_mode = (activity_mode == 1) ? 1 : 0;
+
+    const int az = (n_az > 0) ? n_az : 1;
+    const int el = (n_el > 0) ? n_el : 1;
+    const double eff = (eta > 0.0 && eta <= 1.0) ? eta : 1.0;
+    sdm->g_max_db = 10.0 * log10((double)az * (double)el * eff);
+
+    nr_sdm_build_geometry(sdm, n_beams, cell_lat, cell_lon, cell_beam, n_cells,
+                          ue_lat, ue_lon, n_ue, fallback_radius_km);
+
+    /* SDM включается только для >= 2 лучей: при одном луче поведение обязано
+     * остаться бит-в-бит прежним (константа NR_CHANNEL_I_DB внутри sinr_const). */
+    sdm->enabled = (mode == 1) && (n_beams >= 2) && sdm->n_beams >= 2;
+}
+
+double nr_sdm_rolloff_db(const nr_sdm_beams_t *sdm, double cos_theta)
+{
+    if (!sdm)
+        return 0.0;
+    if (cos_theta > 1.0)
+        cos_theta = 1.0;
+    if (cos_theta < -1.0)
+        cos_theta = -1.0;
+    if (cos_theta <= sdm->cos_theta_sll)
+        return -sdm->sll_db;          /* боковики: acos не нужен */
+    const double theta = acos(cos_theta);
+    const double roll = 12.0 * (theta / sdm->theta_3db_rad) * (theta / sdm->theta_3db_rad);
+    return (roll < sdm->sll_db) ? -roll : -sdm->sll_db;
+}
+
+double nr_sdm_cos_theta(const nr_sdm_beams_t *sdm, int beam,
+                        const double sat_ecef_km[3], const double p_ecef_km[3])
+{
+    if (!sdm || beam < 0 || beam >= sdm->n_beams)
+        return 1.0;
+    const double vx = sdm->cell_ecef_km[beam][0] - sat_ecef_km[0];
+    const double vy = sdm->cell_ecef_km[beam][1] - sat_ecef_km[1];
+    const double vz = sdm->cell_ecef_km[beam][2] - sat_ecef_km[2];
+    const double px = p_ecef_km[0] - sat_ecef_km[0];
+    const double py = p_ecef_km[1] - sat_ecef_km[1];
+    const double pz = p_ecef_km[2] - sat_ecef_km[2];
+    const double nv = sqrt(vx * vx + vy * vy + vz * vz);
+    const double np = sqrt(px * px + py * py + pz * pz);
+    if (nv < 1e-9 || np < 1e-9)
+        return 1.0;
+    double c = (vx * px + vy * py + vz * pz) / (nv * np);
+    if (c > 1.0) c = 1.0;
+    if (c < -1.0) c = -1.0;
+    return c;
+}
+
+void nr_sdm_slot_begin(nr_sdm_slot_t *s, int n_beams)
+{
+    if (!s)
+        return;
+    memset(s, 0, sizeof(*s));
+    if (n_beams > NR_SDM_MAX_BEAMS)
+        n_beams = NR_SDM_MAX_BEAMS;
+    s->n_beams = (n_beams > 0) ? n_beams : 0;
+    for (int b = 0; b < NR_SDM_MAX_BEAMS; b++) {
+        /* «Нет активности» = -120 дБ (как в nr_sdm_sinr_t::inter_db). */
+        s->snr_beam_dl[b] = -120.0;
+        s->snr_beam_ul[b] = -120.0;
+    }
+    s->valid = false;
+}
+
+void nr_sdm_slot_set_activity(nr_sdm_slot_t *s, int beam, double act_dl, double act_ul)
+{
+    if (!s || beam < 0 || beam >= s->n_beams)
+        return;
+    s->activity_dl[beam] = (act_dl > 0.0) ? ((act_dl < 1.0) ? act_dl : 1.0) : 0.0;
+    s->activity_ul[beam] = (act_ul > 0.0) ? ((act_ul < 1.0) ? act_ul : 1.0) : 0.0;
+}
+
+void nr_sdm_slot_add_ue(nr_sdm_slot_t *s, int beam, double cn_dl, double cn_ul)
+{
+    if (!s || beam < 0 || beam >= s->n_beams)
+        return;
+    s->n_ue[beam]++;
+    if (cn_dl > s->snr_beam_dl[beam])
+        s->snr_beam_dl[beam] = cn_dl;
+    if (cn_ul > s->snr_beam_ul[beam])
+        s->snr_beam_ul[beam] = cn_ul;
+}
+
+void nr_sdm_slot_fill_cos_cell(nr_sdm_slot_t *s, const nr_sdm_beams_t *sdm,
+                               const double sat_ecef_km[3])
+{
+    if (!s || !sdm)
+        return;
+    double v[NR_SDM_MAX_BEAMS][3];
+    for (int b = 0; b < s->n_beams; b++) {
+        v[b][0] = sdm->cell_ecef_km[b][0] - sat_ecef_km[0];
+        v[b][1] = sdm->cell_ecef_km[b][1] - sat_ecef_km[1];
+        v[b][2] = sdm->cell_ecef_km[b][2] - sat_ecef_km[2];
+        const double n = sqrt(v[b][0] * v[b][0] + v[b][1] * v[b][1] + v[b][2] * v[b][2]);
+        if (n > 1e-9) {
+            v[b][0] /= n;
+            v[b][1] /= n;
+            v[b][2] /= n;
+        }
+    }
+    for (int b = 0; b < s->n_beams; b++) {
+        for (int b2 = 0; b2 < s->n_beams; b2++) {
+            double c = v[b][0] * v[b2][0] + v[b][1] * v[b2][1] + v[b][2] * v[b2][2];
+            if (c > 1.0) c = 1.0;
+            if (c < -1.0) c = -1.0;
+            s->cos_cell[b][b2] = c;
+        }
+    }
+    s->valid = true;
+}
+
+nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
+                             int serving, const double *cos_theta,
+                             double snr_common_db, bool ul)
+{
+    nr_sdm_sinr_t r;
+    r.sinr_db = snr_common_db;
+    r.ci_db = 0.0;
+    r.inter_db = -120.0;
+    r.rolloff_db = 0.0;
+    r.n_interf = 0;
+
+    if (!sdm || !s || !sdm->enabled || serving < 0 || serving >= sdm->n_beams)
+        return r;
+
+    /* Сигнал: общий C/N минус затухание диаграммы своего луча к UE. */
+    const double roll_self = nr_sdm_rolloff_db(sdm, cos_theta[serving]);
+    const double s_db = snr_common_db + roll_self;
+
+    /* Помехи: сумма по активным соседним лучам (доля занятой полосы =
+     * вероятность совпадения PRB с абонентом этого луча). */
+    double inter_lin = 0.0;
+    int n_interf = 0;
+    for (int b = 0; b < sdm->n_beams; b++) {
+        if (b == serving)
+            continue;
+        const double act = ul ? s->activity_ul[b] : s->activity_dl[b];
+        if (act <= 0.0)
+            continue;
+        const double cn = ul ? s->snr_beam_ul[b] : s->snr_beam_dl[b];
+        const double cos_b = ul ? s->cos_cell[serving][b] : cos_theta[b];
+        const double roll_b = nr_sdm_rolloff_db(sdm, cos_b);
+        const double contrib = act * pow(10.0, (cn + roll_b - sdm->iso_extra_db) / 10.0);
+        inter_lin += contrib;
+        /* В метрику «сколько лучей мешают» входят только лучи с реальным
+         * вкладом: луч без активных UE имеет C/N = -120 дБ (заглушка
+         * nr_sdm_slot_begin) и даёт 1e-17 — это не помеха, а отсутствие
+         * трафика, хотя занятость полосы у него формально может быть > 0. */
+        if (contrib > 1e-12)
+            n_interf++;
+    }
+
+    r.rolloff_db = roll_self;
+    r.n_interf = n_interf;
+    if (inter_lin <= 0.0) {
+        r.sinr_db = s_db;      /* помех нет: SINR = C/N */
+        r.ci_db = 120.0;
+        return r;
+    }
+
+    r.inter_db = 10.0 * log10(inter_lin);
+    r.ci_db = s_db - r.inter_db;
+    r.sinr_db = s_db - 10.0 * log10(1.0 + inter_lin);
+    if (r.ci_db > 120.0)
+        r.ci_db = 120.0;
+    if (r.inter_db < -120.0)
+        r.inter_db = -120.0;
+    return r;
+}
+
+/* ============================================================================
+ * nr_channel_calc_sinr_geo_fast — быстрый расчёт ГЕОМЕТРИЧЕСКОГО SINR (без
+ * добавочных потерь) с использованием кеша.
  * Экономия: 2xlog10(f) + log10(bw) + ecef_to_lla (~15 trig).
  * Остаётся: 1xlog10(d_m) + 1xsin() + 1xsqrt() + 1xasin().
  * ============================================================================ */
-double nr_channel_calc_sinr_fast(nr_sinr_cache_t *cache,
-                                    double d_m, const double sat_ecef_km[3]) {
+double nr_channel_calc_sinr_geo_fast(nr_sinr_cache_t *cache,
+                                     double d_m, const double sat_ecef_km[3]) {
     if (d_m < 1.0)
         d_m = 1.0;
 
@@ -192,9 +555,19 @@ double nr_channel_calc_sinr_fast(nr_sinr_cache_t *cache,
     const double l_atm_db = NR_CHANNEL_L_ZENITH_DB / sin(DEG2RAD(elev));
 
     /* 3. SINR: все постоянные члены уже в sinr_const, добавляем только
-     *    зависимость от расстояния и атмосферы.
+     *    зависимость от расстояния и атмосферы. Статические потери пары
+     *    (ex_static_db) вычитаются здесь, т.е. и из «истинного» SINR, и из
+     *    геометрической базы предиктора — это разница аппаратуры/выноса
+     *    абонента, а не модель-несоответствие.
      */
-    return cache->sinr_const - 20.0 * log10(d_m) - l_atm_db;
+    return cache->sinr_const - 20.0 * log10(d_m) - l_atm_db - cache->ex_static_db;
+}
+
+/* Истинный SINR канала = геометрический минус текущие добавочные потери. */
+double nr_channel_calc_sinr_fast(nr_sinr_cache_t *cache,
+                                    double d_m, const double sat_ecef_km[3]) {
+    const double geo = nr_channel_calc_sinr_geo_fast(cache, d_m, sat_ecef_km);
+    return geo - cache->ex_db;
 }
 
 

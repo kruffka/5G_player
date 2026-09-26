@@ -405,7 +405,21 @@
         ],
         "beam_config": {
           "num_beams": 4,
-          "duration_slots": 8
+          "duration_slots": 8,
+          "sdm": {
+            "mode": 1,
+            "activity": "slot",
+            "n_az": 8,
+            "n_el": 8,
+            "eta": 0.65,
+            "theta_3db_deg": 5.0,
+            "sll_db": 25.0,
+            "iso_extra_db": 20.0,
+            "ewma_alpha": 0.1,
+            "fallback_radius_km": 150.0,
+            "beam_hyst_db": 3.0,
+            "rsrp_report": 1
+          }
         },
         "beam_cells": [
           {

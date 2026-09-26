@@ -115,6 +115,21 @@ typedef struct {
     double sin_lon, cos_lon;    /* sin/cos долготы UE */
     double elev_deg;
     bool initialized;            /* флаг инициализации */
+
+    /* --- Добавочные потери канала (Ф0-пилот: сцинтилляция/затенение) --------
+     * AR(1) процесс в дБ с угломестной зависимостью СКО:
+     *   sigma_sh(el) = ex_sigma0_db / sin(el)^ex_exponent
+     *   ex_db <- rho*ex_db + sigma_sh*sqrt(1-rho^2)*N(0,1),  rho = exp(-dt/tau)
+     * При ex_mode == 0 добавка тождественно нулевая => SINR, BLER и все
+     * метрики совпадают с прежним поведением (обратная совместимость). */
+    int      ex_mode;            /* 0 = off, 1 = lognormal AR(1) */
+    double   ex_static_db;       /* статические потери пары (дБ): разная
+                                  * аппаратура/вынос абонента (тест Jain) */
+    double   ex_sigma0_db;       /* СКО при зените, дБ */
+    double   ex_exponent;        /* показатель угломестной зависимости */
+    double   ex_tau_s;           /* время корреляции, с */
+    double   ex_db;              /* текущая добавка (дБ; вычитается из SINR) */
+    uint32_t ex_rng;             /* состояние ГПСЧ (xorshift32) */
 } nr_sinr_cache_t;
 
 /* Инициализация кэша констант для пары (UE, gNB). Вызывается один раз. */
@@ -124,9 +139,29 @@ void nr_sinr_cache_init(nr_sinr_cache_t *cache,
                            double ue_lat_deg, double ue_lon_deg, double ue_alt_km);
 
 /* Быстрый SINR: элиминированы 2×log10(f) + log10(bw) + ~15 trig (ecef_to_lla).
- * Остаётся: 1×log10(d_m) + 1×sin() + 1×sqrt() + 1×asin(). */
+ * Остаётся: 1×log10(d_m) + 1×sin() + 1×sqrt() + 1×asin().
+ * Включает текущие добавочные потери (ex_db), т.е. это ИСТИННЫЙ SINR канала. */
 double nr_channel_calc_sinr_fast(nr_sinr_cache_t *cache,
                                     double d_m, const double sat_ecef_km[3]);
+
+/* Тот же расчёт, но БЕЗ добавочных потерь — «геометрический» SINR. Нужен
+ * предиктору: детерминированный дрейф из эфемерид вычислим без шума канала.
+ * Побочный эффект тот же: обновляет cache->elev_deg (используется AR(1)). */
+double nr_channel_calc_sinr_geo_fast(nr_sinr_cache_t *cache,
+                                     double d_m, const double sat_ecef_km[3]);
+
+/* Настройка добавочных потерь (сцинтилляция/затенение). mode: 0 = off,
+ * 1 = lognormal AR(1). Вызывается один раз при инициализации пары (UE, gNB). */
+void nr_sinr_cache_set_extra(nr_sinr_cache_t *cache, int mode,
+                             double sigma0_db, double exponent,
+                             double tau_ms, uint32_t seed, double static_db);
+
+/* Шаг AR(1) добавочных потерь (раз в слот). Требует актуального elev_deg
+ * (обновляется в nr_channel_calc_sinr_geo_fast / _sinr_fast). */
+void nr_channel_scint_step(nr_sinr_cache_t *cache, double dt_s);
+
+/* Текущее СКО добавочных потерь для актуального угла места (дБ). */
+double nr_channel_scint_sigma_db(const nr_sinr_cache_t *cache);
 
 /* Быстрый BLER: LUT-аппроксимация exp() (512-entry, линейная интерполяция).
  * MCS-независимый fallback. Точность: ~0.1%, скорость: ~3-5× быстрее exp(). */
@@ -135,6 +170,120 @@ double nr_channel_bler_fast(double sinr_db);
 /* Быстрый BLER, MCS-зависимый (2D LUT: 29 MCS × 512 entry, ~120 KB).
  * mcs: индекс MCS (0..28). clamp: ограничить [BLER_MIN, BLER_MAX]. */
 double nr_channel_bler_fast_mcs(double sinr_db, int mcs, bool clamp);
+
+
+/* ==================== SDM: многолучевая геометрия и помехи (MAC2MAC) ==========
+ * Аналоговое многолучевое SDM (space division multiplexing): один и тот же
+ * PRB×символ переиспользуется разными лучами (см. beam_allocation_procedure),
+ * поэтому лучи интерферируют друг с другом. Модуль считает:
+ *   - направление (boresight) каждого луча из тех же данных, что уже есть в
+ *     конфиге gNB (`beam_cells`: lat/lon/beam), либо из синтетической раскладки;
+ *   - диаграмму направленности луча 3GPP-подобной аппроксимацией
+ *     A(θ) = -min(12·(θ/θ_3dB)², SLL)   [дБ, ≤ 0];
+ *   - SINR UE с учётом помех от ОСТАЛЬНЫХ лучей:
+ *       S/N   = C/N + A(θ_ue,serving)                       (без помех)
+ *       I/N   = Σ_{b'≠serving} activity[b'] · 10^((C/N(b') + A(θ_ue,b') - iso)/10)
+ *       SINR  = S/N - 10·log10(1 + I/N)
+ *     где activity[b'] ∈ [0,1] — доля полосы, занятая лучом b' в этом слоте
+ *     (фактическая переиспользуемость SDM), iso — цифровая изоляция лучей.
+ *
+ * Все величины — ОТНОСИТЕЛЬНО ТЕПЛОВОГО ШУМА приёмника (шум уже вычтен в
+ * nr_sinr_cache_t::sinr_const), т.е. это отношения C/N и C/I. Константа
+ * NR_CHANNEL_I_DB (заглушка помех «+2 дБ») при включённом SDM заменяется
+ * вычисленным I/N; при выключенном SDM поведение прежнее (обратная
+ * совместимость, 1 луч — бит-в-бит прежние метрики).
+ *
+ * Упрощения (осознанные, уровень MAC2MAC):
+ *   - внутри одного луча UE разведены по PRB (OFDMA) => внутрилучевых помех нет;
+ *   - мощность луча НЕ делится между UE одного луча (нет MU-MIMO/прекодера);
+ *   - для UL берётся та же геометрия, что и для DL (как и раньше sinr_ul =
+ *     sinr_dl), но помехи считаются по обратной диаграмме: агрегат мешающих UE
+ *     луча b' считается расположенным в центре этого луча (cos_cell[serving][b']).
+ * ============================================================================ */
+
+#define NR_SDM_MAX_BEAMS 8
+
+typedef struct {
+    bool   enabled;                           /* mode==1 и n_beams >= 2 */
+    int    n_beams;
+    double g_max_db;                          /* 10log10(n_az·n_el·eta), дБи */
+    double theta_3db_deg;
+    double theta_3db_rad;
+    double sll_db;                            /* уровень боковиков, дБ (> 0) */
+    double theta_sll_rad;                     /* θ, где 12(θ/θ3)² = SLL */
+    double cos_theta_sll;
+    double iso_extra_db;                      /* цифровая изоляция лучей, дБ */
+    int    activity_mode;                     /* 0 = по слоту (PRB), 1 = EWMA */
+    bool   synthetic;                         /* центры лучей синтезированы */
+    int    beam_cells_n[NR_SDM_MAX_BEAMS];    /* сколько сот конфига у луча */
+    double cell_ecef_km[NR_SDM_MAX_BEAMS][3]; /* центр луча (ECEF, км) */
+    double cell_lat[NR_SDM_MAX_BEAMS];        /* центр луча (для логов) */
+    double cell_lon[NR_SDM_MAX_BEAMS];
+} nr_sdm_beams_t;
+
+/* Снимок слота для одного gNB: занятость полосы и опорные C/N по лучам. */
+typedef struct {
+    int    n_beams;
+    bool   valid;
+    double activity_dl[NR_SDM_MAX_BEAMS];  /* 0..1 — доля занятых PRB в слоте */
+    double activity_ul[NR_SDM_MAX_BEAMS];
+    double snr_beam_dl[NR_SDM_MAX_BEAMS];  /* C/N луча, дБ: считается по
+                                            * «лучшему» (макс. C/N) его UE */
+    double snr_beam_ul[NR_SDM_MAX_BEAMS];
+    int    n_ue[NR_SDM_MAX_BEAMS];         /* активных UE на луч в слоте */
+    double cos_cell[NR_SDM_MAX_BEAMS][NR_SDM_MAX_BEAMS]; /* cos(b,b') */
+} nr_sdm_slot_t;
+
+/* Результат расчёта SINR одного UE. */
+typedef struct {
+    double sinr_db;      /* итоговый SINR (с помехами), дБ */
+    double ci_db;        /* C/I = S/N(без помех) - I/N, дБ */
+    double inter_db;     /* I/N («шум = 0 дБ»), дБ; ≤ -120 => помех нет */
+    double rolloff_db;   /* A(θ) своего луча к UE, дБ (≤ 0) */
+    int    n_interf;     /* сколько лучей дали вклад в I/N */
+} nr_sdm_sinr_t;
+
+/* Полная инициализация: параметры диаграммы + геометрия лучей. */
+void nr_sdm_init(nr_sdm_beams_t *sdm, int mode, int n_beams,
+                 int n_az, int n_el, double eta, double theta_3db_deg,
+                 double sll_db, double iso_extra_db, int activity_mode,
+                 const double *cell_lat, const double *cell_lon,
+                 const int *cell_beam, int n_cells,
+                 const double *ue_lat, const double *ue_lon, int n_ue,
+                 double fallback_radius_km);
+
+/* Геометрия лучей: центры — из конфига (lat/lon/beam), недостающие лучи —
+ * синтетическое кольцо вокруг центроида UE. Возврат: число лучей с геометрией. */
+int  nr_sdm_build_geometry(nr_sdm_beams_t *sdm, int n_beams,
+                           const double *cell_lat, const double *cell_lon,
+                           const int *cell_beam, int n_cells,
+                           const double *ue_lat, const double *ue_lon, int n_ue,
+                           double fallback_radius_km);
+
+/* A(θ): затухание относительно boresight, дБ (≤ 0). cos_theta — косинус угла
+ * между направлением на точку и boresight луча. Без acos в области боковиков. */
+double nr_sdm_rolloff_db(const nr_sdm_beams_t *sdm, double cos_theta);
+
+/* cos угла между направлением (sat -> p) и boresight луча beam (sat -> центр). */
+double nr_sdm_cos_theta(const nr_sdm_beams_t *sdm, int beam,
+                        const double sat_ecef_km[3], const double p_ecef_km[3]);
+
+void nr_sdm_slot_begin(nr_sdm_slot_t *s, int n_beams);
+void nr_sdm_slot_set_activity(nr_sdm_slot_t *s, int beam, double act_dl, double act_ul);
+/* Учёт UE луча: n_ue[b]++ и snr_beam = максимум C/N (луч «характеризуется»
+ * своим лучшим UE — мешающий агрегат луча сверху оценивается по нему). */
+void nr_sdm_slot_add_ue(nr_sdm_slot_t *s, int beam, double cn_dl, double cn_ul);
+/* cos_cell[b][b'] — угол между boresight двух лучей из текущей позиции
+ * спутника (нужен для UL-помех: приём «своим» лучом мешающего луча). */
+void nr_sdm_slot_fill_cos_cell(nr_sdm_slot_t *s, const nr_sdm_beams_t *sdm,
+                               const double sat_ecef_km[3]);
+
+/* SINR UE: snr_common_db — общий для всех лучей C/N (шум вычтен, помех нет),
+ * cos_theta[b] — косинус угла UE↔луч b. При выключенном SDM возвращается
+ * snr_common_db (т.е. прежний линк-бюджет, включая константу NR_CHANNEL_I_DB). */
+nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
+                             int serving, const double *cos_theta,
+                             double snr_common_db, bool ul);
 
 /* Инициализация таблицы BLER (один раз при старте). */
 void nr_channel_bler_fast_init(void);

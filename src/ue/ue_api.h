@@ -25,6 +25,18 @@ typedef struct nr_channel_model_cfg_s {
     int8_t   mcs_dl;       // MCS для BLER DL: -1=auto (scheduler), >=0=фиксированный
     int8_t   mcs_ul;       // MCS для BLER UL: -1=auto (scheduler), >=0=фиксированный
     uint32_t seed;         // база сида RNG потерь TB (DL: seed, UL: seed+1)
+
+    /* Ф0-пилот: добавочные потери канала (сцинтилляция/затенение), AR(1) в дБ.
+     * extra_loss_mode: 0 = off (прежнее поведение), 1 = lognormal AR(1).
+     *   sigma_sh(el) = sh_sigma0_db / sin(el)^sh_exponent
+     *   rho = exp(-T_slot / (sh_tau_ms/1000)), время корреляции sh_tau_ms.
+     * Физически: угломестное затенение/сцинтилляция Ka-диапазона (ITU-R P.681);
+     * нужны как источник остатка для предиктора состояния канала. */
+    int      extra_loss_mode;
+    double   static_loss_db; // статические доп. потери пары (дБ), 0 = выкл.
+    double   sh_sigma0_db;   // СКО при зените, дБ
+    double   sh_exponent;    // показатель угломестной зависимости
+    double   sh_tau_ms;      // время корреляции, мс
 } nr_channel_model_cfg_t;
 
 typedef struct nr_ue_config_s {

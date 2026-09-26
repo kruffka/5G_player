@@ -9,6 +9,7 @@
 #include "model.h"
 #include "stack/mac_nr/resource_grid_if.h"
 #include "ntn_channel.h"
+#include "ntn_csi.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h" /* find_nr_UE() */
 
@@ -45,6 +46,456 @@ static void log_signal_power(const char *prefix, void *data, int samples, int fr
  * привязан к номеру тика, а не к времени, поэтому эффективный период в
  * мс масштабируется вместе с длительностью слота). */
 #define NR_MODEL_BLER_RECOMPUTE_PERIOD_SLOTS 200
+
+/* Период закрытия окна наблюдения DL-потерь по RLC STATUS (ключ
+ * pred_lambda_fb = 1). 2000 слотов = 0.25 с при μ=3 — компромисс между шумом
+ * оценки доли потерь и скоростью реакции корректора λ ((19б)). */
+#define NR_MODEL_CSI_DL_OBS_SLOTS 2000
+
+/* Период печати метрик Ф0-пилота (слотов). 8000 = 1 c сим. времени при μ=3. */
+#define NR_MODEL_CSI_PRINT_PERIOD_SLOTS 8000
+
+/* Ф0-пилот: конфиг + состояние честного CSI-контура на пару (gNB, UE). */
+typedef struct {
+    ntn_csi_cfg_t cfg;
+    ntn_csi_t     st;
+    uint64_t      last_rounds0;  /* диагностика: снимок mac_stats.dl.rounds[0] */
+    /* Снимки счётчиков передач TB для обратной связи корректора λ (19):
+     * ul_rounds[0] — передачи PUSCH, dl_rounds[0] — передачи PDSCH. Разница с
+     * предыдущим слотом означает «в этом слоте был TB» → разыгрываем исход. */
+    uint64_t      last_ul_rounds;
+    uint64_t      last_dl_rounds;
+    /* Снимки РЕАЛЬНЫХ наблюдений gNB для корректора λ (pred_lambda_fb = 1):
+     * ul.errors — CRC-ошибки PUSCH (mac_stats.ul.errors), dl.errors — потери
+     * PDSCH, о которых gNB узнал из HARQ-обратной связи UE (mac_stats.dl.errors).
+     * Это информационное множество бортового планировщика — в отличие от
+     * локального розыгрыша исхода (pred_lambda_fb = 0). */
+    uint64_t      last_ul_errors;
+    uint64_t      last_dl_errors;
+    /* DL-наблюдение через RLC STATUS (когда per-TB DL-исходов нет):
+     * накопители переданных SDU и SDU, впервые потерянных (NACK-повтор). */
+    uint64_t      dl_obs_sdu_tx_prev;
+    uint64_t      dl_obs_loss_prev;
+    uint64_t      dl_obs_sdu_tx;
+    uint64_t      dl_obs_loss;
+    uint64_t      dl_tb_acc;
+    uint64_t      dl_obs_slot;
+    int           dl_obs_init;
+    int           dl_fb_seen;
+    /* Слот последнего применения ограничения скорости λ (slew-rate). */
+    uint64_t      lam_rate_slot;
+    /* Диагностика дрейфа λ: суммы «сырого» и ограниченного изменения за окно
+     * (дБ) для строки [CSI lam] раз в секунду. */
+    double        dbg_raw_sum;
+    double        dbg_cl_sum;
+    uint64_t      dbg_slot;
+    uint64_t      dbg_n_fb;
+    uint64_t      dbg_n_err;
+    /* --- UL: учёт in-flight и предсказание бэклога (ключ ul_pred_enable) -----
+     * granted/delivered копятся по изменениям sched_ul_bytes (положительные
+     * скачки = выданные TB, отрицательные = принятые данные): это даёт
+     * «grant waste» = 1 − delivered/granted без новых счётчиков в MAC. */
+    double   ul_granted_b;       /* Σ выданных байт (cum) */
+    double   ul_delivered_b;     /* Σ принятых байт (cum) */
+    int64_t  ul_prev_sched_b;
+    uint64_t ul_granted_win, ul_delivered_win; /* за окно печати */
+    double   lam_hat_bps;        /* оценка интенсивности прихода, байт/слот */
+    double   ul_prev_est_b;      /* предыдущее значение estimated_ul_buffer */
+    uint64_t ul_last_bsr_slot;   /* слот последнего обновления BSR-оценки */
+    double   sum_inflight_b, sum_annot;  /* для печати среднего in-flight */
+    double   sum_bhat_b;
+    /* --- Оконные метрики (окно NR_MODEL_CSI_WIN_SLOTS) для проверки
+     * аналитической модели адаптации MCS (марковская цепь по MCS): нужны
+     * выборочные распределения оценки SINR (mu, sigma), фактического BLER и
+     * гистограмма состояний MCS. --- */
+    double   w_mu, w_sig, w_mcs, w_pact, w_sq_mu, w_n;
+    uint64_t w_hist[NR_NUM_MCS];
+    /* Честные счётчики MAC (ul_granted_bytes/ul_useful_bytes): снимки для окон */
+    uint64_t ul_prev_granted, ul_prev_useful;
+    /* По-слотовая оценка интенсивности прихода (байт/слот) по фактическому
+     * полезному потоку: λ̂ = EWMA(Δuseful) с окном ~1 с (8000 слотов при μ=3).
+     * Оценка по «скачкам BSR» оказалась смещённой (BSR квантуется и
+     * пересчитывается приёмами), что давало пере-грант — см. отчёт Ф3. */
+    uint64_t ul_prev_useful_slot;
+    double   lam_slot_ewma;
+    /* Bootstrap оценки прихода: λ̂_boot = max(полезный поток, 0.5·выданный).
+     * «Затравка» по выданному потоку устраняет замкнутый круг «нет грантов →
+     * нет полезного потока → λ̂ = 0 → нет грантов». */
+    uint64_t ul_prev_granted_slot;
+    double   lam_grant_ewma;
+    double   lam_boot_slot;
+    /* Снимок последнего BSR (значение оценки буфера и слот) — опорная точка для
+     * НЕнакапливающейся интерполяции бэклога между отчётами. */
+    double   bsr_last_b;
+} nr_model_csi_slot_t;
+
+/* ================= SDM: многолучевая работа (space-division multiplexing) ====
+ * Физика межлучевых помех — в ntn_channel.c (nr_sdm_*), здесь — состояние на
+ * gNB и публикация метрик. SDM включается ТОЛЬКО если в конфиге задано
+ * beam_config.sdm.mode = 1 И задействовано >= 2 лучей (beam_config.num_beams):
+ * при выключенном SDM не выполняется ни одна операция, и SINR/BLER со всеми
+ * прежними метриками остаются бит-в-бит такими же (заглушка помех
+ * NR_CHANNEL_I_DB = +2 дБ внутри nr_sinr_cache_t::sinr_const продолжает жить).
+ * Конфиг: nr_sdm_config_t (stack/mac_nr/mac_config.h), разбор — config.c
+ * (объект "sdm" внутри "beam_config" либо ключ "sdm" на верхнем уровне).
+ * ========================================================================== */
+#define NR_MODEL_SDM_MAX_UE 1024   /* предел числа UE в SDM-раскладке одного gNB */
+
+typedef struct {
+    nr_sdm_beams_t beams;                  /* геометрия лучей + диаграмма A(θ)    */
+    nr_sdm_slot_t  slot;                   /* снимок слота: занятость и C/N       */
+    bool           ready;                  /* геометрия построена и валидна       */
+    int            n_beams;                /* число лучей (<= MAX_NUM_BEAM_PERIODS) */
+    double         ewma_alpha;             /* α сглаживания занятости (activity=ewma) */
+    double         act_dl_ewma[NR_SDM_MAX_BEAMS]; /* прошлые значения занятости    */
+    double         act_ul_ewma[NR_SDM_MAX_BEAMS];
+    /* --- результаты последнего слота; индекс = номер UE в конфиге ----------- */
+    uint8_t        active[NR_MODEL_SDM_MAX_UE];     /* 1 = UE в раскладке SDM    */
+    uint8_t        serving[NR_MODEL_SDM_MAX_UE];    /* обслуживающий луч         */
+    /* Собственный (SDM) выбор луча и его валидность: опора гистерезиса между
+     * слотами. В стек MAC (nrUE->UE_beam_index) НЕ пишем — SSB-логика MAC
+     * переключает UE по своим измерениям, и запись из модели приводила к
+     * ping-pong (5970 смен модели против 5967 смен MAC за 10 с прогона). */
+    uint8_t        sdm_beam[NR_MODEL_SDM_MAX_UE];
+    uint8_t        sdm_beam_valid[NR_MODEL_SDM_MAX_UE];
+    double         cos_theta[NR_MODEL_SDM_MAX_UE][NR_SDM_MAX_BEAMS];
+    double         snr_common_dl[NR_MODEL_SDM_MAX_UE]; /* C/N без помех, дБ      */
+    double         snr_common_ul[NR_MODEL_SDM_MAX_UE];
+    nr_sdm_sinr_t  res_dl[NR_MODEL_SDM_MAX_UE];        /* SINR с помехами        */
+    nr_sdm_sinr_t  res_ul[NR_MODEL_SDM_MAX_UE];
+    uint64_t       switches_total;                     /* смен лучей (диагностика) */
+} nr_model_sdm_t;
+
+/* Состояние SDM для gNB g; NULL, если массив SDM не выделен (SDM выключен). */
+static inline nr_model_sdm_t *nr_model_sdm_state(nr_model_t *model, int g)
+{
+    if (model == NULL || model->sdm == NULL || model->cfg == NULL ||
+        g < 0 || g >= model->cfg->num_gNBs)
+        return NULL;
+    return &((nr_model_sdm_t *)model->sdm)[g];
+}
+
+/* Занятость луча в DL, 0..1 (доля занятых PRB полосы в текущем слоте).
+ * Источник — EMA, которую планировщик обновляет при каждой выдаче слота
+ * (nr_mac_gnb_t::beam_dl_load, см. src/gnb/gnb_api.c). Это ФАКТИЧЕСКАЯ
+ * переиспользуемость ресурса между лучами — именно она и создаёт помехи. */
+static double nr_model_sdm_act_dl(const nr_mac_gnb_t *mac, int beam)
+{
+    if (mac == NULL || beam < 0 || beam >= MAX_NUM_BEAM_PERIODS)
+        return 0.0;
+    const double a = mac->beam_dl_load[beam];
+    if (!(a > 0.0))
+        return 0.0;
+    return (a < 1.0) ? a : 1.0;
+}
+
+/* Занятость луча в UL. Штатный источник — карта vrb_map_UL этого луча в
+ * кольцевом буфере (ul_buffer_index), т.е. фактически выданные UL-гранты.
+ * Если карта недоступна или в текущем слоте пуста (прогоны без UL-трафика),
+ * берётся DL-оценка — консервативный верх: UL-помехи считаются, а не
+ * обнуляются «по недосмотру». Осознанное упрощение уровня MAC2MAC. */
+static double nr_model_sdm_act_ul(nr_model_t *model, const nr_mac_gnb_t *mac,
+                                  int beam, double act_dl)
+{
+    if (mac == NULL || beam < 0 || beam >= MAX_NUM_BEAM_PERIODS)
+        return act_dl;
+    if (mac->vrb_map_UL_size <= 0 || model->slots_per_frame <= 0)
+        return act_dl;
+    const uint16_t *row = mac->common_channels[0].vrb_map_UL[beam];
+    if (row == NULL)
+        return act_dl;
+    const int idx = ul_buffer_index(model->frame, model->slot,
+                                    model->slots_per_frame, mac->vrb_map_UL_size);
+    if (idx < 0)
+        return act_dl;
+    const uint16_t *prbs = &row[(size_t)idx * MAX_BWP_SIZE];
+    int lim = MAX_BWP_SIZE;
+    if (mac->mac_config && mac->mac_config->scc.dl_carrierBandwidth > 0 &&
+        mac->mac_config->scc.dl_carrierBandwidth < lim)
+        lim = mac->mac_config->scc.dl_carrierBandwidth;
+    int used = 0;
+    for (int rb = 0; rb < lim; rb++)
+        if (prbs[rb] != 0)
+            used++;
+    if (used == 0)
+        return act_dl;
+    const double a = (double)used / (double)lim;
+    return (a < 1.0) ? a : 1.0;
+}
+
+/* Пересчёт SDM-состояния всех gNB в текущем слоте: занятость лучей, C/N каждого
+ * UE без помех, выбор луча по SSB-RSRP и SINR с межлучевыми помехами.
+ * Вызывается из nr_model_tick() ПОСЛЕ обновления эфемерид спутника и ДО
+ * nr_model_recompute_channel_bler(), чтобы BLER планировщика в этом же слоте
+ * считался по SINR с помехами. При выключенном SDM — ранний выход, ни одна
+ * метрика не меняется. */
+static void nr_model_sdm_slot_update(nr_model_t *model)
+{
+    if (model == NULL || model->sdm == NULL || model->cfg == NULL)
+        return;
+
+    nr_model_config_t *cfg = model->cfg;
+    for (int g = 0; g < cfg->num_gNBs; g++) {
+        nr_model_sdm_t *sd = nr_model_sdm_state(model, g);
+        nr_gnb_t *gNB = model->gNBs ? model->gNBs[g] : NULL;
+        nr_mac_gnb_t *mac = (gNB && gNB->stack.mac) ? gNB->stack.mac : NULL;
+        if (sd == NULL || !sd->ready || mac == NULL)
+            continue;
+
+        const gnb_mac_config_t *mcfg = mac->mac_config;
+        const int nb = sd->n_beams;
+        const int n_ue = cfg->num_UEs;
+        const double sat_ecef_km[3] = { gNB->x_ecef, gNB->y_ecef, gNB->z_ecef };
+
+        /* --- 1. Занятость лучей в этом слоте + снимок слота --------------- */
+        nr_sdm_slot_begin(&sd->slot, nb);
+        for (int b = 0; b < nb; b++) {
+            double a_dl = nr_model_sdm_act_dl(mac, b);
+            double a_ul = nr_model_sdm_act_ul(model, mac, b, a_dl);
+            if (mcfg && mcfg->sdm.activity_ewma) {
+                /* Дополнительное сглаживание поверх планировщика:
+                 * activity = α·(текущая) + (1-α)·(прошлая). */
+                const double al = sd->ewma_alpha;
+                a_dl = al * a_dl + (1.0 - al) * sd->act_dl_ewma[b];
+                a_ul = al * a_ul + (1.0 - al) * sd->act_ul_ewma[b];
+            }
+            sd->act_dl_ewma[b] = a_dl;
+            sd->act_ul_ewma[b] = a_ul;
+            nr_sdm_slot_set_activity(&sd->slot, b, a_dl, a_ul);
+            mac->beam_activity_dl[b] = (float)a_dl;
+            mac->beam_activity_ul[b] = (float)a_ul;
+        }
+        nr_sdm_slot_fill_cos_cell(&sd->slot, &sd->beams, sat_ecef_km);
+
+        /* --- 2. Проход 1: C/N без помех, cos_theta и выбор луча ----------- */
+        for (int u = 0; u < n_ue && u < NR_MODEL_SDM_MAX_UE; u++) {
+            sd->active[u] = 0;
+            nr_ue_t *UE = (model->UEs) ? model->UEs[u] : NULL;
+            nr_channel_t *ch = model->channel ? &model->channel[g][u] : NULL;
+            if (UE == NULL || UE->stack.mac == NULL || ch == NULL || !ch->is_active)
+                continue;
+            const nr_channel_model_cfg_t *cm = &cfg->UEs[u].channel_model;
+
+            /* C/N без помех: статика — из конфига, динамика — быстрый
+             * линк-бюджет по текущей орбите. Из обоих снимается заглушка
+             * NR_CHANNEL_I_DB: её роль теперь играет вычисленный I/N. */
+            double snr_common;
+            if (cm->is_static) {
+                snr_common = cm->sinr_dl_db + NR_CHANNEL_I_DB;
+            } else {
+                const double d_m = ch->mac_link.active ? ch->mac_link.distance_m
+                                                      : ch->dl.cur_distance_m;
+                if (d_m <= 0.0)
+                    continue;
+                snr_common = nr_channel_calc_sinr_fast(&ch->sinr_cache, d_m, sat_ecef_km)
+                           + NR_CHANNEL_I_DB;
+            }
+
+            NR_UE_info_t *nrUE = find_nr_UE(&mac->UE_info, UE->stack.mac->crnti);
+            if (nrUE == NULL)
+                continue;      /* UE ещё не подключён (RA) — метрики не публикуем */
+
+            int beam = (int)nrUE->UE_beam_index;
+            if (beam < 0 || beam >= nb)
+                beam = 0;      /* луч неизвестен/вне диапазона — считаем нулевым */
+
+            for (int b = 0; b < nb; b++)
+                sd->cos_theta[u][b] = nr_sdm_cos_theta(&sd->beams, b, sat_ecef_km,
+                                                       ch->sinr_cache.ue_ecef_km);
+
+            /* Выбор луча по «SSB-RSRP»: RSRP_b = C/N + A(θ_ue,b) — усиление
+             * приёмной антенны UE общее для всех лучей и сокращается. Опорой
+             * гистерезиса служит ПРЕДЫДУЩИЙ выбор модели (sd->sdm_beam), а не
+             * значение стека MAC: SSB-логика MAC переключает UE каждый слот по
+             * своим измерениям, поэтому запись в nrUE->UE_beam_index давала
+             * ping-pong (5970 смен модели против 5967 смен MAC за 10 с).
+             * Выбор SDM — «советующий»: по нему считаются метрики и помехи,
+             * стек MAC при этом не трогаем. */
+            if (mcfg && mcfg->sdm.rsrp_report) {
+                const int cur = sd->sdm_beam_valid[u] ? (int)sd->sdm_beam[u] : beam;
+                int    best = cur;
+                double best_rsrp = snr_common +
+                                   nr_sdm_rolloff_db(&sd->beams, sd->cos_theta[u][cur]);
+                for (int b = 0; b < nb; b++) {
+                    if (b == cur)
+                        continue;
+                    const double rsrp = snr_common +
+                                        nr_sdm_rolloff_db(&sd->beams, sd->cos_theta[u][b]);
+                    if (rsrp > best_rsrp + mcfg->sdm.beam_hyst_db) {
+                        best_rsrp = rsrp;
+                        best = b;
+                    }
+                }
+                if (best != cur) {
+                    LOG_I(NR_MODEL,
+                          "[SDM] gNB %d UE %d: beam %d -> %d (RSRP %.1f dB, hyst %.1f dB)\n",
+                          g, u, cur, best, best_rsrp, mcfg->sdm.beam_hyst_db);
+                    if (nrUE->uid < MAX_MOBILES_PER_GNB)
+                        mac->counters.ue_stats[nrUE->uid].beam_switches++;
+                    sd->switches_total++;
+                }
+                sd->sdm_beam[u] = (uint8_t)best;
+                sd->sdm_beam_valid[u] = 1;
+                beam = best;
+            }
+
+            sd->serving[u] = (uint8_t)beam;
+            sd->snr_common_dl[u] = snr_common;
+            sd->snr_common_ul[u] = snr_common;  /* UL: та же геометрия, что и была */
+            sd->active[u] = 1;
+            nr_sdm_slot_add_ue(&sd->slot, beam, snr_common, snr_common);
+        }
+
+        /* --- 3. Проход 2: SINR с помехами + публикация метрик ------------ */
+        for (int b = 0; b < nb; b++)
+            mac->beam_ue_count[b] = (uint8_t)sd->slot.n_ue[b];
+        for (int b = nb; b < MAX_NUM_BEAM_PERIODS; b++) {
+            mac->beam_activity_dl[b] = 0.0f;
+            mac->beam_activity_ul[b] = 0.0f;
+            mac->beam_ue_count[b] = 0;
+        }
+
+        for (int u = 0; u < n_ue && u < NR_MODEL_SDM_MAX_UE; u++) {
+            if (!sd->active[u])
+                continue;
+            nr_ue_t *UE = (model->UEs) ? model->UEs[u] : NULL;
+            if (UE == NULL || UE->stack.mac == NULL)
+                continue;
+            NR_UE_info_t *nrUE = find_nr_UE(&mac->UE_info, UE->stack.mac->crnti);
+            if (nrUE == NULL)
+                continue;
+            const int serving = sd->serving[u];
+            sd->res_dl[u] = nr_sdm_ue_sinr(&sd->beams, &sd->slot, serving,
+                                           sd->cos_theta[u], sd->snr_common_dl[u], false);
+            sd->res_ul[u] = nr_sdm_ue_sinr(&sd->beams, &sd->slot, serving,
+                                           sd->cos_theta[u], sd->snr_common_ul[u], true);
+            if (nrUE->uid >= MAX_MOBILES_PER_GNB)
+                continue;
+            /* Публикация per-UE SDM-метрик (таблица счётчиков gNB). */
+            mac->counters.ue_stats[nrUE->uid].beam_idx        = (uint8_t)serving;
+            mac->counters.ue_stats[nrUE->uid].beam_rolloff_db = (float)sd->res_dl[u].rolloff_db;
+            mac->counters.ue_stats[nrUE->uid].beam_cn_db      = (float)sd->snr_common_dl[u];
+            mac->counters.ue_stats[nrUE->uid].beam_ci_db      = (float)sd->res_dl[u].ci_db;
+            mac->counters.ue_stats[nrUE->uid].beam_inter_db   = (float)sd->res_dl[u].inter_db;
+            mac->counters.ue_stats[nrUE->uid].beam_ul_ci_db   = (float)sd->res_ul[u].ci_db;
+            mac->counters.ue_stats[nrUE->uid].beam_n_interf   = (uint8_t)sd->res_dl[u].n_interf;
+            mac->counters.ue_stats[nrUE->uid].beam_n_ue       = (float)sd->slot.n_ue[serving];
+        }
+    }
+}
+
+/* Инициализация SDM-состояния модели: параметры диаграммы лучей + их геометрия.
+ * Вызывается один раз из nr_model_init(). Если SDM выключен во ВСЕХ gNB, ничего
+ * не выделяется и ни один слот SDM не считается (нулевые накладные расходы). */
+static void nr_model_sdm_model_init(nr_model_t *model)
+{
+    nr_model_config_t *cfg = model->cfg;
+    if (cfg == NULL || cfg->num_gNBs <= 0)
+        return;
+
+    int n_enabled = 0;
+    for (int g = 0; g < cfg->num_gNBs; g++) {
+        const gnb_mac_config_t *mc = cfg->gNBs[g].mac;
+        if (mc != NULL && mc->sdm.mode == 1 && mc->beam_num >= 2)
+            n_enabled++;
+    }
+    if (n_enabled == 0)
+        return;                     /* SDM выключен — состояние не нужно */
+
+    nr_model_sdm_t *arr = calloc((size_t)cfg->num_gNBs, sizeof(nr_model_sdm_t));
+    if (arr == NULL) {
+        LOG_E(NR_MODEL, "SDM state calloc failed (SDM disabled)\n");
+        return;
+    }
+    model->sdm = arr;
+
+    /* Координаты UE — общие для всех gNB (абоненты наземные). */
+    const int n_ue = cfg->num_UEs;
+    double *ue_lat = NULL, *ue_lon = NULL;
+    if (n_ue > 0) {
+        ue_lat = calloc((size_t)n_ue, sizeof(double));
+        ue_lon = calloc((size_t)n_ue, sizeof(double));
+        if (ue_lat == NULL || ue_lon == NULL) {
+            free(ue_lat); free(ue_lon);
+            free(arr);
+            model->sdm = NULL;
+            LOG_E(NR_MODEL, "SDM UE coordinate buffers calloc failed (SDM disabled)\n");
+            return;
+        }
+        for (int u = 0; u < n_ue; u++) {
+            ue_lat[u] = cfg->UEs[u].latitude;
+            ue_lon[u] = cfg->UEs[u].longitude;
+        }
+    }
+
+    for (int g = 0; g < cfg->num_gNBs; g++) {
+        gnb_mac_config_t *mc = cfg->gNBs[g].mac;
+        if (mc == NULL || mc->sdm.mode != 1 || mc->beam_num < 2)
+            continue;
+        nr_model_sdm_t *sd = &arr[g];
+
+        int n_beams = mc->beam_num;
+        if (n_beams > NR_SDM_MAX_BEAMS) {
+            LOG_W(NR_MODEL, "SDM: gNB %d: beam_num=%d > NR_SDM_MAX_BEAMS=%d, clamped\n",
+                  g, n_beams, NR_SDM_MAX_BEAMS);
+            n_beams = NR_SDM_MAX_BEAMS;
+        }
+        if (n_beams > MAX_NUM_BEAM_PERIODS) {
+            LOG_W(NR_MODEL, "SDM: gNB %d: beam_num=%d > MAX_NUM_BEAM_PERIODS=%d, clamped\n",
+                  g, n_beams, MAX_NUM_BEAM_PERIODS);
+            n_beams = MAX_NUM_BEAM_PERIODS;
+        }
+        sd->n_beams     = n_beams;
+        sd->ewma_alpha  = (mc->sdm.ewma_alpha > 0.0 && mc->sdm.ewma_alpha <= 1.0)
+                              ? mc->sdm.ewma_alpha : 0.1;
+
+        /* Центры лучей — из списка обслуживаемых сот (beam_cells): тот же список
+         * использует планировщик для привязки UE к лучам. Лучи без сот в
+         * конфиге получают синтетическое кольцо (см. nr_sdm_build_geometry). */
+        const int n_cells = mc->num_beam_cells;
+        double *c_lat = NULL, *c_lon = NULL;
+        int    *c_beam = NULL;
+        if (n_cells > 0) {
+            c_lat  = calloc((size_t)n_cells, sizeof(double));
+            c_lon  = calloc((size_t)n_cells, sizeof(double));
+            c_beam = calloc((size_t)n_cells, sizeof(int));
+            if (c_lat == NULL || c_lon == NULL || c_beam == NULL) {
+                free(c_lat); free(c_lon); free(c_beam);
+                LOG_E(NR_MODEL, "SDM: gNB %d: beam cell buffers calloc failed\n", g);
+                continue;
+            }
+            for (int c = 0; c < n_cells; c++) {
+                c_lat[c]  = mc->beam_cells[c].lat;
+                c_lon[c]  = mc->beam_cells[c].lon;
+                c_beam[c] = mc->beam_cells[c].beam;
+            }
+        }
+        nr_sdm_init(&sd->beams, mc->sdm.mode, n_beams,
+                    mc->sdm.n_az, mc->sdm.n_el, mc->sdm.eta,
+                    mc->sdm.theta_3db_deg, mc->sdm.sll_db, mc->sdm.iso_extra_db,
+                    mc->sdm.activity_ewma, c_lat, c_lon, c_beam, n_cells,
+                    ue_lat, ue_lon, n_ue, mc->sdm.fallback_radius_km);
+        free(c_lat); free(c_lon); free(c_beam);
+        sd->ready = sd->beams.enabled;
+        if (!sd->ready) {
+            LOG_W(NR_MODEL, "SDM: gNB %d: geometry invalid (beams=%d) — SDM off\n",
+                  g, n_beams);
+            continue;
+        }
+        LOG_I(NR_MODEL, "SDM: gNB %d: beams=%d geometry=%s G_max=%.1f dBi "
+              "theta_3dB=%.2f deg SLL=%.1f dB iso=%.1f dB activity=%s alpha=%.2f "
+              "hyst=%.1f dB\n",
+              g, sd->n_beams, sd->beams.synthetic ? "synthetic-ring" : "beam_cells",
+              sd->beams.g_max_db, sd->beams.theta_3db_deg, sd->beams.sll_db,
+              sd->beams.iso_extra_db, mc->sdm.activity_ewma ? "ewma" : "slot",
+              sd->ewma_alpha, mc->sdm.beam_hyst_db);
+    }
+    free(ue_lat);
+    free(ue_lon);
+}
+
+/* Окно оконной статистики: 10 с сим. времени (80000 слотов при μ=3). */
+#define NR_MODEL_CSI_WIN_SLOTS 80000
 
 /* Угол места (элевация) луча обслуживающей соты (gNB/спутник) от этого UE,
  * в градусах, 0 = горизонт, 90 = зенит. Считается геометрически по текущей
@@ -111,6 +562,10 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                 continue;
             nr_gnb_t *gNB = model->gNBs[g];
 
+            /* SDM-состояние пары (этот gNB, UE u): NULL, если SDM выключен
+             * (beam_config.sdm.mode = 0 либо один луч). */
+            const nr_model_sdm_t *sdm_st = nr_model_sdm_state(model, g);
+
             /* Наклонная дальность: уже вычисляется MAC NTN-линком (мс), либо
              * (для PHY-режима) распространяется через ntn_link_t. */
             const double d_m = ch->mac_link.active ? ch->mac_link.distance_m
@@ -122,6 +577,10 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
             double sinr_ul_db = cm->sinr_ul_db;
             double dl_bler = UE->stack.mac->dl_bler;
             double ul_bler = UE->stack.mac->ul_bler;
+            /* Номинальные (без сдвига кривой) значения — их получает планировщик
+             * в тесте рассогласования модели (ключ bler_curve_offset_db). */
+            double dl_bler_nominal = dl_bler;
+            double ul_bler_nominal = ul_bler;
 
             if (!cm->is_static) {
                 if (d_m <= 0.0)
@@ -135,6 +594,18 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                 sinr_dl_db = nr_channel_calc_sinr_fast(&ch->sinr_cache,
                                                        d_m, sat_ecef_km);
                 sinr_ul_db = sinr_dl_db; /* упрощение: тот же линк-бюджет для UL */
+
+                /* --- SDM: межлучевые помехи -------------------------------
+                 * nr_model_sdm_slot_update() (вызывается в этом же слоте
+                 * раньше) посчитал SINR с межлучевыми помехами — он идёт и в
+                 * BLER ниже, и в метрики. При выключенном SDM состояние
+                 * отсутствует, и остаётся прежний линк-бюджет с заглушкой
+                 * NR_CHANNEL_I_DB (обратная совместимость). */
+                if (sdm_st && sdm_st->ready && u < NR_MODEL_SDM_MAX_UE &&
+                    sdm_st->active[u]) {
+                    sinr_dl_db = sdm_st->res_dl[u].sinr_db;
+                    sinr_ul_db = sdm_st->res_ul[u].sinr_db;
+                }
 
                 /* BLER (MCS-осведомлённый). Приоритет:
                  *   - если в конфиге mcs_dl >= 0 (задан явно) — используем его;
@@ -161,10 +632,32 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                     mcs_dl_for_bler = 0; /* стартовый MCS планировщика */
                 if (mcs_ul_for_bler < 0)
                     mcs_ul_for_bler = 0;
-                dl_bler = nr_channel_bler_fast_mcs(sinr_dl_db, mcs_dl_for_bler, true);
-                ul_bler = nr_channel_bler_fast_mcs(sinr_ul_db, mcs_ul_for_bler, true);
+                /* Тест рассогласования модели (разд. 7.2): «истинная»
+                 * кривая стенда (реальные потери TB) сдвигается на
+                 * bler_curve_offset_db дБ, а в планировщик ниже публикуется
+                 * НОМИНАЛЬНАЯ оценка — та, которую «знает» правило/таблица MCS.
+                 * Отрицательный сдвиг = канал хуже ожидаемого; компенсировать
+                 * это должен корректор порога (19)/(30). */
+                const double bler_off_db =
+                    gNB->stack.mac && gNB->stack.mac->mac_config
+                        ? gNB->stack.mac->mac_config->bler_curve_offset_db : 0.0;
+                /* Знак: отрицательный offset = канал ХУЖЕ номинала (кривая
+                 * сдвинута вправо по SINR). */
+                dl_bler = nr_channel_bler_fast_mcs(sinr_dl_db + bler_off_db, mcs_dl_for_bler, true);
+                ul_bler = nr_channel_bler_fast_mcs(sinr_ul_db + bler_off_db, mcs_ul_for_bler, true);
+                dl_bler_nominal = nr_channel_bler_fast_mcs(sinr_dl_db, mcs_dl_for_bler, true);
+                ul_bler_nominal = nr_channel_bler_fast_mcs(sinr_ul_db, mcs_ul_for_bler, true);
                 UE->stack.mac->dl_bler = dl_bler;
                 UE->stack.mac->ul_bler = ul_bler;
+            }
+
+            /* SDM (статика): в конфиге задан SINR без межлучевых помех —
+             * подменяем его на посчитанный в этом слоте (BLER статики, как и
+             * раньше, не пересчитывается, но метрики согласованы). */
+            if (cm->is_static && sdm_st && sdm_st->ready &&
+                u < NR_MODEL_SDM_MAX_UE && sdm_st->active[u]) {
+                sinr_dl_db = sdm_st->res_dl[u].sinr_db;
+                sinr_ul_db = sdm_st->res_ul[u].sinr_db;
             }
 
             /* Пробрасываем BLER канала в планировщик gNB (для статики это
@@ -173,8 +666,19 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                 NR_UE_info_t *nrUE =
                     find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
                 if (nrUE) {
-                    nrUE->UE_sched_ctrl.channel_bler_dl = dl_bler;
-                    nrUE->UE_sched_ctrl.channel_bler_ul = ul_bler;
+                    /* Базовая публикация BLER канала — всегда, как раньше.
+                     * Пилот (nr_model_csi_tick, вызывается позже в этом же слоте)
+                     * перекрывает значение прогнозом, когда у него есть данные
+                     * (UE подключён + доставлен отчёт). Так отказ/пауза пилота
+                     * (RA, RLF, отсутствие отчёта) НЕ оставляет планировщик без
+                     * обновлений — иначе MCS «схлопывается» и начинается шторм
+                     * RLF (проверено: 1073 RLF против 0 при мгновенном CSI). */
+                    /* Планировщику — НОМИНАЛЬНАЯ оценка (без сдвига кривой): в
+                     * тесте рассогласования он «ошибается» ровно на offset,
+                     * что и должен компенсировать корректор. При нулевом
+                     * offset это ровно прежнее поведение. */
+                    nrUE->UE_sched_ctrl.channel_bler_dl = dl_bler_nominal;
+                    nrUE->UE_sched_ctrl.channel_bler_ul = ul_bler_nominal;
 
                     /* Отражаем SINR в счётчиках gNB для этого UE (таблица
                      * "[UE radio quality + RLC delay]" / print_gnb_counters_table).
@@ -273,6 +777,18 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
     print_config(model->cfg);
 
     nr_model_config_t *cfg = model->cfg;
+
+    /* Ф0-пилот: состояние честного CSI-контура и предиктора на пару (gNB, UE).
+     * При неудаче аллокации пилот просто выключен (модель работает как раньше). */
+    model->csi = calloc((size_t)cfg->num_gNBs * (size_t)(cfg->num_UEs ? cfg->num_UEs : 1),
+                        sizeof(nr_model_csi_slot_t));
+    if (model->csi == NULL)
+        LOG_E(NR_MODEL, "csi pilot state calloc failed (pilot disabled)\n");
+
+    /* SDM (space division multiplexing): геометрия лучей, диаграмма A(θ) и
+     * межлучевые помехи. Состояние выделяется только при включённом SDM
+     * (beam_config.sdm.mode = 1 и >= 2 лучей) — иначе нулевые расходы. */
+    nr_model_sdm_model_init(model);
 
     /* NTN: ntn_delay_mode выбирается строкой в конфиге ("none"/"static"/"dynamic").
      * Если не задан (авто = -1) - выводим из cellSpecificKoffset_r17.
@@ -487,8 +1003,12 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                         double bw_hz = (double)cfg->UEs[j].mac->N_RB_DL * 12.0 * scs;
                         nr_sinr_cache_init(&ch->sinr_cache,
                                            f_hz, bw_hz,
-                                           NR_CHANNEL_DEFAULT_EIRP_DBM,
-                                           NR_CHANNEL_DEFAULT_GRX_DB,
+                                           (mac_cfg0 && mac_cfg0->eirp_dbm > 0.0)
+                                               ? mac_cfg0->eirp_dbm
+                                               : NR_CHANNEL_DEFAULT_EIRP_DBM,
+                                           (mac_cfg0 && mac_cfg0->g_rx_db > 0.0)
+                                               ? mac_cfg0->g_rx_db
+                                               : NR_CHANNEL_DEFAULT_GRX_DB,
                                            cfg->UEs[j].latitude,
                                            cfg->UEs[j].longitude,
                                            0.0);
@@ -543,12 +1063,63 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                                  * (double)(15000 << numerology);
                     nr_sinr_cache_init(&ch->sinr_cache,
                                        f_hz, bw_hz,
-                                       NR_CHANNEL_DEFAULT_EIRP_DBM,
-                                       NR_CHANNEL_DEFAULT_GRX_DB,
+                                       (mac_cfg0 && mac_cfg0->eirp_dbm > 0.0)
+                                           ? mac_cfg0->eirp_dbm
+                                           : NR_CHANNEL_DEFAULT_EIRP_DBM,
+                                       (mac_cfg0 && mac_cfg0->g_rx_db > 0.0)
+                                           ? mac_cfg0->g_rx_db
+                                           : NR_CHANNEL_DEFAULT_GRX_DB,
                                        cfg->UEs[j].latitude,
                                        cfg->UEs[j].longitude,
                                        0.0 /* UE на поверхности */);
                 }
+
+                /* Ф0-пилот: добавочные потери канала (сцинтилляция) и
+                 * состояние честного CSI-контура для пары (gNB, UE). */
+                {
+                    nr_channel_model_cfg_t *cm = &cfg->UEs[j].channel_model;
+                    nr_sinr_cache_set_extra(&ch->sinr_cache,
+                                            cm->extra_loss_mode,
+                                            cm->sh_sigma0_db,
+                                            cm->sh_exponent,
+                                            cm->sh_tau_ms,
+                                            cm->seed,
+                                            (cm->static_loss_db > 0.0)
+                                                ? cm->static_loss_db : 0.0);
+                    if (model->csi && mac_cfg0) {
+                        nr_model_csi_slot_t *cs =
+                            &((nr_model_csi_slot_t *)model->csi)[i * cfg->num_UEs + j];
+                        cs->cfg.pred_mode           = mac_cfg0->pred_mode;
+                        cs->cfg.report_period_slots = mac_cfg0->csi_report_period_slots;
+                        cs->cfg.q_db2_per_slot      = mac_cfg0->pred_q_db2_per_slot;
+                        cs->cfg.r_quant_db2         = (NTN_CSI_CQI_STEP_DB * NTN_CSI_CQI_STEP_DB) / 12.0;
+                        cs->cfg.margin_z            = mac_cfg0->pred_margin_z;
+                        cs->cfg.slot_duration_s     = 0.001 / (double)(1 << mac_cfg0->numerology);
+                        cs->cfg.enabled             = (mac_cfg0->csi_feedback_mode != 0);
+                        cs->cfg.mcs_rule            = mac_cfg0->pred_mcs_rule;
+                        cs->cfg.bler_target         = mac_cfg0->pred_bler_target;
+                        /* Онлайн-корректор порога λ ((19)): включается
+                         * ключом pred_lambda_eta > 0. */
+                        cs->cfg.lambda_enabled      = (mac_cfg0->pred_lambda_eta > 0.0);
+                        cs->cfg.lambda_eta          = mac_cfg0->pred_lambda_eta;
+                        cs->cfg.lambda_max          = mac_cfg0->pred_lambda_max;
+                        cs->cfg.lambda_rate_max_db_s = mac_cfg0->pred_lambda_rate_max;
+                        cs->cfg.lambda_dl_weight     = mac_cfg0->pred_lambda_dl_weight;
+                        /* AR(1) отклонения SINR от эфемеридной базы: явное
+                         * значение, либо авто = exp(-T_slot/tau_corr) при
+                         * добавочных потерях, иначе 1.0 (случайное блуждание). */
+                        if (mac_cfg0->pred_ar1_rho > 0.0) {
+                            cs->cfg.ar1_rho = mac_cfg0->pred_ar1_rho;
+                        } else if (cm->extra_loss_mode == 1 && cm->sh_tau_ms > 0.0) {
+                            cs->cfg.ar1_rho = exp(-cs->cfg.slot_duration_s /
+                                                  (cm->sh_tau_ms / 1000.0));
+                        } else {
+                            cs->cfg.ar1_rho = 1.0;
+                        }
+                        ntn_csi_reset(&cs->st, &cs->cfg);
+                    }
+                }
+
 
                 printf("%d ", 1);
         }
@@ -680,6 +1251,14 @@ void nr_model_deinit(nr_model_t *model) {
 
     free(model->mac_dl_scratch);
     model->mac_dl_scratch = NULL;
+
+    /* Ф0-пилот: состояние CSI-контура/предиктора. */
+    free(model->csi);
+    model->csi = NULL;
+
+    /* SDM: геометрия лучей и результаты раскладки. */
+    free(model->sdm);
+    model->sdm = NULL;
 
     /* Stop & join every UE worker BEFORE the memory pools are destroyed, so
      * no task may still be touching pool memory when they are freed. */
@@ -1282,6 +1861,640 @@ static void nr_model_ul_tick_phy(nr_model_t *model) {
     }
 }
 
+/* ----------------------------------------------------------------------------
+ * Ф0-пилот: честный CSI-контур и предиктор состояния канала.
+ *
+ * Что делает для каждой активной пары (gNB, UE) при включённом
+ * csi_feedback_mode != 0:
+ *   1) считает геометрический SINR (эфемериды) и истинный SINR канала
+ *      (со сцинтилляцией) — истина уходит в drop-sim потерь TB как и раньше;
+ *   2) формирует «отчёт UE»: 4-битный широкополосный CQI, доставляемый
+ *      планировщику с задержкой UL-пути (delay_slots) — возраст отчёта τ;
+ *   3) ведёт предиктор (hold / эфемеридный дрейф / + Калман) и подставляет в
+ *      channel_bler_dl планировщика BLER на прогнозном SINR с запасом
+ *      margin_z*sigma — это и есть «оптимальный консерватизм» при устаревшем
+ *      наблюдении (замкнутая формула порога S*(mcs,p*) в отчёте Ф0);
+ *   4) копит метрики качества прогноза (RMSE/смещение), факт по MCS, BLER и
+ *      полезную SE — печатает раз в секунду сим. времени.
+ * -------------------------------------------------------------------------- */
+static void nr_model_csi_tick(nr_model_t *model)
+{
+    if (!model->csi || !model->channel || !model->cfg)
+        return;
+    nr_model_config_t *cfg = model->cfg;
+
+    for (int g = 0; g < cfg->num_gNBs; g++) {
+        gnb_mac_config_t *mcfg = cfg->gNBs[g].mac;
+        if (!mcfg)
+            continue;
+
+        nr_gnb_t *gNB = model->gNBs[g];
+        for (int u = 0; u < cfg->num_UEs; u++) {
+            nr_channel_t *ch = &model->channel[g][u];
+            if (!ch->is_active || !ntn_mac_link_active(&ch->mac_link))
+                continue;
+            const nr_channel_model_cfg_t *cm = &cfg->UEs[u].channel_model;
+            if (cm->is_static)
+                continue;             /* нужна геометрия для эфемеридного дрейфа */
+            const double d_m = ch->mac_link.distance_m;
+            if (d_m <= 0.0)
+                continue;
+
+            /* Честный контур (планировщик видит отчёт UE с задержкой) либо
+             * только измерение/сцинтилляция (канал с добавочными потерями). */
+            nr_model_csi_slot_t *cs =
+                &((nr_model_csi_slot_t *)model->csi)[g * cfg->num_UEs + u];
+            const bool honest  = (mcfg->csi_feedback_mode != 0);
+            const bool measure = honest || (cm->extra_loss_mode != 0);
+            if (!cs->cfg.enabled && !measure)
+                continue;
+            cs->cfg.enabled = measure;
+
+            const double sat_ecef_km[3] = {gNB->x_ecef, gNB->y_ecef, gNB->z_ecef};
+
+            /* 1) геометрический SINR -> шаг сцинтилляции -> истинный SINR */
+            const double sinr_geo =
+                nr_channel_calc_sinr_geo_fast(&ch->sinr_cache, d_m, sat_ecef_km);
+            nr_channel_scint_step(&ch->sinr_cache, ch->mac_link.slot_duration_s);
+            const double sinr_true =
+                nr_channel_calc_sinr_fast(&ch->sinr_cache, d_m, sat_ecef_km);
+
+            /* 2) MCS, назначенные планировщиком (для метрик p_act/SE и для BLER
+             *    соответствующего направления: UL-адаптация должна получать
+             *    BLER на СВОЁМ MCS, иначе петля UL «разгоняется» и ловит RLF). */
+            NR_UE_info_t *nrUE = NULL;
+            int mcs = -1, mcs_ul = -1, qm = 0;
+            double rate = 0.0;
+            if (gNB->stack.mac && model->UEs[u]->stack.mac) {
+                nrUE = find_nr_UE(&gNB->stack.mac->UE_info,
+                                  model->UEs[u]->stack.mac->crnti);
+                if (nrUE) {
+                    mcs    = nrUE->UE_sched_ctrl.last_mcs_dl;
+                    mcs_ul = nrUE->UE_sched_ctrl.last_mcs_ul;
+                    if (mcs >= 0 && mcs < NR_NUM_MCS) {
+                        qm   = NR_CHANNEL_MCS_QM(mcs);
+                        rate = (double)NR_CHANNEL_MCS_RATE(mcs) / 1024.0;
+                    }
+                }
+            }
+
+            /* 2.5) Обратная связь для корректора λ ((19)): если в этом
+             * слоте были передачи TB, разыгрываем их исход по ФАКТИЧЕСКОЙ
+             * вероятности ошибки (то, что gNB видит как CRC/ACK). UL-исход
+             * применяется сразу (CRC на gNB), DL-исход идёт в очередь и
+             * применяется через RTT — «по-ТБ» обратной связи в NTN DL нет. */
+            if (cs->cfg.lambda_enabled && gNB->stack.mac &&
+                model->UEs[u]->stack.mac) {
+                NR_UE_info_t *nrUEf = find_nr_UE(&gNB->stack.mac->UE_info,
+                                                 model->UEs[u]->stack.mac->crnti);
+                if (nrUEf) {
+                    const uint64_t ul_r = nrUEf->mac_stats.ul.rounds[0];
+                    const uint64_t dl_r = nrUEf->mac_stats.dl.rounds[0];
+                    const uint64_t ul_e = nrUEf->mac_stats.ul.errors;
+                    const uint64_t dl_e = nrUEf->mac_stats.dl.errors;
+                    /* Источник исхода TB (pred_lambda_fb):
+                     *   1 = РЕАЛЬНЫЕ наблюдения gNB (по умолчанию):
+                     *       UL — CRC на приёмнике (ul.errors растёт в
+                     *            handle_nr_ul_harq при crc_status == fail);
+                     *       DL — HARQ-обратная связь UE (dl.errors растёт в
+                     *            abort_nr_dl_harq; при disable_harq — на первой
+                     *            же потере TB, т.к. harq_round_max == 1).
+                     *       Наблюдение DL уже пришло с задержкой RTT (UCI идёт
+                     *       в MAC вместе с приёмом PUSCH), поэтому повторная
+                     *       постановка в очередь по RTT не нужна: delay = 0.
+                     *       На один слот может приходиться несколько TB: применяем
+                     *       по одному обновлению на TB, ошибки — первыми (для
+                     *       суммы λ важен только итог Σerr − N·p*).
+                     *   0 = legacy: исход разыгрывается локально по фактической
+                     *       вероятности ошибки (только воспроизведение F5). */
+                    const int fb_real =
+                        (gNB->stack.mac && gNB->stack.mac->mac_config)
+                            ? (gNB->stack.mac->mac_config->pred_lambda_fb != 0)
+                            : 0;
+                    /* Снимки λ за слот: lam_before — ПРИМЕНЯЕМОЕ значение (вход
+                     * правила), lamraw_before — «сырой» выход SA. Нужны и для
+                     * следящего звена скорости, и для диагностики [CSI lam]. */
+                    const double lam_before    = cs->st.lambda_db;
+                    const double lamraw_before = cs->st.lambda_raw_db;
+                    if (fb_real) {
+                        uint64_t n_tx_ul = (ul_r > cs->last_ul_rounds)
+                                             ? (ul_r - cs->last_ul_rounds) : 0;
+                        uint64_t n_er_ul = (ul_e > cs->last_ul_errors)
+                                             ? (ul_e - cs->last_ul_errors) : 0;
+                        uint64_t n_tx_dl = (dl_r > cs->last_dl_rounds)
+                                             ? (dl_r - cs->last_dl_rounds) : 0;
+                        uint64_t n_er_dl = (dl_e > cs->last_dl_errors)
+                                             ? (dl_e - cs->last_dl_errors) : 0;
+                        if (n_er_ul > n_tx_ul) n_er_ul = n_tx_ul;
+                        if (n_er_dl > n_tx_dl) n_er_dl = n_tx_dl;
+                        /* Ограничение цены на слот (на практике 0..3 TB) */
+                        if (n_tx_ul > 16) n_tx_ul = 16;
+                        if (n_tx_dl > 16) n_tx_dl = 16;
+                        for (uint64_t i = 0; i < n_tx_ul; i++)
+                            ntn_csi_feedback_ul(&cs->st, &cs->cfg, i < n_er_ul);
+                        /* --- DL: наблюдение для λ -------------------------------
+                         * «По-ТБ» обратной связи в NTN DL нет ((19б)), и
+                         * в этом стенде потери DL для gNB невидимы: при
+                         * disable_harq измерено 0 инкрементов mac_stats.dl.errors
+                         * на 91654 DL-передачи, т.е. наивное per-TB наблюдение
+                         * дало бы систематический перекос в сторону успеха
+                         * (λ → −λ_max, BLER 0.58 в проверке стенда).
+                         * Поэтому: если стенд ВСЁ ЖЕ отдаёт per-TB DL-исходы
+                         * (HARQ включён, dl.errors растёт) — используем их; иначе
+                         * оцениваем долю потерь по RLC STATUS — NACK-инициированные
+                         * (полезные) ретрансмиссии AM-RLC к переданным байтам за
+                         * окно NR_MODEL_CSI_DL_OBS_SLOTS, одно взвешенное
+                         * обновление λ на окно (вес = число DL-TB). */
+                        if (n_er_dl > 0)
+                            cs->dl_fb_seen = 1;
+                        if (cs->dl_fb_seen) {
+                            for (uint64_t i = 0; i < n_tx_dl; i++)
+                                ntn_csi_feedback_dl(&cs->st, &cs->cfg,
+                                                    i < n_er_dl, model->tick, 0);
+                        } else if (nrUEf->rlc_inst) {
+                            uint64_t sdu_tx = 0, sdu_lost = 0;
+                            for (int rb = 0; rb < MAX_DRBS_PER_INST; rb++) {
+                                nr_rlc_entity_t *e = nrUEf->rlc_inst->drb[rb];
+                                if (!e)
+                                    continue;
+                                sdu_tx   += e->stats.txsdu_pkts;
+                                sdu_lost += e->stats.txpdu_loss_events;
+                            }
+                            if (!cs->dl_obs_init) {
+                                cs->dl_obs_sdu_tx_prev = sdu_tx;
+                                cs->dl_obs_loss_prev   = sdu_lost;
+                                cs->dl_obs_init        = 1;
+                            }
+                            const uint64_t dtx = (sdu_tx >= cs->dl_obs_sdu_tx_prev)
+                                                   ? (sdu_tx - cs->dl_obs_sdu_tx_prev) : 0;
+                            const uint64_t dls = (sdu_lost >= cs->dl_obs_loss_prev)
+                                                   ? (sdu_lost - cs->dl_obs_loss_prev) : 0;
+                            cs->dl_obs_sdu_tx_prev = sdu_tx;
+                            cs->dl_obs_loss_prev   = sdu_lost;
+                            cs->dl_obs_sdu_tx += dtx;
+                            cs->dl_obs_loss   += dls;
+                            cs->dl_tb_acc     += n_tx_dl;
+                            if (model->tick - cs->dl_obs_slot >=
+                                NR_MODEL_CSI_DL_OBS_SLOTS) {
+                                const int win_applied =
+                                    (cs->dl_obs_sdu_tx > 0 && cs->dl_tb_acc > 0);
+                                if (win_applied) {
+                                    /* Наблюдается доля SDU, потребовавших повтора
+                                     * (SDU-уровень). Цель λ (p*) — вероятность
+                                     * ошибки TB, поэтому «де-унионизируем» оценку:
+                                     * SDU теряется, если потерян хотя бы один из
+                                     * n̂ = (число DL-TB)/(число SDU) его TB, т.е.
+                                     *   frac_SDU = 1 − (1 − p_TB)^n̂
+                                     *   ⇒ p_TB = 1 − (1 − frac_SDU)^(1/n̂).
+                                     * Оба счётчика — наблюдения gNB (число переданных
+                                     * TB и число SDU), истина не используется. */
+                                    const double n_tb_per_sdu =
+                                        (double)cs->dl_tb_acc / (double)cs->dl_obs_sdu_tx;
+                                    double frac = (double)cs->dl_obs_loss /
+                                                  (double)cs->dl_obs_sdu_tx;
+                                    if (frac < 0.0) frac = 0.0;
+                                    if (frac > 1.0) frac = 1.0;
+                                    if (n_tb_per_sdu > 1.0 && frac < 1.0)
+                                        frac = 1.0 - pow(1.0 - frac, 1.0 / n_tb_per_sdu);
+                                    /* диагностика окна для [CSI pilot] */
+                                    cs->st.win_sdu      = cs->dl_obs_sdu_tx;
+                                    cs->st.win_loss     = cs->dl_obs_loss;
+                                    cs->st.win_tb       = cs->dl_tb_acc;
+                                    cs->st.win_frac_raw = (double)cs->dl_obs_loss /
+                                                          (double)cs->dl_obs_sdu_tx;
+                                    cs->st.win_frac_use = frac;
+                                    ntn_csi_feedback_dl_frac(&cs->st, &cs->cfg,
+                                                             frac,
+                                                             (double)cs->dl_tb_acc *
+                                                                 cs->cfg.lambda_dl_weight);
+                                }
+                                cs->dl_obs_slot   = model->tick;
+                                cs->dl_obs_sdu_tx = 0;
+                                cs->dl_obs_loss   = 0;
+                                cs->dl_tb_acc     = 0;
+                                if (!win_applied)
+                                    cs->st.n_dl_obs_dead++;
+                            }
+                        }
+                        cs->dbg_n_fb  += n_tx_ul;
+                        cs->dbg_n_err += n_er_ul;
+                        cs->last_ul_errors = ul_e;
+                        cs->last_dl_errors = dl_e;
+                        cs->last_ul_rounds = ul_r;
+                        cs->last_dl_rounds = dl_r;
+                    } else {
+                    /* Фактическая вероятность ошибки TB: та же кривая, что даёт
+                     * реальные потери (со сдвигом bler_curve_offset_db), на MCS
+                     * соответствующего направления. Для UL берём last_mcs_ul —
+                     * иначе петля UL получает «чужой» BLER (см. Ф0, артефакт 1). */
+                    const double off_db =
+                        (gNB->stack.mac && gNB->stack.mac->mac_config)
+                            ? gNB->stack.mac->mac_config->bler_curve_offset_db : 0.0;
+                    const double p_ul = (mcs_ul >= 0)
+                        ? nr_channel_bler_fast_mcs(sinr_true + off_db, mcs_ul, true) : 0.0;
+                    const double p_dl = (mcs >= 0)
+                        ? nr_channel_bler_fast_mcs(sinr_true + off_db, mcs, true) : 0.0;
+                    if (ul_r > cs->last_ul_rounds) {
+                        const bool e = ntn_csi_draw_outcome(&cs->st, p_ul);
+                        ntn_csi_feedback_ul(&cs->st, &cs->cfg, e);
+                        cs->dbg_n_fb++;
+                        cs->dbg_n_err += e ? 1 : 0;
+                    }
+                    if (dl_r > cs->last_dl_rounds) {
+                        const bool e = ntn_csi_draw_outcome(&cs->st, p_dl);
+                        ntn_csi_feedback_dl(&cs->st, &cs->cfg, e, model->tick,
+                                            (uint64_t)ch->mac_link.delay_slots);
+                        cs->dbg_n_fb++;
+                        cs->dbg_n_err += e ? 1 : 0;
+                    }
+                    cs->last_ul_rounds = ul_r;
+                    cs->last_dl_rounds = dl_r;
+                    }
+                    /* --- Скоростное ограничение ПРИМЕНЯЕМОГО λ ------------------
+                     * λ подтягивается к «сырому» SA-выходу (lambda_raw_db) не
+                     * быстрее pred_lambda_rate_max_db_per_s дБ/с; rate = 0 (по
+                     * умолчанию) — ограничение выключено, λ = λ_raw (чистый SA).
+                     * Прежний вариант (кламп самого λ на каждом слоте) ЗНАК
+                     * дрейфа не сохранял: большие шаги «ошибка» обрезались до
+                     * rate·Δt, а малые «успех» (|Δ| ≤ rate·Δt) проходили целиком
+                     * — измерено d_raw=+0.30 дБ/с при d_lim=−0.01 дБ/с, т.е. λ
+                     * уходила к −λ_max при доле ошибок 14–20 % на обоих каналах.
+                     * Вызывается для ОБОИХ источников исхода (fb=1 и fb=0). */
+                    ntn_csi_lambda_slew(&cs->st, &cs->cfg,
+                                        (double)(model->tick - cs->lam_rate_slot) *
+                                            cs->cfg.slot_duration_s);
+                    cs->lam_rate_slot = model->tick;
+                    /* [CSI lam] (раз в NR_MODEL_CSI_PRINT_PERIOD_SLOTS): куда
+                     * «тянут» обновления λ на самом деле. d_raw — дрейф сырого
+                     * SA за окно, d_lim — дрейф применённого λ (со скоростным
+                     * ограничением), n_fb/n_err — поданные исходы за окно,
+                     * ul_rate = n_err/n_fb (для fb=1 это UL-CRC + окна DL),
+                     * fb_drop — кумулятивно потерянные DL-исходы (кольцо
+                     * отложенной обратной связи перезаписано: τ_fb больше
+                     * NTN_CSI_FB_RING — λ обновлялась по части наблюдений). */
+                    cs->dbg_raw_sum += cs->st.lambda_raw_db - lamraw_before;
+                    cs->dbg_cl_sum  += cs->st.lambda_db - lam_before;
+                    if (model->tick - cs->dbg_slot >=
+                        NR_MODEL_CSI_PRINT_PERIOD_SLOTS) {
+                        const double win_s = (double)NR_MODEL_CSI_PRINT_PERIOD_SLOTS *
+                                             cs->cfg.slot_duration_s;
+                        printf("[CSI lam] t=%6.1fs gNB%d UE%d d_raw=%+7.3f dB/s "
+                               "d_lim=%+7.3f dB/s lam=%+6.2f lamraw=%+6.2f "
+                               "n_fb=%llu n_err=%llu rate=%.3f fb_drop=%llu\n",
+                               model->elapsed_time_s, g, u,
+                               win_s > 0.0 ? cs->dbg_raw_sum / win_s : 0.0,
+                               win_s > 0.0 ? cs->dbg_cl_sum / win_s : 0.0,
+                               cs->st.lambda_db, cs->st.lambda_raw_db,
+                               (unsigned long long)cs->dbg_n_fb,
+                               (unsigned long long)cs->dbg_n_err,
+                               cs->dbg_n_fb ? (double)cs->dbg_n_err /
+                                                  (double)cs->dbg_n_fb : 0.0,
+                               (unsigned long long)cs->st.dlfb_dropped);
+                        cs->dbg_slot    = model->tick;
+                        cs->dbg_raw_sum = 0.0;
+                        cs->dbg_cl_sum  = 0.0;
+                        cs->dbg_n_fb    = 0;
+                        cs->dbg_n_err   = 0;
+                    }
+                }
+            }
+
+            /* 3) пилот: отчёт UE (задержка + квантование) и прогноз.
+             * Возраст наблюдения τ масштабируется ключом csi_delay_scale
+             * (разд. 7.6): 1.0 — штатный RTT пролёта, 2/4 — проверка
+             * на «далёкой» орбите (MEO-подобная задержка) без смены эфемерид. */
+            const int csi_tau_slots = ch->mac_link.delay_slots *
+                                      (int)((gNB->stack.mac && gNB->stack.mac->mac_config &&
+                                             gNB->stack.mac->mac_config->csi_delay_scale > 0.0)
+                                                ? (int)(gNB->stack.mac->mac_config->csi_delay_scale + 0.5)
+                                                : 1);
+            ntn_csi_tick(&cs->st, &cs->cfg, model->tick, 1, sinr_geo, sinr_true,
+                         csi_tau_slots, mcs, qm, rate);
+
+            /* 4) решение планировщика: BLER на прогнозном SINR (с запасом).
+             * До первого доставленного отчёта оставляем прежний источник.
+             * При csi_feedback_mode == perfect значение не подменяем: это
+             * «оракул» (мгновенное знание канала) — верхняя граница. */
+            if (nrUE && honest && cs->st.have_report) {
+                if (cs->cfg.mcs_rule >= 1) {
+                    /* Правила по прогнозу:
+                     *   1 = R2  (запас z·σ̂): MCS = max{mcs : S*(mcs,p*) ≤ Ŝ − zσ̂};
+                     *   2 = R2′ (риск):       MCS = max{mcs : E[BLER(mcs)] ≤ p*},
+                     *       E[·] — усреднение по ошибке прогноза (квадратура
+                     *       Гаусса–Эрмита). Калибровка на p* без подбора z.
+                     * Реализуется «мягко»: потолки dl/ul_max_mcs + channel_bler
+                     * на прогнозе при выбранном MCS — внутренняя петля BLER
+                     * остаётся в целевой полосе и не дрейфует. */
+                    const int mcs_cap = (mcfg->dl_max_mcs > 0) ? mcfg->dl_max_mcs
+                                                               : (NR_NUM_MCS - 1);
+                    int mcs_pred = -1;
+                    double bler_for_sched = 0.0;
+                    if (cs->cfg.mcs_rule == 2 || cs->cfg.mcs_rule == 3) {
+                        /* 2 = R2′ (точная квадратура), 3 = R2′ табличный
+                         * (табл. 7.7: та же семантика, цена без трансцендентных
+                         * функций — сравнение бюджетов на одном стенде). */
+                        double mu = 0.0, sigma = 0.0, e_bler = 0.0;
+                        mcs_pred = (cs->cfg.mcs_rule == 3)
+                            ? ntn_csi_risk_mcs_table(&cs->st, &cs->cfg,
+                                                     csi_tau_slots, mcs_cap,
+                                                     cs->cfg.bler_target,
+                                                     &mu, &sigma, &e_bler)
+                            : ntn_csi_risk_mcs(&cs->st, &cs->cfg,
+                                               csi_tau_slots, mcs_cap,
+                                               cs->cfg.bler_target,
+                                               &mu, &sigma, &e_bler);
+                        bler_for_sched = e_bler;
+                    } else {
+                        double s_pred = 0.0, sigma = 0.0;
+                        mcs_pred = ntn_csi_predictive_mcs(&cs->st, &cs->cfg,
+                                                          csi_tau_slots,
+                                                          mcs_cap, &s_pred, &sigma);
+                        if (mcs_pred >= 0)
+                            bler_for_sched =
+                                nr_channel_bler_fast_mcs(s_pred, mcs_pred, true);
+                    }
+                    if (mcs_pred >= 0) {
+                        /* Двойное управление: (а) прямое значение MCS (обход
+                         * legacy-петли, ключ mcs_override_*) и (б) «пришивание»
+                         * channel_bler внутрь полосы как страховка. */
+                        double bler_pin = bler_for_sched;
+                        if (bler_pin < 0.025) bler_pin = 0.025;
+                        if (bler_pin > 0.075) bler_pin = 0.075;
+                        nrUE->UE_sched_ctrl.dl_max_mcs = mcs_pred;
+                        nrUE->UE_sched_ctrl.ul_max_mcs = mcs_pred;
+                        nrUE->UE_sched_ctrl.mcs_override_dl = (int8_t)mcs_pred;
+                        nrUE->UE_sched_ctrl.mcs_override_ul = (int8_t)mcs_pred;
+                        nrUE->UE_sched_ctrl.channel_bler_dl = bler_pin;
+                        nrUE->UE_sched_ctrl.channel_bler_ul = bler_pin;
+                    }
+                } else {
+                    double sigma = 0.0;
+                    const double sinr_used =
+                        ntn_csi_sinr_for_mcs(&cs->st, &cs->cfg,
+                                             ch->mac_link.delay_slots, &sigma);
+                    const int mcs_for_bler  = (mcs >= 0) ? mcs : 0;
+                    const int mcs_ul_bler   = (mcs_ul >= 0) ? mcs_ul : 0;
+                    nrUE->UE_sched_ctrl.channel_bler_dl =
+                        nr_channel_bler_fast_mcs(sinr_used, mcs_for_bler, true);
+                    nrUE->UE_sched_ctrl.channel_bler_ul =
+                        nr_channel_bler_fast_mcs(sinr_used, mcs_ul_bler, true);
+                }
+            } else if (nrUE && honest && cs->cfg.mcs_rule >= 1) {
+                /* Прогноза пока нет (нет отчёта / UE в RA) — возвращаем
+                 * штатные границы MCS и снимаем прямое управление, чтобы не
+                 * оставить «залипшее» значение. */
+                nrUE->UE_sched_ctrl.dl_max_mcs = mcfg->dl_max_mcs;
+                nrUE->UE_sched_ctrl.ul_max_mcs = mcfg->ul_max_mcs;
+                nrUE->UE_sched_ctrl.mcs_override_dl = -1;
+                nrUE->UE_sched_ctrl.mcs_override_ul = -1;
+            }
+
+            /* 5) UL: учёт in-flight, предсказание бэклога и метрики
+             *    «полезное/выданное» (grant waste) — самая свободная по prior
+             *    art часть. Правило: B̂ = B_bsr + λ̂·τ − X(t), где X(t) —
+             *    выданное, но не принятое (sched_ul_bytes). Планировщику B̂
+             *    отдаётся через estimated_ul_buffer := B̂ + X, т.к.
+             *    ul_effective_backlog() = estimated_ul_buffer − sched_ul_bytes. */
+            if (nrUE) {
+                const int64_t sched_b = (int64_t)nrUE->UE_sched_ctrl.sched_ul_bytes;
+                if (cs->ul_prev_sched_b != 0 || sched_b == 0) {
+                    const int64_t d = sched_b - cs->ul_prev_sched_b;
+                    if (d > 0) {
+                        cs->ul_granted_b   += (double)d;
+                        cs->ul_granted_win += (uint64_t)d;
+                    } else if (d < 0) {
+                        cs->ul_delivered_b   += (double)(-d);
+                        cs->ul_delivered_win += (uint64_t)(-d);
+                    }
+                }
+                cs->ul_prev_sched_b = sched_b;
+
+                const double est = (double)nrUE->UE_sched_ctrl.estimated_ul_buffer;
+
+                /* λ̂ (байт/слот) по ФАКТИЧЕСКОМУ полезному потоку с «затравкой»
+                 * по выданному: оценка по скачкам BSR смещена (лог-квантование
+                 * BSR + уменьшение при приёме) и давала пере-грант; оценка
+                 * только по полезному потоку без bootstrap давала «замкнутый
+                 * круг» (нет грантов → нет потока → λ̂=0 → нет грантов).
+                 * Поэтому λ̂_boot = max(полезный, 0.5·выданный). */
+                {
+                    const uint64_t u_now_slot = nrUE->UE_sched_ctrl.ul_useful_bytes;
+                    const uint64_t g_now_slot = nrUE->UE_sched_ctrl.ul_granted_bytes;
+                    /* Защита от сброса счётчиков при переподключении: разность
+                     * считаем только по возрастанию, иначе — ресинхронизация. */
+                    const uint64_t du_slot = (u_now_slot >= cs->ul_prev_useful_slot)
+                                           ? (u_now_slot - cs->ul_prev_useful_slot) : 0;
+                    const uint64_t dg_slot = (g_now_slot >= cs->ul_prev_granted_slot)
+                                           ? (g_now_slot - cs->ul_prev_granted_slot) : 0;
+                    cs->ul_prev_useful_slot = u_now_slot;
+                    cs->ul_prev_granted_slot = g_now_slot;
+                    const double alpha = 1.0 / (8000.0 * ch->mac_link.slot_duration_s / 0.125e-3);
+                    cs->lam_slot_ewma = (1.0 - alpha) * cs->lam_slot_ewma + alpha * (double)du_slot;
+                    cs->lam_grant_ewma = (1.0 - alpha) * cs->lam_grant_ewma + alpha * (double)dg_slot;
+                    double lam_boot = cs->lam_slot_ewma;
+                    if (0.5 * cs->lam_grant_ewma > lam_boot)
+                        lam_boot = 0.5 * cs->lam_grant_ewma;
+                    if (lam_boot > 5000.0)
+                        lam_boot = 5000.0;
+                    cs->lam_boot_slot = lam_boot;
+
+                    /* Снимок BSR + ОДНОРАЗОВЫЙ прогноз: поправка применяется в
+                     * момент прихода нового отчёта, а не каждый слот. Перезапись
+                     * оценки буфера каждый слот уничтожала собственную
+                     * бухгалтерию стека (учёт уже принятых данных) и давала
+                     * пере-грант (waste 57-77% при неизменном полезном потоке —
+                     * проверено экспериментально). */
+                    if (est > cs->ul_prev_est_b + 64.0) {
+                        cs->bsr_last_b = est;
+                        cs->ul_last_bsr_slot = model->tick;
+                        if (mcfg->ul_pred_enable && cs->lam_boot_slot > 0.0 &&
+                            nrUE->UE_sched_ctrl.sched_ul_bytes > 0) {
+                            const double tau = (double)((ch->mac_link.delay_slots > 0)
+                                                        ? ch->mac_link.delay_slots : 0);
+                            double add = cs->lam_boot_slot * tau;
+                            if (add > 0.0 && add < 4.0e6)
+                                nrUE->UE_sched_ctrl.estimated_ul_buffer += (int)add;
+                        }
+                    }
+                    cs->ul_prev_est_b = est;
+                }
+                cs->sum_inflight_b += (double)nrUE->UE_sched_ctrl.sched_ul_bytes;
+                cs->sum_annot += 1.0;
+
+                /* Оконные метрики для аналитической модели (марковская цепь по
+                 * MCS): оценка SINR (mu, sigma) на момент решения, фактический
+                 * BLER при назначенном MCS и гистограмма состояний MCS. */
+                {
+                    const int h_w = (ch->mac_link.delay_slots > 0)
+                                  ? ch->mac_link.delay_slots : 0;
+                    double mu_w = cs->st.x_db;
+                    if (cs->cfg.pred_mode >= NTN_PRED_EPH)
+                        mu_w += cs->st.drift_db_per_slot * (double)h_w;
+                    double var_w = cs->st.p_db2 + cs->cfg.q_db2_per_slot * (double)h_w;
+                    if (var_w < 0.0)
+                        var_w = 0.0;
+                    if (cs->st.have_report) {
+                        cs->w_mu    += mu_w;
+                        cs->w_sig   += sqrt(var_w);
+                        cs->w_sq_mu += mu_w * mu_w;
+                        cs->w_n     += 1.0;
+                    }
+                    if (mcs >= 0 && mcs < NR_NUM_MCS) {
+                        cs->w_mcs   += (double)mcs;
+                        cs->w_hist[mcs]++;
+                        /* p_act — ФАКТИЧЕСКИЙ BLER: та же кривая, что даёт
+                         * реальные потери, т.е. со сдвигом bler_curve_offset_db
+                         * (при нулевом сдвиге — прежнее поведение). */
+                        cs->w_pact  += nr_channel_bler_fast_mcs(
+                            sinr_true + (gNB->stack.mac && gNB->stack.mac->mac_config
+                                             ? gNB->stack.mac->mac_config->bler_curve_offset_db
+                                             : 0.0),
+                            mcs, true);
+                    }
+                }
+            }
+
+            if (model->tick > 0 && model->tick % NR_MODEL_CSI_WIN_SLOTS == 0 &&
+                cs->w_n > 0.0) {
+                printf("[CSI win] t=%6.1fs gNB%d UE%d mu=%6.2f sig=%5.2f "
+                       "mcs=%5.2f pact=%.4f hist=",
+                       model->elapsed_time_s, g, u,
+                       cs->w_mu / cs->w_n, cs->w_sig / cs->w_n,
+                       cs->w_mcs / cs->w_n, cs->w_pact / cs->w_n);
+                for (int m = 0; m < NR_NUM_MCS; m++)
+                    if (cs->w_hist[m])
+                        printf("%d:%llu,", m, (unsigned long long)cs->w_hist[m]);
+                printf("\n");
+                cs->w_mu = cs->w_sig = cs->w_mcs = cs->w_pact = cs->w_sq_mu = 0.0;
+                cs->w_n = 0.0;
+                memset(cs->w_hist, 0, sizeof(cs->w_hist));
+            }
+
+            if (model->tick > 0 &&
+                model->tick % NR_MODEL_CSI_PRINT_PERIOD_SLOTS == 0) {
+                ntn_csi_print(&cs->st, &cs->cfg, g, u, model->elapsed_time_s);
+                /* Диагностика согласования с планировщиком: что реально видит
+                 * MAC-адаптация MCS (channel_bler_dl) и как быстро двигает MCS.
+                 * rounds[0] — число DL-передач (delta за 1 c показывает
+                 * активность расписания: адаптация при delta <= 3/10 мс
+                 * считает статистику ненадёжной и СНИЖАЕТ MCS). */
+                /* SR-конвейер: SR поднят в MAC UE -> отдан в PHY -> принят gNB ->
+                 * обслужен грантом. Нужен, чтобы интерпретировать метрику
+                 * SR->grant планировщика (пустая она или нет) и измерить
+                 * «рукопожатие» SR->BSR->грант при пакетном UL (разд. 2.5/5). */
+                if (nrUE && model->UEs[u] && model->UEs[u]->stack.mac && gNB->stack.mac) {
+                    nr_mac_ue_t *ue_mac = model->UEs[u]->stack.mac;
+                    uint64_t sr_trig = 0, sr_tx = 0;
+                    for (int s = 0; s < NR_MAX_SR_ID; s++) {
+                        sr_trig += ue_mac->scheduling_info.sr_info[s].sr_triggered;
+                        sr_tx   += ue_mac->scheduling_info.sr_info[s].sr_tx_occasions;
+                    }
+                    const __typeof__(gNB->stack.mac->counters.ue_stats[0]) *uc =
+                        &gNB->stack.mac->counters.ue_stats[nrUE->uid];
+                    /* gnb_rx — ПРИНЯТЫЕ gNB реакции SR (UE повторяет SR до
+                     * гранта, поэтому их больше, чем рукопожатий), sr2grant —
+                     * число SR, закрытых грантом (по ним и среднее). */
+                    printf("[SR pipe] t=%6.1fs gNB%d UE%d rnti=%04x trig=%llu tx=%llu "
+                           "gnb_rx=%llu sr2grant=%llu mean_us=%.1f max_us=%llu\n",
+                           model->elapsed_time_s, g, u, nrUE->rnti,
+                           (unsigned long long)sr_trig, (unsigned long long)sr_tx,
+                           (unsigned long long)uc->nof_sr_received,
+                           (unsigned long long)uc->nof_sr_served,
+                           uc->nof_sr_served
+                               ? (double)uc->total_sr_to_grant_delay_us / (double)uc->nof_sr_served
+                               : 0.0,
+                           (unsigned long long)uc->sr_to_grant_delay_max_us);
+                }
+                /* Задержка доступа UL (D_first): замеряется на СТОРОНЕ UE — в
+                 * его RLC-сущностях (первый SDU всплеска -> первый UL-грант,
+                 * см. nr_rlc_entity_am.c и nr_rlc_api.c). Печатаем здесь, из
+                 * модели: у неё есть доступ и к UE-стеку, и к gNB. */
+                if (model->UEs[u] && model->UEs[u]->stack.rlc) {
+                    nr_rlc_t *uerlc = model->UEs[u]->stack.rlc;
+                    uint64_t hist[NR_RLC_SDU_DELAY_HIST_BINS];
+                    memset(hist, 0, sizeof(hist));
+                    uint64_t n = 0;
+                    for (int rb = 0; rb < MAX_DRBS_PER_INST; rb++) {
+                        nr_rlc_entity_t *e = uerlc->drb[rb];
+                        if (!e)
+                            continue;
+                        for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
+                            hist[b] += e->txsdu_first_delay_hist[b];
+                        n += e->txsdu_first_delay_n;
+                    }
+                    if (n) {
+                        double wsum = 0.0, p50 = 0.0;
+                        uint64_t slow = 0, cum = 0;
+                        const uint64_t thr50 = (50 * n + 99) / 100;
+                        for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++) {
+                            wsum += (double)hist[b] * ((double)b + 0.5)
+                                    * NR_RLC_SDU_DELAY_HIST_BIN_US;
+                            if (b * NR_RLC_SDU_DELAY_HIST_BIN_US >= 5000)
+                                slow += hist[b];
+                        }
+                        for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++) {
+                            cum += hist[b];
+                            if (cum >= thr50) {
+                                p50 = (double)b * NR_RLC_SDU_DELAY_HIST_BIN_US;
+                                break;
+                            }
+                        }
+                        printf("[UL access] t=%6.1fs gNB%d UE%d n=%llu mean=%7.0f us "
+                               "P50=%6.0f us >5ms=%5.1f%% bursts_pending=%d\n",
+                               model->elapsed_time_s, g, u, (unsigned long long)n,
+                               wsum / (double)n, p50,
+                               100.0 * (double)slow / (double)n,
+                               (int)(uerlc->drb[0] ? uerlc->drb[0]->burst_pending : 0));
+                    }
+                }
+
+                if (nrUE) {
+                    const uint64_t r0 = nrUE->mac_stats.dl.rounds[0];
+                    printf("[CSI sched] t=%6.1fs gNB%d UE%d chBLER=%.4f "
+                           "MCS(last/loop)=%d/%d rounds0_delta1s=%llu\n",
+                           model->elapsed_time_s, g, u,
+                           nrUE->UE_sched_ctrl.channel_bler_dl,
+                           (int)nrUE->UE_sched_ctrl.last_mcs_dl,
+                           (int)nrUE->UE_sched_ctrl.dl_bler_stats.mcs,
+                           (unsigned long long)(r0 - cs->last_rounds0));
+                    cs->last_rounds0 = r0;
+
+                    /* UL-KPI: полезное/выданное (grant waste) по ЧЕСТНЫМ счётчикам
+                     * MAC (ul_granted_bytes/ul_useful_bytes), in-flight, оценка
+                     * прихода λ̂ и предсказанный бэклог B̂. */
+                    const double win_s = (double)NR_MODEL_CSI_PRINT_PERIOD_SLOTS
+                                       * ch->mac_link.slot_duration_s;
+                    const uint64_t g_now = nrUE->UE_sched_ctrl.ul_granted_bytes;
+                    const uint64_t u_now = nrUE->UE_sched_ctrl.ul_useful_bytes;
+                    const uint64_t dg = (g_now >= cs->ul_prev_granted)
+                                      ? (g_now - cs->ul_prev_granted) : 0;
+                    const uint64_t du = (u_now >= cs->ul_prev_useful)
+                                      ? (u_now - cs->ul_prev_useful) : 0;
+                    cs->ul_prev_granted = g_now;
+                    cs->ul_prev_useful = u_now;
+                    const double util = dg > 0 ? (double)du / (double)dg : 0.0;
+                    printf("[CSI ul] t=%6.1fs gNB%d UE%d granted=%7.1f kB/s "
+                           "useful=%7.1f kB/s waste=%5.1f%% inflight=%6.1f kB "
+                           "lam=%6.1f kB/s B_hat=%6.1f kB pred=%s\n",
+                           model->elapsed_time_s, g, u,
+                           (double)dg / 1024.0 / win_s,
+                           (double)du / 1024.0 / win_s,
+                           100.0 * (1.0 - util),
+                           (cs->sum_annot > 0 ? cs->sum_inflight_b / cs->sum_annot : 0.0) / 1024.0,
+                           cs->lam_slot_ewma * 8000.0 / 1024.0,  /* байт/слот -> kB/s (μ=3) */
+                           (cs->sum_annot > 0 ? cs->sum_bhat_b / cs->sum_annot : 0.0) / 1024.0,
+                           mcfg->ul_pred_enable ? "on" : "off");
+                    cs->ul_granted_win = 0;
+                    cs->ul_delivered_win = 0;
+                    cs->sum_inflight_b = 0.0;
+                    cs->sum_bhat_b = 0.0;
+                    cs->sum_annot = 0.0;
+                }
+            }
+        }
+    }
+}
+
 void nr_model_tick(nr_model_t *model) {
     if (model == NULL) {
         LOG_E(NR_MODEL, "empty model in tick\n");
@@ -1406,9 +2619,20 @@ void nr_model_tick(nr_model_t *model) {
     model->slot = model->tick % model->slots_per_frame;
     model->frame = (model->tick / model->slots_per_frame) % 1024;
 
+    /* SDM: межлучевые помехи. Идёт ПОСЛЕ обновления эфемерид (позиции спутника
+     * выше) и ДО recompute_channel_bler — чтобы BLER планировщика в этом же
+     * слоте считался по SINR с помехами. При выключенном SDM — no-op. */
+    nr_model_sdm_slot_update(model);
+
     /* mac2mac TB/slot loss simulation: пересчёт SINR/BLER раз в N слотов
      * для UE в динамическом режиме (channel_model.static == false). */
     nr_model_recompute_channel_bler(model);
+
+    /* Ф0-пилот: честный CSI-контур (задержка/квантование) + предиктор. Идёт
+     * ПОСЛЕ recompute_channel_bler (чтобы при включённом пилоте именно прогноз,
+     * а не мгновенное значение, задавал BLER планировщика) и ДО dl_tick/ul_tick
+     * (планировщик должен видеть это значение уже в текущем слоте). */
+    nr_model_csi_tick(model);
 
     model->dl_tick(model);
     model->ul_tick(model);

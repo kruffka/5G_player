@@ -1,0 +1,242 @@
+// ntn_csi.h — Ф0-пилот исследования MAC-планировщика в NTN:
+// «честный» контур управления CSI (задержка RTT(ε) + квантование 4-битного
+// wideband CQI) и предиктор состояния канала (hold-last / эфемеридный дрейф /
+// эфемеридный дрейф + фильтр Калмана на остатке).
+//
+// Модуль живёт на границе модели: именно там формируется отчёт UE (истинный
+// SINR) и известна задержка UL-пути. Планировщик получает из него
+// эквивалентный BLER (channel_bler_dl), т.е. менять код планировщика для
+// пилота не требуется. В Ф2 предиктор переносится в MAC gNB и вызывается
+// непосредственно из планировщика.
+//
+// Обозначения: sigma — СКО ошибки прогноза SINR (дБ); z_{1-eps}*sigma —
+// «оптимальный консерватизм» (запас MCS), см. pred_margin_z.
+#ifndef NTN_CSI_H
+#define NTN_CSI_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#define NTN_CSI_RING        512   /* глубина кольца отчётов (слотов) */
+#define NTN_CSI_FB_RING     512   /* кольцо отложенных исходов DL (обратная связь) */
+#define NTN_CSI_CQI_MIN_DB  (-6.0)
+#define NTN_CSI_CQI_STEP_DB (2.0) /* шаг 4-битного wideband CQI, дБ */
+
+/* Режим предиктора (числа совпадают с gnb_mac_config_t::pred_mode). */
+enum {
+    NTN_PRED_OFF        = 0, /* прежнее поведение: мгновенный BLER модели */
+    NTN_PRED_HOLD       = 1, /* по последнему полученному отчёту (hold-last) */
+    NTN_PRED_EPH        = 2, /* + детерминированный дрейф SINR из эфемерид */
+    NTN_PRED_EPH_KALMAN = 3  /* + фильтр Калмана на остатке */
+};
+
+/* Конфигурация пилота (заполняется из mac_config gNB один раз). */
+typedef struct {
+    int    pred_mode;            /* NTN_PRED_* */
+    int    report_period_slots;  /* период CSI-отчётов UE (0 = каждый слот) */
+    double q_db2_per_slot;       /* Q фильтра: дБ^2/слот */
+    double r_quant_db2;          /* дисперсия квантования CQI: (step^2)/12 */
+    double margin_z;             /* запас на ошибку прогноза, в sigma */
+    double slot_duration_s;      /* длительность слота, с */
+    bool   enabled;              /* считать ли пилот для этой пары (gNB, UE) */
+    /* Замкнутое правило MCS: 0 = полоса BLER (как в коде), 1 = predictive. */
+    int    mcs_rule;
+    double bler_target;          /* p* для правила, доли (0..1) */
+    /* AR(1) отклонения SINR от эфемеридной базы на слот: <1 = возврат к базе
+     * (сцинтилляция с временем корреляции tau), 1.0 = случайное блуждание. */
+    double ar1_rho;
+    /* --- Онлайн-корректор порога λ ((19а)/(19б)) -------------------
+     * λ_t — поправка к прогнозу в дБ (положительная = осторожнее), которая
+     * сходится так, чтобы ДОЛГОСРОЧНАЯ частота ошибок равнялась цели p*.
+     * UL-исход (CRC на gNB) приходит мгновенно, DL — с задержкой τ_fb слотов
+     * (в NTN DL «по-ТБ» обратной связи нет, STATUS приходит через RTT).
+     * eta — шаг, lambda_max — кламп (дБ). */
+    bool   lambda_enabled;
+    double lambda_eta;
+    double lambda_max;
+    /* Ограничение скорости изменения λ (дБ/с). Нужно потому, что шаг SA
+     * λ ← λ + η·(err − p*) с η на событие при реальных темпах TB (10^2..10^3 в
+     * секунду на UE) даёт десятки дБ/с: λ «звенит» во всём диапазоне ±λ_max
+     * (измерено на стенде: +4.00 дБ → −0.00 дБ за 1 с). 0 = без ограничения. */
+    double lambda_rate_max_db_s;
+    /* Вес наблюдений DL в обновлении λ (0 = только UL-CRC). */
+    double lambda_dl_weight;
+} ntn_csi_cfg_t;
+
+/* Состояние пилота для одной пары (gNB, UE). */
+typedef struct {
+    /* кольцо отчётов: значение SINR (центр бина CQI) и метка времени (слот) */
+    double   ring_db[NTN_CSI_RING];
+    uint64_t ring_slot[NTN_CSI_RING];
+    int      ring_wr;           /* индекс следующей записи (кольцо) */
+    int      ring_n;            /* сколько отчётов в кольце */
+    /* состояние фильтра Калмана (для EPH/EPH_KALMAN) */
+    double   x_db;              /* оценка SINR на текущий слот */
+    double   p_db2;             /* дисперсия оценки */
+    double   drift_db_per_slot; /* детерминированный дрейф (эфемериды) */
+    double   prev_geo_db;       /* предыдущий геометрический SINR */
+    bool     have_prev_geo;
+    bool     have_report;       /* был ли хотя бы один доставленный отчёт */
+    /* прогноз на текущий слот, сделанный слотом ранее (метрика RMSE) */
+    double   pred_for_slot_db;
+    bool     have_pred;
+    /* накопленные метрики пилота */
+    uint64_t n_pred;    double sse;      double bias;   /* прогноз на 1 слот */
+    double   sum_age;   uint64_t n_age;                /* возраст отчётов */
+    double   sum_mcs;   uint64_t n_mcs;                /* назначенный MCS */
+    double   sum_p_act; uint64_t n_p_act;              /* фактический BLER */
+    double   sum_se;    uint64_t n_se;                 /* (1-p)*Qm*R/1024 */
+
+    /* --- Онлайн-корректор порога λ (см. ntn_csi_cfg_t) --------------------- */
+    double   lambda_db;         /* текущая поправка, дБ (+) = осторожнее */
+    /* «Сырой» выход SA (обновляется на КАЖДЫЙ исход, кламп ±lambda_max);
+     * lambda_db — фактически применяемое значение, которое следом подтягивается
+     * к lambda_raw_db со скоростью не выше lambda_rate_max_db_s (см.
+     * ntn_csi_lambda_slew). Двухступенчатая схема нужна потому, что шаг SA на
+     * событие при реальных темпах TB (сотни событий/с) даёт десятки дБ/с, и
+     * «жёсткий» кламп самого λ на каждом слоте ИНВЕРТИРУЕТ знак дрейфа
+     * (обрезает большие шаги «ошибка» и пропускает малые «успех»); следящее
+     * звено знак сохраняет (измерено: d_raw=+0.30 дБ/с при d_lim=−0.01 дБ/с). */
+    double   lambda_raw_db;
+    uint64_t n_ul_fb;           /* получено исходов UL (мгновенно, CRC) */
+    uint64_t n_ul_err;          /* из них ошибок */
+    uint64_t n_dl_fb;           /* получено исходов DL (с задержкой τ_fb) */
+    uint64_t n_dl_err;
+    /* DL-наблюдение через RLC STATUS (ключ pred_lambda_fb = 1): оценка доли
+     * потерянных TB по NACK-инициированным ретрансмиссиям AM-RLC. */
+    double   sum_dl_frac;
+    uint64_t n_dl_frac;
+    /* Диагностика окна наблюдения DL по RLC STATUS (для [CSI pilot]):
+     * win_sdu — передано SDU, win_loss — из них потеряно (NACK-повтор),
+     * win_tb — передано DL-TB, win_frac_raw — доля потерь SDU-уровня,
+     * win_frac_use — та же доля, приведённая к уровню TB (де-унионизация). */
+    uint64_t win_sdu;
+    uint64_t win_loss;
+    uint64_t win_tb;
+    double   win_frac_raw;
+    double   win_frac_use;
+    /* Число окон, в которых gNB-RLC не отдал НИ ОДНОГО SDU (нет наблюдения DL:
+     * сущность не несёт трафик) — тогда DL-исход в λ не подаётся вовсе. */
+    uint64_t n_dl_obs_dead;
+    /* отложенная обратная связь DL: исход приходит через τ_fb слотов */
+    struct { uint64_t due_slot; uint8_t err; } dlfb[NTN_CSI_FB_RING];
+    int      dlfb_wr;
+    /* Число исходов DL, потерянных при перезаписи ЕЩЁ НЕ применённой записи
+     * кольца (τ_fb больше глубины кольца): диагностика «хвоста» корректора λ.
+     * Раньше перезапись была молчаливой, и при большом τ_fb λ обновлялась по
+     * части наблюдений — без единого признака этого в отчётах. */
+    uint64_t dlfb_dropped;
+    uint64_t fb_rng;            /* детерминированный ГПСЧ для розыгрыша исходов */
+    /* --- Бюджет вычислений правила (табл. 7.7): измеряется на вызове
+     * ntn_csi_risk_mcs (квадратура + бинарный поиск). n_rule_us > 0 → замер. */
+    uint64_t n_rule_calls;
+    /* Время правила в НАНОсекундах: микросекундного разрешения не хватает
+     * табличному варианту (табл. 7.7 работы, стоимость < 0.05 мкс/вызов). */
+    uint64_t n_rule_ns;
+    uint64_t n_rule_max_ns;
+    double   sum_sigma; uint64_t n_sigma;              /* sigma прогноза */
+    double   sum_sinr_true; uint64_t n_sinr_true;
+    double   sum_sinr_used; uint64_t n_sinr_used;
+} ntn_csi_t;
+
+/* Сброс состояния (инициализация; вызывается также при RLF/re-attach). */
+void ntn_csi_reset(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg);
+
+/* Один слот модели: шаг предиктора, генерация/доставка отчёта, метрики.
+ *   slot         — абсолютный номер слота;
+ *   dt_slots     — прошло слотов (обычно 1);
+ *   sinr_geo_db  — геометрический SINR (эфемериды, без шума канала), дБ;
+ *   sinr_true_db — истинный SINR канала на этом слоте, дБ;
+ *   delay_slots  — задержка UL-пути (возраст отчёта), слотов;
+ *   mcs_used     — MCS, назначенный планировщиком (-1 = не было);
+ *   qm, rate     — параметры этого MCS для SE-proxy (rate = R/1024). */
+void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                  uint64_t slot, int dt_slots,
+                  double sinr_geo_db, double sinr_true_db, int delay_slots,
+                  int mcs_used, int qm, double rate);
+
+/* SINR, который планировщик должен использовать для выбора MCS: прогноз на
+ * момент действия гранта (now + delay_slots) минус запас margin_z*sigma.
+ * sigma_out (если не NULL) — СКО прогноза на этом горизонте, дБ. */
+double ntn_csi_sinr_for_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                            int delay_slots, double *sigma_out);
+
+/* Печать накопленных метрик пилота (раз в N секунд симуляции). */
+/* --- Онлайн-корректор порога λ ((19а)/(19б)) -----------------------
+ * Исход UL (CRC на gNB) известен сразу: err = 1, если TB не принят.
+ * Исход DL приходит с задержкой τ_fb слотов (в NTN DL-обратной связи «по ТБ»
+ * нет, STATUS идёт через RTT) — поэтому DL-исход сначала ставится в очередь
+ * с моментом due_slot, а применяется в ntn_csi_tick().
+ * Обновление: λ_raw ← λ_raw + η·(err − p*) с клампом |λ_raw| ≤ lambda_max;
+ * фактически применяемое λ подтягивается к λ_raw функцией ntn_csi_lambda_slew
+ * со скоростью не выше pred_lambda_rate_max_db_per_s (дБ/с). */
+void ntn_csi_feedback_ul(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool err);
+void ntn_csi_feedback_dl(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool err,
+                         uint64_t now_slot, uint64_t delay_slots);
+
+/* Взвешенное обновление λ по НАБЛЮДАЕМОЙ доле потерь DL ((19б)):
+ * у gNB нет «по-ТБ» ACK в NTN, поэтому исход DL берётся из RLC STATUS —
+ * err_frac = доля потерь в окне наблюдения (0..1), weight = число DL-TB в этом
+ * окне. Сохраняет тот же темп обучения, что у UL: λ ← λ + η·weight·(err_frac − p*),
+ * кламп |λ| ≤ lambda_max. Задержка STATUS уже содержится в самом наблюдении,
+ * поэтому отдельной очереди (в отличие от ntn_csi_feedback_dl) нет. */
+void ntn_csi_feedback_dl_frac(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                              double err_frac, double weight);
+/* Следящее звено ограничения скорости ПРИМЕНЯЕМОГО λ: λ_db ← λ_db + clamp(λ_raw −
+ * λ_db, ±rate·dt_s) за dt_s секунд. Знак дрейфа сохраняется; при rate ≤ 0 или
+ * dt_s ≤ 0 ограничение выключено и λ_db = λ_raw (legacy). Вызывается раз в слот
+ * (или реже) из цикла модели. */
+void ntn_csi_lambda_slew(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, double dt_s);
+/* Розыгрыш исхода TB по вероятности p (детерминированный ГПСЧ состояния) —
+ * моделирует наблюдение gNB (CRC/ACK), а не доступ к «истине» напрямую. */
+bool ntn_csi_draw_outcome(ntn_csi_t *csi, double p_err);
+
+/* Табличный вариант правила R2′ (табл. 7.7 работы): тот же критерий
+ * E[BLER(mcs)] ≤ p*, но MCS берётся из оффлайн-таблицы по (μ, σ) —
+ * без трансцендентных функций в рантайме. Семантика (включая λ и σ) и
+ * выходные величины идентичны ntn_csi_risk_mcs(); счётчики стоимости
+ * (n_rule_calls/n_rule_ns/n_rule_max_ns) общие. Если таблица для данного p*
+ * ещё не построена, она строится лениво (цена построения — ntn_csi_lut_build_us,
+ * в статистику вызовов не входит). */
+int ntn_csi_risk_mcs_table(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                           int delay_slots, int mcs_max, double p_target,
+                           double *mu_out, double *sigma_out, double *e_bler_out);
+
+/* Время построения таблицы (мкс), 0 = не строилась. */
+uint64_t ntn_csi_lut_build_us(void);
+
+void ntn_csi_print(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                   int gnb_id, int ue_id, double sim_time_s);
+
+/* Квантование SINR в 4-битный wideband CQI: возвращает центр бина (дБ) и
+ * индекс CQI (0..15). Нужна как для пилота, так и для офлайн-проверок. */
+double ntn_csi_quantize_cqi(double sinr_db, int *cqi_out);
+
+/* Замкнутое правило выбора MCS под целевой BLER (R2):
+ *   MCS = max{ mcs : S*(mcs, p*) <= Ŝ(now + delay_slots) - z·σ̂ - λ },
+ *   S*(mcs,p*) = SINR50(mcs) + ln((1-p*)/p*)/slope(mcs)
+ * (точная инверсия логистической BLER-модели стенда; z = cfg->margin_z;
+ * λ — онлайн-корректор порога и учитывается только при cfg->lambda_enabled,
+ * причём той же добавкой, что и в ntn_csi_sinr_for_mcs(): гарантия p* не должна
+ * зависеть от выбранного правила).
+ * Дополнительно возвращает: sinr_used_out — «чистое» предсказание Ŝ (без
+ * запаса z·σ̂ и без λ: годится как аргумент BLER-модели «как есть»);
+ * sigma_out — σ̂ прогноза.
+ * Возвращает -1, если данных ещё нет (have_report == false). */
+int ntn_csi_predictive_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                           int delay_slots, int mcs_max,
+                           double *sinr_used_out, double *sigma_out);
+
+/* Правило «риска» (R2', без ручного запаса z): максимальный MCS, у которого
+ * ОЖИДАЕМЫЙ (усреднённый по ошибке прогноза) BLER не превышает целевой:
+ *     E[BLER(mcs)] = ∫ BLER(S;mcs)·N(S; μ̂, σ̂²)dS ≤ p*.
+ * Интеграл — квадратура Гаусса–Эрмита (5 узлов) по логистической модели стенда,
+ * бинарный поиск по MCS. Даёт калибровку на p* без подбора z. */
+int ntn_csi_risk_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                     int delay_slots, int mcs_max, double p_target,
+                     double *mu_out, double *sigma_out, double *e_bler_out);
+
+/* Ожидаемый BLER заданного MCS при SINR ~ N(mu, sigma^2). */
+double ntn_csi_expected_bler(int mcs, double mu_db, double sigma_db);
+
+#endif // NTN_CSI_H

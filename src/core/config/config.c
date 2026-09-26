@@ -67,7 +67,7 @@ static traffic_mode_t parse_traffic_mode(const cJSON *item) {
         return TRAFFIC_OFF;
     if (cJSON_IsNumber(item)) {
         int v = item->valueint;
-        if (v < TRAFFIC_OFF || v > TRAFFIC_CBR)
+        if (v < TRAFFIC_OFF || v > TRAFFIC_ONOFF)
             v = TRAFFIC_OFF;
         return (traffic_mode_t)v;
     }
@@ -80,6 +80,8 @@ static traffic_mode_t parse_traffic_mode(const cJSON *item) {
         if (strcmp(s, "pareto") == 0)         return TRAFFIC_POISSON_PARETO;
         if (strcmp(s, "poisson_pareto") == 0) return TRAFFIC_POISSON_PARETO;
         if (strcmp(s, "cbr") == 0)            return TRAFFIC_CBR;
+        if (strcmp(s, "onoff") == 0)          return TRAFFIC_ONOFF;
+        if (strcmp(s, "on_off") == 0)         return TRAFFIC_ONOFF;
         LOG_E(CONFIG, "Unknown traffic_mode: %s\n", s);
     }
     return TRAFFIC_OFF;
@@ -111,6 +113,10 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     entity->traffic_pkt_size_min = opt_int(entity_json, "traffic_pkt_size_min", 100);
     entity->traffic_rate_pps     = opt_double(entity_json, "traffic_rate_pps", 1000.0);
     entity->traffic_pareto_alpha = opt_double(entity_json, "traffic_pareto_alpha", 1.5);
+    /* ON/OFF источник (см. TRAFFIC_ONOFF). */
+    entity->traffic_on_mean_ms   = opt_double(entity_json, "traffic_on_mean_ms", 200.0);
+    entity->traffic_off_mean_ms  = opt_double(entity_json, "traffic_off_mean_ms", 400.0);
+    entity->traffic_on_ratio     = opt_double(entity_json, "traffic_on_ratio", 0.0);
     switch (entity->mode) {
         case RLC_MODE_AM: {
             /* t_status_prohibit может быть строкой "infinity" (TS 38.331) —
@@ -434,6 +440,30 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
             cJSON *mcs_ul = cJSON_GetObjectItem(channel_model, "mcs_ul");
             if (mcs_ul && !cJSON_IsNull(mcs_ul))
                 cm->mcs_ul = (int8_t)mcs_ul->valueint;
+
+            /* Ф0-пилот: добавочные потери канала (сцинтилляция/затенение).
+             * Дефолты: extra_loss_mode = 0 (off) => прежнее поведение. */
+            cm->extra_loss_mode = 0;
+            cm->sh_sigma0_db    = 1.0;
+            cm->sh_exponent     = 0.5;
+            cm->sh_tau_ms       = 100.0;
+            cJSON *elm = cJSON_GetObjectItem(channel_model, "extra_loss_mode");
+            if (elm && cJSON_IsString(elm) && elm->valuestring)
+                cm->extra_loss_mode = (strcmp(elm->valuestring, "lognormal") == 0) ? 1 : 0;
+            else if (elm && cJSON_IsNumber(elm))
+                cm->extra_loss_mode = (elm->valueint != 0) ? 1 : 0;
+            cJSON *sh0 = cJSON_GetObjectItem(channel_model, "sh_sigma0_db");
+            if (sh0 && cJSON_IsNumber(sh0)) cm->sh_sigma0_db = sh0->valuedouble;
+            cJSON *she = cJSON_GetObjectItem(channel_model, "sh_exponent");
+            if (she && cJSON_IsNumber(she)) cm->sh_exponent = she->valuedouble;
+            cJSON *sht = cJSON_GetObjectItem(channel_model, "sh_tau_ms");
+            if (sht && cJSON_IsNumber(sht)) cm->sh_tau_ms = sht->valuedouble;
+            /* Статические доп. потери пары (дБ): разная аппаратура/вынос
+             * абонента в луче — источник НЕоднородности для Jain. */
+            cm->static_loss_db = 0.0;
+            cJSON *sldb = cJSON_GetObjectItem(channel_model, "static_loss_db");
+            if (sldb && cJSON_IsNumber(sldb) && sldb->valuedouble > 0.0)
+                cm->static_loss_db = sldb->valuedouble;
         }
 
         cJSON *rlc_config = cJSON_GetObjectItem(ue_item, "rlc_config");
@@ -659,6 +689,91 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         mac->ul_bsr_window_scale = (_j && cJSON_IsNumber(_j) && _j->valuedouble > 0.0)
                                        ? _j->valuedouble : 1.0;
     }
+    /* Проактивный минимальный UL-грант (см. gnb_mac_config_t). Дефолт — выкл. */
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_min_grant_mode");
+        mac->ul_min_grant_mode = (_j && cJSON_IsNumber(_j)) ? _j->valueint : 0;
+        if (mac->ul_min_grant_mode < 0 || mac->ul_min_grant_mode > 2)
+            mac->ul_min_grant_mode = 0;
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_min_grant_prd");
+        mac->ul_min_grant_prd = (_j && cJSON_IsNumber(_j) && _j->valueint > 0)
+                                    ? _j->valueint : 80;   /* 10 мс при μ=3 */
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_min_grant_prb");
+        mac->ul_min_grant_prb = (_j && cJSON_IsNumber(_j) && _j->valueint > 0)
+                                    ? _j->valueint : 5;
+        /* Размер минимального гранта применяется в new_nr_gnb_mac_entity()
+         * (поле планировщика nr_mac->min_grant_prb, ветка «B == 0 && do_sched»)
+         * и только при включённом режиме — иначе штатное поведение не меняется. */
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_proactive_w_target");
+        mac->ul_proactive_w_target = (_j && cJSON_IsNumber(_j) && _j->valuedouble >= 0.0
+                                      && _j->valuedouble < 1.0)
+                                         ? _j->valuedouble : 0.2;
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_proactive_eta");
+        mac->ul_proactive_eta = (_j && cJSON_IsNumber(_j) && _j->valuedouble > 0.0)
+                                    ? _j->valuedouble : 0.05;
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_proactive_off_hint_slots");
+        mac->ul_proactive_off_hint_slots = (_j && cJSON_IsNumber(_j) && _j->valueint >= 0)
+                                               ? _j->valueint : 40;
+    }
+    {
+        /* Период поллинга UL (кадры). 0/отсутствие = штатное значение 1. */
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ulsch_max_frame_inactivity");
+        mac->ulsch_max_frame_inactivity = (_j && cJSON_IsNumber(_j) && _j->valueint >= 0)
+                                              ? _j->valueint : 0;
+    }
+    {
+        /* Тесты рассогласования модели (разд. 7.2/7.6). Дефолты — нейтральные. */
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "bler_curve_offset_db");
+        mac->bler_curve_offset_db = (_j && cJSON_IsNumber(_j)) ? _j->valuedouble : 0.0;
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "csi_delay_scale");
+        mac->csi_delay_scale = (_j && cJSON_IsNumber(_j) && _j->valuedouble > 0.0)
+                                   ? _j->valuedouble : 1.0;
+    }
+    {
+        /* Risk-aware PF ((23)): 0 (по умолчанию) = штатный PF. */
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "risk_aware_pf");
+        mac->risk_aware_pf = (_j && cJSON_IsNumber(_j)) ? (_j->valueint != 0) : false;
+    }
+    {
+        /* Онлайн-корректор порога λ ((19)). 0 (по умолчанию) = выкл. */
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "pred_lambda_eta");
+        mac->pred_lambda_eta = (_j && cJSON_IsNumber(_j) && _j->valuedouble > 0.0)
+                                   ? _j->valuedouble : 0.0;
+        cJSON *_j2 = cJSON_GetObjectItem(mac_config, "pred_lambda_max");
+        mac->pred_lambda_max = (_j2 && cJSON_IsNumber(_j2) && _j2->valuedouble > 0.0)
+                                   ? _j2->valuedouble : 4.0;
+        /* Источник исхода TB для λ: 1 (по умолчанию) — реальные CRC/HARQ
+         * gNB; 0 — локальный розыгрыш (legacy, только для старых прогонов). */
+        cJSON *_j3 = cJSON_GetObjectItem(mac_config, "pred_lambda_fb");
+        mac->pred_lambda_fb = (_j3 && cJSON_IsNumber(_j3)) ? (_j3->valueint != 0) : 1;
+        /* Ограничение скорости изменения ПРИМЕНЯЕМОГО λ, дБ/с (следящее звено
+         * к «сырому» SA-выходу). 0 / отсутствие ключа = ограничение ВЫКЛЮЧЕНО,
+         * λ = λ_raw — чистый стохастический аппроксиматор (и legacy-семантика
+         * прогонов Ф5, воспроизводимость сохраняется). > 0 включает следящее
+         * звено: знак дрейфа сохраняется, но скорость |λ'| ≤ rate. */
+        cJSON *_j4 = cJSON_GetObjectItem(mac_config, "pred_lambda_rate_max_db_per_s");
+        mac->pred_lambda_rate_max = (_j4 && cJSON_IsNumber(_j4))
+                                        ? _j4->valuedouble : 0.0;
+        /* Вес наблюдений DL (RLC STATUS) в λ. По умолчанию 0 = только UL-CRC:
+         * наблюдение DL по NACK-ретрансмиссиям AM-RLC на стенде смещено в
+         * сторону «потерь нет» и в ~5 раз «тяжелее» UL-исхода по числу событий
+         * (см. stack/mac_nr/mac_config.h); > 0 — абляция «UL+DL STATUS». */
+        cJSON *_j5 = cJSON_GetObjectItem(mac_config, "pred_lambda_dl_weight");
+        mac->pred_lambda_dl_weight = (_j5 && cJSON_IsNumber(_j5))
+                                         ? _j5->valuedouble : 0.0;
+    }
     /* Целевая полоса BLER первой попытки для адаптивной MCS. Ключи опциональны;
      * -1 (не задано) = дефолты в new_nr_gnb_mac_entity() (зависят от
      * disable_harq: без HARQ — [0.02, 0.08], иначе legacy [0.15, 0.35]). */
@@ -691,6 +806,73 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             else if (strcmp(_jmode->valuestring, "dynamic") == 0) mode = 2;
         }
         mac->ntn_delay_mode = mode;
+    }
+    /* --- Ф0-пилот: предиктивное управление CSI (см. gnb_mac_config_t) --------
+     * Дефолты сохраняют прежнее поведение: pred_mode = off, csi = perfect. */
+    mac->pred_mode = 0;
+    mac->csi_feedback_mode = 0;
+    mac->pred_q_db2_per_slot = 1e-3;   /* 0.001 дБ^2/слот (медленный шум канала) */
+    mac->pred_margin_z = 0.0;
+    mac->csi_report_period_slots = 0;
+    {
+        cJSON *_jm = cJSON_GetObjectItem(mac_config, "pred_mode");
+        if (_jm && cJSON_IsString(_jm) && _jm->valuestring) {
+            if (strcmp(_jm->valuestring, "hold") == 0)              mac->pred_mode = 1;
+            else if (strcmp(_jm->valuestring, "eph") == 0)          mac->pred_mode = 2;
+            else if (strcmp(_jm->valuestring, "eph_kalman") == 0)   mac->pred_mode = 3;
+            else                                                    mac->pred_mode = 0;
+        } else if (_jm && cJSON_IsNumber(_jm)) {
+            mac->pred_mode = _jm->valueint;
+        }
+        cJSON *_jc = cJSON_GetObjectItem(mac_config, "csi_feedback_mode");
+        if (_jc && cJSON_IsString(_jc) && _jc->valuestring) {
+            mac->csi_feedback_mode =
+                (strcmp(_jc->valuestring, "delayed_quantized") == 0) ? 1 : 0;
+        } else if (_jc && cJSON_IsNumber(_jc)) {
+            mac->csi_feedback_mode = (_jc->valueint != 0) ? 1 : 0;
+        }
+        cJSON *_jq = cJSON_GetObjectItem(mac_config, "pred_q_db2_per_slot");
+        if (_jq && cJSON_IsNumber(_jq) && _jq->valuedouble > 0.0)
+            mac->pred_q_db2_per_slot = _jq->valuedouble;
+        cJSON *_jz = cJSON_GetObjectItem(mac_config, "pred_margin_z");
+        if (_jz && cJSON_IsNumber(_jz) && _jz->valuedouble >= 0.0)
+            mac->pred_margin_z = _jz->valuedouble;
+        cJSON *_jp = cJSON_GetObjectItem(mac_config, "csi_report_period_slots");
+        if (_jp && cJSON_IsNumber(_jp) && _jp->valueint >= 0)
+            mac->csi_report_period_slots = _jp->valueint;
+        /* Бюджет линии (0 = значения по умолчанию из ntn_channel.h). */
+        mac->eirp_dbm = 0.0;
+        mac->g_rx_db = 0.0;
+        cJSON *_je = cJSON_GetObjectItem(mac_config, "eirp_dbm");
+        if (_je && cJSON_IsNumber(_je) && _je->valuedouble > 0.0)
+            mac->eirp_dbm = _je->valuedouble;
+        cJSON *_jg = cJSON_GetObjectItem(mac_config, "g_rx_db");
+        if (_jg && cJSON_IsNumber(_jg) && _jg->valuedouble > 0.0)
+            mac->g_rx_db = _jg->valuedouble;
+        mac->pred_mcs_rule = 0;
+        mac->pred_bler_target = 0.05;
+        mac->pred_ar1_rho = 0.0;   /* 0 = авто */
+        cJSON *_jr = cJSON_GetObjectItem(mac_config, "pred_mcs_rule");
+        if (_jr && cJSON_IsString(_jr) && _jr->valuestring) {
+            if (strcmp(_jr->valuestring, "predictive") == 0)   mac->pred_mcs_rule = 1;
+            else if (strcmp(_jr->valuestring, "risk") == 0)    mac->pred_mcs_rule = 2;
+            else if (strcmp(_jr->valuestring, "risk_table") == 0) mac->pred_mcs_rule = 3;
+            else                                               mac->pred_mcs_rule = 0;
+        } else if (_jr && cJSON_IsNumber(_jr)) {
+            mac->pred_mcs_rule = _jr->valueint;
+        }
+        cJSON *_jt = cJSON_GetObjectItem(mac_config, "pred_bler_target");
+        if (_jt && cJSON_IsNumber(_jt) && _jt->valuedouble > 0.0 &&
+            _jt->valuedouble < 1.0)
+            mac->pred_bler_target = _jt->valuedouble;
+        cJSON *_ja = cJSON_GetObjectItem(mac_config, "pred_ar1_rho");
+        if (_ja && cJSON_IsNumber(_ja) && _ja->valuedouble >= 0.0)
+            mac->pred_ar1_rho = _ja->valuedouble;
+        mac->ul_pred_enable = false;
+        cJSON *_jup = cJSON_GetObjectItem(mac_config, "ul_pred_enable");
+        if (_jup)
+            mac->ul_pred_enable = (cJSON_IsBool(_jup) ? cJSON_IsTrue(_jup)
+                                                      : (_jup->valueint != 0));
     }
     {
         cJSON *_j = cJSON_GetObjectItem(mac_config, "keep_ue_stats_on_rlf");
@@ -801,6 +983,74 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             idx++;
         }
         mac->num_beam_cells = idx;
+    }
+    /* --- SDM: межлучевые помехи и выбор луча по RSRP (см. nr_sdm_config_t) ---
+     * Объект "sdm" внутри "beam_config" (либо на верхнем уровне). Отсутствие
+     * объекта или mode = 0 => SDM выключен, метрики канала прежние. */
+    {
+        nr_sdm_config_t *sdm = &mac->sdm;
+        sdm->mode             = 0;
+        sdm->activity_ewma    = 0;
+        sdm->n_az             = 8;
+        sdm->n_el             = 8;
+        sdm->eta              = 0.65;
+        sdm->theta_3db_deg    = 1.5;
+        sdm->sll_db           = 25.0;
+        sdm->iso_extra_db     = 0.0;
+        sdm->ewma_alpha       = 0.1;
+        sdm->fallback_radius_km = 0.0;
+        sdm->beam_hyst_db     = 2.0;
+        sdm->rsrp_report      = 1;
+
+        cJSON *j_sdm = beam_json ? cJSON_GetObjectItem(beam_json, "sdm") : NULL;
+        if (!j_sdm)
+            j_sdm = cJSON_GetObjectItem(mac_config, "sdm");
+        if (j_sdm && cJSON_IsObject(j_sdm)) {
+            #define SDM_INT(key) ({ cJSON *_v = cJSON_GetObjectItem(j_sdm, key); \
+                                    (_v && cJSON_IsNumber(_v)) ? _v->valueint : 0; })
+            #define SDM_DBL(key) ({ cJSON *_v = cJSON_GetObjectItem(j_sdm, key); \
+                                    (_v && cJSON_IsNumber(_v)) ? _v->valuedouble : 0.0; })
+            cJSON *_jmode = cJSON_GetObjectItem(j_sdm, "mode");
+            if (_jmode && cJSON_IsNumber(_jmode))
+                sdm->mode = (_jmode->valueint != 0) ? 1 : 0;
+            else if (_jmode && cJSON_IsString(_jmode) && _jmode->valuestring)
+                sdm->mode = (strcmp(_jmode->valuestring, "off") == 0) ? 0 : 1;
+
+            cJSON *_jact = cJSON_GetObjectItem(j_sdm, "activity");
+            if (_jact && cJSON_IsString(_jact) && _jact->valuestring)
+                sdm->activity_ewma = (strcmp(_jact->valuestring, "ewma") == 0) ? 1 : 0;
+            else if (_jact && cJSON_IsNumber(_jact))
+                sdm->activity_ewma = (_jact->valueint != 0) ? 1 : 0;
+
+            const int n_az = SDM_INT("n_az");
+            if (n_az > 0) sdm->n_az = n_az;
+            const int n_el = SDM_INT("n_el");
+            if (n_el > 0) sdm->n_el = n_el;
+            const double eta = SDM_DBL("eta");
+            if (eta > 0.0 && eta <= 1.0) sdm->eta = eta;
+            const double th3 = SDM_DBL("theta_3db_deg");
+            if (th3 > 0.0) sdm->theta_3db_deg = th3;
+            const double sll = SDM_DBL("sll_db");
+            if (sll > 0.0) sdm->sll_db = sll;
+            const double iso = SDM_DBL("iso_extra_db");
+            if (iso > 0.0) sdm->iso_extra_db = iso;
+            const double alpha = SDM_DBL("ewma_alpha");
+            if (alpha > 0.0 && alpha <= 1.0) sdm->ewma_alpha = alpha;
+            const double fr = SDM_DBL("fallback_radius_km");
+            if (fr > 0.0) sdm->fallback_radius_km = fr;
+            const double hyst = SDM_DBL("beam_hyst_db");
+            if (hyst > 0.0) sdm->beam_hyst_db = hyst;
+            cJSON *_jrsrp = cJSON_GetObjectItem(j_sdm, "rsrp_report");
+            if (_jrsrp && cJSON_IsNumber(_jrsrp))
+                sdm->rsrp_report = (_jrsrp->valueint != 0) ? 1 : 0;
+            #undef SDM_INT
+            #undef SDM_DBL
+            LOG_I(CONFIG, "gNB %u: SDM mode=%d, beams=%d, activity=%s, theta_3dB=%.2f deg, "
+                  "SLL=%.1f dB, iso=%.1f dB, hyst=%.1f dB, rsrp_report=%d\n",
+                  mac->id, sdm->mode, mac->beam_num,
+                  sdm->activity_ewma ? "ewma" : "slot", sdm->theta_3db_deg,
+                  sdm->sll_db, sdm->iso_extra_db, sdm->beam_hyst_db, sdm->rsrp_report);
+        }
     }
     // parse_int_array(cJSON_GetObjectItem(mac_config, "bw_list"), &mac->bw_list, &mac->bw_list_size);
     parse_int_array(cJSON_GetObjectItem(mac_config, "bw_list"), &mac->bw_list, &mac->bw_list_size);
@@ -989,6 +1239,9 @@ void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
     cJSON_AddNumberToObject(root, "traffic_pkt_size_min", entity->traffic_pkt_size_min);
     cJSON_AddNumberToObject(root, "traffic_rate_pps", entity->traffic_rate_pps);
     cJSON_AddNumberToObject(root, "traffic_pareto_alpha", entity->traffic_pareto_alpha);
+    cJSON_AddNumberToObject(root, "traffic_on_mean_ms", entity->traffic_on_mean_ms);
+    cJSON_AddNumberToObject(root, "traffic_off_mean_ms", entity->traffic_off_mean_ms);
+    cJSON_AddNumberToObject(root, "traffic_on_ratio", entity->traffic_on_ratio);
 }
 
 void write_rlc_cfg(rlc_config_t *rlc_config, cJSON *root) {
@@ -1264,11 +1517,38 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  adaptive_mcs_ul: %s\n", config->adaptive_mcs_ul ? "true" : "false");
     printf("  ul_full_buffer: %s\n", config->ul_full_buffer ? "true" : "false");
     printf("  ul_bsr_window_scale: %.2f\n", config->ul_bsr_window_scale);
+    /* Новые ключи (Ф5): проактивный мин-грант, тесты рассогласования, λ,
+     * risk-aware PF. Печатаются всегда — так видно, что реально применилось. */
+    printf("  ul_min_grant_mode: %d\n", config->ul_min_grant_mode);
+    printf("  ul_min_grant_prd: %d slots\n", config->ul_min_grant_prd);
+    printf("  ul_min_grant_prb: %d\n", config->ul_min_grant_prb);
+    printf("  ul_proactive_w_target: %.2f  eta: %.3f\n",
+           config->ul_proactive_w_target, config->ul_proactive_eta);
+    printf("  ulsch_max_frame_inactivity: %d frames\n", config->ulsch_max_frame_inactivity);
+    printf("  bler_curve_offset_db: %.2f  csi_delay_scale: %.2f\n",
+           config->bler_curve_offset_db, config->csi_delay_scale);
+    printf("  pred_lambda_eta: %.3f  pred_lambda_max: %.2f  pred_lambda_fb: %s\n",
+           config->pred_lambda_eta, config->pred_lambda_max,
+           config->pred_lambda_fb ? "real_crc/harq" : "draw");
+    printf("  pred_lambda_rate_max: %.2f dB/s  pred_lambda_dl_weight: %.2f"
+           " (0 = UL-CRC only, >0 = +DL RLC STATUS)\n",
+           config->pred_lambda_rate_max, config->pred_lambda_dl_weight);
+    printf("  risk_aware_pf: %s\n", config->risk_aware_pf ? "on" : "off");
     printf("  dl_min_mcs: %d\n", config->dl_min_mcs);
     printf("  dl_max_mcs: %d\n", config->dl_max_mcs);
     printf("  ul_min_mcs: %d\n", config->ul_min_mcs);
     printf("  ul_max_mcs: %d\n", config->ul_max_mcs);
     printf("  do_SINR: %s\n", config->do_SINR ? "true" : "false");
+    /* --- SDM: многолучевые помехи и выбор луча (см. nr_sdm_config_t) -------- */
+    printf("  sdm_mode: %d (beams=%d, activity=%s, theta_3dB=%.2f deg, SLL=%.1f dB,"
+           " iso=%.1f dB, eta=%.2f, array %dx%d, hyst=%.1f dB, rsrp_report=%d)\n",
+           config->sdm.mode, config->beam_num,
+           config->sdm.activity_ewma ? "ewma" : "slot", config->sdm.theta_3db_deg,
+           config->sdm.sll_db, config->sdm.iso_extra_db, config->sdm.eta,
+           config->sdm.n_az, config->sdm.n_el, config->sdm.beam_hyst_db,
+           config->sdm.rsrp_report);
+    printf("  sdm geometry: beam_cells=%d (fallback_radius=%.0f km)\n",
+           config->num_beam_cells, config->sdm.fallback_radius_km);
     printf("  keep_ue_stats_on_rlf: %s\n", config->keep_ue_stats_on_rlf ? "true" : "false");
     printf("  disable_rlf: %s\n", config->disable_rlf ? "true" : "false");
     printf("\n");

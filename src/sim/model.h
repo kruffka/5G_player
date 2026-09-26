@@ -40,6 +40,16 @@ typedef struct model_app_s {
     /* Pre-zeroed empty DL rsp for MAC-channel warmup (counts only updated). */
     NR_Sched_Rsp_t *mac_dl_scratch;
 
+    /* Ф0-пилот: состояние честного CSI-контура и предиктора на пару (gNB, UE)
+     * (массив num_gNBs × num_UEs элементов типа nr_model_csi_slot_t; тип
+     * определён в model.c, здесь хранится как void*). */
+    void *csi;
+
+    /* SDM: многолучевой MAC2MAC (межлучевые помехи + выбор луча по RSRP).
+     * Массив nr_model_sdm_t[cfg->num_gNBs], создаётся в nr_model_init(), когда в
+     * конфиге gNB включён beam_config.sdm.mode (см. src/sim/model.c). */
+    void *sdm;
+
     /* ------------------------------------------------------------------
      * UE-parallelisation (thread pool + per-tick barrier).
      *
