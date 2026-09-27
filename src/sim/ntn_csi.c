@@ -52,8 +52,8 @@ static void ntn_csi_lambda_step(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool e
     csi->lambda_raw_db += cfg->lambda_eta * ((err ? 1.0 : 0.0) - p);
     if (csi->lambda_raw_db > cfg->lambda_max)
         csi->lambda_raw_db = cfg->lambda_max;
-    if (csi->lambda_raw_db < -cfg->lambda_max)
-        csi->lambda_raw_db = -cfg->lambda_max;
+    if (csi->lambda_raw_db < cfg->lambda_min)
+        csi->lambda_raw_db = cfg->lambda_min;
 }
 
 /* Ограничение скорости изменения ПРИМЕНЯЕМОГО λ (pred_lambda_rate_max_db_per_s):
@@ -80,20 +80,81 @@ void ntn_csi_lambda_slew(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, double dt_s)
         csi->lambda_db = csi->lambda_raw_db;
 }
 
+/* --- Конкурент OLLA: аддитивные шаги вместо градиента ---------------------- */
+
+void ntn_csi_olla_step(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool err)
+{
+    if (!csi || !cfg || !cfg->olla_enabled)
+        return;
+    /* Классический OLLA: при ошибке смещение растёт на up (осторожнее), при
+     * успехе падает на down. Цель p* в шаг не входит — она «зашита» в
+     * соотношение шагов Δ_down/Δ_up = p* / (1 − p*), которое обеспечивает
+     * равновесие E[O'] = 0 ⇔ E[err] = p*. Обновляется «сырое» смещение
+     * (olla_raw_db); применяемое подтягивает ntn_csi_olla_slew — так же, как у λ. */
+    if (err) {
+        csi->olla_raw_db += cfg->olla_up_db;
+        csi->n_olla_up++;
+    } else {
+        csi->olla_raw_db -= cfg->olla_down_db;
+        csi->n_olla_dn++;
+    }
+    if (csi->olla_raw_db > cfg->olla_max_db)
+        csi->olla_raw_db = cfg->olla_max_db;
+    if (csi->olla_raw_db < -cfg->olla_max_db)
+        csi->olla_raw_db = -cfg->olla_max_db;
+}
+
+void ntn_csi_olla_slew(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, double dt_s)
+{
+    if (!csi || !cfg || !cfg->olla_enabled)
+        return;
+    const double err = csi->olla_raw_db - csi->olla_db;
+    if (cfg->olla_rate_max_db_s <= 0.0 || dt_s <= 0.0) {
+        csi->olla_db = csi->olla_raw_db;
+        return;
+    }
+    const double dmax = cfg->olla_rate_max_db_s * dt_s;
+    if (err > dmax)
+        csi->olla_db += dmax;
+    else if (err < -dmax)
+        csi->olla_db -= dmax;
+    else
+        csi->olla_db = csi->olla_raw_db;
+}
+
+double ntn_csi_offset_db(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg)
+{
+    if (!csi || !cfg)
+        return 0.0;
+    if (cfg->lambda_enabled)
+        return csi->lambda_db;
+    if (cfg->olla_enabled) {
+        double v = csi->olla_db;
+        /* Квантование применённого смещения («стакан» OLLA): сам интегратор
+         * остаётся непрерывным, ступенчатым становится только то, что видит
+         * правило. Так сравниваются «непрерывный λ» и «квантованный OLLA». */
+        if (cfg->olla_quant_db > 0.0)
+            v = floor(v / cfg->olla_quant_db + 0.5) * cfg->olla_quant_db;
+        return v;
+    }
+    return 0.0;
+}
+
 void ntn_csi_feedback_ul(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool err)
 {
-    if (!csi || !cfg || !cfg->lambda_enabled)
+    if (!csi || !cfg || (!cfg->lambda_enabled && !cfg->olla_enabled))
         return;
     csi->n_ul_fb++;
     if (err)
         csi->n_ul_err++;
     ntn_csi_lambda_step(csi, cfg, err);
+    ntn_csi_olla_step(csi, cfg, err);
 }
 
 void ntn_csi_feedback_dl(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool err,
                          uint64_t now_slot, uint64_t delay_slots)
 {
-    if (!csi || !cfg || !cfg->lambda_enabled)
+    if (!csi || !cfg || (!cfg->lambda_enabled && !cfg->olla_enabled))
         return;
     /* В реальном NTN DL-исход доступен только через RLC STATUS (RTT), поэтому
      * ставим его в очередь и применим по наступлении due_slot. */
@@ -121,16 +182,20 @@ void ntn_csi_feedback_dl_frac(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     csi->lambda_raw_db += cfg->lambda_eta * weight * (err_frac - cfg->bler_target);
     if (csi->lambda_raw_db > cfg->lambda_max)
         csi->lambda_raw_db = cfg->lambda_max;
-    if (csi->lambda_raw_db < -cfg->lambda_max)
-        csi->lambda_raw_db = -cfg->lambda_max;
+    if (csi->lambda_raw_db < cfg->lambda_min)
+        csi->lambda_raw_db = cfg->lambda_min;
     csi->sum_dl_frac += err_frac;
     csi->n_dl_frac++;
 }
 
 void ntn_csi_reset(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg)
 {
-    (void)cfg;
     memset(csi, 0, sizeof(*csi));
+    /* Стартовое смещение конкурента OLLA (ключ pred_olla_init_db): ненулевой
+     * старт сокращает переходный процесс, когда начальная рабочая точка далека
+     * от равновесия. λ (градиент) стартует с нуля — как в прогонах Ф5/Ф8. */
+    csi->olla_raw_db = (cfg != NULL) ? cfg->olla_init_db : 0.0;
+    csi->olla_db     = csi->olla_raw_db;
     /* Начальная неопределённость 36 дБ^2 (sigma = 6 дБ): «состояние неизвестно».
      * До первого доставленного отчёта (have_report == false) планировщик
      * продолжает использовать прежний источник BLER — это нужно, чтобы RA и
@@ -168,11 +233,11 @@ double ntn_csi_sinr_for_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     if (var < 0.0)
         var = 0.0;
 
-    /* Онлайн-корректор порога λ (19) действует ОДИНАКОВО для обоих правил:
-     * и для R2 (запас z·σ, здесь), и для R2′ (ожидаемый BLER, см.
-     * ntn_csi_risk_mcs). Иначе гарантия p* зависела бы от выбранного правила. */
-    if (cfg->lambda_enabled)
-        base -= csi->lambda_db;
+    /* Применяемое смещение прогноза: λ (стохастический градиент) либо OLLA
+     * (аддитивные шаги). Оба корректора занимают ОДНО место (см.
+     * ntn_csi_offset_db), поэтому и запас z·σ̂ (здесь), и риск-правило (ниже)
+     * сдвигаются одинаково — сравнение «правило × корректор» корректно. */
+    base -= ntn_csi_offset_db(csi, cfg);
 
     const double sigma = csi_sigma_scaled(cfg, var);
     if (sigma_out)
@@ -231,11 +296,10 @@ int ntn_csi_risk_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     double mu = csi->x_db;
     if (cfg->pred_mode >= NTN_PRED_EPH)
         mu += csi->drift_db_per_slot * (double)h;
-    /* Онлайн-корректор порога λ ((19)): сдвигаем прогноз на λ_t дБ
-     * (положительная λ = осторожнее), чтобы долгосрочная частота ошибок
-     * сходилась к цели p* при неизвестной истинной кривой BLER. */
-    if (cfg->lambda_enabled)
-        mu -= csi->lambda_db;
+    /* Корректор (λ или OLLA): сдвигаем прогноз (положительное значение =
+     * осторожнее), чтобы долгосрочная частота ошибок сходилась к цели p* при
+     * неизвестной истинной кривой BLER. */
+    mu -= ntn_csi_offset_db(csi, cfg);
     double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
     if (var < 0.0)
         var = 0.0;
@@ -361,8 +425,7 @@ int ntn_csi_risk_mcs_table(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     double mu = csi->x_db;
     if (cfg->pred_mode >= NTN_PRED_EPH)
         mu += csi->drift_db_per_slot * (double)h;
-    if (cfg->lambda_enabled)
-        mu -= csi->lambda_db;
+    mu -= ntn_csi_offset_db(csi, cfg);
     double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
     if (var < 0.0)
         var = 0.0;

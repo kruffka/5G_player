@@ -779,6 +779,12 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON *_j2 = cJSON_GetObjectItem(mac_config, "pred_lambda_max");
         mac->pred_lambda_max = (_j2 && cJSON_IsNumber(_j2) && _j2->valuedouble > 0.0)
                                    ? _j2->valuedouble : 4.0;
+        /* Нижняя граница λ: по умолчанию −pred_lambda_max; ключ
+         * pred_lambda_min_db (например 0.0) включает асимметричный кламп. */
+        mac->pred_lambda_min = -mac->pred_lambda_max;
+        cJSON *_j6 = cJSON_GetObjectItem(mac_config, "pred_lambda_min_db");
+        if (_j6 && cJSON_IsNumber(_j6))
+            mac->pred_lambda_min = _j6->valuedouble;
         /* Источник исхода TB для λ: 1 (по умолчанию) — реальные CRC/HARQ
          * gNB; 0 — локальный розыгрыш (legacy, только для старых прогонов). */
         cJSON *_j3 = cJSON_GetObjectItem(mac_config, "pred_lambda_fb");
@@ -798,6 +804,29 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON *_j5 = cJSON_GetObjectItem(mac_config, "pred_lambda_dl_weight");
         mac->pred_lambda_dl_weight = (_j5 && cJSON_IsNumber(_j5))
                                          ? _j5->valuedouble : 0.0;
+    }
+    {
+        /* Конкурент OLLA (работа: сравнение «правило × корректор»). Ключ
+         * pred_olla_up_db > 0 включает режим; down по умолчанию = up·p* / (1−p*)
+         * (классическая настройка Δdn/Δup = p* / (1−p*)); quant — «стакан». */
+        cJSON *_ju = cJSON_GetObjectItem(mac_config, "pred_olla_up_db");
+        mac->pred_olla_up_db = (_ju && cJSON_IsNumber(_ju) && _ju->valuedouble > 0.0)
+                                   ? _ju->valuedouble : 0.0;
+        cJSON *_jd = cJSON_GetObjectItem(mac_config, "pred_olla_down_db");
+        mac->pred_olla_down_db = (_jd && cJSON_IsNumber(_jd) && _jd->valuedouble > 0.0)
+                                     ? _jd->valuedouble : 0.0;
+        cJSON *_jm = cJSON_GetObjectItem(mac_config, "pred_olla_max_db");
+        mac->pred_olla_max_db = (_jm && cJSON_IsNumber(_jm) && _jm->valuedouble > 0.0)
+                                    ? _jm->valuedouble : 4.0;
+        cJSON *_jq = cJSON_GetObjectItem(mac_config, "pred_olla_quant_db");
+        mac->pred_olla_quant_db = (_jq && cJSON_IsNumber(_jq) && _jq->valuedouble > 0.0)
+                                      ? _jq->valuedouble : 0.0;
+        cJSON *_ji = cJSON_GetObjectItem(mac_config, "pred_olla_init_db");
+        mac->pred_olla_init_db = (_ji && cJSON_IsNumber(_ji)) ? _ji->valuedouble : 0.0;
+        /* Лимитер применяемого смещения OLLA (дБ/с): 0 = выключен. */
+        cJSON *_jrate = cJSON_GetObjectItem(mac_config, "pred_olla_rate_max_db_s");
+        mac->pred_olla_rate_max = (_jrate && cJSON_IsNumber(_jrate))
+                                      ? _jrate->valuedouble : 0.0;
     }
     /* Целевая полоса BLER первой попытки для адаптивной MCS. Ключи опциональны;
      * -1 (не задано) = дефолты в new_nr_gnb_mac_entity() (зависят от

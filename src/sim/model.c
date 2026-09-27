@@ -1181,8 +1181,25 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                         cs->cfg.lambda_enabled      = (mac_cfg0->pred_lambda_eta > 0.0);
                         cs->cfg.lambda_eta          = mac_cfg0->pred_lambda_eta;
                         cs->cfg.lambda_max          = mac_cfg0->pred_lambda_max;
+                        cs->cfg.lambda_min          = mac_cfg0->pred_lambda_min;
                         cs->cfg.lambda_rate_max_db_s = mac_cfg0->pred_lambda_rate_max;
                         cs->cfg.lambda_dl_weight     = mac_cfg0->pred_lambda_dl_weight;
+                        /* Конкурент OLLA (сравнение «правило × корректор», блок 3
+                         * плана): занимает то же место, что λ. Шаг «вниз» по
+                         * умолчанию = up·p* / (1−p*) — классическая настройка,
+                         * дающая равновесие E[err] = p*. */
+                        cs->cfg.olla_enabled   = (mac_cfg0->pred_olla_up_db > 0.0);
+                        cs->cfg.olla_up_db     = mac_cfg0->pred_olla_up_db;
+                        cs->cfg.olla_down_db   = (mac_cfg0->pred_olla_down_db > 0.0)
+                                                     ? mac_cfg0->pred_olla_down_db
+                                                     : mac_cfg0->pred_olla_up_db *
+                                                           mac_cfg0->pred_bler_target /
+                                                           (1.0 - mac_cfg0->pred_bler_target);
+                        cs->cfg.olla_max_db    = (mac_cfg0->pred_olla_max_db > 0.0)
+                                                     ? mac_cfg0->pred_olla_max_db : 4.0;
+                        cs->cfg.olla_quant_db  = mac_cfg0->pred_olla_quant_db;
+                        cs->cfg.olla_init_db   = mac_cfg0->pred_olla_init_db;
+                        cs->cfg.olla_rate_max_db_s = mac_cfg0->pred_olla_rate_max;
                         /* AR(1) отклонения SINR от эфемеридной базы: явное
                          * значение, либо авто = exp(-T_slot/tau_corr) при
                          * добавочных потерях, иначе 1.0 (случайное блуждание). */
@@ -2043,12 +2060,14 @@ static void nr_model_csi_tick(nr_model_t *model)
                 }
             }
 
-            /* 2.5) Обратная связь для корректора λ ((19)): если в этом
-             * слоте были передачи TB, разыгрываем их исход по ФАКТИЧЕСКОЙ
-             * вероятности ошибки (то, что gNB видит как CRC/ACK). UL-исход
-             * применяется сразу (CRC на gNB), DL-исход идёт в очередь и
-             * применяется через RTT — «по-ТБ» обратной связи в NTN DL нет. */
-            if (cs->cfg.lambda_enabled && gNB->stack.mac &&
+            /* 2.5) Обратная связь для корректоров (λ — работа (19); OLLA —
+             * конкурент из блока 3): если в этом слоте были передачи TB,
+             * разыгрываем их исход по ФАКТИЧЕСКОЙ вероятности ошибки (то, что
+             * gNB видит как CRC/ACK). UL-исход применяется сразу (CRC на gNB),
+             * DL-исход идёт в очередь и применяется через RTT — «по-ТБ»
+             * обратной связи в NTN DL нет. Оба корректора питаются одним и тем
+             * же потоком исходов, поэтому сравнение корректно. */
+            if ((cs->cfg.lambda_enabled || cs->cfg.olla_enabled) && gNB->stack.mac &&
                 model->UEs[u]->stack.mac) {
                 NR_UE_info_t *nrUEf = find_nr_UE(&gNB->stack.mac->UE_info,
                                                  model->UEs[u]->stack.mac->crnti);
@@ -2228,6 +2247,10 @@ static void nr_model_csi_tick(nr_model_t *model)
                     ntn_csi_lambda_slew(&cs->st, &cs->cfg,
                                         (double)(model->tick - cs->lam_rate_slot) *
                                             cs->cfg.slot_duration_s);
+                    /* Симметрично — лимитер применяемого смещения OLLA. */
+                    ntn_csi_olla_slew(&cs->st, &cs->cfg,
+                                      (double)(model->tick - cs->lam_rate_slot) *
+                                          cs->cfg.slot_duration_s);
                     cs->lam_rate_slot = model->tick;
                     /* [CSI lam] (раз в NR_MODEL_CSI_PRINT_PERIOD_SLOTS): куда
                      * «тянут» обновления λ на самом деле. d_raw — дрейф сырого
@@ -2245,7 +2268,8 @@ static void nr_model_csi_tick(nr_model_t *model)
                                              cs->cfg.slot_duration_s;
                         printf("[CSI lam] t=%6.1fs gNB%d UE%d d_raw=%+7.3f dB/s "
                                "d_lim=%+7.3f dB/s lam=%+6.2f lamraw=%+6.2f "
-                               "n_fb=%llu n_err=%llu rate=%.3f fb_drop=%llu\n",
+                               "n_fb=%llu n_err=%llu rate=%.3f fb_drop=%llu "
+                               "olla=%+6.2f n_olla=%llu/%llu off=%+6.2f\n",
                                model->elapsed_time_s, g, u,
                                win_s > 0.0 ? cs->dbg_raw_sum / win_s : 0.0,
                                win_s > 0.0 ? cs->dbg_cl_sum / win_s : 0.0,
@@ -2254,7 +2278,11 @@ static void nr_model_csi_tick(nr_model_t *model)
                                (unsigned long long)cs->dbg_n_err,
                                cs->dbg_n_fb ? (double)cs->dbg_n_err /
                                                   (double)cs->dbg_n_fb : 0.0,
-                               (unsigned long long)cs->st.dlfb_dropped);
+                               (unsigned long long)cs->st.dlfb_dropped,
+                               cs->st.olla_db,
+                               (unsigned long long)cs->st.n_olla_up,
+                               (unsigned long long)cs->st.n_olla_dn,
+                               ntn_csi_offset_db(&cs->st, &cs->cfg));
                         cs->dbg_slot    = model->tick;
                         cs->dbg_raw_sum = 0.0;
                         cs->dbg_cl_sum  = 0.0;
