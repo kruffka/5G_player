@@ -270,6 +270,10 @@ typedef struct nr_rlc_entity_t {
   double traffic_on_mean_ms;     /* средняя длительность фазы ON, мс */
   double traffic_off_mean_ms;    /* средняя длительность фазы OFF, мс */
   double traffic_on_ratio;       /* π = доля времени ON (пик rate_on = rate/π) */
+  /* > 1 — Парето-распределение длительностей фаз (немарковский источник),
+   * 0 — экспоненциальное (марковская цепь, см. traffic_onoff_pareto_alpha
+   * в rlc_config.h). */
+  double traffic_onoff_pareto_alpha;
   double traffic_phase_left_ms;  /* остаток текущей фазы, мс */
   /* Детерминированный ГПСЧ генератора трафика (xorshift64*), свой на каждую
    * сущность: результат больше не зависит от interleaving потоков (раньше был

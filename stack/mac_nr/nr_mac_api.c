@@ -80,6 +80,30 @@ nr_mac_ue_t *new_nr_ue_mac_entity(ue_mac_config_t *mac_cfg) {
 /**
  * Allocate memory and initialize ServingCellConfigCommon struct members
  */
+/* Преобразование «слоты окна RAR → enum ra-ResponseWindow-v1700 (Rel-17)».
+ * Единая точка для стенда: используется и при сборке RRC-конфига
+ * (alloc_and_set_scc ниже), и при FAPI-PRACH-конфиге (NR_MAC_gNB/config.c),
+ * где окно задаётся по умолчанию (sl640). rw_slots <= 0 недопустимо —
+ * вызывающий обязан проверить; недопустимое значение → AssertFatal. */
+long nr_rach_v1700_enum_from_slots(int rw_slots)
+{
+  switch (rw_slots) {
+    case 240:  return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl240;
+    case 320:  return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl320;
+    case 640:  return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl640;
+    case 960:  return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl960;
+    case 1280: return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl1280;
+    case 1920: return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl1920;
+    case 2560: return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl2560;
+    default:
+      AssertFatal(false,
+                  "ra_ResponseWindow_v1700_slots=%d: допустимы {240, 320, 640, 960, "
+                  "1280, 1920, 2560} (значения ra-ResponseWindow-v1700)\n",
+                  rw_slots);
+  }
+  return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl640;
+}
+
 void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc,
                        NRconfig_servingCellConfigCommon_t *config,
                        gnb_mac_config_t *mac_cfg)
@@ -209,6 +233,20 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc,
   rachCCSetup->prach_RootSequenceIndex.present = NR_RACH_ConfigCommon__prach_RootSequenceIndex_PR_l139;
   rachCCSetup->prach_RootSequenceIndex.choice.l139 = 1;
   rachCCSetup->rach_ConfigGeneric.ra_ResponseWindow = config->ra_ResponseWindow;
+  /* Расширенное окно RAR (Rel-17 `ra-ResponseWindow-v1700`, работа, разд. 7.6,
+   * 7.9 п.5): ключ scc `ra_ResponseWindow_v1700_slots` (слоты) заполняет поле
+   * ext2, которое UE-сторона уже обрабатывает (nr_get_RA_window_4Step_v17).
+   * Нужно для MEO/GEO: при 8000 км RTT ≈ 53 мс (≈427 слотов при μ=3), а
+   * штатное окно sl80 + K_offset короче — RAR «не успевает». */
+  if (config->ra_ResponseWindow_v1700_slots > 0) {
+    rachCCSetup->rach_ConfigGeneric.ext2 =
+        calloc_or_fail(1, sizeof(*rachCCSetup->rach_ConfigGeneric.ext2));
+    rachCCSetup->rach_ConfigGeneric.ext2->ra_ResponseWindow_v1700 =
+        calloc_or_fail(1, sizeof(long));
+    *rachCCSetup->rach_ConfigGeneric.ext2->ra_ResponseWindow_v1700 =
+        nr_rach_v1700_enum_from_slots(config->ra_ResponseWindow_v1700_slots);
+  }
+
   rachCCSetup->rach_ConfigGeneric.prach_ConfigurationIndex = config->prach_ConfigurationIndex;
   rachCCSetup->rach_ConfigGeneric.msg1_FDM = config->prach_msg1_FDM;
   rachCCSetup->rach_ConfigGeneric.msg1_FrequencyStart = config->prach_msg1_FrequencyStart;
@@ -606,9 +644,10 @@ static NR_ServingCellConfigCommon_t *get_scc_config(gnb_mac_config_t *mac_cfg, N
   return scc;
 }
 
-void nr_mac_fill_du_sibs_with_sib19(nr_mac_gnb_t *nrmac)
+/* Создать SIB19 в du_SIBs ОДНОГО CC (эфемериды/TA из конфига gNB). */
+static void nr_mac_fill_du_sibs_with_sib19_cc(nr_mac_gnb_t *nrmac, int CC_id)
 {
-    NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
+    NR_COMMON_channels_t *cc = &nrmac->common_channels[CC_id];
     seq_arr_t *du_SIBs = cc->du_SIBs;
     
     // Инициализируем du_SIBs если ещё не создан
@@ -693,6 +732,13 @@ void nr_mac_fill_du_sibs_with_sib19(nr_mac_gnb_t *nrmac)
     seq_arr_push_back(du_SIBs, &sib_entry, sizeof(nr_SIBs_t));
     
     LOG_I(NR_MAC, "SIB19 added to du_SIBs. Total DU SIBs: %d\n", du_SIBs->size);
+}
+
+/* SIB19 нужен в КАЖДОЙ соте: UE на CC>0 читает SIB19 своего CC. */
+void nr_mac_fill_du_sibs_with_sib19(nr_mac_gnb_t *nrmac)
+{
+    for (int cc_id = 0; cc_id < nrmac->num_cc; cc_id++)
+        nr_mac_fill_du_sibs_with_sib19_cc(nrmac, cc_id);
 }
 
 static void RCconfig_nr_macrlc(nr_mac_gnb_t *gNB, gnb_mac_config_t *mac_cfg)
@@ -1040,7 +1086,12 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
 
   nr_ue_slot_indication(mac, false);
 
-  nfapi_nr_dl_tti_request_t *dl_req = &sched_resp->DL_req;
+  /* Мульти-CC: UE читает запросы СВОЕГО CC (cc_index выставляет модель из
+   * gNB-решения UE_CC_id = beam % num_cc; см. nr_model_ue_bind_cc). */
+  const int cc = (mac->cc_index >= 0 && mac->cc_index < NFAPI_CC_MAX) ? mac->cc_index : 0;
+  nfapi_nr_dl_tti_request_t *dl_req = &sched_resp->DL_req[cc];
+  nfapi_nr_tx_data_request_t *tx_req = &sched_resp->TX_req[cc];
+  nfapi_nr_ul_dci_request_t *ul_dci_req = &sched_resp->UL_dci_req[cc];
 
   // slot ind
   mac->frame = dl_req->SFN;
@@ -1063,7 +1114,7 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
       case NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE: {
         nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &dl_req->dl_tti_request_body.dl_tti_pdu_list[pdu].pdsch_pdu.pdsch_pdu_rel15;
         int rnti_type = get_rnti_type(mac, pdsch_pdu->rnti);
-        uint8_t *payload = &sched_resp->TX_req.pdu_list[dl_pdu].TLVs[0].value.direct[0];
+        uint8_t *payload = &tx_req->pdu_list[dl_pdu].TLVs[0].value.direct[0];
         dl_pdu++;
         if (rnti_type == TYPE_UNKNOWN_) {
             break;
@@ -1187,8 +1238,8 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
   }
 
   // UL Grant DCI
-  for (int i = 0; i < sched_resp->UL_dci_req.numPdus; i++) {
-    nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_resp->UL_dci_req.ul_dci_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
+  for (int i = 0; i < ul_dci_req->numPdus; i++) {
+    nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &ul_dci_req->ul_dci_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
     mac_ue_dci_indication(mac, pdcch_pdu, 0);
   }
 }
@@ -1620,7 +1671,9 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
      * dispatch counters (see g_ul_ind_scratch above). */
     NR_UL_IND_t *UL_INFO = &g_ul_ind_scratch;
     UL_INFO->module_id = gNB->id;
-    UL_INFO->CC_id = 0;
+    /* Мульти-CC: CC берём из UL-запроса (модель пометила его обслуживающим CC
+     * UE: nr_model_ul_stamp_cc). Раньше было жёстко 0. */
+    UL_INFO->CC_id = (ul_req->CC_id < gNB->num_cc) ? ul_req->CC_id : 0;
     UL_INFO->frame = gNB->rx_frame;
     UL_INFO->slot = gNB->rx_slot;
     UL_INFO->rach_ind.number_of_pdus = 0;
@@ -2370,6 +2423,58 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
                            ? (double)win_dl_rbs / ((double)win_slots * dl_prbs_per_slot) : 0.0;
   const double ul_util = win_slots && ul_prbs_per_slot
                            ? (double)win_ul_rbs / ((double)win_slots * ul_prbs_per_slot) : 0.0;
+
+  /* --- Мульти-CC: утилизация по КАЖДОЙ соте (окно = те же win_slots) -------
+   * Нормируем на полосу PRB ИМЕННО этой соты, поэтому при N независимых
+   * несущих сумма per-CC утилизаций = N × (нагрузка на несущую): это и есть
+   * «независимая per-CC утилизация» (сравни с глобальным dl_util выше, который
+   * делит суммарные RB всех CC на полосу CC0). */
+  double cc_dl_util[NFAPI_CC_MAX] = {0};
+  double cc_ul_util[NFAPI_CC_MAX] = {0};
+  uint64_t cc_dl_win[NFAPI_CC_MAX] = {0};
+  uint64_t cc_ul_win[NFAPI_CC_MAX] = {0};
+  const int num_cc_cfg = (gNB->num_cc > 0 && gNB->num_cc <= NFAPI_CC_MAX) ? gNB->num_cc : 1;
+  for (int cc = 0; cc < num_cc_cfg; cc++) {
+    cc_dl_win[cc] = nr_mac_win_delta(gNB->counters.cc_dl_rbs[cc],
+                                     gNB->counters.cc_win_prev_dl_rbs[cc]);
+    cc_ul_win[cc] = nr_mac_win_delta(gNB->counters.cc_ul_rbs[cc],
+                                     gNB->counters.cc_win_prev_ul_rbs[cc]);
+    const NR_ServingCellConfigCommon_t *scc_cc =
+        gNB->common_channels[cc].ServingCellConfigCommon;
+    const uint64_t dl_bw = (scc_cc && scc_cc->downlinkConfigCommon &&
+                            scc_cc->downlinkConfigCommon->frequencyInfoDL &&
+                            scc_cc->downlinkConfigCommon->frequencyInfoDL->scs_SpecificCarrierList.list.count > 0)
+                               ? scc_cc->downlinkConfigCommon->frequencyInfoDL
+                                     ->scs_SpecificCarrierList.list.array[0]->carrierBandwidth
+                               : dl_prbs_per_slot;
+    const uint64_t ul_bw = (scc_cc && scc_cc->uplinkConfigCommon &&
+                            scc_cc->uplinkConfigCommon->frequencyInfoUL &&
+                            scc_cc->uplinkConfigCommon->frequencyInfoUL->scs_SpecificCarrierList.list.count > 0)
+                               ? scc_cc->uplinkConfigCommon->frequencyInfoUL
+                                     ->scs_SpecificCarrierList.list.array[0]->carrierBandwidth
+                               : ul_prbs_per_slot;
+    cc_dl_util[cc] = (win_slots && dl_bw)
+                         ? (double)cc_dl_win[cc] / ((double)win_slots * (double)dl_bw) : 0.0;
+    cc_ul_util[cc] = (win_slots && ul_bw)
+                         ? (double)cc_ul_win[cc] / ((double)win_slots * (double)ul_bw) : 0.0;
+  }
+  gNB->counters.cc_win_prev_slot = gNB->tx_slot_abs;
+  for (int cc = 0; cc < NFAPI_CC_MAX; cc++) {
+    gNB->counters.cc_win_prev_dl_rbs[cc] = gNB->counters.cc_dl_rbs[cc];
+    gNB->counters.cc_win_prev_ul_rbs[cc] = gNB->counters.cc_ul_rbs[cc];
+  }
+  if (num_cc_cfg > 1) {
+    LOG_I(NR_MAC, "\n[Per-CC utilization] окно %u ms; у каждого CC своя несущая (независимая утилизация)\n"
+                  "+------+---------+---------+------------+------------+\n"
+                  "| CC   | PRB DL  | PRB UL  |  DL util   |  UL util   |\n"
+                  "+------+---------+---------+------------+------------+\n",
+          (unsigned)(win_ms > 0.0 ? (unsigned)(win_ms + 0.5) : 0u));
+    for (int cc = 0; cc < num_cc_cfg; cc++)
+      LOG_I(NR_MAC, "| CC%-2d | %7llu | %7llu | %10.4f | %10.4f |\n",
+            cc, (unsigned long long)cc_dl_win[cc], (unsigned long long)cc_ul_win[cc],
+            cc_dl_util[cc], cc_ul_util[cc]);
+    LOG_I(NR_MAC, "+------+---------+---------+------------+------------+\n");
+  }
   const uint64_t total_retx_rbs = win_dl_retx_rbs + win_ul_retx_rbs;
   const uint64_t total_rbs = win_dl_rbs + win_ul_rbs;
   const double retx_share = total_rbs ? (double)total_retx_rbs / total_rbs : 0.0;
@@ -2836,15 +2941,21 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
       gNB->updateGrid(gNB, gNB->tx_frame, gNB->tx_slot);
   }
 #endif
-  int pdu = 0;
-  if (sched_info->TX_req.Number_of_PDUs > 0 && sched_info->TX_req.pdu_list[0].num_TLV > 0) {
-    for (int i = 0; i < sched_info->DL_req.dl_tti_request_body.nPDUs; i++) {
-      switch (sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].PDUType) {
+  /* Отладочный дамп запланированного: по каждому CC (у каждого свой DL_req/TX_req). */
+  for (int dbg_cc = 0; dbg_cc < gNB->num_cc; dbg_cc++) {
+    nfapi_nr_dl_tti_request_t *DL_req_a = &sched_info->DL_req[dbg_cc];
+    nfapi_nr_tx_data_request_t *TX_req_a = &sched_info->TX_req[dbg_cc];
+    nfapi_nr_ul_dci_request_t *UL_dci_req_a = &sched_info->UL_dci_req[dbg_cc];
+    if (!(TX_req_a->Number_of_PDUs > 0 && TX_req_a->pdu_list[0].num_TLV > 0))
+      continue;
+    int pdu = 0;
+    for (int i = 0; i < DL_req_a->dl_tti_request_body.nPDUs; i++) {
+      switch (DL_req_a->dl_tti_request_body.dl_tti_pdu_list[i].PDUType) {
         case NFAPI_NR_DL_TTI_SSB_PDU_TYPE: {
-          nfapi_nr_dl_tti_ssb_pdu_rel15_t *ssb_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].ssb_pdu.ssb_pdu_rel15;
-          LOG_D(MAC, "[%d.%d] Send SSB: PhysCellId=%u, BetaPss=%u, SsbBlockIndex=%u, SsbSubcarrierOffset=%u, "
+          nfapi_nr_dl_tti_ssb_pdu_rel15_t *ssb_pdu = &DL_req_a->dl_tti_request_body.dl_tti_pdu_list[i].ssb_pdu.ssb_pdu_rel15;
+          LOG_D(MAC, "[%d.%d cc%d] Send SSB: PhysCellId=%u, BetaPss=%u, SsbBlockIndex=%u, SsbSubcarrierOffset=%u, "
                       "ssbOffsetPointA=%u, bchPayloadFlag=%u, bchPayload=0x%08X, ssbRsrp=%u\n",
-                      sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
+                      DL_req_a->SFN, DL_req_a->Slot, dbg_cc,
                       ssb_pdu->PhysCellId,
                       ssb_pdu->BetaPss,
                       ssb_pdu->SsbBlockIndex,
@@ -2856,9 +2967,9 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
           break;
         }
         case NFAPI_NR_DL_TTI_PDCCH_PDU_TYPE: {
-          nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
-          LOG_D(MAC, "[%d.%d] Send PDCCH: rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
-                          sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
+          nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &DL_req_a->dl_tti_request_body.dl_tti_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
+          LOG_D(MAC, "[%d.%d cc%d] Send PDCCH: rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
+                          DL_req_a->SFN, DL_req_a->Slot, dbg_cc,
                           pdcch_pdu->dci_pdu->RNTI,
                           pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
                           pdcch_pdu->dci_pdu->CceIndex, pdcch_pdu->dci_pdu->AggregationLevel,
@@ -2867,17 +2978,17 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
           break;
         }
         case NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE: {
-          nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].pdsch_pdu.pdsch_pdu_rel15;
-          LOG_D(MAC, "[%d.%d] Send PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
-                          sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
+          nfapi_nr_dl_tti_pdsch_pdu_rel15_t *pdsch_pdu = &DL_req_a->dl_tti_request_body.dl_tti_pdu_list[i].pdsch_pdu.pdsch_pdu_rel15;
+          LOG_D(MAC, "[%d.%d cc%d] Send PDSCH: rnti 0x%x, rbs %d:%d, symb %d:%d mcs %d, TBS %d bytes\n", 
+                          DL_req_a->SFN, DL_req_a->Slot, dbg_cc,
                           pdsch_pdu->rnti,
                           pdsch_pdu->rbStart, pdsch_pdu->rbSize,
                           pdsch_pdu->StartSymbolIndex, pdsch_pdu->NrOfSymbols - 1,
                           pdsch_pdu->mcsIndex[0], pdsch_pdu->TBSize[0] + pdsch_pdu->TBSize[1]);
 #if 0
-          printf("gnb tx tick, len %d\n", sched_info->TX_req.pdu_list[pdu].TLVs[0].length);
-          for (int i = 0; i < sched_info->TX_req.pdu_list[pdu].TLVs[0].length; i++) {
-            printf("0x%02x, ", ((uint8_t *)sched_info->TX_req.pdu_list[pdu].TLVs[0].value.direct)[i]);
+          printf("gnb tx tick, len %d\n", TX_req_a->pdu_list[pdu].TLVs[0].length);
+          for (int i = 0; i < TX_req_a->pdu_list[pdu].TLVs[0].length; i++) {
+            printf("0x%02x, ", ((uint8_t *)TX_req_a->pdu_list[pdu].TLVs[0].value.direct)[i]);
           }
           printf("\n");
 #endif
@@ -2885,12 +2996,12 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
           break;
         }
         case NFAPI_NR_DL_TTI_CSI_RS_PDU_TYPE: {
-          nfapi_nr_dl_tti_csi_rs_pdu_rel15_t *csirs_pdu = &sched_info->DL_req.dl_tti_request_body.dl_tti_pdu_list[i].csi_rs_pdu.csi_rs_pdu_rel15;
-          LOG_D(MAC, "[%d.%d] Send CSI-RS: bwp_size=%u, bwp_start=%u, subcarrier_spacing=%u, cyclic_prefix=%u, "
+          nfapi_nr_dl_tti_csi_rs_pdu_rel15_t *csirs_pdu = &DL_req_a->dl_tti_request_body.dl_tti_pdu_list[i].csi_rs_pdu.csi_rs_pdu_rel15;
+          LOG_D(MAC, "[%d.%d cc%d] Send CSI-RS: bwp_size=%u, bwp_start=%u, subcarrier_spacing=%u, cyclic_prefix=%u, "
                       "start_rb=%u, nr_of_rbs=%u, csi_type=%u, row=%u, freq_domain=0x%03X, "
                       "symb_l0=%u, symb_l1=%u, cdm_type=%u, freq_density=%u, scramb_id=%u, "
                       "power_control_offset=%u, power_control_offset_ss=%u\n",
-                      sched_info->DL_req.SFN, sched_info->DL_req.Slot, 
+                      DL_req_a->SFN, DL_req_a->Slot, dbg_cc,
                       csirs_pdu->bwp_size,
                       csirs_pdu->bwp_start,
                       csirs_pdu->subcarrier_spacing,
@@ -2911,17 +3022,17 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
         }
       }
     }
-  }
 
-  for (int i = 0; i < sched_info->UL_dci_req.numPdus; i++) {
-    nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &sched_info->UL_dci_req.ul_dci_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
-    LOG_D(MAC, "[%d.%d] Send PDCCH (UL grant): rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
-                    sched_info->UL_dci_req.SFN, sched_info->UL_dci_req.Slot, 
-                    pdcch_pdu->dci_pdu->RNTI,
-                    pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
-                    pdcch_pdu->dci_pdu->CceIndex, pdcch_pdu->dci_pdu->AggregationLevel,
-                    pdcch_pdu->dci_pdu->PayloadSizeBits,
-                    *(unsigned long long *)pdcch_pdu->dci_pdu->Payload);
+    for (int i = 0; i < UL_dci_req_a->numPdus; i++) {
+      nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu = &UL_dci_req_a->ul_dci_pdu_list[i].pdcch_pdu.pdcch_pdu_rel15;
+      LOG_D(MAC, "[%d.%d cc%d] Send PDCCH (UL grant): rnti 0x%x, symb %d:%d, CCE/%d L/%d, len %d, payload 0x%lx\n", 
+                      UL_dci_req_a->SFN, UL_dci_req_a->Slot, dbg_cc,
+                      pdcch_pdu->dci_pdu->RNTI,
+                      pdcch_pdu->StartSymbolIndex, pdcch_pdu->DurationSymbols - 1,
+                      pdcch_pdu->dci_pdu->CceIndex, pdcch_pdu->dci_pdu->AggregationLevel,
+                      pdcch_pdu->dci_pdu->PayloadSizeBits,
+                      *(unsigned long long *)pdcch_pdu->dci_pdu->Payload);
+    }
   }
 
   if ((gNB->tx_frame % 100) == 0 && gNB->tx_slot == 0) {
@@ -2939,7 +3050,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
           "NR_Schedule_response: SFN SLOT:%d %d dl_pdus:%d\n",
           sched_info->frame,
           sched_info->slot,
-          sched_info->DL_req.dl_tti_request_body.nPDUs);
+          sched_info->DL_req[0].dl_tti_request_body.nPDUs);
   }
 
 }

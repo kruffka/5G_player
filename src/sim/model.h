@@ -50,6 +50,13 @@ typedef struct model_app_s {
      * конфиге gNB включён beam_config.sdm.mode (см. src/sim/model.c). */
     void *sdm;
 
+    /* Мульти-CC: кэш «какой CC обслуживает UE» размером num_gNBs × num_UEs
+     * (индекс g*num_UEs + u). Заполняется ТОЛЬКО в последовательной части тика
+     * (nr_model_dl_tick_mac / UL-фаза), потому что для этого читается список UE
+     * gNB (общий ресурс). UE-воркеры читают кэш — иначе получалась бы гонка
+     * «чтение общего списка UE из нескольких потоков vs его изменение gNB». */
+    int *ue_cc;
+
     /* ------------------------------------------------------------------
      * UE-parallelisation (thread pool + per-tick barrier).
      *

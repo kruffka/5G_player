@@ -138,6 +138,16 @@ void ntn_csi_reset(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg)
     csi->p_db2 = 36.0;
 }
 
+/* Заявленная правилу σ̂ (СКО ошибки прогноза SINR) с масштабом cfg->sigma_scale.
+ * 1.0 — нейтрально; 0.5/2.0 — абляция «σ̂ × {0.5, 2}» (разд. 7.2):
+ * правило видит смещённую оценку неопределённости, а фактическая ошибка прогноза
+ * (RMSE) измеряется отдельно по истинному SINR и остаётся честной. */
+static inline double csi_sigma_scaled(const ntn_csi_cfg_t *cfg, double var)
+{
+    const double s = (cfg && cfg->sigma_scale > 0.0) ? cfg->sigma_scale : 1.0;
+    return sqrt(var) * s;
+}
+
 double ntn_csi_sinr_for_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
                             int delay_slots, double *sigma_out)
 {
@@ -164,7 +174,7 @@ double ntn_csi_sinr_for_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     if (cfg->lambda_enabled)
         base -= csi->lambda_db;
 
-    const double sigma = sqrt(var);
+    const double sigma = csi_sigma_scaled(cfg, var);
     if (sigma_out)
         *sigma_out = sigma;
     /* Оптимальный консерватизм: запас в sigma (z_{1-eps} вынесен в конфиг). */
@@ -229,7 +239,7 @@ int ntn_csi_risk_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
     if (var < 0.0)
         var = 0.0;
-    const double sigma = sqrt(var);
+    const double sigma = csi_sigma_scaled(cfg, var);
 
     const double p = (p_target > 0.0 && p_target < 1.0) ? p_target : 0.05;
     if (mcs_max > NR_NUM_MCS - 1)
@@ -356,7 +366,7 @@ int ntn_csi_risk_mcs_table(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
     if (var < 0.0)
         var = 0.0;
-    const double sigma = sqrt(var);
+    const double sigma = csi_sigma_scaled(cfg, var);
     const double p = (p_target > 0.0 && p_target < 1.0) ? p_target : 0.05;
 
     /* Построение — вне замеряемого участка (ленивое, один раз на p*). */
@@ -425,7 +435,7 @@ int ntn_csi_predictive_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
     if (var < 0.0)
         var = 0.0;
-    const double sigma = sqrt(var);
+    const double sigma = csi_sigma_scaled(cfg, var);
     const double s_eff = sinr_hat - cfg->margin_z * sigma -
                          (cfg->lambda_enabled ? csi->lambda_db : 0.0);
 

@@ -460,7 +460,7 @@ static bool allocate_dl_retransmission(nr_mac_gnb_t *nr_mac,
                                        int current_harq_pid)
 {
 
-  int CC_id = beam_to_cc(nr_mac, beam_idx);
+  int CC_id = UE->UE_CC_id;   /* сота UE (не вывод из луча: см. nr_initiate_ra_proc) */
   const NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels[CC_id].ServingCellConfigCommon;
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   NR_UE_DL_BWP_t *dl_bwp = &UE->current_DL_BWP;
@@ -771,11 +771,17 @@ static void pf_dl(nr_mac_gnb_t *mac,
        * ожидаемый BLER из правила (channel_bler_dl). При штатном режиме
        * (канал ~ nominal) множитель близок к 1 и поведение почти не меняется. */
       sched_ctrl->risk_aware_pf = (mac->mac_config && mac->mac_config->risk_aware_pf);
+      sched_ctrl->risk_aware_pf_alpha =
+          (mac->mac_config && mac->mac_config->risk_aware_pf_alpha > 0.0)
+              ? mac->mac_config->risk_aware_pf_alpha : 1.0;
       if (sched_ctrl->risk_aware_pf) {
         double e_bler = sched_ctrl->channel_bler_dl;
         if (e_bler < 0.0) e_bler = 0.0;
         if (e_bler > 1.0) e_bler = 1.0;
-        coeff_ue *= (float)(1.0 - e_bler);
+        /* α = 1 — точно прежняя ветка (бит-в-бит, без вызова pow). */
+        coeff_ue *= (sched_ctrl->risk_aware_pf_alpha == 1.0)
+                        ? (float)(1.0 - e_bler)
+                        : (float)pow(1.0 - e_bler, sched_ctrl->risk_aware_pf_alpha);
       }
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, thr_ue %f, tbs %d, coeff_ue %f\n",
             UE->rnti,
@@ -830,8 +836,8 @@ static void pf_dl(nr_mac_gnb_t *mac,
       continue;
     }
 
-    /* каждый луч работает в своей соте (CC) со своей ресурсной сеткой */
-    CC_id = beam_to_cc(mac, beam.idx);
+    /* каждый UE работает в своей соте (CC) со своей ресурсной сеткой */
+    CC_id = iterator->UE->UE_CC_id;
 
     NR_sched_pdsch_t *sched_pdsch = &sched_ctrl->sched_pdsch;
     sched_pdsch->dl_harq_pid = sched_ctrl->available_dl_harq.head;
@@ -1050,10 +1056,21 @@ static void nr_dlsch_preprocessor(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
     max_sched_ues = 2;
   /* Не выходим за FAPI TX_req: в этом слоте часть слотов pdu_list[] уже могли
    * занять SIB1/otherSIB/RA (число свободных слотов приходит из
-   * nr_schedule_ue_spec() через dl_tx_pdu_slots). Иначе лишние UE будут
-   * отсечены guard'ом в nr_schedule_ue_spec() с предупреждением. */
-  if (max_sched_ues > mac->dl_tx_pdu_slots)
-    max_sched_ues = mac->dl_tx_pdu_slots;
+   * gNB_dl_scheduler через dl_tx_pdu_slots_cc — по каждому CC). Иначе лишние UE
+   * будут отсечены guard'ом в nr_schedule_ue_spec() с предупреждением.
+   * Мульти-CC: у каждого CC свой TX_req, луч берёт значение своего CC; для
+   * общего (по всем лучам) лимита используем минимум по задействованным CC. */
+  {
+    int min_free_tx = NFAPI_NR_MAX_TX_REQUEST_PDUS;
+    for (int i = 0; i < num_beams; i++) {
+      const int cc = beam_to_cc(mac, i);
+      const int free_tx = mac->dl_tx_pdu_slots_cc[cc];
+      if (free_tx < min_free_tx)
+        min_free_tx = free_tx;
+    }
+    if (max_sched_ues > min_free_tx)
+      max_sched_ues = min_free_tx;
+  }
   if (max_sched_ues < 0)
     max_sched_ues = 0;
 
@@ -1177,6 +1194,7 @@ nfapi_nr_dl_tti_pdsch_pdu_rel15_t *prepare_pdsch_pdu(nfapi_nr_dl_tti_request_pdu
 void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
                          frame_t frame,
                          slot_t slot,
+                         int CC_id,
                          nfapi_nr_dl_tti_request_t *DL_req,
                          nfapi_nr_tx_data_request_t *TX_req)
 {
@@ -1187,17 +1205,10 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
   if (!is_dl_slot(slot, &gNB_mac->frame_structure))
     return;
 
-  /* PREPROCESSOR */
-  /* SIB1/otherSIB/RA пишут свои data-PDU в тот же FAPI TX_req раньше в этом
-   * слоте (см. gNB_dl_scheduler). Сообщаем препроцессору, сколько слотов
-   * pdu_list[] ещё свободно, чтобы он выбрал не больше UE, чем сюда влезет -
-   * иначе лишние UE отсекаются guard'ом ниже (с предупреждением). */
-  {
-    const int dl_slots = NFAPI_NR_MAX_TX_REQUEST_PDUS - TX_req->Number_of_PDUs;
-    gNB_mac->dl_tx_pdu_slots = dl_slots > 0 ? dl_slots : 0;
-  }
-  gNB_mac->pre_processor_dl(gNB_mac, frame, slot);
-  NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[0].ServingCellConfigCommon;
+  /* Препроцессор вызывается ОДИН раз за слот в gNB_dl_scheduler() (он раздаёт
+   * RB по лучам с учётом бюджета и карт их собственных CC). Здесь только
+   * "пост-обработка": выдача nFAPI PDU для UE, чей CC == CC_id. */
+  NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[CC_id].ServingCellConfigCommon;
   NR_UEs_t *UE_info = &gNB_mac->UE_info;
   nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;
 
@@ -1207,6 +1218,13 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
   UE_iterator(UE_info->connected_ue_list, UE) {
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
     NR_UE_DL_BWP_t *current_BWP = &UE->current_DL_BWP;
+
+    /* Мульти-CC: выдаём только UE этой соты (UE_CC_id = CC принятой преамбулы). */
+    if (UE->UE_CC_id != CC_id) {
+      UE->mac_stats.dl.current_bytes = 0;
+      UE->mac_stats.dl.current_rbs = 0;
+      continue;
+    }
 
     UE->mac_stats.dl.current_bytes = 0;
     UE->mac_stats.dl.current_rbs = 0;
@@ -1244,8 +1262,7 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
     }
 
     const rnti_t rnti = UE->rnti;
-    /* CC (сота) UE определяется его лучом */
-    const int CC_id = beam_to_cc(gNB_mac, UE->UE_beam_index);
+    /* CC (сота) UE: уже проверено выше, что он совпадает с CC_id параметром */
     const uint8_t nrOfLayers = sched_pdsch->nrOfLayers;
     const uint32_t TBS = sched_pdsch->tb_size;
     int8_t current_harq_pid = sched_pdsch->dl_harq_pid;
@@ -1552,6 +1569,7 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
       UE->mac_stats.dl.total_bytes += TBS;
       UE->mac_stats.dl.current_bytes = TBS;
       UE->mac_stats.dl.total_rbs += sched_pdsch->rbSize;
+      gNB_mac->counters.cc_dl_rbs[CC_id] += sched_pdsch->rbSize;
       UE->mac_stats.dl.num_mac_sdu += sdus;
       UE->mac_stats.dl.current_rbs = sched_pdsch->rbSize;
       UE->mac_stats.dl.total_sdu_bytes += dlsch_total_bytes;
@@ -1580,6 +1598,9 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
     tx_req->num_TLV = 1;
     tx_req->TLVs[0].length = TBS;
     tx_req->PDU_length = compute_PDU_length(tx_req->num_TLV, tx_req->TLVs[0].length);
+    AssertFatal(TBS <= sizeof(tx_req->TLVs[0].value.direct),
+                "PDSCH TB %u > TLV buffer %zu (NFAPI_NR_MAX_TX_TLV_WORDS)\n",
+                TBS, sizeof(tx_req->TLVs[0].value.direct));
     memcpy(tx_req->TLVs[0].value.direct, harq->transportBlock.buf, TBS);
     TX_req->Number_of_PDUs++;
     TX_req->SFN = frame;

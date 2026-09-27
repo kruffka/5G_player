@@ -85,19 +85,31 @@ static void schedule_ssb(frame_t frame,
   LOG_D(MAC,"Scheduling ssb %d at frame %d and slot %d\n", i_ssb, frame, slot);
 }
 
+/* cc — указатель на УЖЕ выбранный common_channels[CC_id]; индексировать его
+ * по CC_id второй раз нельзя (это писалось в common_channels[CC_id+CC_id], т.е.
+ * ЗА массив common_channels[NFAPI_CC_MAX] — прямо в type0_PDCCH_CSS_config[]). */
 static void fill_ssb_vrb_map(NR_COMMON_channels_t *cc,
                              int rbStart,
                              int ssb_subcarrier_offset,
                              uint16_t symStart,
-                             int CC_id,
                              int beam)
 {
   AssertFatal(*cc->ServingCellConfigCommon->ssbSubcarrierSpacing !=
               NR_SubcarrierSpacing_kHz240,
               "240kHZ subcarrier won't work with current VRB map because a single SSB might be across 2 slots\n");
 
-  uint16_t *vrb_map = cc[CC_id].vrb_map[beam];
+  uint16_t *vrb_map = cc->vrb_map[beam];
   const int extra_prb = ssb_subcarrier_offset > 0;
+  /* SSB занимает 20 PRB (21 при kSSB>0) — обязан уложиться в полосу соты:
+   * ssb_OffsetPointA/ssb_SubcarrierOffset в nr_mac_gnb_t — скаляры на gNB, и при
+   * разной нумерологии по CC prb_offset может выйти за MAX_BWP_SIZE, что дало бы
+   * запись в соседний vrb_map (луч) вместо своей полосы. */
+  AssertFatal(rbStart >= 0 && rbStart + 20 + extra_prb <= MAX_BWP_SIZE,
+              "SSB PRB range [%d,%d) out of vrb_map bounds (%d) for CC beam %d\n",
+              rbStart,
+              rbStart + 20 + extra_prb,
+              MAX_BWP_SIZE,
+              beam);
   for (int rb = 0; rb < 20 + extra_prb; rb++)
     vrb_map[rbStart + rb] = SL_to_bitmap(symStart % NR_NUMBER_OF_SYMBOLS_PER_SLOT, 4);
 }
@@ -111,15 +123,18 @@ static int encode_mib(NR_BCCH_BCH_Message_t *mib, frame_t frame, uint8_t *buffer
   return encode_size;
 }
 
-void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_dl_tti_request_t *DL_req)
+void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, int CC_id,
+                     nfapi_nr_dl_tti_request_t *DL_req)
 {
   /* already mutex protected: held in gNB_dlsch_scheduler() */
   nfapi_nr_dl_tti_request_body_t *dl_req;
 
-  for (int CC_id = 0; CC_id < MAX_NUM_CCs; CC_id++) {
-    NR_COMMON_channels_t *cc= &gNB->common_channels[CC_id];
-    if (!cc->mib || !cc->ServingCellConfigCommon)
-      continue; /* CC not configured */
+  /* Мульти-CC: MIB/SSB планируются для ОДНОГО CC (запрос DL_req — его).
+   * Раньше здесь был цикл по MAX_NUM_CCs, который писал все CC в один запрос. */
+  NR_COMMON_channels_t *cc = &gNB->common_channels[CC_id];
+  if (!cc->mib || !cc->ServingCellConfigCommon)
+    return; /* CC not configured */
+  {
     const NR_MIB_t *mib = cc->mib->message.choice.mib;
     NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
     const int slots_per_frame = gNB->frame_structure.numb_slots_frame;
@@ -183,7 +198,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                   mib_pdu_extra |= extra_byte << 24;
                 }
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu_extra);
-                fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
+                fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
                 set_last_allocation_beam(&gNB->resourceGridData, beam.idx);
                   get_type0_PDCCH_CSS_config_parameters(&gNB->type0_PDCCH_CSS_config[CC_id][i_ssb],
@@ -223,7 +238,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                   mib_pdu_extra |= extra_byte << 24;
                 }
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu_extra);
-                fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, CC_id, beam.idx);
+                fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset, ssb_start_symbol, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
                 set_last_allocation_beam(&gNB->resourceGridData, beam.idx);
 
@@ -264,7 +279,7 @@ void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_d
                   mib_pdu_extra |= extra_byte << 24;
                 }
                 schedule_ssb(frameP, slotP, scc, dl_req, i_ssb, beam_index, ssbSubcarrierOffset, offset_pointa, mib_pdu_extra);
-                fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset >> (scs - 2), ssb_start_symbol, CC_id, beam.idx);
+                fill_ssb_vrb_map(cc, prb_offset, ssbSubcarrierOffset >> (scs - 2), ssb_start_symbol, beam.idx);
                 fill_resourceGridData(&gNB->resourceGridData, 1, CHANNEL_SSB, 0xffff, prb_offset, 20, ssb_start_symbol % 14, 4, slotP);
                 set_last_allocation_beam(&gNB->resourceGridData, beam.idx);
 
@@ -537,12 +552,12 @@ static void nr_fill_nfapi_dl_SIB_pdu(nr_mac_gnb_t *gNB_mac,
 void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
                       frame_t frameP,
                       slot_t slotP,
+                      int CC_id,
                       nfapi_nr_dl_tti_request_t *DL_req,
                       nfapi_nr_tx_data_request_t *TX_req)
 {
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
   // TODO: Get these values from RRC
-  const int CC_id = 0;
   uint8_t candidate_idx = 0;
 
   NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[CC_id].ServingCellConfigCommon;
@@ -567,7 +582,7 @@ void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
 
   for (int i = 0; i < L_max; i++) {
 
-    NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &gNB_mac->type0_PDCCH_CSS_config[0][i];
+    NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &gNB_mac->type0_PDCCH_CSS_config[CC_id][i];
 
     if((frameP % 2 == type0_PDCCH_CSS_config->sfn_c) &&
        (slotP == type0_PDCCH_CSS_config->n_0) &&
@@ -600,7 +615,7 @@ void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
                                                          NULL,
                                                          type0_PDCCH_CSS_config);
 
-      NR_COMMON_channels_t *cc = &gNB_mac->common_channels[0];
+      NR_COMMON_channels_t *cc = &gNB_mac->common_channels[CC_id];
       // Configure sched_ctrlCommon for SIB1
       uint32_t TBS = schedule_control_sib1(gNB_mac,
                                            CC_id,
@@ -616,7 +631,7 @@ void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
 
       gNB_mac->sched_ctrlCommon->sched_pdsch.tb_size = TBS;
       nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;
-      int pdu_index = gNB_mac->pdu_index[0]++;
+      int pdu_index = gNB_mac->pdu_index[CC_id]++;
       nr_fill_nfapi_dl_SIB_pdu(gNB_mac,
                                &gNB_mac->sched_ctrlCommon->sched_pdsch,
                                &sched_pdcch,
@@ -637,6 +652,9 @@ void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
       nfapi_nr_pdu_t *tx_req = &TX_req->pdu_list[ntx_req];
 
       // Data to be transmitted
+      AssertFatal(TBS <= (int)sizeof(tx_req->TLVs[0].value.direct),
+                  "SIB1 TB %u > TLV buffer %zu (NFAPI_NR_MAX_TX_TLV_WORDS)\n",
+                  TBS, sizeof(tx_req->TLVs[0].value.direct));
       memcpy(tx_req->TLVs[0].value.direct, cc->sib1_bcch_pdu, TBS);
 
       tx_req->PDU_index  = pdu_index;
@@ -682,26 +700,43 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
                                     NR_SearchSpace_t *ss,
                                     nfapi_nr_dl_tti_request_t *DL_req,
                                     nfapi_nr_tx_data_request_t *TX_req,
-                                    int payload_idx)
+                                    int payload_idx,
+                                    int CC_id)
 {
   AssertFatal(is_dl_slot(slot, &gNB_mac->frame_structure),
               "Trying to schedule otherSIB in slot %d which is not DL. Wrong Configuration\n",
               slot);
 
-  NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[0].ServingCellConfigCommon;
+  NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[CC_id].ServingCellConfigCommon;
   int n_slots_frame = gNB_mac->frame_structure.numb_slots_frame;
-  // beam_index passed in is the SSB index; map it to a fapi beam index so that
-  // beam_allocation_procedure() can place the allocation within [0, beams_per_period).
-  int fapi_beam_index = get_fapi_beamforming_index(gNB_mac, beam_index);
-  NR_beam_alloc_t beam = beam_allocation_procedure(&gNB_mac->beam_info, frame, slot, fapi_beam_index, n_slots_frame);
-  AssertFatal(beam.idx >= 0, "Cannot allocate otherSIB corresponding for SSB number %d in any available beam\n", beam_index);
-  LOG_D(NR_MAC, "(%d.%d) otherSIB payload %d transmission for ssb number %d\n", frame, slot, payload_idx, beam_index);
-
-  NR_COMMON_channels_t *cc = &gNB_mac->common_channels[0];
+  /* Мульти-CC: type0-CSS для пары (CC, SSB) заполняется в schedule_nr_mib()
+   * только тогда, когда этот SSB реально передаётся в ДАННОМ CC. В начале
+   * кадра/периода SSB строки ещё не сконфигурированы (структура gNB не
+   * обнуляется), поэтому без проверки cset_start_rb оказывается мусором и
+   * запись в vrb_map[] уходит за границы массива (SEGV/порча памяти).
+   * Это тот же инвариант, который уже проверяет schedule_nr_sib1().
+   * Проверяем ДО beam_allocation_procedure(), чтобы не «съедать» луч слота. */
+  NR_COMMON_channels_t *cc = &gNB_mac->common_channels[CC_id];
   if (cc->other_sib_bcch_length[payload_idx] == 0) {
     return;
   }
-  NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &gNB_mac->type0_PDCCH_CSS_config[0][cc->ssb_index[beam_index]];
+  if (beam_index < 0 || beam_index >= MAX_NUM_OF_SSB)
+    return;
+  const int ssb_raw = cc->ssb_index[beam_index];
+  if (ssb_raw >= MAX_NUM_OF_SSB)
+    return;
+  NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config =
+      &gNB_mac->type0_PDCCH_CSS_config[CC_id][ssb_raw];
+  if (type0_PDCCH_CSS_config->num_rbs <= 0)
+    return;
+
+  /* beam_index, пришедший из schedule_nr_other_sib(), — номер ПЕРЕДАННОГО SSB
+   * (0..num_active_ssb-1); FAPI-луч берём по истинному индексу SSB, как в
+   * schedule_nr_mib(), чтобы при разреженном битмапе SSB попал в свой луч. */
+  int fapi_beam_index = get_fapi_beamforming_index(gNB_mac, ssb_raw);
+  NR_beam_alloc_t beam = beam_allocation_procedure(&gNB_mac->beam_info, frame, slot, fapi_beam_index, n_slots_frame);
+  AssertFatal(beam.idx >= 0, "Cannot allocate otherSIB corresponding for SSB number %d in any available beam\n", beam_index);
+  LOG_D(NR_MAC, "(%d.%d) otherSIB payload %d transmission for ssb number %d\n", frame, slot, payload_idx, beam_index);
   AssertFatal(gNB_mac->sched_ctrlCommon, "sched_ctrlCommon is NULL\n");
   NR_PDSCH_ConfigCommon_t *pdsch_ConfigCommon = scc->downlinkConfigCommon->initialDownlinkBWP->pdsch_ConfigCommon->choice.setup;
   int time_domain_allocation = 1;
@@ -726,7 +761,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
     *gNB_mac->sched_pdcch_otherSI = set_pdcch_structure(gNB_mac, ss, coreset, scc, NULL, type0_PDCCH_CSS_config);
   }
   int cce_index = find_pdcch_candidate(gNB_mac,
-                                       0,
+                                       CC_id,
                                        aggregation_level,
                                        nr_of_candidates,
                                        beam.idx,
@@ -737,7 +772,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   AssertFatal(cce_index >= 0, "Could not find CCE for otherSIB DCI\n");
 
   // Mark the corresponding RBs as used
-  fill_pdcch_vrb_map(gNB_mac, 0, gNB_mac->sched_pdcch_otherSI, cce_index, aggregation_level, beam.idx, 0xffff, slot);
+  fill_pdcch_vrb_map(gNB_mac, CC_id, gNB_mac->sched_pdcch_otherSI, cce_index, aggregation_level, beam.idx, 0xffff, slot);
 
   NR_sched_pdsch_t sched_pdsch_otherSI = {0};
   sched_pdsch_otherSI.time_domain_allocation = time_domain_allocation;
@@ -755,13 +790,27 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   sched_pdsch_otherSI.R = nr_get_code_rate_dl(sched_pdsch_otherSI.mcs, 0);
   sched_pdsch_otherSI.Qm = nr_get_Qm_dl(sched_pdsch_otherSI.mcs, 0);
 
+  /* Защита памяти: индекс записи в vrb_map[] обязан лежать в [0,MAX_BWP_SIZE).
+   * type0-CSS для пары (CC,SSB) считается в schedule_nr_mib(); на любом
+   * некорректном/ещё не посчитанном значении cset_start_rb запись ушла бы за
+   * границы cc->vrb_map[beam.idx] и испортила соседние поля gNB (SEGV). */
+  if (type0_PDCCH_CSS_config->cset_start_rb < 0 ||
+      type0_PDCCH_CSS_config->cset_start_rb + sched_pdsch_otherSI.rbSize > MAX_BWP_SIZE) {
+    LOG_E(NR_MAC,
+          "otherSIB CC%d: некорректный type0-CSS (cset_start_rb=%d, rbSize=%d, ssb=%d) — пропуск",
+          CC_id,
+          type0_PDCCH_CSS_config->cset_start_rb,
+          sched_pdsch_otherSI.rbSize,
+          ssb_raw);
+    return;
+  }
   for (int rb = 0; rb < sched_pdsch_otherSI.rbSize; rb++) {
     vrb_map[rb + type0_PDCCH_CSS_config->cset_start_rb] |= SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols);
   }
   fill_resourceGridData(&gNB_mac->resourceGridData, 1, CHANNEL_PDSCH, 0xffff, type0_PDCCH_CSS_config->cset_start_rb, sched_pdsch_otherSI.rbSize, tda_info.startSymbolIndex, tda_info.nrOfSymbols, slot);
   set_last_allocation_beam(&gNB_mac->resourceGridData, beam.idx);
 
-  int pdu_index = gNB_mac->pdu_index[0]++;
+  int pdu_index = gNB_mac->pdu_index[CC_id]++;
   nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;
   nr_fill_nfapi_dl_SIB_pdu(gNB_mac,
                            &sched_pdsch_otherSI,
@@ -783,6 +832,9 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   nfapi_nr_pdu_t *tx_req = &TX_req->pdu_list[ntx_req];
 
   // Data to be transmitted
+  AssertFatal(sched_pdsch_otherSI.tb_size <= (int)sizeof(tx_req->TLVs[0].value.direct),
+              "otherSIB TB %d > TLV buffer %zu (NFAPI_NR_MAX_TX_TLV_WORDS)\n",
+              sched_pdsch_otherSI.tb_size, sizeof(tx_req->TLVs[0].value.direct));
   memcpy(tx_req->TLVs[0].value.direct, sib_bcch_pdu, sched_pdsch_otherSI.tb_size);
 
   tx_req->PDU_length = sched_pdsch_otherSI.tb_size;
@@ -824,10 +876,11 @@ static bool test_other_sib_sched_occasion(int window_pos,
 void schedule_nr_other_sib(nr_mac_gnb_t *gNB_mac,
                            frame_t frame,
                            slot_t slot,
+                           int CC_id,
                            nfapi_nr_dl_tti_request_t *DL_req,
                            nfapi_nr_tx_data_request_t *TX_req)
 {
-  NR_COMMON_channels_t *cc = &gNB_mac->common_channels[0];
+  NR_COMMON_channels_t *cc = &gNB_mac->common_channels[CC_id];
   if (cc->sib1 == NULL) {
     return;
   }
@@ -836,7 +889,7 @@ void schedule_nr_other_sib(nr_mac_gnb_t *gNB_mac,
   if (!schedInfo)
     return;
 
-  NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[0].ServingCellConfigCommon;
+  NR_ServingCellConfigCommon_t *scc = gNB_mac->common_channels[CC_id].ServingCellConfigCommon;
   NR_PDCCH_ConfigCommon_t *pdcch_common = scc->downlinkConfigCommon->initialDownlinkBWP->pdcch_ConfigCommon->choice.setup;
   NR_SearchSpaceId_t *ss_id = pdcch_common->searchSpaceOtherSystemInformation;
   AssertFatal(ss_id, "searchSpaceOtherSystemInformation not present\n");
@@ -898,7 +951,7 @@ void schedule_nr_other_sib(nr_mac_gnb_t *gNB_mac,
                                         rel_slot[ssb]))
         continue;
 
-      other_sib_sched_control(gNB_mac, frame, slot, ssb, ss, DL_req, TX_req, 0);
+      other_sib_sched_control(gNB_mac, frame, slot, ssb, ss, DL_req, TX_req, 0, CC_id);
     }
     if (!schedInfo17)
       continue;
@@ -914,7 +967,7 @@ void schedule_nr_other_sib(nr_mac_gnb_t *gNB_mac,
                                         rel_slot[ssb]))
         continue;
 
-      other_sib_sched_control(gNB_mac, frame, slot, ssb, ss, DL_req, TX_req, 1);
+      other_sib_sched_control(gNB_mac, frame, slot, ssb, ss, DL_req, TX_req, 1, CC_id);
     }
   }
 }

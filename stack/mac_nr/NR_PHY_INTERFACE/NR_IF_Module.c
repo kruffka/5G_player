@@ -57,6 +57,7 @@ void handle_nr_rach(void *gNB_p, NR_UL_IND_t *UL_info) {
         LOG_E(MAC_gNB, "Not more than 1 preamble per RACH PDU supported, ignoring the rest\n");
       }
       nr_initiate_ra_proc(gNB,
+                          UL_info->CC_id,
                           UL_info->frame,
                           UL_info->slot,
                           rach->preamble_list[0].preamble_index,

@@ -3341,7 +3341,6 @@ int get_pdsch_to_harq_feedback(NR_PUCCH_Config_t *pucch_Config,
 
 void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfapi_nr_dl_tti_request_t *DL_req)
 {
-  int CC_id = 0;
   NR_UEs_t *UE_info = &gNB_mac->UE_info;
   int n_slots_frame = gNB_mac->frame_structure.numb_slots_frame;
   NR_SCHED_ENSURE_LOCKED(&gNB_mac->sched_lock);
@@ -3350,6 +3349,9 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
 
   UE_iterator(UE_info->connected_ue_list, UE) {
     NR_UE_DL_BWP_t *dl_bwp = &UE->current_DL_BWP;
+
+    /* Мульти-CC: CSI-RS уходит в DL_req ТОГО CC, в котором работает луч UE. */
+    const int CC_id = UE->UE_CC_id;
 
     // CSI-RS is common to all UEs in a given BWP
     // therefore we need to schedule only once per BWP
@@ -3382,7 +3384,7 @@ void nr_csirs_scheduling(nr_mac_gnb_t *gNB_mac, frame_t frame, slot_t slot, nfap
       NR_NZP_CSI_RS_Resource_t *nzpcsi;
       int period, offset;
 
-      nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req->dl_tti_request_body;
+      nfapi_nr_dl_tti_request_body_t *dl_req = &DL_req[CC_id].dl_tti_request_body;
 
       for (int id = 0; id < csi_measconfig->nzp_CSI_RS_ResourceToAddModList->list.count; id++){
         nzpcsi = csi_measconfig->nzp_CSI_RS_ResourceToAddModList->list.array[id];
@@ -3883,6 +3885,11 @@ void beam_selection_procedures(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
   int new_bf_index = get_fapi_beamforming_index(mac, rsrp_report->resource_id[0]);
   if (UE->UE_beam_index == new_bf_index)
     return; // no beam change needed
+  /* Мульти-CC: UE закреплён за своей сотой (несущей). Переключение допустимо
+   * только на луч ТОЙ ЖЕ соты — иначе UE «уедет» на другой CC, а его DL/UL
+   * гранты останутся в исходном (в реальной системе SSB измеряются по несущей). */
+  if (beam_to_cc(mac, new_bf_index) != UE->UE_CC_id)
+    return;
 
   LOG_I(NR_MAC, "[UE %x] Switching to beam with ID %d (SSB number %d)\n", UE->rnti, new_bf_index, rsrp_report->resource_id[0]);
   UE->UE_beam_index = new_bf_index;

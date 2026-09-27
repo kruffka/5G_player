@@ -117,6 +117,11 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     entity->traffic_on_mean_ms   = opt_double(entity_json, "traffic_on_mean_ms", 200.0);
     entity->traffic_off_mean_ms  = opt_double(entity_json, "traffic_off_mean_ms", 400.0);
     entity->traffic_on_ratio     = opt_double(entity_json, "traffic_on_ratio", 0.0);
+    /* Парето-фазы ON/OFF (немарковский источник): 0 (по умолчанию) —
+     * экспоненциальные фазы. Требуется α > 1 (иначе у Парето нет конечного
+     * среднего), поэтому значения ≤ 1 трактуются как «выключено». */
+    entity->traffic_onoff_pareto_alpha =
+        opt_double(entity_json, "traffic_onoff_pareto_alpha", 0.0);
     switch (entity->mode) {
         case RLC_MODE_AM: {
             /* t_status_prohibit может быть строкой "infinity" (TS 38.331) —
@@ -535,6 +540,16 @@ static void parse_serving_cell_config(cJSON* scc_json, NRconfig_servingCellConfi
     scc->preambleTransMax = cJSON_GetObjectItem(scc_json, "preambleTransMax")->valueint;
     scc->powerRampingStep = cJSON_GetObjectItem(scc_json, "powerRampingStep")->valueint;
     scc->ra_ResponseWindow = cJSON_GetObjectItem(scc_json, "ra_ResponseWindow")->valueint;
+    /* Расширенное окно RAR (Rel-17, работа, разд. 7.6/7.9): 0 = выключено,
+     * иначе — длина окна в слотах из набора {240, 320, 640, 960, 1280, 1920,
+     * 2560} (значения `ra-ResponseWindow-v1700`). Нужно для MEO/GEO
+     * out-of-sample, где штатное окно короче удвоенной односторонней
+     * задержки. Допустимые значения проверяются, недопустимое → AssertFatal. */
+    {
+        cJSON *_jrw = cJSON_GetObjectItem(scc_json, "ra_ResponseWindow_v1700_slots");
+        scc->ra_ResponseWindow_v1700_slots =
+            (_jrw && cJSON_IsNumber(_jrw)) ? _jrw->valueint : 0;
+    }
     scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR = cJSON_GetObjectItem(scc_json, "ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR")->valueint;
     scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB = cJSON_GetObjectItem(scc_json, "ssb_perRACH_OccasionAndCB_PreamblesPerSSB")->valueint;
     scc->ra_ContentionResolutionTimer = cJSON_GetObjectItem(scc_json, "ra_ContentionResolutionTimer")->valueint;
@@ -742,9 +757,19 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                                    ? _j->valuedouble : 1.0;
     }
     {
-        /* Risk-aware PF ((23)): 0 (по умолчанию) = штатный PF. */
+        /* Risk-aware PF ((23)): 0 (по умолчанию) = штатный PF.
+         * Числовое значение ключа risk_aware_pf трактуется как показатель α
+         * (0 = выключено, 1 = «(1 − Ē)» — прежнее поведение бит-в-бит);
+         * ключ risk_aware_pf_alpha (double, > 0) задаёт α напрямую. */
         cJSON *_j = cJSON_GetObjectItem(mac_config, "risk_aware_pf");
-        mac->risk_aware_pf = (_j && cJSON_IsNumber(_j)) ? (_j->valueint != 0) : false;
+        const double v = (_j && cJSON_IsNumber(_j)) ? _j->valuedouble : 0.0;
+        mac->risk_aware_pf = (v > 0.0);
+        mac->risk_aware_pf_alpha = (v > 0.0) ? v : 1.0;
+        cJSON *_ja = cJSON_GetObjectItem(mac_config, "risk_aware_pf_alpha");
+        if (_ja && cJSON_IsNumber(_ja) && _ja->valuedouble > 0.0) {
+            mac->risk_aware_pf = true;
+            mac->risk_aware_pf_alpha = _ja->valuedouble;
+        }
     }
     {
         /* Онлайн-корректор порога λ ((19)). 0 (по умолчанию) = выкл. */
@@ -813,6 +838,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->csi_feedback_mode = 0;
     mac->pred_q_db2_per_slot = 1e-3;   /* 0.001 дБ^2/слот (медленный шум канала) */
     mac->pred_margin_z = 0.0;
+    mac->pred_sigma_scale = 1.0;       /* абляция «σ̂×{0.5,2}» (разд. 7.2): 1 = нейтрально */
     mac->csi_report_period_slots = 0;
     {
         cJSON *_jm = cJSON_GetObjectItem(mac_config, "pred_mode");
@@ -837,6 +863,11 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON *_jz = cJSON_GetObjectItem(mac_config, "pred_margin_z");
         if (_jz && cJSON_IsNumber(_jz) && _jz->valuedouble >= 0.0)
             mac->pred_margin_z = _jz->valuedouble;
+        /* Масштаб заявленной σ̂ (абляция «σ̂ × {0.5, 2}», работа, разд. 7.2).
+         * 1.0 (по умолчанию) — нейтрально; ключ должен быть > 0. */
+        cJSON *_jss = cJSON_GetObjectItem(mac_config, "pred_sigma_scale");
+        if (_jss && cJSON_IsNumber(_jss) && _jss->valuedouble > 0.0)
+            mac->pred_sigma_scale = _jss->valuedouble;
         cJSON *_jp = cJSON_GetObjectItem(mac_config, "csi_report_period_slots");
         if (_jp && cJSON_IsNumber(_jp) && _jp->valueint >= 0)
             mac->csi_report_period_slots = _jp->valueint;
@@ -1242,6 +1273,8 @@ void write_rlc_entity(rlc_entity_conf_t *entity, cJSON *root) {
     cJSON_AddNumberToObject(root, "traffic_on_mean_ms", entity->traffic_on_mean_ms);
     cJSON_AddNumberToObject(root, "traffic_off_mean_ms", entity->traffic_off_mean_ms);
     cJSON_AddNumberToObject(root, "traffic_on_ratio", entity->traffic_on_ratio);
+    cJSON_AddNumberToObject(root, "traffic_onoff_pareto_alpha",
+                            entity->traffic_onoff_pareto_alpha);
 }
 
 void write_rlc_cfg(rlc_config_t *rlc_config, cJSON *root) {
@@ -1457,6 +1490,8 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    traffic_pkt_size_min: %d\n", rlc->srb[s]->traffic_pkt_size_min);
             printf("    traffic_rate_pps: %.2f\n", rlc->srb[s]->traffic_rate_pps);
             printf("    traffic_pareto_alpha: %.2f\n", rlc->srb[s]->traffic_pareto_alpha);
+            printf("    traffic_onoff_pareto_alpha: %.2f (0 = экспоненциальные фазы)\n",
+                   rlc->srb[s]->traffic_onoff_pareto_alpha);
             print_rlc_dynamic_params(rlc->srb[s]);
             printf("\n");
         }
@@ -1481,6 +1516,8 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    traffic_pkt_size_min: %d\n", rlc->drb[d]->traffic_pkt_size_min);
             printf("    traffic_rate_pps: %.2f\n", rlc->drb[d]->traffic_rate_pps);
             printf("    traffic_pareto_alpha: %.2f\n", rlc->drb[d]->traffic_pareto_alpha);
+            printf("    traffic_onoff_pareto_alpha: %.2f (0 = экспоненциальные фазы)\n",
+                   rlc->drb[d]->traffic_onoff_pareto_alpha);
             print_rlc_dynamic_params(rlc->drb[d]);
             printf("\n");
         }
@@ -1525,15 +1562,17 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  ul_proactive_w_target: %.2f  eta: %.3f\n",
            config->ul_proactive_w_target, config->ul_proactive_eta);
     printf("  ulsch_max_frame_inactivity: %d frames\n", config->ulsch_max_frame_inactivity);
-    printf("  bler_curve_offset_db: %.2f  csi_delay_scale: %.2f\n",
-           config->bler_curve_offset_db, config->csi_delay_scale);
+    printf("  bler_curve_offset_db: %.2f  csi_delay_scale: %.2f  pred_sigma_scale: %.2f\n",
+           config->bler_curve_offset_db, config->csi_delay_scale,
+           config->pred_sigma_scale);
     printf("  pred_lambda_eta: %.3f  pred_lambda_max: %.2f  pred_lambda_fb: %s\n",
            config->pred_lambda_eta, config->pred_lambda_max,
            config->pred_lambda_fb ? "real_crc/harq" : "draw");
     printf("  pred_lambda_rate_max: %.2f dB/s  pred_lambda_dl_weight: %.2f"
            " (0 = UL-CRC only, >0 = +DL RLC STATUS)\n",
            config->pred_lambda_rate_max, config->pred_lambda_dl_weight);
-    printf("  risk_aware_pf: %s\n", config->risk_aware_pf ? "on" : "off");
+    printf("  risk_aware_pf: %s  alpha: %.2f\n", config->risk_aware_pf ? "on" : "off",
+           config->risk_aware_pf_alpha);
     printf("  dl_min_mcs: %d\n", config->dl_min_mcs);
     printf("  dl_max_mcs: %d\n", config->dl_max_mcs);
     printf("  ul_min_mcs: %d\n", config->ul_min_mcs);
@@ -1591,6 +1630,8 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  preambleTransMax: %u\n", config->scc.preambleTransMax);
     printf("  powerRampingStep: %u\n", config->scc.powerRampingStep);
     printf("  ra_ResponseWindow: %u\n", config->scc.ra_ResponseWindow);
+    printf("  ra_ResponseWindow_v1700_slots: %d (0 = off)\n",
+           config->scc.ra_ResponseWindow_v1700_slots);
     printf("  ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR: %u\n", config->scc.ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR);
     printf("  ssb_perRACH_OccasionAndCB_PreamblesPerSSB: %u\n", config->scc.ssb_perRACH_OccasionAndCB_PreamblesPerSSB);
     printf("  ra_ContentionResolutionTimer: %u\n", config->scc.ra_ContentionResolutionTimer);

@@ -710,24 +710,27 @@ static const char *ntn_delay_mode_name(int mode) {
     }
 }
 
-/* Empty DL slot without wiping the whole NR_Sched_Rsp_t (~1MB+). */
+/* Empty DL slot without wiping the whole NR_Sched_Rsp_t (~1MB+).
+ * Мульти-CC: SRF/Slot/nPDUs сбрасываются для КАЖДОГО CC (DL_req по CC). */
 static inline void nr_sched_rsp_clear_counts(NR_Sched_Rsp_t *rsp, int frame, int slot)
 {
     rsp->frame = frame;
     rsp->slot = slot;
-    rsp->DL_req.SFN = frame;
-    rsp->DL_req.Slot = slot;
-    rsp->DL_req.dl_tti_request_body.nPDUs = 0;
-    rsp->DL_req.dl_tti_request_body.nGroup = 0;
-    rsp->UL_dci_req.SFN = frame;
-    rsp->UL_dci_req.Slot = slot;
-    rsp->UL_dci_req.numPdus = 0;
-    rsp->UL_tti_req.SFN = frame;
-    rsp->UL_tti_req.Slot = slot;
-    rsp->UL_tti_req.n_pdus = 0;
-    rsp->TX_req.SFN = frame;
-    rsp->TX_req.Slot = slot;
-    rsp->TX_req.Number_of_PDUs = 0;
+    for (int cc = 0; cc < NFAPI_CC_MAX; cc++) {
+        rsp->DL_req[cc].SFN = frame;
+        rsp->DL_req[cc].Slot = slot;
+        rsp->DL_req[cc].dl_tti_request_body.nPDUs = 0;
+        rsp->DL_req[cc].dl_tti_request_body.nGroup = 0;
+        rsp->UL_dci_req[cc].SFN = frame;
+        rsp->UL_dci_req[cc].Slot = slot;
+        rsp->UL_dci_req[cc].numPdus = 0;
+        rsp->UL_tti_req[cc].SFN = frame;
+        rsp->UL_tti_req[cc].Slot = slot;
+        rsp->UL_tti_req[cc].n_pdus = 0;
+        rsp->TX_req[cc].SFN = frame;
+        rsp->TX_req[cc].Slot = slot;
+        rsp->TX_req[cc].Number_of_PDUs = 0;
+    }
 }
 
 static inline void *nr_model_pool_alloc_raw(nr_model_t *model, memory_pool_t *pool)
@@ -750,6 +753,73 @@ static inline void nr_model_pool_free(nr_model_t *model, memory_pool_t *pool, vo
         memory_pool_free_unlocked(pool, ptr);
     else
         memory_pool_free(pool, ptr);
+}
+
+/* ---- Мульти-CC: какой CC (соту/несущую) обслуживает UE ---------------------
+ * Источник истины — gNB-сущность UE (UE_CC_id/UE_beam_index: назначается при RA
+ * и обновляется при смене луча). Модель проецирует это решение:
+ *   * на UE-стек (nr_mac_ue_t::cc_index) — чтобы UE читал DL_req/TX_req/UL_dci_req
+ *     СВОЕГО CC (см. mac_ue_rx_tick);
+ *   * на UL-запрос (ul_model_request_t::CC_id) — чтобы gNB обработал PUSCH/PUCCH
+ *     в правильном CC (см. mac_gnb_rx_tick).
+ * До RA (сущности ещё нет) используется желаемый CC из конфига UE. */
+static inline int nr_model_ue_serving_cc(nr_model_t *model, int g, nr_ue_t *UE)
+{
+    if (UE == NULL || UE->stack.mac == NULL)
+        return 0;
+    if (model == NULL || model->gNBs == NULL || model->cfg == NULL ||
+        g < 0 || g >= model->cfg->num_gNBs)
+        return UE->stack.mac->cc_index;
+    nr_mac_gnb_t *mac = model->gNBs[g]->stack.mac;
+    if (mac == NULL)
+        return UE->stack.mac->cc_index;
+    NR_UE_info_t *nrUE = find_nr_UE(&mac->UE_info, UE->stack.mac->crnti);
+    if (nrUE == NULL)
+        return UE->stack.mac->cc_index;      /* UE ещё не подключён (RA) */
+    const int cc = (nrUE->UE_CC_id < mac->num_cc) ? (int)nrUE->UE_CC_id
+                                                   : beam_to_cc(mac, (int)nrUE->UE_beam_index);
+    return (cc >= 0 && cc < mac->num_cc) ? cc : 0;
+}
+
+/* Привязать UE-стек к обслуживающему CC (перед доставкой DL и после UL-tick).
+ * ВНИМАНИЕ: читает список UE gNB, поэтому вызывать только из ПОСЛЕДОВАТЕЛЬНОЙ
+ * части тика (модель/главный поток), не из UE-воркеров. Воркеры используют
+ * кэш model->ue_cc (см. nr_model_ue_serving_cc_cached). */
+static inline void nr_model_ue_bind_cc(nr_model_t *model, int g, nr_ue_t *UE)
+{
+    if (UE == NULL || UE->stack.mac == NULL)
+        return;
+    UE->stack.mac->cc_index = nr_model_ue_serving_cc(model, g, UE);
+}
+
+/* CC обслуживания UE из кэша (безопасно из UE-воркеров). */
+static inline int nr_model_ue_serving_cc_cached(const nr_model_t *model, int g, int u)
+{
+    if (model == NULL || model->ue_cc == NULL || model->cfg == NULL)
+        return 0;
+    if (g < 0 || g >= model->cfg->num_gNBs || u < 0 || u >= model->cfg->num_UEs)
+        return 0;
+    return model->ue_cc[g * model->cfg->num_UEs + u];
+}
+
+/* Обновить кэш ue_cc для всех пар (gNB, UE) — только последовательный контекст. */
+static inline void nr_model_refresh_ue_cc(nr_model_t *model)
+{
+    if (model == NULL || model->ue_cc == NULL || model->cfg == NULL)
+        return;
+    for (int g = 0; g < model->cfg->num_gNBs; g++)
+        for (int u = 0; u < model->cfg->num_UEs; u++)
+            model->ue_cc[g * model->cfg->num_UEs + u] =
+                nr_model_ue_serving_cc(model, g, model->UEs[u]);
+}
+
+/* Пометить UL-запрос UE обслуживающим CC (gNB вернёт PUSCH/PUCCH в этот CC). */
+static inline void nr_model_ul_stamp_cc(nr_model_t *model, int g, int u,
+                                        ul_model_request_t *req)
+{
+    if (req == NULL)
+        return;
+    req->CC_id = (uint8_t)nr_model_ue_serving_cc_cached(model, g, u);
 }
 
 nr_model_t *nr_model_init(const char *cfg_filepath) {
@@ -784,6 +854,12 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                         sizeof(nr_model_csi_slot_t));
     if (model->csi == NULL)
         LOG_E(NR_MODEL, "csi pilot state calloc failed (pilot disabled)\n");
+
+    /* Мульти-CC: кэш «UE -> CC» (заполняется в последовательной части тика). */
+    model->ue_cc = calloc((size_t)cfg->num_gNBs * (size_t)(cfg->num_UEs ? cfg->num_UEs : 1),
+                          sizeof(int));
+    if (model->ue_cc == NULL)
+        LOG_E(NR_MODEL, "ue_cc cache calloc failed (multi-CC disabled)\n");
 
     /* SDM (space division multiplexing): геометрия лучей, диаграмма A(θ) и
      * межлучевые помехи. Состояние выделяется только при включённом SDM
@@ -1094,6 +1170,8 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                         cs->cfg.q_db2_per_slot      = mac_cfg0->pred_q_db2_per_slot;
                         cs->cfg.r_quant_db2         = (NTN_CSI_CQI_STEP_DB * NTN_CSI_CQI_STEP_DB) / 12.0;
                         cs->cfg.margin_z            = mac_cfg0->pred_margin_z;
+                        cs->cfg.sigma_scale         = (mac_cfg0->pred_sigma_scale > 0.0)
+                                                          ? mac_cfg0->pred_sigma_scale : 1.0;
                         cs->cfg.slot_duration_s     = 0.001 / (double)(1 << mac_cfg0->numerology);
                         cs->cfg.enabled             = (mac_cfg0->csi_feedback_mode != 0);
                         cs->cfg.mcs_rule            = mac_cfg0->pred_mcs_rule;
@@ -1254,6 +1332,8 @@ void nr_model_deinit(nr_model_t *model) {
 
     /* Ф0-пилот: состояние CSI-контура/предиктора. */
     free(model->csi);
+    free(model->ue_cc);
+    model->ue_cc = NULL;
     model->csi = NULL;
 
     /* SDM: геометрия лучей и результаты раскладки. */
@@ -1424,15 +1504,24 @@ static void ue_dl_delivery_job(void *arg)
         if (!ntn_mac_link_active(&ch->mac_link))
             continue;
 
+        /* Обслуживающий CC берём из кэша (обновлён последовательной частью
+         * тика) — читать список UE gNB из воркера нельзя (гонка). */
+        if (UE->stack.mac != NULL)
+            UE->stack.mac->cc_index = nr_model_ue_serving_cc_cached(model, g, u);
+
         nr_model_dl_envelope_t *env = NULL;
         if (ntn_mac_dl_pop(&ch->mac_link, model->tick, &env) && env && env->rsp) {
             NR_Sched_Rsp_t *rsp = env->rsp;
             rsp->frame           = frame;
             rsp->slot            = slot;
-            rsp->DL_req.SFN      = frame;
-            rsp->DL_req.Slot     = slot;
-            rsp->UL_dci_req.SFN  = frame;
-            rsp->UL_dci_req.Slot = slot;
+            /* Задержанный ответ доставляется "сейчас": переставляем метки времени
+             * у всех CC (UE читает только свой, но так структура согласована). */
+            for (int cc = 0; cc < NFAPI_CC_MAX; cc++) {
+                rsp->DL_req[cc].SFN      = frame;
+                rsp->DL_req[cc].Slot     = slot;
+                rsp->UL_dci_req[cc].SFN  = frame;
+                rsp->UL_dci_req[cc].Slot = slot;
+            }
             ue_rx_tick((void *)UE, rsp);
 
             /* env is shared by all UEs subscribed to the same gNB -> guard.
@@ -1499,6 +1588,10 @@ static void nr_model_dl_tick_mac(nr_model_t *model) {
     int frame = model->frame;
     bool ue_has_active_channel[cfg->num_UEs];
 
+    /* Мульти-CC: обновляем кэш «UE -> CC» в последовательной части тика (до
+     * запуска UE-воркеров): дальше воркеры читают только кэш. */
+    nr_model_refresh_ue_cc(model);
+
     for (int u = 0; u < cfg->num_UEs; u++) {
         ue_has_active_channel[u] = false;
         for (int g = 0; g < cfg->num_gNBs; g++) {
@@ -1517,7 +1610,6 @@ static void nr_model_dl_tick_mac(nr_model_t *model) {
         nr_sched_rsp_clear_counts(gnb_data, frame, slot);
 
         gnb_tx_tick(gNB, gnb_data);
-
         int n_subs = 0;
         for (int u = 0; u < cfg->num_UEs; u++)
             if (ntn_mac_link_active(&model->channel[g][u].mac_link))
@@ -1603,12 +1695,14 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
 
             if (ntn_mac_link_active(&ch->mac_link)) {
                 /* Store pointer — PDU stays in ul_pool until pop. */
+                nr_model_ul_stamp_cc(model, g, u, ue_data);
                 ntn_mac_ul_push(&ch->mac_link, &ue_data, model->tick);
                 delayed = true;
                 continue;
             }
 
             if (!gnb_has_active_channel[g]) continue;
+            nr_model_ul_stamp_cc(model, g, u, ue_data);
             gnb_rx_tick(model->gNBs[g], ue_data);
         }
 
@@ -1632,6 +1726,7 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
                 }
                 req->SFN = gNB->frame_rx;
                 req->Slot = gNB->slot_rx;
+                nr_model_ul_stamp_cc(model, g, u, req);
                 gnb_rx_tick(gNB, req);
                 nr_model_pool_free(model, &model->ul_pool, req);
             } else {
@@ -1641,6 +1736,7 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
                 empty.nPDUs = 0;
                 empty.SFN = gNB->frame_rx;
                 empty.Slot = gNB->slot_rx;
+                nr_model_ul_stamp_cc(model, g, u, &empty);
                 gnb_rx_tick(gNB, &empty);
             }
         }
@@ -1656,6 +1752,8 @@ static void nr_model_tick_mac_fast_single(nr_model_t *model)
     nr_gnb_t *gNB = model->gNBs[0];
     nr_ue_t *UE = model->UEs[0];
     nr_channel_t *ch = &model->channel[0][0];
+
+    nr_model_refresh_ue_cc(model);   /* кэш UE->CC (последовательный контекст) */
 
     NR_Sched_Rsp_t *dl_data = nr_model_pool_alloc_raw(model, &model->pool);
     if (!dl_data) abort();
@@ -1676,13 +1774,17 @@ static void nr_model_tick_mac_fast_single(nr_model_t *model)
         ntn_mac_dl_push(&ch->mac_link, &env, model->tick);
 
         nr_model_dl_envelope_t *ready = NULL;
+        if (UE->stack.mac != NULL)
+            UE->stack.mac->cc_index = nr_model_ue_serving_cc_cached(model, 0, 0);
         if (ntn_mac_dl_pop(&ch->mac_link, model->tick, &ready) && ready && ready->rsp) {
             ready->rsp->frame = model->frame;
             ready->rsp->slot = model->slot;
-            ready->rsp->DL_req.SFN = model->frame;
-            ready->rsp->DL_req.Slot = model->slot;
-            ready->rsp->UL_dci_req.SFN = model->frame;
-            ready->rsp->UL_dci_req.Slot = model->slot;
+            for (int cc = 0; cc < NFAPI_CC_MAX; cc++) {
+                ready->rsp->DL_req[cc].SFN = model->frame;
+                ready->rsp->DL_req[cc].Slot = model->slot;
+                ready->rsp->UL_dci_req[cc].SFN = model->frame;
+                ready->rsp->UL_dci_req[cc].Slot = model->slot;
+            }
             ue_rx_tick((void *)UE, ready->rsp);
             nr_model_pool_free(model, &model->pool, ready->rsp);
             nr_model_pool_free(model, &model->env_pool, ready);
@@ -1702,9 +1804,11 @@ static void nr_model_tick_mac_fast_single(nr_model_t *model)
     ue_tx_tick((void *)UE, ul_data);
 
     if (!ntn_mac_link_active(&ch->mac_link)) {
+        nr_model_ul_stamp_cc(model, 0, 0, ul_data);
         gnb_rx_tick(gNB, ul_data);
         nr_model_pool_free(model, &model->ul_pool, ul_data);
     } else {
+        nr_model_ul_stamp_cc(model, 0, 0, ul_data);
         ntn_mac_ul_push(&ch->mac_link, &ul_data, model->tick);
         ul_model_request_t *ready = NULL;
         if (ntn_mac_ul_pop(&ch->mac_link, model->tick, &ready) && ready) {
@@ -1721,7 +1825,8 @@ static void nr_model_tick_mac_fast_single(nr_model_t *model)
                 .header = NRMODEL_MAGIC,
                 .nPDUs = 0,
                 .SFN = gNB->frame_rx,
-                .Slot = gNB->slot_rx
+                .Slot = gNB->slot_rx,
+                .CC_id = 0
             };
             gnb_rx_tick(gNB, &empty);
         }
@@ -2162,12 +2267,16 @@ static void nr_model_csi_tick(nr_model_t *model)
             /* 3) пилот: отчёт UE (задержка + квантование) и прогноз.
              * Возраст наблюдения τ масштабируется ключом csi_delay_scale
              * (разд. 7.6): 1.0 — штатный RTT пролёта, 2/4 — проверка
-             * на «далёкой» орбите (MEO-подобная задержка) без смены эфемерид. */
-            const int csi_tau_slots = ch->mac_link.delay_slots *
-                                      (int)((gNB->stack.mac && gNB->stack.mac->mac_config &&
-                                             gNB->stack.mac->mac_config->csi_delay_scale > 0.0)
-                                                ? (int)(gNB->stack.mac->mac_config->csi_delay_scale + 0.5)
-                                                : 1);
+             * на «далёкой» орбите (MEO-подобная задержка) без смены эфемерид,
+             * 0.5 — сокращённый возраст («что если отчёт свежее»). Масштаб
+             * ДРОБНЫЙ: произведение округляется до слота, минимум 1 слот. */
+            const double tau_scale =
+                (gNB->stack.mac && gNB->stack.mac->mac_config &&
+                 gNB->stack.mac->mac_config->csi_delay_scale > 0.0)
+                    ? gNB->stack.mac->mac_config->csi_delay_scale : 1.0;
+            int csi_tau_slots = (int)((double)ch->mac_link.delay_slots * tau_scale + 0.5);
+            if (csi_tau_slots < 1)
+                csi_tau_slots = 1;
             ntn_csi_tick(&cs->st, &cs->cfg, model->tick, 1, sinr_geo, sinr_true,
                          csi_tau_slots, mcs, qm, rate);
 

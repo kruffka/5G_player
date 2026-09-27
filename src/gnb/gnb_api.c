@@ -203,9 +203,9 @@ void clear_nr_nfapi_information(nr_mac_gnb_t *gNB,
 void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rsp_t *sched_info)
 {
     NR_SCHED_LOCK(&gNB->sched_lock);
-    
-    sched_info->DL_req.SFN = frame;
-    sched_info->DL_req.Slot = slot;
+
+    sched_info->frame = frame;
+    sched_info->slot = slot;
     int slots_frame = gNB->frame_structure.numb_slots_frame;
 
     // clear vrb_maps
@@ -224,22 +224,100 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
             uint16_t *vrb_map_UL = cc[CC_id].vrb_map_UL[i];
             memcpy(&vrb_map_UL[prev_slot % size * MAX_BWP_SIZE], &gNB->ulprbbl, sizeof(uint32_t) * MAX_BWP_SIZE);
         }
-        clear_nr_nfapi_information(gNB, CC_id, frame, slot, &sched_info->DL_req, &sched_info->TX_req, &sched_info->UL_dci_req);
     }
-    // This schedules MIB
-    schedule_nr_mib(gNB, frame, slot, &sched_info->DL_req);
+    /* Мульти-CC: каждый CC планируется в СВОЙ запрос sched_info->DL_req[CC_id]
+     * (TX_req/UL_dci_req — тоже по CC). CC_id прокидывается в функции
+     * планирования, чтобы они не путали соты (свои PCI/частоты/vrb_map).
+     * Порядок: сначала широковещание/RA по всем CC (они занимают data-PDU в
+     * TX_req своих CC), затем ОДИН вызов препроцессора (он распределяет RB по
+     * лучам с учётом свободных слотов TX_req каждого CC), затем выдача
+     * UE-специфичных грантов по CC. */
+    for (int CC_id = 0; CC_id < gNB->num_cc; CC_id++) {
+        sched_info->CC_id = (uint8_t)CC_id;
+        /* ВАЖНО: clear_nr_nfapi_information() внутри индексирует параметры как
+         * МАССИВ по CC_idP (DL_req[CC_idP], TX_req[CC_idP], UL_dci_req[CC_idP]),
+         * поэтому сюда передаётся БАЗА массивов, а не &...[CC_id]: иначе для
+         * CC1 не чистились бы его собственные запросы (накопление stale PDU),
+         * а для CC>=2 запись уходила бы за границы массивов (порча соседних
+         * членов NR_Sched_Rsp_t / пула) — это давало SEGV в UE-RRC и
+         * "cc0 PDSCH/TX mismatch" при num_cc >= 3. */
+        clear_nr_nfapi_information(gNB, CC_id, frame, slot,
+                                   sched_info->DL_req,
+                                   sched_info->TX_req,
+                                   sched_info->UL_dci_req);
 
-    // This schedules SIB1
-    // SIB19 will be scheduled if ntn_Config_r17 is initialized
-    schedule_nr_sib1(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
-    schedule_nr_other_sib(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
+        // This schedules MIB (SSB) for this CC
+        schedule_nr_mib(gNB, frame, slot, CC_id, &sched_info->DL_req[CC_id]);
 
-    nr_schedule_RA(gNB, frame, slot, &sched_info->UL_dci_req, &sched_info->DL_req, &sched_info->TX_req);
+        // This schedules SIB1
+        // SIB19 will be scheduled if ntn_Config_r17 is initialized
+        schedule_nr_sib1(gNB, frame, slot, CC_id, &sched_info->DL_req[CC_id], &sched_info->TX_req[CC_id]);
+        schedule_nr_other_sib(gNB, frame, slot, CC_id, &sched_info->DL_req[CC_id], &sched_info->TX_req[CC_id]);
 
-    // This schedules the DCI for Downlink and PDSCH
-    start_meas(&gNB->schedule_dlsch);
-    nr_schedule_ue_spec(gNB, frame, slot, &sched_info->DL_req, &sched_info->TX_req);
-    stop_meas(&gNB->schedule_dlsch);
+        nr_schedule_RA(gNB, frame, slot, CC_id, &sched_info->UL_dci_req[CC_id],
+                       &sched_info->DL_req[CC_id], &sched_info->TX_req[CC_id]);
+    }
+
+    if (is_dl_slot(slot, &gNB->frame_structure)) {
+        /* Свободные data-PDU в TX_req каждого CC (после SIB/RA). */
+        for (int CC_id = 0; CC_id < NFAPI_CC_MAX; CC_id++) {
+            const int used = (CC_id < gNB->num_cc) ? sched_info->TX_req[CC_id].Number_of_PDUs
+                                                   : NFAPI_NR_MAX_TX_REQUEST_PDUS;
+            const int free_pdus = NFAPI_NR_MAX_TX_REQUEST_PDUS - used;
+            gNB->dl_tx_pdu_slots_cc[CC_id] = free_pdus > 0 ? (uint8_t)free_pdus : 0;
+        }
+        gNB->dl_tx_pdu_slots = NFAPI_NR_MAX_TX_REQUEST_PDUS;
+        for (int CC_id = 0; CC_id < gNB->num_cc; CC_id++)
+            if (gNB->dl_tx_pdu_slots_cc[CC_id] < gNB->dl_tx_pdu_slots)
+                gNB->dl_tx_pdu_slots = gNB->dl_tx_pdu_slots_cc[CC_id];
+
+        /* PREPROCESSOR: RB по лучам, у каждого луча — бюджет RB и vrb_map его CC */
+        start_meas(&gNB->schedule_dlsch);
+        gNB->pre_processor_dl(gNB, frame, slot);
+
+        for (int CC_id = 0; CC_id < gNB->num_cc; CC_id++) {
+            sched_info->CC_id = (uint8_t)CC_id;
+            // This schedules the DCI for Downlink and PDSCH (только UE этого CC)
+            nr_schedule_ue_spec(gNB, frame, slot, CC_id,
+                                &sched_info->DL_req[CC_id], &sched_info->TX_req[CC_id]);
+        }
+        stop_meas(&gNB->schedule_dlsch);
+    }
+
+    /* Инвариант согласованности: UE читает payload из TX_req по СВОЕМУ счётчику
+     * PDSCH-PDU в DL_req (см. mac_ue_rx_tick). Если число PDSCH-PDU и data-PDU
+     * разойдётся, UE подставит чужой/устаревший payload (garbage). */
+    for (int CC_id = 0; CC_id < gNB->num_cc; CC_id++) {
+        int n_pdsch = 0;
+        for (int i = 0; i < sched_info->DL_req[CC_id].dl_tti_request_body.nPDUs; i++)
+            if (sched_info->DL_req[CC_id].dl_tti_request_body.dl_tti_pdu_list[i].PDUType ==
+                NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE)
+                n_pdsch++;
+        const int n_tx = sched_info->TX_req[CC_id].Number_of_PDUs;
+        if (n_pdsch != n_tx) {
+            gNB->counters.pdsch_tx_mismatch[CC_id]++;
+            if (gNB->counters.pdsch_tx_mismatch[CC_id] < 20) {
+                LOG_W(NR_MAC, "[multi-CC] %d.%d cc%d PDSCH/TX mismatch: pdsch=%d tx=%d\n",
+                      frame, slot, CC_id, n_pdsch, n_tx);
+                for (int i = 0; i < sched_info->DL_req[CC_id].dl_tti_request_body.nPDUs; i++) {
+                    const nfapi_nr_dl_tti_request_pdu_t *p =
+                        &sched_info->DL_req[CC_id].dl_tti_request_body.dl_tti_pdu_list[i];
+                    LOG_W(NR_MAC, "[multi-CC]   dl_pdu[%d] type=%d\n", i, p->PDUType);
+                    if (p->PDUType == NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE)
+                        LOG_W(NR_MAC, "[multi-CC]     pdsch rnti=%04x rb=%d:%d tbs=%d pdu_idx=%d\n",
+                              p->pdsch_pdu.pdsch_pdu_rel15.rnti,
+                              p->pdsch_pdu.pdsch_pdu_rel15.rbStart,
+                              p->pdsch_pdu.pdsch_pdu_rel15.rbSize,
+                              p->pdsch_pdu.pdsch_pdu_rel15.TBSize[0],
+                              p->pdsch_pdu.pdsch_pdu_rel15.pduIndex);
+                }
+                for (int i = 0; i < n_tx; i++)
+                    LOG_W(NR_MAC, "[multi-CC]   tx_pdu[%d] PDU_index=%d len=%u\n", i,
+                          sched_info->TX_req[CC_id].pdu_list[i].PDU_index,
+                          sched_info->TX_req[CC_id].pdu_list[i].TLVs[0].length);
+            }
+        }
+    }
 
     // Per-beam DL RB utilization (0..1) for this slot — used by the NTN map GUI
     if (gNB->beam_info.beam_allocation) {
@@ -248,10 +326,14 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
         const int nb = gNB->beam_info.beams_per_period;
         for (int b = 0; b < nb && b < MAX_NUM_BEAM_PERIODS; b++) {
             int used = 0;
-            const uint16_t *row = cc[0].vrb_map[b];
+            /* Луч b живёт на CC beam_to_cc(b): занятость читаем из его карты. */
+            const int ccb = beam_to_cc(gNB, b);
+            const uint16_t *row = cc[ccb].vrb_map[b];
             const int lim = nrb < MAX_BWP_SIZE ? nrb : MAX_BWP_SIZE;
-            for (int rb = 0; rb < lim; rb++)
-                if (row[rb]) used++;
+            if (row) {
+                for (int rb = 0; rb < lim; rb++)
+                    if (row[rb]) used++;
+            }
             // Сглаживание (EMA): быстрая атака / медленный спад, чтобы индикатор
             // не мигал между 0% и 100% на слотах без аллокаций
             const float inst = used / (float)lim;
@@ -327,16 +409,21 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
     int slots_frame = gNB->frame_structure.numb_slots_frame;
     clear_beam_information(&gNB->beam_info, frame, slot, slots_frame);
 
-    NR_COMMON_channels_t *cc = &gNB->common_channels[0];
-    NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
+    /* PRACH: у каждого CC свои ресурсы (своя scc/prach config) — планируем по CC. */
+    for (int CC_id = 0; CC_id < gNB->num_cc; CC_id++) {
+        NR_COMMON_channels_t *cc = &gNB->common_channels[CC_id];
+        NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
+        if (!scc)
+            continue;
+        const int n_slots_ahead = slots_frame - cc->prach_len + get_NTN_Koffset(scc);
+        const frame_t f = (frame + (slot + n_slots_ahead) / slots_frame) % 1024;
+        const slot_t s = (slot + n_slots_ahead) % slots_frame;
+        schedule_nr_prach(gNB, CC_id, f, s);
+    }
 
-    const int n_slots_ahead = slots_frame - cc->prach_len + get_NTN_Koffset(scc);
-    const frame_t f = (frame + (slot + n_slots_ahead) / slots_frame) % 1024;
-    const slot_t s = (slot + n_slots_ahead) % slots_frame;
-    schedule_nr_prach(gNB, f, s);
-
-    // Schedule CSI-RS transmission
-    nr_csirs_scheduling(gNB, frame, slot, &sched_info->DL_req);
+    /* CSI-RS / UL DCI / SRS / PUCCH: планируются на всех UE соты сразу, адрес
+     * СВОЕГО CC выбирается внутри по beam_to_cc(UE->UE_beam_index). */
+    nr_csirs_scheduling(gNB, frame, slot, sched_info->DL_req);
 
     // Schedule CSI measurement reporting
     nr_csi_meas_reporting(gNB, frame, slot);
@@ -345,20 +432,18 @@ void gNB_ul_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
 
     // This schedules the DCI for Uplink and subsequently PUSCH
     start_meas(&gNB->schedule_ulsch);
-    nr_schedule_ulsch(gNB, frame, slot, &sched_info->UL_dci_req);
+    nr_schedule_ulsch(gNB, frame, slot, sched_info->UL_dci_req);
     stop_meas(&gNB->schedule_ulsch);
 
     nr_sr_reporting(gNB, frame, slot);
 
     nr_schedule_pucch(gNB, frame, slot);
 
-    /* Copy UL_tti_req_ahead of all configured CCs into the (shared) sched_info
-     * UL_tti_req: last CC wins, which is fine for the model since each CC
-     * serves its own beam/cell and the consumer reads per-CC info from PDUs. */
+    /* UL_tti_req_ahead у каждого CC свой: копируем в UL_tti_req[CC_id]. */
     const int current_index = ul_buffer_index(frame, slot, slots_frame, gNB->UL_tti_req_ahead_size);
     for (int CC_id = 0; CC_id < gNB->num_cc; CC_id++) {
       if (gNB->UL_tti_req_ahead[CC_id])
-        copy_ul_tti_req(&sched_info->UL_tti_req, &gNB->UL_tti_req_ahead[CC_id][current_index]);
+        copy_ul_tti_req(&sched_info->UL_tti_req[CC_id], &gNB->UL_tti_req_ahead[CC_id][current_index]);
     }
 
     NR_SCHED_UNLOCK(&gNB->sched_lock);

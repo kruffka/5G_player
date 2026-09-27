@@ -579,10 +579,24 @@ static void config_common(nr_mac_gnb_t *nrmac,
   // compute and store prach duration in slots from rach_ConfigCommon
   NR_RACH_ConfigGeneric_t *rachConfig =
       &scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup->rach_ConfigGeneric;
-  rachConfig->ext2 = calloc(1, sizeof(*rachConfig->ext2));
-  rachConfig->ext2->ra_ResponseWindow_v1700 = calloc(1, sizeof(*rachConfig->ext2->ra_ResponseWindow_v1700));
-  *rachConfig->ext2->ra_ResponseWindow_v1700 = NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl640;
-  NR_COMMON_channels_t *cc = nrmac->common_channels;
+  /* Расширенное окно RAR (Rel-17). По умолчанию стенда — sl640 (80 мс при μ=3):
+   * этого хватает LEO, но не MEO/GEO. Ключ scc `ra_ResponseWindow_v1700_slots`
+   * (240…2560 слотов) переопределяет значение; ноль = прежний дефолт. Блоки
+   * RRC-конфига (nr_mac_api.c) и FAPI-конфига обязаны давать ОДНО значение,
+   * иначе gNB и UE разойдутся по длине окна — поэтому enum берётся из общей
+   * функции nr_rach_v1700_enum_from_slots(). */
+  const int rw_v1700_slots =
+      (nrmac->mac_config) ? nrmac->mac_config->scc.ra_ResponseWindow_v1700_slots : 0;
+  if (!rachConfig->ext2)
+    rachConfig->ext2 = calloc(1, sizeof(*rachConfig->ext2));
+  if (!rachConfig->ext2->ra_ResponseWindow_v1700)
+    rachConfig->ext2->ra_ResponseWindow_v1700 =
+        calloc(1, sizeof(*rachConfig->ext2->ra_ResponseWindow_v1700));
+  *rachConfig->ext2->ra_ResponseWindow_v1700 =
+      (rw_v1700_slots > 0)
+          ? nr_rach_v1700_enum_from_slots(rw_v1700_slots)
+          : NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl640;
+  NR_COMMON_channels_t *cc = &nrmac->common_channels[cc_id];
   const uint32_t pointA = scc->downlinkConfigCommon->frequencyInfoDL->absoluteFrequencyPointA;
   const int prach_fmt = (get_nr_prach_format_from_index(rachConfig->prach_ConfigurationIndex, pointA, cc->frame_type) & 0xff);
   cc->prach_len = (prach_fmt < 4) ? get_long_prach_dur(prach_fmt, *scc->ssbSubcarrierSpacing) : 1;
@@ -857,7 +871,10 @@ void nr_mac_config_scc(nr_mac_gnb_t *mac, const gnb_mac_config_t *config)
     }
   }
 
-  find_SSB_and_RO_available(mac);
+  /* Мульти-CC: PRACH-ресурсы (prach_info, ssb_index, cb_preambles_per_ssb, ...)
+   * нужны КАЖДОЙ соте — считаем по всем сконфигурированным CC. */
+  for (int cc_id = 0; cc_id < mac->num_cc; cc_id++)
+    find_SSB_and_RO_available(mac, cc_id);
 
   config_sched_ctrlCommon(mac);
 }
@@ -921,24 +938,34 @@ bool nr_mac_configure_other_sib(nr_mac_gnb_t *nrmac, int num_cu_sib, const f1ap_
     }
   }
 
-  update_SIB1_NR_SI(cc->sib1, num_cu_sib + num_du_sib, config_sibs);
-  cc->sib1_bcch_length = encode_SIB_NR(cc->sib1, cc->sib1_bcch_pdu, sizeof(cc->sib1_bcch_pdu));
-  AssertFatal(cc->sib1_bcch_length > 0, "could not encode SIB1\n");
+  /* Мульти-CC: SIB1 (si-SchedulingInfo на SI/SIB19) и payload других SIB
+   * кодируются ДЛЯ КАЖДОЙ соты — иначе UE на CC>0 не получит SIB19 и упадёт
+   * в verify_NTN_access(). */
+  for (int cc_id = 0; cc_id < nrmac->num_cc; cc_id++) {
+    NR_COMMON_channels_t *ucc = &nrmac->common_channels[cc_id];
+    if (!ucc->sib1)
+      continue;
+    update_SIB1_NR_SI(ucc->sib1, num_cu_sib + num_du_sib, config_sibs);
+    ucc->sib1_bcch_length = encode_SIB_NR(ucc->sib1, ucc->sib1_bcch_pdu, sizeof(ucc->sib1_bcch_pdu));
+    AssertFatal(ucc->sib1_bcch_length > 0, "could not encode SIB1 (CC%d)\n", cc_id);
 
-  // generate otherSIB payloads
-  cc->other_sib_bcch_length[0] = encode_sysinfo_ie(sysInfo, cc->other_sib_bcch_pdu[0], sizeof(cc->other_sib_bcch_pdu[0]));
-  cc->other_sib_bcch_length[1] = encode_sysinfo_ie(sysInfov17, cc->other_sib_bcch_pdu[1], sizeof(cc->other_sib_bcch_pdu[1]));
+    // generate otherSIB payloads
+    ucc->other_sib_bcch_length[0] = encode_sysinfo_ie(sysInfo, ucc->other_sib_bcch_pdu[0], sizeof(ucc->other_sib_bcch_pdu[0]));
+    ucc->other_sib_bcch_length[1] = encode_sysinfo_ie(sysInfov17, ucc->other_sib_bcch_pdu[1], sizeof(ucc->other_sib_bcch_pdu[1]));
+  }
 
   ASN_STRUCT_FREE(asn_DEF_NR_SystemInformation_IEs, sysInfo);
   ASN_STRUCT_FREE(asn_DEF_NR_SystemInformation_IEs, sysInfov17);
   return true;
 }
 
-bool nr_update_sib19(nr_mac_gnb_t *nrmac, const gnb_sat_position_update_t *sat_position)
+/* Обновление SIB19 (эфемериды/TA) для ОДНОГО CC: у каждой соты свой
+ * ServingCellConfigCommon::ext2->ntn_Config_r17 и свои BCCH-буферы. */
+static bool nr_update_sib19_cc(nr_mac_gnb_t *nrmac, const gnb_sat_position_update_t *sat_position, int CC_id)
 {
   if (!nrmac)
     return false;
-  NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
+  NR_COMMON_channels_t *cc = &nrmac->common_channels[CC_id];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
 
   if (!scc || !scc->ext2 || !scc->ext2->ntn_Config_r17)
@@ -1023,6 +1050,21 @@ bool nr_update_sib19(nr_mac_gnb_t *nrmac, const gnb_sat_position_update_t *sat_p
   NR_SCHED_UNLOCK(&nrmac->sched_lock);
 
   return true;
+}
+
+/* SIB19 (эфемериды/TA) обновляется во ВСЕХ сотах: UE на любом CC должен
+ * получать SIB19 своей соты (иначе verify_NTN_access() на UE падает). */
+bool nr_update_sib19(nr_mac_gnb_t *nrmac, const gnb_sat_position_update_t *sat_position)
+{
+  bool any = false;
+  for (int cc_id = 0; cc_id < nrmac->num_cc; cc_id++) {
+    NR_ServingCellConfigCommon_t *scc = nrmac->common_channels[cc_id].ServingCellConfigCommon;
+    if (!scc || !scc->ext2 || !scc->ext2->ntn_Config_r17)
+      continue; /* не NTN-сота или CC не сконфигурирован */
+    if (nr_update_sib19_cc(nrmac, sat_position, cc_id))
+      any = true;
+  }
+  return any;
 }
 
 void prepare_du_configuration_update(nr_mac_gnb_t *mac,

@@ -1155,6 +1155,10 @@ static void rlc_apply_traffic_cfg(nr_rlc_entity_t *rb, const rlc_entity_conf_t *
     off_ms = NR_RLC_TRAFFIC_MIN_PHASE_MS;
   rb->traffic_on_mean_ms  = on_ms;
   rb->traffic_off_mean_ms = off_ms;
+  /* Парето-фазы (немарковский источник, работа разд. 7.4а): α > 1 = включено,
+   * иначе экспоненциальные фазы (прежнее поведение). */
+  rb->traffic_onoff_pareto_alpha = (cfg->traffic_onoff_pareto_alpha > 1.0)
+                                       ? cfg->traffic_onoff_pareto_alpha : 0.0;
   double ratio = cfg->traffic_on_ratio;
   if (!(ratio > 0.0 && ratio < 1.0)) {
     ratio = rb->traffic_on_mean_ms / (rb->traffic_on_mean_ms + rb->traffic_off_mean_ms);
@@ -1450,9 +1454,17 @@ static void rlc_traffic_rng_seed(nr_rlc_entity_t *rb, uint32_t seed, uint32_t rb
     rb->traffic_rng = s;
 }
 
-/* Экспоненциальная длительность ON/OFF-фазы (мс) для TRAFFIC_ONOFF.
- * Кламп снизу (см. NR_RLC_TRAFFIC_MIN_PHASE_MS) обязателен и здесь: вызов
- * делается и из rlc_apply_traffic_cfg (стартовая фаза), и из тика трафика. */
+/* Длительность ON/OFF-фазы (мс) для TRAFFIC_ONOFF.
+ * По умолчанию — экспоненциальная (марковская цепь, работа (28)).
+ * При traffic_onoff_pareto_alpha = α > 1 — Парето с ТЕМ ЖЕ средним:
+ *   X = x_m·(1−u)^{−1/α},  x_m = mean·(α−1)/α  ⇒  E[X] = mean,
+ * хвост P(X > x) ~ x^{−α}: редкие очень длинные фазы. Источник становится
+ * немарковским (память о длине фазы), и корректор θ (30), выведенный из
+ * цепи Маркова, работает вне своей модели — это и есть проверка
+ * устойчивости (разд. 7.4а). Хвост обрезан на 100·mean, чтобы
+ * фаза не «съела» весь прогон (при α = 1.5 сохраняется > 99 % массы).
+ * Кламп снизу (см. NR_RLC_TRAFFIC_MIN_PHASE_MS) обязателен: вызов делается и
+ * из rlc_apply_traffic_cfg (стартовая фаза), и из тика трафика. */
 static double rlc_traffic_expo_ms(nr_rlc_entity_t *rb, bool on_phase)
 {
     double mean = on_phase ? rb->traffic_on_mean_ms : rb->traffic_off_mean_ms;
@@ -1461,7 +1473,17 @@ static double rlc_traffic_expo_ms(nr_rlc_entity_t *rb, bool on_phase)
     double u = (double)rlc_traffic_rand(rb) / ((double)UINT32_MAX + 1.0);
     if (u <= 0.0)
         u = 1e-9;
-    const double phase = -mean * log(u);
+    const double alpha = rb->traffic_onoff_pareto_alpha;
+    double phase;
+    if (alpha > 1.0) {
+        const double x_m = mean * (alpha - 1.0) / alpha;
+        phase = x_m / pow(1.0 - u, 1.0 / alpha);
+        const double cap = 100.0 * mean;
+        if (phase > cap)
+            phase = cap;
+    } else {
+        phase = -mean * log(u);
+    }
     return (phase >= NR_RLC_TRAFFIC_MIN_PHASE_MS) ? phase
                                                   : NR_RLC_TRAFFIC_MIN_PHASE_MS;
 }

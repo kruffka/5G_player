@@ -163,6 +163,17 @@ typedef struct nr_mac_gnb_s {
          * — это ровно средняя за последнюю секунду. slot = tx_slot_abs. --- */
         uint64_t rlc_win_prev_slot;
         uint64_t rlc_win_prev_dl_rbs;
+        /* Мульти-CC: счётчик нарушений инварианта «число PDSCH-PDU в DL_req[cc] ==
+         * число data-PDU в TX_req[cc]» (иначе UE подставит чужой payload). */
+        uint32_t pdsch_tx_mismatch[NFAPI_CC_MAX];
+        /* Мульти-CC: утилизация ресурса ПО КАЖДОЙ соте. Суммируются фактически
+         * выданные PRB (DL — PDSCH, UL — PUSCH), накопительно; окно и печать —
+         * в print_gnb_counters_table() ([Per-CC utilization]). */
+        uint64_t cc_dl_rbs[NFAPI_CC_MAX];
+        uint64_t cc_ul_rbs[NFAPI_CC_MAX];
+        uint64_t cc_win_prev_dl_rbs[NFAPI_CC_MAX];
+        uint64_t cc_win_prev_ul_rbs[NFAPI_CC_MAX];
+        uint64_t cc_win_prev_slot;
         uint64_t rlc_win_prev_ul_rbs;
         uint64_t rlc_win_prev_dl_retx_rbs;
         uint64_t rlc_win_prev_ul_retx_rbs;
@@ -415,6 +426,11 @@ typedef struct nr_mac_gnb_s {
      * чтобы не писать за границы pdu_list[] (см. guard в nr_schedule_ue_spec).
      * Инициализируется полным размером массива. */
     int dl_tx_pdu_slots;
+    /* Мульти-CC: то же самое, но по каждому CC (у каждого CC свой TX_req).
+     * Индекс — CC_id; препроцессор берёт значение того CC, в котором работает
+     * луч UE (beam_to_cc). nr_dlsch_preprocessor() и nr_schedule_ue_spec()
+     * держат это поле актуальным (см. gNB_dl_scheduler). */
+    uint8_t dl_tx_pdu_slots_cc[NFAPI_CC_MAX];
 
     gnb_mac_config_t radio_config;
     int cellSpecificKoffset_slots;

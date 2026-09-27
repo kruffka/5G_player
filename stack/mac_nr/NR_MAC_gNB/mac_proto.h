@@ -42,6 +42,13 @@ void set_cset_offset(uint16_t);
 void get_K1_K2(int N1, int N2, int *K1, int *K2, int layers);
 int get_NTN_Koffset(const NR_ServingCellConfigCommon_t *scc);
 
+/* Окно RAR Rel-17 (`ra-ResponseWindow-v1700`): слоты → enum ASN.1. Единая точка
+ * для сборки RRC-конфига (nr_mac_api.c: alloc_and_set_scc) и FAPI-PRACH-конфига
+ * (config.c: config_common, где по умолчанию было жёстко sl640). rw_slots
+ * должен быть одним из {240, 320, 640, 960, 1280, 1920, 2560}, иначе AssertFatal.
+ * См. работу, разд. 7.6/7.9 (MEO/GEO). */
+long nr_rach_v1700_enum_from_slots(int rw_slots);
+
 int get_first_ul_slot(const frame_structure_t *fs, bool mixed);
 int get_ul_slots_per_period(const frame_structure_t *fs);
 int get_ul_slots_per_frame(const frame_structure_t *fs);
@@ -85,10 +92,12 @@ void gNB_dlsch_ulsch_scheduler(nr_mac_gnb_t *mac, frame_t frame_rxP, slot_t slot
 
 /* \brief main DL scheduler function. Calls a preprocessor to decide on
  * resource allocation, then "post-processes" resource allocation (nFAPI
- * messages, statistics, HARQ handling, CEs, ... */
+ * messages, statistics, HARQ handling, CEs, ...).
+ * Мульти-CC: CC_id — сота, для которой планируется; DL_req/TX_req — ЕЁ запросы. */
 void nr_schedule_ue_spec(nr_mac_gnb_t *mac,
                          frame_t frame,
                          slot_t slot,
+                         int CC_id,
                          nfapi_nr_dl_tti_request_t *DL_req,
                          nfapi_nr_tx_data_request_t *TX_req);
 
@@ -98,22 +107,27 @@ nr_pp_impl_dl nr_init_dlsch_preprocessor(int CC_id);
 void schedule_nr_sib1(nr_mac_gnb_t *gNB_mac,
                       frame_t frameP,
                       slot_t slotP,
+                      int CC_id,
                       nfapi_nr_dl_tti_request_t *DL_req,
                       nfapi_nr_tx_data_request_t *TX_req);
 
 void schedule_nr_other_sib(nr_mac_gnb_t *gNB_mac,
                            frame_t frame,
                            slot_t slot,
+                           int CC_id,
                            nfapi_nr_dl_tti_request_t *DL_req,
                            nfapi_nr_tx_data_request_t *TX_req);
                     
 struct NR_SchedulingInfo2_r17* find_sib19_sched_info(const struct NR_SI_SchedulingInfo_v1700*);
 
-void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, nfapi_nr_dl_tti_request_t *DL_req);
+void schedule_nr_mib(nr_mac_gnb_t *gNB, frame_t frameP, slot_t slotP, int CC_id,
+                     nfapi_nr_dl_tti_request_t *DL_req);
 
 /* \brief main UL scheduler function. Calls a preprocessor to decide on
  * resource allocation, then "post-processes" resource allocation (nFAPI
- * messages, statistics, HARQ handling, ... */
+ * messages, statistics, HARQ handling, ...).
+ * Мульти-CC: ul_dci_req — МАССИВ по CC (NFAPI_CC_MAX), адрес выбирается по
+ * beam_to_cc(UE->UE_beam_index). */
 void nr_schedule_ulsch(nr_mac_gnb_t *mac, frame_t frame, slot_t slot, nfapi_nr_ul_dci_request_t *ul_dci_req);
 
 /* \brief default UL preprocessor init routine, returns preprocessor to call */
@@ -124,11 +138,13 @@ nr_pp_impl_ul nr_init_ulsch_preprocessor(int CC_id);
 void nr_schedule_RA(nr_mac_gnb_t *mac,
                     frame_t frameP,
                     slot_t slotP,
+                    int CC_id,
                     nfapi_nr_ul_dci_request_t *ul_dci_req,
                     nfapi_nr_dl_tti_request_t *DL_req,
                     nfapi_nr_tx_data_request_t *TX_req);
 
 void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
+                         int CC_id,
                          frame_t frame,
                          int slot,
                          uint16_t preamble_index,
@@ -141,7 +157,7 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
 
 int nr_allocate_CCEs(int module_idP, int CC_idP, frame_t frameP, slot_t slotP, int test_only);
 
-void schedule_nr_prach(nr_mac_gnb_t *mac, frame_t frameP, slot_t slotP);
+void schedule_nr_prach(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slotP);
 
 uint16_t nr_mac_compute_RIV(uint16_t N_RB_DL, uint16_t RBstart, uint16_t Lcrbs);
 
@@ -404,7 +420,7 @@ void handle_nr_srs_measurements(const nr_mac_gnb_t *mac,
                                 const slot_t slot,
                                 nfapi_nr_srs_indication_pdu_t *srs_ind);
 
-void find_SSB_and_RO_available(nr_mac_gnb_t *nrmac);
+void find_SSB_and_RO_available(nr_mac_gnb_t *nrmac, int CC_id);
 
 NR_pdsch_dmrs_t get_dl_dmrs_params(const NR_ServingCellConfigCommon_t *scc,
                                    const NR_UE_DL_BWP_t *BWP,

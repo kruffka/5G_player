@@ -29,6 +29,14 @@
 
 // Extension to the generic structures for single tlv values
 
+/* Размер inline-буфера TLV. По SCF222 — 38016 слов (152 КБ); стенд 5g_player
+ * переопределяет его меньше (CMakeLists.txt: NFAPI_TX_TLV_WORDS), т.к.
+ * NR_Sched_Rsp_t держит NFAPI_CC_MAX таких буферов и живёт в пуле на всю
+ * глубину очереди задержки NTN. Переполнение ловит AssertFatal при копировании TB. */
+#ifndef NFAPI_NR_MAX_TX_TLV_WORDS
+#define NFAPI_NR_MAX_TX_TLV_WORDS 38016
+#endif
+
 typedef struct {
   /// Value: 0 -> 1, 0: Payload is carried directly in the value field, 1: Pointer to payload is in the value field
   uint16_t tag;
@@ -37,7 +45,7 @@ typedef struct {
   uint32_t length;
   union { 
     uint32_t *ptr;
-    uint32_t direct[38016];
+    uint32_t direct[NFAPI_NR_MAX_TX_TLV_WORDS];
   } value;
 } nfapi_nr_tx_data_request_tlv_t;
 

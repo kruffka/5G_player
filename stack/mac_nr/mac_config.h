@@ -87,6 +87,15 @@ typedef struct {
     uint8_t preambleTransMax;
     uint8_t powerRampingStep;
     uint8_t ra_ResponseWindow;
+    /// Расширенное окно RAR (Rel-17 `ra-ResponseWindow-v1700`, работа, разд. 7.6,
+    /// 7.9 п.5): 0 = выключено (используется `ra_ResponseWindow`), иначе — длина
+    /// окна в СЛОТАХ из набора {240, 320, 640, 960, 1280, 1920, 2560}. Нужно для
+    /// out-of-sample MEO/GEO: при 8000 км односторонняя задержка ≈ 213 слотов, а
+    /// штатное окно (sl80 + K_offset) короче удвоенной односторонней, поэтому RAR
+    /// «не успевает» и UE уходит в preambleTransMax → RLF. Значение доставляется
+    /// в UE стандартным путём (поле ext2 RRC `ra-ResponseWindow-v1700`), поэтому
+    /// UE-сторона уже умеет его обрабатывать без правок.
+    int ra_ResponseWindow_v1700_slots;
     uint8_t ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR;
     uint8_t ssb_perRACH_OccasionAndCB_PreamblesPerSSB;
     uint8_t ra_ContentionResolutionTimer;
@@ -331,8 +340,13 @@ typedef struct mac_config_s {
     ///      (нужен только для воспроизведения ранних прогонов F5).
     int pred_lambda_fb;
     /// Risk-aware PF ((23)): вес UE в PF умножается на ожидаемую
-    /// полезную долю (1 − Ē). 0 (по умолчанию) = штатный PF.
+    /// полезную долю (1 − Ē)^α. 0 (по умолчанию) = штатный PF.
+    /// Ключ `risk_aware_pf` в JSON — числовой: 0 = выключено, 1 = α = 1
+    /// (прежнее поведение, бит-в-бит), 2 = α = 2 и т.д.; при этом ключ
+    /// `risk_aware_pf_alpha` (double, > 0) задаёт α напрямую и имеет
+    /// приоритет (нужен для α = 1.5, 3 …). См. работу, разд. 7.5а.
     bool   risk_aware_pf;
+    double risk_aware_pf_alpha;
     /// Целевая полоса BLER первой попытки для адаптивной MCS (доли 0..1).
     /// Задаётся в JSON ключами dl_bler_lower/dl_bler_upper/ul_bler_lower/
     /// ul_bler_upper (по отдельности). Значение < 0 = не задано, тогда:
@@ -389,6 +403,14 @@ typedef struct mac_config_s {
     int    csi_feedback_mode;
     double pred_q_db2_per_slot;
     double pred_margin_z;
+    /// Масштаб оценки σ̂ (СКО ошибки прогноза SINR), работа, разд. 7.2:
+    /// абляция «σ̂ × {0.5, 2}» — правило видит σ̂, умноженную на этот множитель
+    /// (и в запасе z·σ̂ (16), и в квадратуре ожидаемого BLER (17)), тогда как
+    /// фактическая ошибка прогноза считается по истинному SINR. 1.0 (по
+    /// умолчанию) = нейтрально. Так тестируется чувствительность правила к
+    /// рассогласованию «заявленная σ̂ ↔ действительная», которого нельзя
+    /// получить одной лишь формой кривой (`bler_curve_offset_db`).
+    double pred_sigma_scale;
     int    csi_report_period_slots;
     /* Бюджет линии (для сценариев вне LEO-600: MEO/иная аппаратура).
      * 0 = значения по умолчанию из src/sim/ntn_channel.h

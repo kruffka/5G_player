@@ -95,20 +95,25 @@ typedef struct {
   int sched_response_id;
   /// Module ID
   module_id_t module_id;
-  /// CC ID
+  /// CC ID, к которому относится последний планировавшийся CC (справочно;
+  /// основной доступ — по индексу массива ниже)
   uint8_t CC_id;
   /// frame
   frame_t frame;
   /// slot
   slot_t slot;
-  /// nFAPI DL Config Request
-  nfapi_nr_dl_tti_request_t DL_req;
-  /// nFAPI UL Config Request
-  nfapi_nr_ul_tti_request_t UL_tti_req;
-  /// nFAPI UL_DCI Request
-  nfapi_nr_ul_dci_request_t UL_dci_req;
-  /// Pointers to DL SDUs
-  nfapi_nr_tx_data_request_t TX_req;
+  /* ---- Мульти-CC: каждый CC (сота/несущая) имеет СВОЙ запрос --------------
+   * Индекс массива = CC_id (0..num_cc-1). Планировщик пишет в [CC_id], PHY/UE
+   * читают элемент своего CC (UE -> nr_mac_ue_t::cc_index). При MAX_NUM_CCs == 1
+   * поведение полностью совпадает с прежним одиночным запросом. */
+  /// nFAPI DL Config Request (по CC)
+  nfapi_nr_dl_tti_request_t DL_req[NFAPI_CC_MAX];
+  /// nFAPI UL Config Request (по CC)
+  nfapi_nr_ul_tti_request_t UL_tti_req[NFAPI_CC_MAX];
+  /// nFAPI UL_DCI Request (по CC)
+  nfapi_nr_ul_dci_request_t UL_dci_req[NFAPI_CC_MAX];
+  /// Pointers to DL SDUs (по CC)
+  nfapi_nr_tx_data_request_t TX_req[NFAPI_CC_MAX];
 } NR_Sched_Rsp_t;
 
 typedef struct {

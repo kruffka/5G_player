@@ -218,19 +218,22 @@ void nr_schedule_response(PHY_VARS_gNB *gNB, NR_Sched_Rsp_t *Sched_INFO)
   /* store the sched_response_id for the TX thread to release it when done */
   msgTx->sched_response_id = Sched_INFO->sched_response_id;
 
-  DevAssert(Sched_INFO->DL_req.SFN == frame);
-  DevAssert(Sched_INFO->DL_req.Slot == slot);
+  /* Мульти-CC: запросы по CC (индекс = CC_id). PHY (монолитный режим) получает
+   * массив; обработка идёт по тому же CC, что указан в ответе. */
+  const int CC_id = (Sched_INFO->CC_id < NFAPI_CC_MAX) ? Sched_INFO->CC_id : 0;
+  DevAssert(Sched_INFO->DL_req[CC_id].SFN == frame);
+  DevAssert(Sched_INFO->DL_req[CC_id].Slot == slot);
 
   if (is_dl) {
-    nr_schedule_dl_tti_req(gNB, &Sched_INFO->DL_req);
+    nr_schedule_dl_tti_req(gNB, &Sched_INFO->DL_req[CC_id]);
   }
 
-  nr_schedule_ul_tti_req(gNB, &Sched_INFO->UL_tti_req);
+  nr_schedule_ul_tti_req(gNB, &Sched_INFO->UL_tti_req[CC_id]);
 
   if (is_dl) {
-    nr_schedule_tx_req(gNB, &Sched_INFO->TX_req);
+    nr_schedule_tx_req(gNB, &Sched_INFO->TX_req[CC_id]);
 
-    nr_schedule_ul_dci_req(gNB, &Sched_INFO->UL_dci_req);
+    nr_schedule_ul_dci_req(gNB, &Sched_INFO->UL_dci_req[CC_id]);
     /* Both the current thread and the TX thread will access the sched_info
      * at the same time, so increase its reference counter, so that it is
      * released only when both threads are done with it.

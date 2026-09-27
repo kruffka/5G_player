@@ -8,7 +8,19 @@ set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
 option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
 
-add_definitions("-DMAX_NUM_CCs=1")
+# Число компонентных несущих (сот) gNB, поддерживаемых стендом.
+# 4 = CC0..CC3 (см. configs/*_4cc_*.json, beam_to_cc(), per-CC DL_req/TX_req).
+set(MAX_NUM_CCS 4 CACHE STRING "max component carriers per gNB (MAX_NUM_CCs)")
+add_definitions("-DMAX_NUM_CCs=${MAX_NUM_CCS}")
+
+# Размер inline-буфера TLV в nfapi_nr_tx_data_request_tlv_t (в 32-битных словах).
+# Стандарт SCF222 закладывает 38016 слов (152 КБ) на TLV; стенду это не нужно
+# (макс. TB ~10 КБ при 66 PRB), а память NR_Sched_Rsp_t умножается на число CC
+# и на глубину очереди задержки NTN (см. src/sim/model.c: rsp_item/пул).
+# Проверка переполнения — AssertFatal в gNB_scheduler_bh/dsch/RA при записи TB.
+set(NFAPI_TX_TLV_WORDS 4096 CACHE STRING "nfapi TX TLV inline buffer size, 32-bit words")
+add_definitions("-DNFAPI_NR_MAX_TX_TLV_WORDS=${NFAPI_TX_TLV_WORDS}")
+
 add_definitions("-DNB_ANTENNAS_RX=1")
 add_definitions("-DNB_ANTENNAS_TX=1")
 

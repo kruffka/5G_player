@@ -1869,7 +1869,8 @@ static bool allocate_ul_retransmission(nr_mac_gnb_t *nr_mac,
   }
 
   sched_ctrl->cce_index = CCEIndex;
-  fill_pdcch_vrb_map(nr_mac, 0, &sched_ctrl->sched_pdcch, CCEIndex, sched_ctrl->aggregation_level, dci_beam_idx, UE->rnti, slot);
+  fill_pdcch_vrb_map(nr_mac, UE->UE_CC_id, &sched_ctrl->sched_pdcch,
+                     CCEIndex, sched_ctrl->aggregation_level, dci_beam_idx, UE->rnti, slot);
   int slots_frame = nr_mac->frame_structure.numb_slots_frame;
   retInfo->frame = (frame + (slot + tda_info.k2 + get_NTN_Koffset(scc)) / slots_frame) % MAX_FRAME_NUMBER;
   retInfo->slot = (slot + tda_info.k2 + get_NTN_Koffset(scc)) % slots_frame;
@@ -2106,7 +2107,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       continue;
     }
     const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
-    uint16_t *rballoc_mask = &nr_mac->common_channels[beam_to_cc(nr_mac, beam.idx)].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+    uint16_t *rballoc_mask = &nr_mac->common_channels[UE->UE_CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
     /* Check if retransmission is necessary */
     sched_pusch->ul_harq_pid = sched_ctrl->retrans_ul_harq.head;
@@ -2334,11 +2335,17 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     /* Risk-aware PF ((23)): см. DL-ветку — вес по ожидаемой полезной
      * скорости, (1 − Ē) на BLER UL. Включается ключом risk_aware_pf. */
     sched_ctrl->risk_aware_pf = (nr_mac->mac_config && nr_mac->mac_config->risk_aware_pf);
+    sched_ctrl->risk_aware_pf_alpha =
+        (nr_mac->mac_config && nr_mac->mac_config->risk_aware_pf_alpha > 0.0)
+            ? nr_mac->mac_config->risk_aware_pf_alpha : 1.0;
     if (sched_ctrl->risk_aware_pf) {
       double e_bler = sched_ctrl->channel_bler_ul;
       if (e_bler < 0.0) e_bler = 0.0;
       if (e_bler > 1.0) e_bler = 1.0;
-      coeff_ue *= (float)(1.0 - e_bler);
+      /* α = 1 — точно прежняя ветка (бит-в-бит, без вызова pow). */
+      coeff_ue *= (sched_ctrl->risk_aware_pf_alpha == 1.0)
+                      ? (float)(1.0 - e_bler)
+                      : (float)pow(1.0 - e_bler, sched_ctrl->risk_aware_pf_alpha);
     }
     LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, ul_thr_ue %f, tbs %d, coeff_ue %f\n",
           UE->rnti,
@@ -2419,7 +2426,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     sched_pusch->dmrs_info = get_ul_dmrs_params(scc, current_BWP, &sched_pusch->tda_info, sched_pusch->nrOfLayers);
 
     const int index = ul_buffer_index(sched_frame, sched_slot, slots_per_frame, nr_mac->vrb_map_UL_size);
-    uint16_t *rballoc_mask = &nr_mac->common_channels[beam_to_cc(nr_mac, beam.idx)].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
+    uint16_t *rballoc_mask = &nr_mac->common_channels[iterator->UE->UE_CC_id].vrb_map_UL[beam.idx][index * MAX_BWP_SIZE];
 
     int rbStart = 0;
     const uint32_t slbitmap = SL_to_bitmap(sched_pusch->tda_info.startSymbolIndex, sched_pusch->tda_info.nrOfSymbols);
@@ -2753,7 +2760,8 @@ nr_pp_impl_ul nr_init_ulsch_preprocessor(int CC_id)
   return nr_ulsch_preprocessor;
 }
 
-void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_nr_ul_dci_request_t *ul_dci_req)
+void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot,
+                       nfapi_nr_ul_dci_request_t *ul_dci_req_all)
 {
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
   NR_SCHED_ENSURE_LOCKED(&nr_mac->sched_lock);
@@ -2768,15 +2776,18 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
   if (!do_sched)
     return;
 
-  ul_dci_req->SFN = frame;
-  ul_dci_req->Slot = slot;
+  /* Мульти-CC: ul_dci_req_all — МАССИВ по CC (NFAPI_CC_MAX). DCI каждого UE
+   * уходит в запрос ЕГО соты: CC_id = UE->UE_CC_id (принятая преамбула). */
+  for (int cc = 0; cc < nr_mac->num_cc; cc++) {
+    ul_dci_req_all[cc].SFN = frame;
+    ul_dci_req_all[cc].Slot = slot;
+  }
   /* a PDCCH PDU groups DCIs per BWP and CORESET. Save a pointer to each
    * allocated PDCCH so we can easily allocate UE's DCIs independent of any
    * CORESET order */
   nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu_coreset[MAX_NUM_CORESET] = {0};
 
 
-  NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels[0].ServingCellConfigCommon;
   NR_UEs_t *UE_info = &nr_mac->UE_info;
   UE_iterator(UE_info->connected_ue_list, UE) {
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
@@ -2786,6 +2797,13 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
 
     if (sched_ctrl->ul_failure)
       continue;
+
+    /* CC (сота) этого UE: его UL DCI пишется в запрос этого CC */
+    const int CC_id = UE->UE_CC_id;
+    if (CC_id < 0 || CC_id >= nr_mac->num_cc)
+      continue;
+    nfapi_nr_ul_dci_request_t *ul_dci_req = &ul_dci_req_all[CC_id];
+    NR_ServingCellConfigCommon_t *scc = nr_mac->common_channels[CC_id].ServingCellConfigCommon;
 
     NR_UE_UL_BWP_t *current_BWP = &UE->current_UL_BWP;
 
@@ -2842,6 +2860,7 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
       sched_ctrl->sched_ul_bytes += sched_pusch->tb_size;
       sched_ctrl->ul_granted_bytes += sched_pusch->tb_size;  /* честный счётчик */
       UE->mac_stats.ul.total_rbs += sched_pusch->rbSize;
+      nr_mac->counters.cc_ul_rbs[CC_id] += sched_pusch->rbSize;
     } else {
       LOG_D(NR_MAC,
             "%d.%2d UL retransmission RNTI %04x sched %d.%2d HARQ PID %d round %d NDI %d\n",
@@ -2893,7 +2912,7 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot, nfapi_n
                                       nr_mac->frame_structure.numb_slots_frame,
                                       nr_mac->UL_tti_req_ahead_size);
     nfapi_nr_ul_tti_request_t *future_ul_tti_req =
-        &nr_mac->UL_tti_req_ahead[beam_to_cc(nr_mac, UE->UE_beam_index)][index];
+        &nr_mac->UL_tti_req_ahead[UE->UE_CC_id][index];
     if (future_ul_tti_req->SFN != sched_pusch->frame || future_ul_tti_req->Slot != sched_pusch->slot)
       LOG_W(NR_MAC,
             "%d.%d future UL_tti_req's frame.slot %d.%d does not match PUSCH %d.%d\n",

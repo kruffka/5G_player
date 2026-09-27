@@ -3734,7 +3734,20 @@ void nr_ue_process_mac_pdu(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, 
         //  MSG4 RRC Setup 38.331
         //  variable length
         ret=get_mac_len(pduP, pdu_len, &mac_len, &mac_subheader_len);
-        AssertFatal(ret, "The mac_len (%d) has an invalid size. PDU len = %d! \n", mac_len, pdu_len);
+        /* Битый/чужой DL PDU: UE обязано ИГНОРИРОВАТЬ недекодируемую MAC PDU
+         * (38.321), а не завершать работу. Это не теоретический случай: после
+         * несовпадения RAPID в RAR (UE декодирует RAR другого абонента) UE
+         * получает «не свои» DL-данные, и `AssertFatal` здесь убивал процесс
+         * ровно в разгар лавины RLC-ретрансмиссий (напр. logs/gaps/
+         * R2pro_pi30_T5ms_s0.log, 03:14:42, mac_len 91 при PDU len 26; то же в
+         * R2pro_lam_prb15_s1, U10_cbr_s0). Ниже та же ветка уже так и делает для
+         * «нулевой CCCH»: лог + `done = 1`. */
+        if (!ret) {
+          LOG_E(NR_MAC, "Invalid CCCH mac_len (%d) at PDU len %d: drop PDU\n",
+                mac_len, pdu_len);
+          done = 1;
+          break;
+        }
 
         // Check if it is a valid CCCH message, we get all 00's messages very often
         int i = 0;

@@ -48,15 +48,18 @@ static void nr_fill_rar(nr_mac_gnb_t *mac, NR_UE_info_t *UE, uint8_t *dlsch_buff
 static const float ssb_per_rach_occasion[8] = {0.125, 0.25, 0.5, 1, 2, 4, 8};
 
 static int16_t ssb_index_from_prach(nr_mac_gnb_t *mac,
+                                    int CC_id,
                                     frame_t frameP,
                                     slot_t slotP,
                                     uint16_t preamble_index,
                                     uint8_t freq_index,
                                     uint8_t symbol)
 {
-  NR_COMMON_channels_t *cc = &mac->common_channels[0];
+  /* Мульти-CC: SSB/RO-соответствие считается по ПРИНЯВШЕЙ PRACH соте, иначе
+   * для CC>0 получается SSB-индекс чужой соты (и RAR уходит не в тот CC). */
+  NR_COMMON_channels_t *cc = &mac->common_channels[CC_id];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
-  nfapi_nr_config_request_scf_t *cfg = &mac->config[0];
+  nfapi_nr_config_request_scf_t *cfg = &mac->config[CC_id];
   NR_RACH_ConfigCommon_t *rach_ConfigCommon = scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup;
   uint8_t config_index = rach_ConfigCommon->rach_ConfigGeneric.prach_ConfigurationIndex;
   uint8_t fdm = cfg->prach_config.num_prach_fd_occasions.value;
@@ -122,14 +125,15 @@ static int16_t ssb_index_from_prach(nr_mac_gnb_t *mac,
 }
 
 //Compute Total active SSBs and RO available
-void find_SSB_and_RO_available(nr_mac_gnb_t *nrmac)
+void find_SSB_and_RO_available(nr_mac_gnb_t *nrmac, int CC_id)
 {
   /* already mutex protected through nr_mac_config_scc() */
   //NR_SCHED_ENSURE_LOCKED(&nrmac->sched_lock);
 
-  NR_COMMON_channels_t *cc = &nrmac->common_channels[0];
+  /* Мульти-CC: PRACH-ресурсы считаются ПО КАЖДОЙ соте (свой scc/config). */
+  NR_COMMON_channels_t *cc = &nrmac->common_channels[CC_id];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
-  nfapi_nr_config_request_scf_t *cfg = &nrmac->config[0];
+  nfapi_nr_config_request_scf_t *cfg = &nrmac->config[CC_id];
   NR_RACH_ConfigCommon_t *rach_ConfigCommon = scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup;
   uint8_t config_index = rach_ConfigCommon->rach_ConfigGeneric.prach_ConfigurationIndex;
   uint16_t unused_RA_occasion, repetition = 0;
@@ -337,12 +341,12 @@ static void fill_vrb(const frame_t frame,
   }
 }
 
-void schedule_nr_prach(nr_mac_gnb_t *mac, frame_t frameP, slot_t slotP)
+void schedule_nr_prach(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slotP)
 {
   /* already mutex protected: held in gNB_dlsch_ulsch_scheduler() */
   NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
-  NR_COMMON_channels_t *cc = mac->common_channels;
+  NR_COMMON_channels_t *cc = &mac->common_channels[CC_id];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
   NR_BWP_UplinkCommon_t *initialUplinkBWP = scc->uplinkConfigCommon->initialUplinkBWP;
   NR_RACH_ConfigCommon_t *rach_ConfigCommon = initialUplinkBWP->rach_ConfigCommon->choice.setup;
@@ -351,8 +355,8 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, frame_t frameP, slot_t slotP)
     msgacc = initialUplinkBWP->ext1->msgA_ConfigCommon_r16->choice.setup;
   int slots_frame = mac->frame_structure.numb_slots_frame;
   int index = ul_buffer_index(frameP, slotP, slots_frame, mac->UL_tti_req_ahead_size);
-  nfapi_nr_ul_tti_request_t *UL_tti_req = &mac->UL_tti_req_ahead[0][index];
-  nfapi_nr_config_request_scf_t *cfg = &mac->config[0];
+  nfapi_nr_ul_tti_request_t *UL_tti_req = &mac->UL_tti_req_ahead[CC_id][index];
+  nfapi_nr_config_request_scf_t *cfg = &mac->config[CC_id];
 
   if (is_ul_slot(slotP, &mac->frame_structure)) {
     const NR_RACH_ConfigGeneric_t *rach_ConfigGeneric = &rach_ConfigCommon->rach_ConfigGeneric;
@@ -649,10 +653,13 @@ static NR_UE_info_t *get_existing_ra(nr_mac_gnb_t *nr_mac, uint16_t preamble_ind
  * Releases UEs with expired contention resolution timers and response windows. */
 /* Forward declarations */
 int get_response_window(e_NR_RACH_ConfigGeneric__ra_ResponseWindow response_window);
+/* Длина окна RAR в слотах по конфигу RACH (учитывает Rel-16/17-расширения,
+ * включаемые ключом scc ra_ResponseWindow_v1700_slots — работа, разд. 7.6/7.9). */
+int rach_window_slots_from_cfg(const NR_RACH_ConfigGeneric_t *cg);
 bool msg2_in_response_window(int rach_frame,
                              int rach_slot,
                              int n_slots_frame,
-                             long rrc_ra_ResponseWindow,
+                             int window_slots,
                              int current_frame,
                              int current_slot);
 
@@ -691,7 +698,7 @@ static void cleanup_stale_ra_entries(nr_mac_gnb_t *nr_mac)
       if (!msg2_in_response_window(ra->preamble_frame,
                                    ra->preamble_slot,
                                    n_slots_frame,
-                                   rach_config->rach_ConfigGeneric.ra_ResponseWindow,
+                                   rach_window_slots_from_cfg(&rach_config->rach_ConfigGeneric),
                                    current_frame,
                                    current_slot)) {
         LOG_W(NR_MAC, "Cleaning up stale RA entry: UE %04x (expired response window)\n", UE->rnti);
@@ -752,6 +759,7 @@ static unsigned int get_slot_RA(const NR_ServingCellConfigCommon_t *scc,
 }
 
 void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
+                         int CC_id,
                          frame_t frame,
                          int slot,
                          uint16_t preamble_index,
@@ -842,7 +850,7 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
   ra->timing_offset = timing_offset;
   ra->msg3_TPC = nr_get_msg3_tpc(preamble_power);
 
-  NR_COMMON_channels_t *cc = &nr_mac->common_channels[0];
+  NR_COMMON_channels_t *cc = &nr_mac->common_channels[CC_id];
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
   // 3GPP TS 38.321 Section 5.1.3(a) says t_id for RA-RNTI depends on mu as specified in clause 5.3.2 in TS 38.211
   // so mu = 0 for prach format < 4.
@@ -867,10 +875,24 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
   // Configure RA BWP
   configure_UE_BWP(nr_mac, scc, UE, true, NR_SearchSpace__searchSpaceType_PR_common, -1, -1);
   // return current SSB order in the list of tranmitted SSBs
-  int n_ssb = ssb_index_from_prach(nr_mac, frame, slot, preamble_index, freq_index, symbol);
-  UE->UE_beam_index = get_fapi_beamforming_index(nr_mac, cc->ssb_index[n_ssb]);
-  /* Каждый луч обслуживает свою соту (CC): маппинг луч -> CC */
-  UE->UE_CC_id = UE->UE_beam_index % nr_mac->num_cc;
+  int n_ssb = ssb_index_from_prach(nr_mac, CC_id, frame, slot, preamble_index, freq_index, symbol);
+  int beam_derived = get_fapi_beamforming_index(nr_mac, cc->ssb_index[n_ssb]);
+  /* Лучи распределены по сотам (beam -> beam % num_cc), а UE привязан к соте, в
+   * которой принята его преамбула (UE_CC_id). SSB восстанавливается из RO
+   * приближённо, поэтому выведенный луч может «уехать» в чужую соту — тогда
+   * ставим UE луч ЕГО соты, иначе UE и его гранты (карты/бюджеты по лучу)
+   * расходятся: сосед по чужому лучу «съедает» бюджет RB. */
+  if (nr_mac->num_cc > 1 && beam_to_cc(nr_mac, beam_derived) != CC_id) {
+    const int bpp = nr_mac->beam_info.beams_per_period > 0 ? nr_mac->beam_info.beams_per_period : 1;
+    LOG_D(NR_MAC, "[multi-CC] RA: derived beam %d is of cc%d, UE is on cc%d -> use beam %d\n",
+          beam_derived, beam_to_cc(nr_mac, beam_derived), CC_id, CC_id % bpp);
+    beam_derived = CC_id % bpp;
+  }
+  UE->UE_beam_index = (uint8_t)beam_derived;
+  /* Каждый UE закреплён за СОТОЙ (CC), в которой принята его преамбула: это
+   * точнее, чем вывод CC из луча (ssb->beam->CC может «уехать» в чужой CC,
+   * т.к. ssb_index_from_prach восстанавливает SSB из RO приближённо). */
+  UE->UE_CC_id = (CC_id < nr_mac->num_cc) ? (uint8_t)CC_id : 0;
   NR_SCHED_UNLOCK(&nr_mac->sched_lock);
 }
 
@@ -1380,16 +1402,51 @@ int get_response_window(e_NR_RACH_ConfigGeneric__ra_ResponseWindow response_wind
   return slots;
 }
 
+/* Длина окна RAR в слотах по конфигу RACH. Приоритет — расширения
+ * 3GPP (Rel-16 sl60/sl160 и Rel-17 sl240…sl2560); ключ стенда
+ * scc.ra_ResponseWindow_v1700_slots выставляет именно Rel-17-расширение
+ * (см. nr_mac_api.c), поэтому UE и gNB видят одну и ту же длину окна. */
+int rach_window_slots_from_cfg(const NR_RACH_ConfigGeneric_t *cg)
+{
+  if (!cg)
+    return 80;
+  /* Разовая диагностика (первый вызов): какие входы реально видит gNB. */
+  static bool dbg_done = false;
+  if (!dbg_done) {
+    dbg_done = true;
+    LOG_I(NR_MAC, "[RA window] cfg: base enum=%ld, ext1=%s, ext2=%s, v1700=%ld\n",
+          cg->ra_ResponseWindow,
+          (cg->ext1 && cg->ext1->ra_ResponseWindow_v1610) ? "yes" : "no",
+          (cg->ext2 && cg->ext2->ra_ResponseWindow_v1700) ? "yes" : "no",
+          (cg->ext2 && cg->ext2->ra_ResponseWindow_v1700)
+              ? *cg->ext2->ra_ResponseWindow_v1700 : -1L);
+  }
+  if (cg->ext2 && cg->ext2->ra_ResponseWindow_v1700) {
+    switch (*cg->ext2->ra_ResponseWindow_v1700) {
+      case NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl240:  return 240;
+      case NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl320:  return 320;
+      case NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl640:  return 640;
+      case NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl960:  return 960;
+      case NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl1280: return 1280;
+      case NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl1920: return 1920;
+      case NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl2560: return 2560;
+      default:
+        AssertFatal(false, "Invalid ra-ResponseWindow-v1700 value %ld\n",
+                    *cg->ext2->ra_ResponseWindow_v1700);
+    }
+  }
+  return get_response_window(cg->ra_ResponseWindow);
+}
+
 bool msg2_in_response_window(int rach_frame,
                              int rach_slot,
                              int n_slots_frame,
-                             long rrc_ra_ResponseWindow,
+                             int window_slots,
                              int current_frame,
                              int current_slot)
 {
-  int window_slots = get_response_window(rrc_ra_ResponseWindow);
-  if (window_slots > n_slots_frame)
-    LOG_E(NR_MAC, "RA-ResponseWindow need to be configured to a value lower than or equal to 10 ms\n");
+  if (window_slots < 1)
+    window_slots = 1;
   int abs_rach = n_slots_frame * rach_frame + rach_slot;
   int abs_now = n_slots_frame * current_frame + current_slot;
   int diff = (n_slots_frame * 1024 + abs_now - abs_rach) % (n_slots_frame * 1024);
@@ -1397,13 +1454,12 @@ bool msg2_in_response_window(int rach_frame,
   bool in_window = diff <= window_slots;
   if (!in_window) {
     LOG_W(NR_MAC,
-          "exceeded RA window: preamble at %d.%2d now %d.%d (diff %d), ra_ResponseWindow %ld/%d slots\n",
+          "exceeded RA window: preamble at %d.%2d now %d.%d (diff %d), ra_ResponseWindow %d slots\n",
           rach_frame,
           rach_slot,
           current_frame,
           current_slot,
           diff,
-          rrc_ra_ResponseWindow,
           window_slots);
   }
   return in_window;
@@ -1559,8 +1615,10 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   NR_UE_DL_BWP_t *dl_bwp = &UE->current_DL_BWP;
   NR_ServingCellConfigCommon_t *scc = cc->ServingCellConfigCommon;
   NR_RA_t *ra = UE->ra;
-  long rrc_ra_ResponseWindow =
-      scc->uplinkConfigCommon->initialUplinkBWP->rach_ConfigCommon->choice.setup->rach_ConfigGeneric.ra_ResponseWindow;
+  const int rrc_ra_ResponseWindow =
+      rach_window_slots_from_cfg(&scc->uplinkConfigCommon->initialUplinkBWP
+                                      ->rach_ConfigCommon->choice.setup
+                                      ->rach_ConfigGeneric);
   const int n_slots_frame = nr_mac->frame_structure.numb_slots_frame;
   if (!msg2_in_response_window(ra->preamble_frame, ra->preamble_slot, n_slots_frame, rrc_ra_ResponseWindow, frameP, slotP)) {
     LOG_E(NR_MAC, "UE RA-RNTI %04x TC-RNTI %04x: exceeded RA window, cannot schedule Msg2\n", ra->RA_rnti, UE->rnti);
@@ -1604,7 +1662,15 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   // Calculate number of symbols
   int time_domain_assignment = get_dl_tda(nr_mac, slotP);
 
-  NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &nr_mac->type0_PDCCH_CSS_config[cc->ssb_index[UE->UE_beam_index]];
+  /* type0-CSS — массив [CC][SSB]: раньше здесь было ПЛОСКОЕ обращение к 2D-
+   * массиву, из-за чего при SSB>0 читалась чужая строка (CC == ssb_index), а
+   * при больших индексах — память за пределами массива. */
+  NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = NULL;
+  if (UE->UE_beam_index >= 0 && UE->UE_beam_index < cc->num_active_ssb) {
+    const int ssb_raw = cc->ssb_index[UE->UE_beam_index];
+    if (ssb_raw < MAX_NUM_OF_SSB)
+      type0_PDCCH_CSS_config = &nr_mac->type0_PDCCH_CSS_config[CC_id][ssb_raw];
+  }
   int mux_pattern = type0_PDCCH_CSS_config ? type0_PDCCH_CSS_config->type0_pdcch_ss_mux_pattern : 1;
   NR_tda_info_t tda_info = get_dl_tda_info(dl_bwp,
                                            ss->searchSpaceType->present,
@@ -1617,7 +1683,7 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
   if (!tda_info.valid_tda)
     return;
 
-  uint16_t *vrb_map = cc[CC_id].vrb_map[beam.idx];
+  uint16_t *vrb_map = cc->vrb_map[beam.idx];  /* cc уже выбран по CC_id */
   for (int i = 0; (i < rbSize) && (rbStart <= (bwp_info.bwpSize - rbSize)); i++) {
     if (vrb_map[bwp_info.bwpStart + rbStart + i] & SL_to_bitmap(tda_info.startSymbolIndex, tda_info.nrOfSymbols)) {
       rbStart += i;
@@ -1772,7 +1838,7 @@ static void nr_generate_Msg2(nr_mac_gnb_t *nr_mac,
         ra->Msg3_frame,
         ra->Msg3_slot);
 
-  LOG_I(NR_MAC, "%d.%d Send RAR to RA-RNTI %04x\n", frameP, slotP, ra->RA_rnti);
+  LOG_I(NR_MAC, "%d.%d Send RAR to RA-RNTI %04x (cc%d)\n", frameP, slotP, ra->RA_rnti, CC_id);
 
   tx_req->PDU_index = pduindex;
   tx_req->num_TLV = 1;
@@ -1896,7 +1962,14 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
     }
 
     uint8_t time_domain_assignment = get_dl_tda(nr_mac, slotP);
-    NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = &nr_mac->type0_PDCCH_CSS_config[cc->ssb_index[UE->UE_beam_index]];
+    /* type0-CSS — массив [CC][SSB]: плоское обращение к 2D-массиву читало чужую
+     * строку (CC == ssb_index) или память за пределами массива. */
+    NR_Type0_PDCCH_CSS_config_t *type0_PDCCH_CSS_config = NULL;
+    if (UE->UE_beam_index >= 0 && UE->UE_beam_index < cc->num_active_ssb) {
+      const int ssb_raw4 = cc->ssb_index[UE->UE_beam_index];
+      if (ssb_raw4 < MAX_NUM_OF_SSB)
+        type0_PDCCH_CSS_config = &nr_mac->type0_PDCCH_CSS_config[CC_id][ssb_raw4];
+    }
     int mux_pattern = type0_PDCCH_CSS_config ? type0_PDCCH_CSS_config->type0_pdcch_ss_mux_pattern : 1;
     NR_tda_info_t msg4_tda = get_dl_tda_info(dl_bwp,
                                              ss->searchSpaceType->present,
@@ -1947,7 +2020,7 @@ static void nr_generate_Msg4_MsgB(nr_mac_gnb_t *nr_mac,
     AssertFatal(tb_size >= pdu_length, "Cannot allocate %s\n", ra_type_str);
 
     int i = 0;
-    uint16_t *vrb_map = cc[CC_id].vrb_map[beam.idx];
+    uint16_t *vrb_map = cc->vrb_map[beam.idx];  /* cc уже выбран по CC_id */
     while ((i < rbSize) && (rbStart + rbSize <= bwp_info.bwpSize)) {
       if (vrb_map[bwp_info.bwpStart + rbStart + i]&SL_to_bitmap(msg4_tda.startSymbolIndex, msg4_tda.nrOfSymbols)) {
         rbStart += i+1;
@@ -2312,6 +2385,7 @@ void nr_release_ra_UE(nr_mac_gnb_t *mac, rnti_t rnti)
 void nr_schedule_RA(nr_mac_gnb_t *mac,
                     frame_t frameP,
                     slot_t slotP,
+                    int CC_id,
                     nfapi_nr_ul_dci_request_t *ul_dci_req,
                     nfapi_nr_dl_tti_request_t *DL_req,
                     nfapi_nr_tx_data_request_t *TX_req)
@@ -2320,8 +2394,15 @@ void nr_schedule_RA(nr_mac_gnb_t *mac,
   NR_SCHED_ENSURE_LOCKED(&mac->sched_lock);
 
   // start_meas(&mac->schedule_ra);
-  for (int CC_id = 0; CC_id < MAX_NUM_CCs; CC_id++) {
+  /* Мульти-CC: RA (Msg2/Msg3/Msg4) планируется в запросы ТОЛЬКО этого CC. */
+  {
     UE_iterator(mac->UE_info.access_ue_list, UE) {
+      /* Сота UE — та, в которой принята его преамбула (UE_CC_id): RA-таймеры и
+       * генерация PDU идут ровно один раз за слот — в CC ЭТОГО UE. Иначе при
+       * нескольких CC таймеры декрементировались бы num_cc раз, а RAR/Msg4
+       * дублировались бы в каждый CC (и Msg3 UE не совпадал бы по слоту). */
+      if (UE->UE_CC_id != CC_id)
+        continue;
       NR_RA_t *ra = UE->ra;
       if (ra->ra_state != nrRA_gNB_IDLE)
         LOG_D(NR_MAC, "UE %04x frame.slot %d.%d RA state: %d\n", UE->rnti, frameP, slotP, ra->ra_state);
@@ -2356,7 +2437,7 @@ void nr_schedule_RA(nr_mac_gnb_t *mac,
         if (!msg2_in_response_window(ra->preamble_frame,
                                      ra->preamble_slot,
                                      mac->frame_structure.numb_slots_frame,
-                                     rach_config->rach_ConfigGeneric.ra_ResponseWindow,
+                                     rach_window_slots_from_cfg(&rach_config->rach_ConfigGeneric),
                                      frameP,
                                      slotP)) {
           LOG_W(NR_MAC,

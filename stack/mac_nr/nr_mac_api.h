@@ -64,6 +64,10 @@ typedef struct ul_model_request_s {
   uint16_t Slot;
     /// Number of PDUs that are included in this message. All PDUs in the message are numbered in order. Value 0 -> 255
   uint8_t nPDUs;
+  /// Компонентная несущая (сота) UE, к которой относятся PDUs этого запроса.
+  /// Заполняется моделью (nr_model_ul_stamp_cc) из обслуживающего CC UE;
+  /// mac_gnb_rx_tick кладёт его в UL_INFO->CC_id и в UL_tti_req_ahead[CC_id].
+  uint8_t CC_id;
   /// List containing PDUs
   ul_request_pdu_t ul_req_body[NRMODEL_NR_MAX_UL_PDUS];
 
