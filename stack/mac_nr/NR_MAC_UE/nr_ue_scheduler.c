@@ -1882,6 +1882,8 @@ void nr_ue_pucch_scheduler(nr_mac_ue_t *mac, frame_t frame, int slot)
       pucch[0] = ra_pucch->pucch_sched;
       num_res++;
       free_and_zero(mac->ra.ra_pucch);
+      LOG_D(NR_MAC, "[UE %d] %d.%d: transmitting prepared Msg4/MsgB HARQ-ACK PUCCH (O_ACK %d)\n",
+            mac->id, frame, slot, pucch[0].n_harq);
     }
   } else {
     // SR

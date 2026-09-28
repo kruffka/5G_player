@@ -252,6 +252,14 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc,
   rachCCSetup->rach_ConfigGeneric.msg1_FrequencyStart = config->prach_msg1_FrequencyStart;
   rachCCSetup->rach_ConfigGeneric.powerRampingStep = config->powerRampingStep;
   rachCCSetup->rach_ConfigGeneric.preambleTransMax = config->preambleTransMax;
+  /* ra-ContentionResolutionTimer (sf8…sf64, TS 38.331 RACH-ConfigCommon):
+   * раньше поле не заполнялось из конфига и оставалось нулём (sf8 = 8 мс) на
+   * ОБЕИХ сторонах, поскольку UE читает это же поле из RRC. Для LEO 8 мс
+   * хватало, для MEO/GEO — нет: окно разрешения конкуренции должно покрывать
+   * путь Msg3 → Msg4 целиком (см. nr_Msg3_transmitted и
+   * start_ra_contention_resolution_timer). Значение задаётся ключом scc
+   * `ra_ContentionResolutionTimer` (0 = sf8 … 7 = sf64) — работа, разд. 7.6/7.9. */
+  rachCCSetup->ra_ContentionResolutionTimer = config->ra_ContentionResolutionTimer;
   
 
   rachCCSetup->rsrp_ThresholdSSB = calloc_or_fail(1, sizeof(*rachCCSetup->rsrp_ThresholdSSB));
@@ -761,6 +769,20 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->mac_config = mac_cfg;
   mac->tx_frame = mac->tx_slot = mac->rx_frame = mac->rx_slot = 0;
   mac->tx_slot_abs = 0;
+  /* NTN: cellSpecificKoffset_r17 в МИЛЛИСЕКУНДАХ (TS 38.331, ntn-Config) ->
+   * задержка канала в СЛОТАХ (`ntn_koffset`), одним и тем же значением
+   * пользуются: таймеры процедуры доступа (start_ra_contention_resolution_timer),
+   * окно RAR при отсутствии RO-полей, компенсация задержки UCI в
+   * find_harq() (gNB_scheduler_uci.c) и выдача one_way_slots в UL-индикации.
+   * Раньше это поле НИГДЕ не заполнялось и молча оставалось нулём: все
+   * перечисленные места работали без K_offset, из-за чего при большой задержке
+   * таймер разрешения конкуренции (=sf64 + 2*K2) истекал раньше прихода ACK
+   * Msg4, UE снимался из access_ue_list, а сам ACK затем отбрасывался как
+   * «неизвестный RNTI» — MEO (RTT ≈ 53 мс) и GEO (RTT ≈ 238 мс) не могли
+   * подключиться вовсе. Значение совпадает с тем, что уходит в RRC через
+   * get_NTN_Koffset() (cellSpecificKoffset_r17 << нумерология SSB). */
+  mac->cellSpecificKoffset_slots =
+      (int)mac_cfg->cellSpecificKoffset_r17 << mac_cfg->scc.ssbSubcarrierSpacing;
   mac->min_grant_prb = 6;
   /* Проактивный минимальный UL-грант: размер задаётся конфигом
    * (ul_min_grant_prb), но применяется только при включённом режиме

@@ -877,6 +877,8 @@ static NR_UE_harq_t *find_harq(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, 
   if (pid < 0)
     return NULL;
   NR_UE_harq_t *harq = &sched_ctrl->harq_processes[pid];
+  LOG_D(NR_MAC, "find_harq %4d.%2d rnti %04x pid %d (expected feedback %4d.%2d)\n",
+        frame, slot, UE->rnti, pid, harq->feedback_frame, harq->feedback_slot);
   /* old feedbacks we missed: mark for retransmission */
   while ((harq->feedback_frame - frame + 1024 ) % 1024 > 512 // harq->feedback_frame < frame, distance of 512 is boundary to decide if feedback_frame is in the past or future
          || (harq->feedback_frame == frame && harq->feedback_slot < slot)) {

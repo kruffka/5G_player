@@ -793,10 +793,17 @@ void prepare_msg4_msgb_feedback(nr_mac_ue_t *mac, int pid, int ack_nack)
   current_harq->ack_received = false;
 
   RA_config_t *ra = &mac->ra;
+  if (ra->ra_pucch)
+    LOG_D(NR_MAC, "[UE %d] Msg4/MsgB feedback prepared over a pending PUCCH\n", mac->id);
   ra->ra_pucch = calloc_or_fail(1, sizeof(*ra->ra_pucch));
   ra->ra_pucch->pucch_sched = pucch;
   ra->ra_pucch->sched_frame = sched_frame;
   ra->ra_pucch->sched_slot = sched_slot;
+  /* NTN: ACK Msg4 готовится заранее (мгновенно при приёме PDSCH) и лежит до
+   * слота передачи — переживает переключение BWP из RRCSetup, поэтому не
+   * теряется даже при задержке канала в десятки мс. */
+  LOG_D(NR_MAC, "[UE %d] prepared Msg4/MsgB HARQ-ACK PUCCH for %d.%d (ack %d)\n",
+        mac->id, sched_frame, sched_slot, ack_nack);
 }
 
 void update_harq_status(nr_mac_ue_t *mac, uint8_t harq_pid, uint8_t ack_nack)

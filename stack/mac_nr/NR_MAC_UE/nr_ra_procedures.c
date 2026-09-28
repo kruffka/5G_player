@@ -1054,8 +1054,24 @@ void nr_Msg3_transmitted(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
   const int RA_contention_resolution_timer_ms = (nr_rach_ConfigCommon->ra_ContentionResolutionTimer + 1) << 3;
   const int RA_contention_resolution_timer_slots = RA_contention_resolution_timer_ms * slots_per_ms;
 
+  /* NTN (TS 38.321 5.1.5; TS 38.331 cellSpecificKoffset-r17). Таймер
+   * запускается после передачи Msg3 и должен покрыть весь путь Msg3 -> Msg4:
+   * проход канала в UL, обработку и планирование Msg4 на gNB, проход канала в
+   * DL. Перечислитель ra-ContentionResolutionTimer даёт максимум sf64 = 64 мс
+   * и задержку не покрывает, поэтому к нему добавляется K_offset — два прохода
+   * канала плюс запас на обработку на gNB. Тот же приём использован в
+   * gNB-таймере (start_ra_contention_resolution_timer: «4 * ntn_koffset», он
+   * отсчитывается от Msg2 и потому включает ещё проход ACK Msg4 в UL). Без
+   * масштабирования таймер истекал раньше прихода Msg4, UE уходило в
+   * preambleTransMax, а gNB снимал UE по своему таймеру: MEO (RTT ≈ 53 мс) и
+   * GEO (RTT ≈ 238 мс) не подключались вовсе (разд. 7.6/7.9). */
+  const int NTN_RA_CONTENTION_KOFFSET_HOPS = 3;
+  const int RA_contention_resolution_ntn_extra = NTN_RA_CONTENTION_KOFFSET_HOPS * ntn_ue_koffset;
+
   // timer step 1 slot and timer target given by ra_ContentionResolutionTimer + ta-Common-r17
-  nr_timer_setup(&ra->contention_resolution_timer, RA_contention_resolution_timer_slots + ntn_ue_koffset, 1);
+  nr_timer_setup(&ra->contention_resolution_timer,
+                 RA_contention_resolution_timer_slots + RA_contention_resolution_ntn_extra,
+                 1);
   nr_timer_start(&ra->contention_resolution_timer);
 
   ra->ra_state = nrRA_WAIT_CONTENTION_RESOLUTION;
@@ -1365,6 +1381,9 @@ void reset_ra(nr_mac_ue_t *nr_mac, bool free_prach)
   // if (ra->rach_ConfigDedicated)
     // asn1cFreeStruc(asn_DEF_NR_RACH_ConfigDedicated, ra->rach_ConfigDedicated);
   /* drop any Msg4/MsgB HARQ-ACK PUCCH prepared for the previous RA attempt */
+  if (ra->ra_pucch)
+    LOG_D(NR_MAC, "[UE %d] dropping Msg4/MsgB HARQ-ACK PUCCH prepared for %d.%d\n",
+          nr_mac->id, ra->ra_pucch->sched_frame, ra->ra_pucch->sched_slot);
   free_and_zero(ra->ra_pucch);
   memset(ra, 0, sizeof(RA_config_t));
 

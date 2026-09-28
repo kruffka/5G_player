@@ -904,10 +904,21 @@ static void start_ra_contention_resolution_timer(NR_RA_t *ra, const long ra_Cont
   // Value sf8 corresponds to 8 subframes, value sf16 corresponds to 16 subframes, and so on.
   // We add 2 * K2 because the timer runs from Msg2 transmission till Msg4 ACK reception
     ra->contention_resolution_timer = ((((int)ra_ContentionResolutionTimer + 1) * 8) << scs) + 2 * K2;
-  // NTN: добавляем задержку канала (Msg3 + Msg4 проходят через канал с задержкой)
-  ra->contention_resolution_timer += 3 * ntn_koffset;
+  /* NTN: таймер идёт от передачи Msg2 (RAR) до приёма ACK Msg4, т.е. через
+   * ЧЕТЫРЕ прохода канала: Msg2 DL, Msg3 UL, Msg4 DL и ACK Msg4 UL. Слагаемое
+   * 2*K2 выше покрывает только собственную обработку gNB (K2 = tda.k2 +
+   * cellSpecificKoffset, NTN-компенсация гранулы Msg3), поэтому задержку
+   * канала добавляем отдельно — 4 * ntn_koffset (ntn_koffset = задержка в
+   * СЛОТАХ, т.е. односторонняя задержка в мс << нумерология).
+   * Раньше здесь стояло 3 * ntn_koffset: пропущенный проход — ACK Msg4 UL
+   * (в стенде UL-индикация доходит до MAC gNB ровно через τ, это измерено:
+   * MEO τ = 2.76 кадра, GEO τ = 11.96 кадра). Из-за дефицита ~τ таймер
+   * истекал раньше, чем MAC успевал обработать пришедший ACK: UE снимался из
+   * access_ue_list, а сам ACK отбрасывался как «неизвестный RNTI» — MEO и GEO
+   * не подключались вовсе (разд. 7.6/7.9). */
+  ra->contention_resolution_timer += 4 * ntn_koffset;
   LOG_D(NR_MAC,
-        "Starting RA Contention Resolution timer with %d ms + 2 * %d K2 + 3 * %d ntn_koffset (%d slots) duration\n",
+        "Starting RA Contention Resolution timer with %d ms + 2 * %d K2 + 4 * %d ntn_koffset (%d slots) duration\n",
         ((int)ra_ContentionResolutionTimer + 1) * 8,
         K2,
         ntn_koffset,
