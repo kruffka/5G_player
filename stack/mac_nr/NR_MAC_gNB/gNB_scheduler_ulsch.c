@@ -284,6 +284,12 @@ static rnti_t lcid_crnti_lookahead(uint8_t *pdu, uint32_t pdu_len)
   return 0;
 }
 
+/* Обновление BSR-оценки (определение ниже, нужно до nr_process_mac_pdu). */
+static void update_bsr_estimate(NR_UE_sched_ctrl_t *sched_ctrl,
+                                uint32_t new_buffer, uint64_t slot,
+                                uint64_t useful_bytes);
+
+
 
 static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
                               NR_UE_info_t *UE,
@@ -411,6 +417,10 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
 
           UE->mac_stats.ul.total_sdu_bytes += mac_len;
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
+          if (sched_ctrl->min_grant_verdict_slot != 0 &&
+              sched_ctrl->min_grant_target_slot ==
+                  (uint64_t)frameP * nr_macP->frame_structure.numb_slots_frame + slot)
+            sched_ctrl->min_grant_useful = true;
           sched_ctrl->ul_useful_bytes += mac_len;   /* честный счётчик полезного */
         }
         break;
@@ -430,6 +440,10 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
           LOG_I(NR_MAC, "RNTI %04x LCID %d: ignoring %d bytes\n", UE->rnti, lcid, mac_len);
         } else {
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
+          if (sched_ctrl->min_grant_verdict_slot != 0 &&
+              sched_ctrl->min_grant_target_slot ==
+                  (uint64_t)frameP * nr_macP->frame_structure.numb_slots_frame + slot)
+            sched_ctrl->min_grant_useful = true;
           sched_ctrl->ul_useful_bytes += mac_len;   /* честный счётчик полезного */
 
           nr_mac_rlc_data_ind(UE->rlc_inst, lcid, (char *)(pduP + mac_subheader_len), mac_len);
@@ -521,7 +535,13 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
       case UL_SCH_LCID_S_BSR:
         /* Extract short BSR value */
         ce_ptr = &pduP[mac_subheader_len];
-        sched_ctrl->estimated_ul_buffer = estimate_ul_buffer_short_bsr((NR_BSR_SHORT *)ce_ptr);
+        {
+          const uint32_t new_buf = estimate_ul_buffer_short_bsr((NR_BSR_SHORT *)ce_ptr);
+          sched_ctrl->estimated_ul_buffer = new_buf;
+          update_bsr_estimate(sched_ctrl, new_buf,
+                              (uint64_t)frameP * nr_macP->frame_structure.numb_slots_frame + slot,
+                              sched_ctrl->ul_useful_bytes);
+        }
         LOG_D(NR_MAC, "SHORT BSR at %4d.%2d, est buf %d\n", frameP, slot, sched_ctrl->estimated_ul_buffer);
         break;
 
@@ -529,7 +549,13 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
       case UL_SCH_LCID_L_BSR:
         /* Extract long BSR value */
         ce_ptr = &pduP[mac_subheader_len];
-        sched_ctrl->estimated_ul_buffer = estimate_ul_buffer_long_bsr((NR_BSR_LONG *)ce_ptr);
+        {
+          const uint32_t new_buf = estimate_ul_buffer_long_bsr((NR_BSR_LONG *)ce_ptr);
+          sched_ctrl->estimated_ul_buffer = new_buf;
+          update_bsr_estimate(sched_ctrl, new_buf,
+                              (uint64_t)frameP * nr_macP->frame_structure.numb_slots_frame + slot,
+                              sched_ctrl->ul_useful_bytes);
+        }
         LOG_D(NR_MAC, "LONG BSR at %4d.%2d, estim buf %d\n", frameP, slot, sched_ctrl->estimated_ul_buffer);
         break;
 
@@ -1620,21 +1646,175 @@ long get_K2(NR_PUSCH_TimeDomainResourceAllocationList_t *tdaList,
  *   ul_bsr_window_scale  — окно расширено в scale раз (ослабление, scale > 1).
  * По умолчанию (ключи отсутствуют) поведение не меняется. Возвращает значение,
  * которое передаётся в nr_find_nb_rb() как требуемый объём данных (в байтах). */
+/* Обновление оценки BSR: абсолютное значение + EWMA темпа прихода.
+ * Вызывается при приёме short/long BSR; не меняет поведение, пока
+ * ul_bsr_age_comp выключен (поля только накапливаются). */
+static void update_bsr_estimate(NR_UE_sched_ctrl_t *sched_ctrl,
+                                uint32_t new_buffer, uint64_t slot,
+                                uint64_t useful_bytes)
+{
+  const double alpha = 0.2;
+  if (sched_ctrl->have_bsr && slot > sched_ctrl->last_bsr_slot) {
+    const double dt = (double)(slot - sched_ctrl->last_bsr_slot);
+    /* Темп прихода оцениваем по фактически принятым полезным UL-байтам:
+     * разность BSR ненадёжна (буфер одновременно опустошается передачей). */
+    const double delta = (useful_bytes >= sched_ctrl->last_bsr_useful_bytes)
+                             ? (double)(useful_bytes - sched_ctrl->last_bsr_useful_bytes)
+                             : 0.0;
+    const double rate = delta / dt; /* байт/слот */
+    sched_ctrl->bsr_rate_ewma = (sched_ctrl->bsr_rate_ewma > 0.0)
+                                    ? (1.0 - alpha) * sched_ctrl->bsr_rate_ewma + alpha * rate
+                                    : rate;
+  }
+  sched_ctrl->last_bsr_value = new_buffer;
+  sched_ctrl->last_bsr_slot = slot;
+  sched_ctrl->last_bsr_useful_bytes = useful_bytes;
+  sched_ctrl->have_bsr = true;
+}
+
 static int ul_effective_backlog(const nr_mac_gnb_t *nr_mac,
-                                const NR_UE_sched_ctrl_t *sched_ctrl)
+                                NR_UE_sched_ctrl_t *sched_ctrl,
+                                uint64_t now_slot)
 {
   const gnb_mac_config_t *cfg = nr_mac->mac_config;
-  if (cfg && cfg->ul_full_buffer)
+  /* frame/slot — периодические; при wrap frame абсолютный номер слота
+   * уменьшается. Сбрасываем диагностический watermark, иначе [UL legacy]/
+   * [DAAG] замолкают после первого оборота frame (~10.24 с при μ=3). */
+  if (now_slot < sched_ctrl->ul_pred_log_slot)
+    sched_ctrl->ul_pred_log_slot = 0;
+  if (cfg && cfg->ul_full_buffer) {
+    const uint64_t log_period = (uint64_t)nr_mac->frame_structure.numb_slots_frame * 100;
+    if (log_period > 0 && now_slot >= sched_ctrl->ul_pred_log_slot + log_period) {
+      sched_ctrl->ul_pred_log_slot = now_slot;
+      LOG_I(NR_MAC,
+            "[UL full] slot=%llu granted=%llu useful=%llu waste=%.1f%%\n",
+            (unsigned long long)now_slot,
+            (unsigned long long)sched_ctrl->ul_granted_bytes,
+            (unsigned long long)sched_ctrl->ul_useful_bytes,
+            sched_ctrl->ul_granted_bytes > 0
+                ? 100.0 * (1.0 - (double)sched_ctrl->ul_useful_bytes /
+                                     (double)sched_ctrl->ul_granted_bytes)
+                : 0.0);
+    }
     return INT32_MAX; /* окно убрано: всегда "есть данные" под полный грант */
+  }
 
   const double scale = (cfg && cfg->ul_bsr_window_scale > 0.0)
                            ? cfg->ul_bsr_window_scale : 1.0;
   double b = (double)sched_ctrl->estimated_ul_buffer * scale -
              (double)sched_ctrl->sched_ul_bytes;
+
+  /* Возраст BSR — от физического слота приёма до текущего решения. */
+  double age = 0.0;
+  if (sched_ctrl->have_bsr && now_slot >= sched_ctrl->last_bsr_slot) {
+    age = (double)(now_slot - sched_ctrl->last_bsr_slot);
+    if (age > 1.0e6)
+      age = 1.0e6;
+  }
+  sched_ctrl->bsr_age_slots = age;
+
+  if (cfg && cfg->ul_pred_grant_mode) {
+    /* DAAG: прогноз объёма на горизонте RTT, а не компенсация возраста BSR.
+     * B_bsr — снимок на момент последнего отчёта, поэтому сначала вычитаем
+     * всё, что уже принято с этого момента (served). Ожидаемые новые приходы
+     * lambda*H не складываем с BSR, а берём max: иначе BSR и поток
+     * учитываются дважды и получается пере-грант. */
+    double served = 0.0;
+    if (sched_ctrl->have_bsr &&
+        sched_ctrl->ul_useful_bytes >= sched_ctrl->last_bsr_useful_bytes)
+      served = (double)(sched_ctrl->ul_useful_bytes -
+                        sched_ctrl->last_bsr_useful_bytes);
+
+    /* estimated_ul_buffer уже уменьшается в nr_process_mac_pdu() на каждый
+     * принятый байт. Поэтому это текущий остаток очереди, а не снимок BSR:
+     * повторно вычитать served нельзя (иначе объём вычитается дважды). */
+    double bsr_rem = (double)sched_ctrl->estimated_ul_buffer * scale;
+    if (bsr_rem < 0.0)
+      bsr_rem = 0.0;
+
+    /* H_rtt: один RTT = 2 * односторонняя задержка; множитель — из конфига. */
+    double h_rtt = 0.0;
+    if (nr_mac->cellSpecificKoffset_slots > 0) {
+      h_rtt = 2.0 * (double)nr_mac->cellSpecificKoffset_slots;
+      if (cfg->ul_pred_horizon_rtt > 0.0)
+        h_rtt *= cfg->ul_pred_horizon_rtt;
+    }
+    double lambda = sched_ctrl->have_ul_rate ? sched_ctrl->ul_rate_ewma : 0.0;
+    if (lambda < 0.0)
+      lambda = 0.0;
+
+    /* Не складываем BSR и λH: если в очереди уже больше, чем ожидается за
+     * RTT, добавка только раздувает грант. Предвыделяем МАКСИМУМ из
+     * «остаток BSR» и «ожидаемые новые приходы», а не сумму. */
+    const double pred_arrivals = lambda * h_rtt;
+    const double demand = (bsr_rem > pred_arrivals) ? bsr_rem : pred_arrivals;
+    b = demand - (double)sched_ctrl->sched_ul_bytes +
+        cfg->ul_pred_margin_bytes;
+
+    sched_ctrl->ul_pred_served_bytes = served;
+    sched_ctrl->ul_pred_h_slots = h_rtt;
+    sched_ctrl->ul_pred_lambda = lambda;
+    sched_ctrl->ul_pred_bhat_bytes = b;
+
+    /* Диагностика: раз в секунду на UE. Помогает отличить «прогноз не
+     * включился» от «прогноз дал тот же объём, что и BSR». */
+    const uint64_t log_period = (uint64_t)nr_mac->frame_structure.numb_slots_frame * 100;
+    if (log_period > 0 && now_slot >= sched_ctrl->ul_pred_log_slot + log_period) {
+      sched_ctrl->ul_pred_log_slot = now_slot;
+      LOG_I(NR_MAC,
+            "[DAAG] slot=%llu B_bsr=%d served=%.0f B rem=%.0f lambda=%.2f B/sl "
+            "H=%.0f sl pred_arr=%.0f inflight=%d margin=%.0f B_eff=%.0f "
+            "granted=%llu useful=%llu waste=%.1f%%\n",
+            (unsigned long long)now_slot,
+            sched_ctrl->estimated_ul_buffer,
+            served, bsr_rem, lambda, h_rtt, lambda * h_rtt,
+            sched_ctrl->sched_ul_bytes,
+            cfg->ul_pred_margin_bytes, b,
+            (unsigned long long)sched_ctrl->ul_granted_bytes,
+            (unsigned long long)sched_ctrl->ul_useful_bytes,
+            sched_ctrl->ul_granted_bytes > 0
+                ? 100.0 * (1.0 - (double)sched_ctrl->ul_useful_bytes /
+                                     (double)sched_ctrl->ul_granted_bytes)
+                : 0.0);
+    }
+  } else if (cfg && cfg->ul_bsr_age_comp && sched_ctrl->have_bsr) {
+    double age_eff = age;
+    if (cfg->ul_bsr_age_max_slots > 0 &&
+        age_eff > (double)cfg->ul_bsr_age_max_slots)
+      age_eff = (double)cfg->ul_bsr_age_max_slots;
+    /* Темп берём из фактического полезного UL-потока (ul_rate_ewma), а не из
+     * разности BSR: буфер между отчётами опустошается передачей. */
+    b = (double)sched_ctrl->estimated_ul_buffer +
+        sched_ctrl->ul_rate_ewma * age_eff -
+        (double)sched_ctrl->sched_ul_bytes +
+        cfg->ul_bsr_margin_bytes;
+  }
   if (b < 0.0)
     b = 0.0;
   if (b > (double)INT32_MAX)
     b = (double)INT32_MAX;
+  sched_ctrl->bsr_bhat_bytes = b;
+
+  /* Контрольная диагностика для legacy: те же честные счётчики granted/useful,
+   * что и у DAAG, чтобы сравнивать не «TP UL» (это выданное), а полезное. */
+  if (cfg && !cfg->ul_pred_grant_mode) {
+    const uint64_t log_period = (uint64_t)nr_mac->frame_structure.numb_slots_frame * 100;
+    if (log_period > 0 && now_slot >= sched_ctrl->ul_pred_log_slot + log_period) {
+      sched_ctrl->ul_pred_log_slot = now_slot;
+      LOG_I(NR_MAC,
+            "[UL legacy] slot=%llu B_bsr=%d inflight=%d B_eff=%.0f "
+            "granted=%llu useful=%llu waste=%.1f%%\n",
+            (unsigned long long)now_slot,
+            sched_ctrl->estimated_ul_buffer,
+            sched_ctrl->sched_ul_bytes, b,
+            (unsigned long long)sched_ctrl->ul_granted_bytes,
+            (unsigned long long)sched_ctrl->ul_useful_bytes,
+            sched_ctrl->ul_granted_bytes > 0
+                ? 100.0 * (1.0 - (double)sched_ctrl->ul_useful_bytes /
+                                     (double)sched_ctrl->ul_granted_bytes)
+                : 0.0);
+    }
+  }
   return (int)b;
 }
 
@@ -1956,8 +2136,14 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
   // UEs that could be scheduled
   UEsched_t UE_sched[MAX_MOBILES_PER_GNB + 1] = {0};
   int remainUEs[num_beams];
-  for (int i = 0; i < num_beams; i++)
+  /* См. pf_dl: полоса/бюджет RB — на луч/CC, поэтому и очередь считаем по
+   * лучу, а не по всем UE gNB (иначе UL-гранты режутся в num_cc раз). */
+  int queued_per_beam[MAX_NUM_BEAM_PERIODS] = {0};
+  int sched_cap_per_beam[MAX_NUM_BEAM_PERIODS] = {0};
+  for (int i = 0; i < num_beams; i++) {
     remainUEs[i] = max_num_ue;
+    sched_cap_per_beam[i] = max_num_ue;
+  }
   int curUE = 0;
 
   /* Loop UE_list to calculate throughput and coeff */
@@ -1966,6 +2152,50 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
     if (sched_ctrl->ul_failure)
       continue;
+    if (!nr_beam_hop_active(nr_mac, UE->UE_beam_index, sched_frame, sched_slot, slots_per_frame))
+      continue;
+
+    /* EWMA фактического темпа прихода UL: (принятые полезные байты)/слот.
+     * Нужен для age-aware BSR; обновляется на каждом вызове pf_ul, поэтому
+     * не зависит от редкого периода BSR. */
+    {
+      const uint64_t now_rate = (uint64_t)frame * slots_per_frame + slot;
+      /* frame/slot периодические: после wrap не даём отрицательный dt и не
+       * замораживаем EWMA на целый оборот frame. */
+      if (sched_ctrl->have_ul_rate &&
+          now_rate < sched_ctrl->last_ul_rate_slot) {
+        sched_ctrl->last_ul_rate_slot = now_rate;
+        sched_ctrl->last_ul_rate_bytes = sched_ctrl->ul_useful_bytes;
+      }
+      if (sched_ctrl->have_ul_rate && now_rate > sched_ctrl->last_ul_rate_slot) {
+        const double dt = (double)(now_rate - sched_ctrl->last_ul_rate_slot);
+        const double delta = (sched_ctrl->ul_useful_bytes >= sched_ctrl->last_ul_rate_bytes)
+                                 ? (double)(sched_ctrl->ul_useful_bytes - sched_ctrl->last_ul_rate_bytes)
+                                 : 0.0;
+        const double rate = delta / dt;
+        /* В DAAG окно оценки задаётся ul_pred_rate_tau_ms (для Пуассона
+         * 0.5-2 с). Без DAAG сохраняем историческое окно ~125 мс. */
+        double alpha = 0.001;
+        const gnb_mac_config_t *rcfg = nr_mac->mac_config;
+        if (rcfg && rcfg->ul_pred_grant_mode && rcfg->ul_pred_rate_tau_ms > 0.0) {
+          const double slots_per_s = (double)slots_per_frame * 100.0;
+          const double tau_slots = rcfg->ul_pred_rate_tau_ms * slots_per_s / 1000.0;
+          if (tau_slots > 0.0) {
+            alpha = 1.0 - exp(-dt / tau_slots);
+            if (alpha < 1.0e-6)
+              alpha = 1.0e-6;
+            if (alpha > 1.0)
+              alpha = 1.0;
+          }
+        }
+        sched_ctrl->ul_rate_ewma = (sched_ctrl->ul_rate_ewma > 0.0)
+                                       ? (1.0 - alpha) * sched_ctrl->ul_rate_ewma + alpha * rate
+                                       : rate;
+      }
+      sched_ctrl->last_ul_rate_slot = now_rate;
+      sched_ctrl->last_ul_rate_bytes = sched_ctrl->ul_useful_bytes;
+      sched_ctrl->have_ul_rate = true;
+    }
 
     /* --- Проактивный минимальный UL-грант (см. gnb_mac_config_t) -------------
      * В NTN первый байт всплеска ждёт «данные -> SR/BSR -> грант», а это
@@ -1992,8 +2222,6 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       const bool act_obs = got_useful || sched_ctrl->estimated_ul_buffer > 0;
       if (got_useful) {
         sched_ctrl->act_last_useful_slot = now_min;
-        if (sched_ctrl->min_grant_verdict_slot)
-          sched_ctrl->min_grant_useful = true;   /* выданный грант оказался нужен */
       }
       if (act_obs != sched_ctrl->act_on) {
         if (act_obs)
@@ -2008,7 +2236,8 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       else
         sched_ctrl->act_N0++;
 
-      /* (2) Вердикт по ранее выданному минимальному гранту: полезен или пуст.
+      /* (2) Вердикт по ранее выданному минимальному гранту. Полезность
+       * отмечается только при принятии SDU в назначенном PUSCH-слоте.
        * Пустые (и только они) двигают порог: theta += eta*(waste - w*). */
       if (sched_ctrl->min_grant_verdict_slot &&
           now_min >= sched_ctrl->min_grant_verdict_slot) {
@@ -2065,11 +2294,20 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
 
         if (want) {
           /* Флаг потребляется ниже: UE попадает в список кандидатов даже при
-           * BSR = 0 (иначе грант не выдать), а размер гранта получается ровно
-           * nr_mac->min_grant_prb, т.к. nr_find_nb_rb() получает B = 0. */
+           * BSR = 0 (иначе грант не выдать), а размер получается либо
+           * nr_mac->min_grant_prb, либо адаптивным soft-CG объёмом. */
           sched_ctrl->min_grant_pending = true;
           sched_ctrl->min_grant_is_status_only = status_only;
           sched_ctrl->min_grant_last_slot = now_min;
+          sched_ctrl->min_grant_bytes = 0;
+          if (!status_only && umc->ul_min_grant_adaptive) {
+            /* Soft CG: ожидаемый приход за период T_min. Это не RTT-горизонт
+             * DAAG, а объём одного периодического гранта; при on/off он
+             * покрывает первый пакет после OFF, если p_on выше порога. */
+            const double pred = sched_ctrl->ul_rate_ewma * (double)prd;
+            if (pred > 0.0 && pred < 4.0e6)
+              sched_ctrl->min_grant_bytes = (int)pred;
+          }
           /* verdict_slot/useful выставляются в момент ФАКТИЧЕСКОЙ выдачи
            * (ветка «B == 0 && do_sched» ниже), иначе вердикт мог бы считаться по
            * гранту, который не удалось разместить. */
@@ -2156,7 +2394,8 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       continue;
     }
 
-    const int B = ul_effective_backlog(nr_mac, sched_ctrl);
+    const int B = ul_effective_backlog(nr_mac, sched_ctrl,
+                                       (uint64_t)frame * slots_per_frame + slot);
     /* preprocessor computed sched_frame/sched_slot */
     bool do_sched = nr_UE_is_to_be_scheduled(&nr_mac->frame_structure,
                                              UE,
@@ -2277,6 +2516,32 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
                                             0, // nb_rb_oh
                                             0,
                                             sched_pusch->nrOfLayers) >> 3;
+
+      /* Адаптивный soft-CG: если включён ul_min_grant_adaptive, подбираем
+       * rbSize под ожидаемый объём lambda*T_min. Без ключа остаётся ровно
+       * min_rb и прежнее поведение. */
+      const int soft_bytes = proactive_poll ? sched_ctrl->min_grant_bytes : 0;
+      if (soft_bytes > 0 && bwpSize > rbStart) {
+        uint32_t soft_tbs = 0;
+        uint16_t soft_rb = min_rb;
+        if (nr_find_nb_rb(sched_pusch->Qm,
+                          sched_pusch->R,
+                          current_BWP->transform_precoding,
+                          sched_pusch->nrOfLayers,
+                          sched_pusch->tda_info.nrOfSymbols,
+                          sched_pusch->dmrs_info.N_PRB_DMRS * sched_pusch->dmrs_info.num_dmrs_symb,
+                          soft_bytes,
+                          min_rb,
+                          bwpSize - rbStart,
+                          &soft_tbs,
+                          &soft_rb) &&
+            soft_rb > 0) {
+          sched_pusch->rbSize = soft_rb;
+          sched_pusch->tb_size = soft_tbs;
+        }
+      }
+      sched_ctrl->min_grant_bytes = 0;
+
       long *deltaMCS = current_BWP->pusch_Config ? current_BWP->pusch_Config->pusch_PowerControl->deltaMCS : NULL;
 
       sched_pusch->phr_txpower_calc = compute_ph_factor(current_BWP->scs,
@@ -2317,6 +2582,8 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
         sched_ctrl->pro_grants++;
         sched_ctrl->min_grant_useful = false;
         sched_ctrl->min_grant_verdict_slot = now_b + prd_b;
+        sched_ctrl->min_grant_target_slot =
+            (uint64_t)sched_pusch->frame * slots_per_frame + sched_pusch->slot;
       }
 
       remainUEs[beam.idx]--;
@@ -2331,7 +2598,18 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     const uint64_t now_slot = (uint64_t)sched_frame * slots_per_frame + sched_slot;
     const float starve_w =
         nr_pf_starvation_weight(now_slot, &sched_ctrl->last_ul_sched_slot);
-    float coeff_ue = (float) tbs / UE->ul_thr_ue * starve_w;
+    /* BSR-aware UL: при ul_bsr_age_comp вес считается по оценке буфера B_hat
+     * (возраст BSR + темп + in-flight), а не по гипотетическому TBS. */
+    const gnb_mac_config_t *cfg_ul = nr_mac->mac_config;
+    double thr_den = (double)UE->ul_thr_ue;
+    if (cfg_ul && cfg_ul->joint_fairness)
+      thr_den += cfg_ul->joint_fairness_kappa * (double)UE->dl_thr_ue;
+    if (thr_den < 1.0)
+      thr_den = 1.0;
+    double coeff_num = (cfg_ul && cfg_ul->ul_bsr_age_comp) ? (double)B : (double)tbs;
+    if (coeff_num > 1.0e9)
+      coeff_num = 1.0e9;
+    float coeff_ue = (float)(coeff_num / thr_den) * starve_w;
     /* Risk-aware PF ((23)): см. DL-ветку — вес по ожидаемой полезной
      * скорости, (1 − Ē) на BLER UL. Включается ключом risk_aware_pf. */
     sched_ctrl->risk_aware_pf = (nr_mac->mac_config && nr_mac->mac_config->risk_aware_pf);
@@ -2358,13 +2636,13 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     UE_sched[curUE].coef = coeff_ue;
     UE_sched[curUE].UE = UE;
     curUE++;
+    const int qb = UE->UE_beam_index;
+    if (qb >= 0 && qb < num_beams)
+      queued_per_beam[qb]++;
   }
 
   qsort(UE_sched, sizeofArray(UE_sched), sizeof(UEsched_t), comparator);
   UEsched_t *iterator=UE_sched;
-  /* Число UE, реально стоящих в очереди на новую UL-передачу (с данными)
-   * в этом слоте. No-data/SR-гранты уже розданы выше по 5 RB каждому. */
-  const int queued_ues = curUE;
 
   /* Loop UE_sched to find max coeff and allocate transmission */
   while (iterator->UE != NULL) {
@@ -2441,14 +2719,21 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       max_rbSize++;
 
     /* Fairness-ограничение новой UL-передачи одного UE: если в этом слоте
-     * несколько UE стоят в очереди на данные, делим UL-полосу между ними
-     * поровну (аналог DL-ограничения в pf_dl). Без этого одно UE с большим
-     * буфером забирает весь PUSCH-ресурс, и остальные connected UE не
-     * получают UL-грантов под свои данные: их RLC STATUS/ACK для DL RLC AM
-     * gNB не доходит, у gNB копится max RLC retx на DL и он выгружает UE
-     * («остаются подключёнными только одно-два UE»). */
-    if (queued_ues > 1) {
-      int share = (bwpSize + queued_ues - 1) / queued_ues;
+     * несколько UE стоят в очереди на данные, делим UL-полосу МЕЖДУ НИМИ НА
+     * ЭТОМ ЖЕ ЛУЧЕ/CC (а не между всеми UE gNB — см. pf_dl). Без ограничения
+     * одно UE с большим буфером забирает весь PUSCH-ресурс, и остальные
+     * connected UE не получают UL-грантов под свои данные: их RLC STATUS/ACK
+     * для DL RLC AM gNB не доходит, у gNB копится max RLC retx на DL и он
+     * выгружает UE («остаются подключёнными только одно-два UE»). */
+    const int phys_b = iterator->UE->UE_beam_index;
+    const int queued_b =
+        (phys_b >= 0 && phys_b < num_beams) ? queued_per_beam[phys_b] : 0;
+    const int cap_b =
+        (phys_b >= 0 && phys_b < num_beams && sched_cap_per_beam[phys_b] > 0)
+            ? sched_cap_per_beam[phys_b] : 1;
+    const int divisor = (queued_b > 0 && queued_b < cap_b) ? queued_b : cap_b;
+    if (divisor > 1) {
+      int share = (bwpSize + divisor - 1) / divisor;
       if (share < min_rb)
         share = min_rb;
       if (max_rbSize > share)
@@ -2478,7 +2763,8 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
 
     /* Calculate the current scheduling bytes (окно BSR может быть снято/ослаблено
      * конфигом ul_full_buffer / ul_bsr_window_scale — см. ul_effective_backlog) */
-    const int B = ul_effective_backlog(nr_mac, sched_ctrl);
+    const int B = ul_effective_backlog(nr_mac, sched_ctrl,
+                                       (uint64_t)frame * slots_per_frame + slot);
     /* adjust rbSize and MCS according to PHR and BPRE */
 #if 0 // Здесь пока не понятно, зациклен с PH расчетом на rb, что здесь же скедулит, еще FR2 не сделан p_max там хардкод 23
     if(sched_ctrl->pcmax != 0 || sched_ctrl->ph != 0) // verify if the PHR related parameter have been initialized
@@ -2707,12 +2993,21 @@ static bool nr_ulsch_preprocessor(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t sl
   /* ul_full_buffer: окно BSR снято — каждый UE считается "нуждающимся" в UL-гранте,
    * как при DL full buffer (см. ul_effective_backlog). */
   const bool ul_full_buffer = nr_mac->mac_config && nr_mac->mac_config->ul_full_buffer;
+  const bool ul_pred_mode = nr_mac->mac_config && nr_mac->mac_config->ul_pred_grant_mode;
+  const uint64_t now_pred_slot = (uint64_t)frame * slots_frame + slot;
   UE_iterator(nr_mac->UE_info.connected_ue_list, UE) {
     NR_UE_sched_ctrl_t *sc = &UE->UE_sched_ctrl;
     if (sc->ul_failure)
       continue;
+    /* DAAG: UE с положительным прогнозным backlog должен попасть в кандидаты
+     * даже при estimated_ul_buffer == sched_ul_bytes (например, BSR=0, но
+     * уже известен темп lambda). */
+    const int pred_B = ul_pred_mode
+                           ? ul_effective_backlog(nr_mac, sc, now_pred_slot)
+                           : 0;
     if (sc->retrans_ul_harq.head >= 0 || ul_full_buffer ||
         sc->estimated_ul_buffer > sc->sched_ul_bytes ||
+        (ul_pred_mode && pred_B > 0) ||
         sc->SR || nr_UE_is_to_be_scheduled(&nr_mac->frame_structure, UE, sched_frame, sched_slot,
                                            nr_mac->ulsch_max_frame_inactivity, ul_full_buffer))
       max_sched_ues++;

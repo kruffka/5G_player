@@ -619,6 +619,7 @@ void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
       for(int rb=0; rb<B_rb; rb++) // loop over the RBs of the bundle
         vrb_map[pdcch->BWPStart + f*B_rb + rb] |= SL_to_bitmap(pdcch->StartSymbolIndex, N_symb);
       fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDCCH, rnti, pdcch->BWPStart + f*B_rb, B_rb, pdcch->StartSymbolIndex, N_symb, slot);
+      set_last_allocation_beam(&mac->resourceGridData, beam);
     }
 
   }
@@ -3841,11 +3842,113 @@ static inline int get_beam_index(const NR_beam_info_t *beam_info, int frame, int
   return ((frame * slots_per_frame + slot) / beam_info->beam_duration) % beam_info->beam_allocation_size;
 }
 
+bool nr_beam_hop_active(nr_mac_gnb_t *mac, int beam, int frame, int slot, int slots_per_frame)
+{
+  NR_beam_info_t *bi = &mac->beam_info;
+  const int nb = bi->beams_per_period;
+  if (!bi->hop_enabled || nb <= 1 || bi->hop_max_active >= nb)
+    return true;
+  if (beam < 0 || beam >= nb)
+    return true;
+  if (bi->hop_max_active != 1)
+    return true; /* текущая реализация — один луч на слот */
+
+  const int period = (bi->hop_period_slots > 0) ? bi->hop_period_slots : 1;
+  const uint64_t abs_slot = (uint64_t)frame * slots_per_frame + slot;
+  const int period_idx = (int)(abs_slot / period);
+  const int slot_in_period = (int)(abs_slot % period);
+
+  if (period_idx != bi->hop_cache_period) {
+    bi->hop_cache_period = period_idx;
+    const int P = (period < MAX_BEAM_SCHED_SLOTS) ? period : MAX_BEAM_SCHED_SLOTS;
+    double w[MAX_NUM_BEAM_PERIODS];
+    double wsum = 0.0;
+    for (int b = 0; b < nb && b < MAX_NUM_BEAM_PERIODS; b++) {
+      /* Загрузка (доля занятых RB) + слабый вклад числа UE, чтобы луч без
+       * активных UE не получал слоты, а перегруженный — получал больше. */
+      w[b] = (double)mac->beam_dl_load[b] + (double)mac->beam_activity_ul[b]
+             + 0.1 * (double)mac->beam_ue_count[b];
+      if (w[b] < 1e-6)
+        w[b] = 1e-6;
+      wsum += w[b];
+    }
+    if (wsum <= 0.0)
+      wsum = 1.0;
+
+    int c[MAX_NUM_BEAM_PERIODS] = {0};
+    double rem[MAX_NUM_BEAM_PERIODS] = {0};
+    int allocated = 0;
+    for (int b = 0; b < nb && b < MAX_NUM_BEAM_PERIODS; b++) {
+      const double exact = w[b] * (double)P / wsum;
+      c[b] = (int)exact;
+      rem[b] = exact - c[b];
+      allocated += c[b];
+    }
+    while (allocated < P) {
+      int bi_best = -1;
+      double best_rem = -1.0;
+      for (int b = 0; b < nb && b < MAX_NUM_BEAM_PERIODS; b++) {
+        if (rem[b] > best_rem) {
+          best_rem = rem[b];
+          bi_best = b;
+        }
+      }
+      if (bi_best < 0)
+        break;
+      c[bi_best]++;
+      rem[bi_best] = -1.0;
+      allocated++;
+    }
+    int s = 0;
+    for (int b = 0; b < nb && b < MAX_NUM_BEAM_PERIODS; b++) {
+      for (int k = 0; k < c[b] && s < P; k++, s++)
+        bi->hop_active_slot[s] = b;
+    }
+    for (; s < P; s++)
+      bi->hop_active_slot[s] = -1;
+  }
+
+  return (slot_in_period < MAX_BEAM_SCHED_SLOTS)
+             ? (bi->hop_active_slot[slot_in_period] == beam) : true;
+}
+
+void nr_beam_freq_range(const nr_mac_gnb_t *mac, int beam, int bwp_size, int *start, int *stop)
+{
+  const int nb = mac->beam_info.beams_per_period;
+  const int reuse = (mac->mac_config && mac->mac_config->sdm.freq_reuse) ? 1 : 0;
+  if (reuse != 1 || nb <= 1 || bwp_size <= 0) {
+    *start = 0;
+    *stop = (bwp_size > 0) ? (bwp_size - 1) : 0;
+    return;
+  }
+  const int b = (beam % nb + nb) % nb;
+  const int base = bwp_size / nb;
+  const int rem = bwp_size % nb;
+  const int s = b * base + (b < rem ? b : rem);
+  const int e = s + base + (b < rem ? 1 : 0) - 1;
+  *start = s;
+  *stop = e;
+}
+
 NR_beam_alloc_t beam_allocation_procedure(NR_beam_info_t *beam_info, int frame, int slot, int beam_index, int slots_per_frame)
 {
   // if no beam allocation for analog beamforming we always return beam index 0 (no multiple beams)
   if (!beam_info->beam_allocation)
     return (NR_beam_alloc_t) {.new_beam = false, .idx = 0};
+
+  /* multi-CC: карта vrb_map[i] закреплена за физическим лучом i. Никакого
+   * выбора свободной логической карты и сброса раз в beam_duration нет:
+   * луч i обслуживает свой CC во всех слотах кадра. */
+  if (beam_info->one_map_per_beam) {
+    int b = beam_index;
+    if (b < 0)
+      b = 0; /* SSB/служебный вызов без явного луча — карта 0 */
+    if (beam_info->beams_per_period > 0)
+      b %= beam_info->beams_per_period;
+    LOG_D(NR_MAC, "%d.%d one_map_per_beam: using vrb_map[%d] for beam %d\n",
+          frame, slot, b, beam_index);
+    return (NR_beam_alloc_t) {.new_beam = false, .idx = b};
+  }
 
   const int index = get_beam_index(beam_info, frame, slot, slots_per_frame);
   for (int i = 0; i < beam_info->beams_per_period; i++) {
@@ -3866,6 +3969,8 @@ NR_beam_alloc_t beam_allocation_procedure(NR_beam_info_t *beam_info, int frame, 
 
 void reset_beam_status(NR_beam_info_t *beam_info, int frame, int slot, int beam_index, int slots_per_frame, bool new_beam)
 {
+  if (beam_info->one_map_per_beam)
+    return; /* карты закреплены за лучами, сбрасывать нечего */
   if(!new_beam) // need to reset only if the beam was allocated specifically for this instance
     return;
   const int index = get_beam_index(beam_info, frame, slot, slots_per_frame);
@@ -3880,6 +3985,11 @@ void beam_selection_procedures(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
   // do not perform beam procedures if there is no beam information
   if (!mac->beam_info.beam_allocation)
     return;
+  /* При SINR-aware load balancing ассоциацию ведёт SDM-модель (src/sim/model.c):
+   * она имеет полную геометрию всех лучей и обновляет UE_beam_index напрямую.
+   * Штатный SSB-RSRP выбор здесь выключен, чтобы не перебивать её. */
+  if (mac->mac_config && mac->mac_config->sdm.load_aware)
+    return;
   RSRP_report_t *rsrp_report = &UE->UE_sched_ctrl.CSI_report.ssb_rsrp_report;
   // simple beam switching algorithm -> we select beam with highest RSRP from CSI report
   int new_bf_index = get_fapi_beamforming_index(mac, rsrp_report->resource_id[0]);
@@ -3891,8 +4001,20 @@ void beam_selection_procedures(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
   if (beam_to_cc(mac, new_bf_index) != UE->UE_CC_id)
     return;
 
+  /* Гистерезис MAC-выбора луча. Раньше MAC переключался на первый же RSRP-
+   * максимум каждый слот, даже если выигрыш 0.1 дБ; в multi-beam это давало
+   * ping-pong (в логах — тысячи смен луча за 10 с). SDM-модель уже использует
+   * beam_hyst_db, но MAC этот параметр не читал. */
+  const double hyst_db = mac->mac_config ? mac->mac_config->beam_mac_hyst_db : 0.0;
+  const int new_rsrp = (rsrp_report->nr_reports > 0)
+                           ? rsrp_report->RSRP[0] : -10000;
+  if (hyst_db > 0.0 && UE->last_beam_rsrp != 0 && new_rsrp > -10000 &&
+      (double)(new_rsrp - UE->last_beam_rsrp) < hyst_db)
+    return; /* выигрыш меньше гистерезиса — остаёмся на текущем луче */
+
   LOG_I(NR_MAC, "[UE %x] Switching to beam with ID %d (SSB number %d)\n", UE->rnti, new_bf_index, rsrp_report->resource_id[0]);
   UE->UE_beam_index = new_bf_index;
+  UE->last_beam_rsrp = new_rsrp;
 }
 
 void send_initial_ul_rrc_message(int rnti, const uint8_t *sdu, sdu_size_t sdu_len, void *data)

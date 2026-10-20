@@ -406,6 +406,7 @@ void nr_sdm_slot_begin(nr_sdm_slot_t *s, int n_beams)
     if (n_beams > NR_SDM_MAX_BEAMS)
         n_beams = NR_SDM_MAX_BEAMS;
     s->n_beams = (n_beams > 0) ? n_beams : 0;
+    s->freq_reuse = 0;
     for (int b = 0; b < NR_SDM_MAX_BEAMS; b++) {
         /* «Нет активности» = -120 дБ (как в nr_sdm_sinr_t::inter_db). */
         s->snr_beam_dl[b] = -120.0;
@@ -483,6 +484,14 @@ nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
      * вероятность совпадения PRB с абонентом этого луча). */
     double inter_lin = 0.0;
     int n_interf = 0;
+    if (s->freq_reuse == 1) {
+        /* Ортогональное частотное переиспользование: лучи не пересекаются по
+         * PRB, поэтому межлучевой помехи нет. Полоса делится между лучами. */
+        r.sinr_db = s_db;
+        r.ci_db = 120.0;
+        return r;
+    }
+
     for (int b = 0; b < sdm->n_beams; b++) {
         if (b == serving)
             continue;

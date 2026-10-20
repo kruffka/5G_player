@@ -91,14 +91,27 @@ private:
     int ntn_current_ta_ = 0;           // Текущий timing advance в символах
     int num_slots_per_frame_ = 0;
     int dl_frame_symbols_ = 280;       // DL всегда 1 кадр (14*20 по умолчанию)
-    int ul_frame_symbols_ = 280;       // UL может быть расширен для NTN
+    /// UL-вид тоже 1 кадр (80 слотов). Реальные UL-аллокации в vrb_map_UL
+    /// кольцевые (Koffset + feedback), поэтому при отрисовке они смещаются
+    /// на -ntn_koffset_ul_slots_ и берутся по модулю num_slots_per_frame_.
+    int ul_frame_symbols_ = 280;
     int current_frame_num_ = 0;
     int current_slot_num_ = 0;
     int ntn_total_ul_slots_ = 0;
     // Фильтр отображения по лучу: -1 = все лучи, 0..3 = конкретный beam
     int beam_filter_ = -1;
+    // Фильтр отображения по несущей: -1 = все CC, 0..num_cc_-1 = конкретный CC.
+    // Для multi-CC "луч i живёт на CC i" (beam_to_cc = beam % num_cc), поэтому
+    // CC можно отфильтровать по полю beam: cc = beam % num_cc_.
+    int cc_filter_ = -1;
+    int num_cc_ = 1;
     int max_beam_seen_ = 0;   // максимальный индекс луча, встреченный в аллокациях
     bool update_enabled_ = false; // см. setUpdateEnabled()
+    // Аллокации текущего кадра для мгновенной перерисовки при смене фильтра
+    // (важно, когда симуляция на паузе и нового UpdateGrid нет).
+    std::vector<NRAllocation> frame_history_;
+    std::vector<NRAllocation> prev_frame_history_;
+    int history_frame_ = -1;
 
     NRResourceGrid() = default;
     ~NRResourceGrid() = default;
@@ -106,6 +119,12 @@ private:
     // Приватные методы
     void DrawZoomControls();
     void DrawBeamFilter();
+    void DrawCCFilter();
+    void ApplyAllocation(const NRAllocation *alloc);
+    void ReplayHistory();
+    /// Абсолютный UL-индекс (ul_buffer_index 0..vrb_map_UL_size-1) -> слот
+    /// отображаемого 80-слотового UL-кадра с учётом NTN Koffset.
+    int UlDisplaySlot(int abs_slot) const;
     void DrawLegend();
     void HandleScrollEvents(float grid_width, float grid_height);
     void DrawScrollableGrid();
@@ -138,7 +157,11 @@ public:
     bool updateEnabled() const { return update_enabled_; }
     
     // Основные методы
-    void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul = 0, int num_beams = 1);
+    void InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul = 0, int num_beams = 1, int num_cc = 1);
+    void setNumCCs(int n) { num_cc_ = (n > 0) ? n : 1; }
+    int getNumCCs() const { return num_cc_; }
+    int getCCFilter() const { return cc_filter_; }
+    void setCCFilter(int cc) { cc_filter_ = cc; }
     void ClearSlot(int frame, int dl_slot, bool is_dl);
     void UpdateSlot(int slot, uint16_t *vrb_map_dl, uint16_t *vrb_map_ul);
     void UpdateGrid(int frame, int slot, int ul_future_slot, uint16_t *vrb_map_dl, uint16_t *vrb_map_ul, int current_timing_advance);

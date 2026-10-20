@@ -232,6 +232,7 @@ typedef struct {
     double snr_beam_ul[NR_SDM_MAX_BEAMS];
     int    n_ue[NR_SDM_MAX_BEAMS];         /* активных UE на луч в слоте */
     double cos_cell[NR_SDM_MAX_BEAMS][NR_SDM_MAX_BEAMS]; /* cos(b,b') */
+    int    freq_reuse;                     /* 0=full reuse, 1=orthogonal partition */
 } nr_sdm_slot_t;
 
 /* Результат расчёта SINR одного UE. */

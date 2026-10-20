@@ -559,6 +559,7 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slot
                   ul_buffer_index(frameP, slotP + i,
                       slots_frame,
                       mac->vrb_map_UL_size));
+        set_last_allocation_beam(&mac->resourceGridData, beam.idx);
       }
       mac->counters.nof_prach_scheduled++;
     }
@@ -773,6 +774,12 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
   int rx_abs = -1, ro_abs = -1;
 
   NR_SCHED_LOCK(&nr_mac->sched_lock);
+
+  /* Load-aware CC selection выполняется ДО PRACH — на стороне UE
+   * (src/sim/model.c: cc_load_aware_ra балансирует стартовые cc_index).
+   * Здесь, на gNB, менять CC нельзя: RAR/Msg3/Msg4 должны идти на том же
+   * CC, где принята преамбула, иначе UE (слушающий только свой CC) не
+   * декодирует RAR. Поэтому CC_id остаётся CC приёма PRACH. */
 
   /* NTN: per-UE задержка UL канала. PRACH был передан UE за koffset слотов
    * до приёма здесь. RO frame/slot (фактический слот передачи, выбранный UE)

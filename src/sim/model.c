@@ -249,6 +249,8 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
 
         /* --- 1. Занятость лучей в этом слоте + снимок слота --------------- */
         nr_sdm_slot_begin(&sd->slot, nb);
+        if (mcfg && mcfg->sdm.freq_reuse)
+            sd->slot.freq_reuse = 1;
         for (int b = 0; b < nb; b++) {
             double a_dl = nr_model_sdm_act_dl(mac, b);
             double a_ul = nr_model_sdm_act_ul(model, mac, b, a_dl);
@@ -268,6 +270,9 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
         nr_sdm_slot_fill_cos_cell(&sd->slot, &sd->beams, sat_ecef_km);
 
         /* --- 2. Проход 1: C/N без помех, cos_theta и выбор луча ----------- */
+        int load_est[NR_SDM_MAX_BEAMS] = {0};
+        for (int b = 0; b < nb; b++)
+            load_est[b] = mac->beam_ue_count[b];
         for (int u = 0; u < n_ue && u < NR_MODEL_SDM_MAX_UE; u++) {
             sd->active[u] = 0;
             nr_ue_t *UE = (model->UEs) ? model->UEs[u] : NULL;
@@ -314,29 +319,80 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
             if (mcfg && mcfg->sdm.rsrp_report) {
                 const int cur = sd->sdm_beam_valid[u] ? (int)sd->sdm_beam[u] : beam;
                 int    best = cur;
+                double rsrp_b[NR_SDM_MAX_BEAMS];
                 double best_rsrp = snr_common +
                                    nr_sdm_rolloff_db(&sd->beams, sd->cos_theta[u][cur]);
+                rsrp_b[cur] = best_rsrp;
                 for (int b = 0; b < nb; b++) {
                     if (b == cur)
                         continue;
-                    const double rsrp = snr_common +
-                                        nr_sdm_rolloff_db(&sd->beams, sd->cos_theta[u][b]);
-                    if (rsrp > best_rsrp + mcfg->sdm.beam_hyst_db) {
-                        best_rsrp = rsrp;
+                    rsrp_b[b] = snr_common +
+                                nr_sdm_rolloff_db(&sd->beams, sd->cos_theta[u][b]);
+                    if (rsrp_b[b] > best_rsrp + mcfg->sdm.beam_hyst_db) {
+                        best_rsrp = rsrp_b[b];
                         best = b;
                     }
                 }
-                if (best != cur) {
+
+                int target = best;
+                /* SINR-aware load balancing: переводим UE на менее загруженный
+                 * луч только если его прогнозируемый SINR не хуже SINR лучшего
+                 * луча более чем на load_sinr_margin_db. Прошлый вариант по
+                 * числу UE уводил UE на луч с C/I 13 дБ — это запрещено. */
+                if (mcfg->sdm.load_aware) {
+                    const int cur_load = load_est[cur];
+                    const double ref_sinr =
+                        nr_sdm_ue_sinr(&sd->beams, &sd->slot, best,
+                                       sd->cos_theta[u], snr_common, false).sinr_db;
+                    target = cur;
+                    int alt = -1;
+                    int alt_load = 1000000;
+                    double alt_sinr = -1e9;
+                    for (int b = 0; b < nb; b++) {
+                        if (b == cur)
+                            continue;
+                        if (load_est[b] + 1 >= cur_load)
+                            continue;
+                        const double cand_sinr =
+                            nr_sdm_ue_sinr(&sd->beams, &sd->slot, b,
+                                           sd->cos_theta[u], snr_common, false).sinr_db;
+                        if (cand_sinr + mcfg->sdm.load_sinr_margin_db < ref_sinr)
+                            continue;
+                        if (load_est[b] < alt_load ||
+                            (load_est[b] == alt_load && cand_sinr > alt_sinr)) {
+                            alt = b;
+                            alt_load = load_est[b];
+                            alt_sinr = cand_sinr;
+                        }
+                    }
+                    if (alt >= 0) {
+                        target = alt;
+                        best_rsrp = rsrp_b[alt];
+                    }
+                    if (target != cur) {
+                        load_est[cur]--;
+                        load_est[target]++;
+                    }
+                }
+
+                if (target != cur) {
                     LOG_I(NR_MODEL,
-                          "[SDM] gNB %d UE %d: beam %d -> %d (RSRP %.1f dB, hyst %.1f dB)\n",
-                          g, u, cur, best, best_rsrp, mcfg->sdm.beam_hyst_db);
+                          "[SDM] gNB %d UE %d: beam %d -> %d (RSRP %.1f dB, hyst %.1f dB%s)\n",
+                          g, u, cur, target, best_rsrp, mcfg->sdm.beam_hyst_db,
+                          mcfg->sdm.load_aware ? ", SINR-aware load" : "");
                     if (nrUE->uid < MAX_MOBILES_PER_GNB)
                         mac->counters.ue_stats[nrUE->uid].beam_switches++;
                     sd->switches_total++;
                 }
-                sd->sdm_beam[u] = (uint8_t)best;
+                sd->sdm_beam[u] = (uint8_t)target;
                 sd->sdm_beam_valid[u] = 1;
-                beam = best;
+                beam = target;
+                /* При load_aware ассоциацию ведёт SDM-модель: стек MAC не должен
+                 * перебивать её своим SSB-RSRP выбором. */
+                if (mcfg->sdm.load_aware) {
+                    nrUE->UE_beam_index = (uint8_t)target;
+                    nrUE->last_beam_rsrp = (int)(best_rsrp + 0.5);
+                }
             }
 
             sd->serving[u] = (uint8_t)beam;
@@ -652,12 +708,44 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
             }
 
             /* SDM (статика): в конфиге задан SINR без межлучевых помех —
-             * подменяем его на посчитанный в этом слоте (BLER статики, как и
-             * раньше, не пересчитывается, но метрики согласованы). */
+             * подменяем его на посчитанный в этом слоте. Раньше BLER статики
+             * оставался из конфига (планировщик видел «идеальный» канал), из-за
+             * чего iso_extra_db и любая beam-координация не влияли на MCS/BLER.
+             * Теперь BLER пересчитывается и для статики. */
             if (cm->is_static && sdm_st && sdm_st->ready &&
                 u < NR_MODEL_SDM_MAX_UE && sdm_st->active[u]) {
                 sinr_dl_db = sdm_st->res_dl[u].sinr_db;
                 sinr_ul_db = sdm_st->res_ul[u].sinr_db;
+                int mcs_dl_for_bler = cm->mcs_dl;
+                int mcs_ul_for_bler = cm->mcs_ul;
+                if (gNB->stack.mac) {
+                    NR_UE_info_t *nrUE =
+                        find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
+                    if (nrUE) {
+                        const NR_UE_sched_ctrl_t *sc = &nrUE->UE_sched_ctrl;
+                        if (mcs_dl_for_bler < 0)
+                            mcs_dl_for_bler = sc->last_mcs_dl;
+                        if (mcs_ul_for_bler < 0)
+                            mcs_ul_for_bler = sc->last_mcs_ul;
+                    }
+                }
+                if (mcs_dl_for_bler < 0)
+                    mcs_dl_for_bler = 0;
+                if (mcs_ul_for_bler < 0)
+                    mcs_ul_for_bler = 0;
+                const double bler_off_db =
+                    gNB->stack.mac && gNB->stack.mac->mac_config
+                        ? gNB->stack.mac->mac_config->bler_curve_offset_db : 0.0;
+                dl_bler = nr_channel_bler_fast_mcs(sinr_dl_db + bler_off_db,
+                                                   mcs_dl_for_bler, true);
+                ul_bler = nr_channel_bler_fast_mcs(sinr_ul_db + bler_off_db,
+                                                   mcs_ul_for_bler, true);
+                dl_bler_nominal = nr_channel_bler_fast_mcs(sinr_dl_db,
+                                                           mcs_dl_for_bler, true);
+                ul_bler_nominal = nr_channel_bler_fast_mcs(sinr_ul_db,
+                                                           mcs_ul_for_bler, true);
+                UE->stack.mac->dl_bler = dl_bler;
+                UE->stack.mac->ul_bler = ul_bler;
             }
 
             /* Пробрасываем BLER канала в планировщик gNB (для статики это
@@ -906,6 +994,31 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
             LOG_E(NR_MODEL, "model->channel[%d] error init\n", i);
             nr_model_deinit(model);
             return NULL;
+        }
+    }
+
+    /* Load-aware initial CC selection (multi-CC NTN).
+     * UE выбирает несущую ДО PRACH (в реальной системе — по нагрузке,
+     * широковещательной в SIB). Это принципиально: RAR/Msg3/Msg4 должны
+     * идти на том же CC, где принята преамбула, поэтому менять CC в
+     * nr_initiate_ra_proc нельзя — UE слушает только свой CC и RAR с
+     * чужого CC не декодирует. Балансируем стартовые CC по числу UE:
+     * каждый следующий UE садится на наименее загруженный CC.
+     * Пишем в конфиг ДО nr_ue_app_init(), чтобы PHY/MAC UE инициализировались
+     * уже на выбранной несущей. */
+    if (cfg->num_gNBs > 0 && cfg->gNBs[0].mac &&
+        cfg->gNBs[0].mac->cc_load_aware_ra && cfg->gNBs[0].mac->num_cc > 1) {
+        const int num_cc = cfg->gNBs[0].mac->num_cc;
+        int cc_load[NFAPI_CC_MAX] = {0};
+        if (num_cc <= NFAPI_CC_MAX) {
+            for (int i = 0; i < cfg->num_UEs; i++) {
+                int best_cc = 0;
+                for (int c = 1; c < num_cc; c++)
+                    if (cc_load[c] < cc_load[best_cc])
+                        best_cc = c;
+                cfg->UEs[i].mac->cc_index = best_cc;
+                cc_load[best_cc]++;
+            }
         }
     }
 
@@ -1983,6 +2096,50 @@ static void nr_model_ul_tick_phy(nr_model_t *model) {
     }
 }
 
+static void nr_model_print_ul_access(const nr_model_t *model, int g, int u)
+{
+    if (!(model->tick > 0 && model->tick % NR_MODEL_CSI_PRINT_PERIOD_SLOTS == 0))
+        return;
+    if (!model->UEs || !model->UEs[u] || !model->UEs[u]->stack.rlc)
+        return;
+
+    nr_rlc_t *uerlc = model->UEs[u]->stack.rlc;
+    uint64_t hist[NR_RLC_SDU_DELAY_HIST_BINS];
+    memset(hist, 0, sizeof(hist));
+    uint64_t n = 0;
+    for (int rb = 0; rb < MAX_DRBS_PER_INST; rb++) {
+        nr_rlc_entity_t *e = uerlc->drb[rb];
+        if (!e)
+            continue;
+        for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++)
+            hist[b] += e->txsdu_first_delay_hist[b];
+        n += e->txsdu_first_delay_n;
+    }
+    if (n == 0)
+        return;
+
+    double wsum = 0.0, p50 = 0.0;
+    uint64_t slow = 0, cum = 0;
+    const uint64_t thr50 = (50 * n + 99) / 100;
+    for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++) {
+        wsum += (double)hist[b] * ((double)b + 0.5) * NR_RLC_SDU_DELAY_HIST_BIN_US;
+        if (b * NR_RLC_SDU_DELAY_HIST_BIN_US >= 5000)
+            slow += hist[b];
+    }
+    for (int b = 0; b < NR_RLC_SDU_DELAY_HIST_BINS; b++) {
+        cum += hist[b];
+        if (cum >= thr50) {
+            p50 = (double)b * NR_RLC_SDU_DELAY_HIST_BIN_US;
+            break;
+        }
+    }
+    printf("[UL access] t=%6.1fs gNB%d UE%d n=%llu mean=%7.0f us "
+           "P50=%6.0f us >5ms=%5.1f%% bursts_pending=%d\n",
+           model->elapsed_time_s, g, u, (unsigned long long)n,
+           wsum / (double)n, p50, 100.0 * (double)slow / (double)n,
+           (int)(uerlc->drb[0] ? uerlc->drb[0]->burst_pending : 0));
+}
+
 /* ----------------------------------------------------------------------------
  * Ф0-пилот: честный CSI-контур и предиктор состояния канала.
  *
@@ -2016,8 +2173,12 @@ static void nr_model_csi_tick(nr_model_t *model)
             if (!ch->is_active || !ntn_mac_link_active(&ch->mac_link))
                 continue;
             const nr_channel_model_cfg_t *cm = &cfg->UEs[u].channel_model;
-            if (cm->is_static)
+            if (cm->is_static) {
+                /* CSI-прогноз для static-канала не нужен, но D_first (UL access)
+                 * измеряется на UE-RLC и должен печататься и в static-режиме. */
+                nr_model_print_ul_access(model, g, u);
                 continue;             /* нужна геометрия для эфемеридного дрейфа */
+            }
             const double d_m = ch->mac_link.distance_m;
             if (d_m <= 0.0)
                 continue;
@@ -2456,6 +2617,7 @@ static void nr_model_csi_tick(nr_model_t *model)
                     cs->ul_prev_est_b = est;
                 }
                 cs->sum_inflight_b += (double)nrUE->UE_sched_ctrl.sched_ul_bytes;
+                cs->sum_bhat_b += (double)nrUE->UE_sched_ctrl.bsr_bhat_bytes;
                 cs->sum_annot += 1.0;
 
                 /* Оконные метрики для аналитической модели (марковская цепь по
@@ -2610,9 +2772,30 @@ static void nr_model_csi_tick(nr_model_t *model)
                     cs->ul_prev_granted = g_now;
                     cs->ul_prev_useful = u_now;
                     const double util = dg > 0 ? (double)du / (double)dg : 0.0;
+                    const double bsr_age =
+                        nrUE ? (double)nrUE->UE_sched_ctrl.bsr_age_slots : 0.0;
+                    const double bsr_bhat =
+                        nrUE ? nrUE->UE_sched_ctrl.bsr_bhat_bytes / 1024.0 : 0.0;
+                    const double bsr_rate =
+                        nrUE ? nrUE->UE_sched_ctrl.bsr_rate_ewma * 8000.0 / 1024.0 : 0.0;
+                    const double ul_rate =
+                        nrUE ? nrUE->UE_sched_ctrl.ul_rate_ewma * 8000.0 / 1024.0 : 0.0;
+                    const double pred_served =
+                        nrUE ? nrUE->UE_sched_ctrl.ul_pred_served_bytes / 1024.0 : 0.0;
+                    const double pred_h =
+                        nrUE ? nrUE->UE_sched_ctrl.ul_pred_h_slots : 0.0;
+                    const double pred_b =
+                        nrUE ? nrUE->UE_sched_ctrl.ul_pred_bhat_bytes / 1024.0 : 0.0;
+                    const char *pred_mode = (mcfg && mcfg->ul_pred_grant_mode)
+                                                ? "daag"
+                                                : ((mcfg && mcfg->ul_pred_enable)
+                                                       ? "legacy"
+                                                       : "off");
                     printf("[CSI ul] t=%6.1fs gNB%d UE%d granted=%7.1f kB/s "
                            "useful=%7.1f kB/s waste=%5.1f%% inflight=%6.1f kB "
-                           "lam=%6.1f kB/s B_hat=%6.1f kB pred=%s\n",
+                           "lam=%6.1f kB/s B_hat=%6.1f kB "
+                           "bsr_age=%5.1fsl bsr_bhat=%6.1f kB bsr_rate=%6.1f kB/s ul_rate=%6.1f kB/s "
+                           "pred_served=%6.1f kB pred_H=%5.0fsl pred_B=%6.1f kB pred=%s\n",
                            model->elapsed_time_s, g, u,
                            (double)dg / 1024.0 / win_s,
                            (double)du / 1024.0 / win_s,
@@ -2620,7 +2803,8 @@ static void nr_model_csi_tick(nr_model_t *model)
                            (cs->sum_annot > 0 ? cs->sum_inflight_b / cs->sum_annot : 0.0) / 1024.0,
                            cs->lam_slot_ewma * 8000.0 / 1024.0,  /* байт/слот -> kB/s (μ=3) */
                            (cs->sum_annot > 0 ? cs->sum_bhat_b / cs->sum_annot : 0.0) / 1024.0,
-                           mcfg->ul_pred_enable ? "on" : "off");
+                           bsr_age, bsr_bhat, bsr_rate, ul_rate,
+                           pred_served, pred_h, pred_b, pred_mode);
                     cs->ul_granted_win = 0;
                     cs->ul_delivered_win = 0;
                     cs->sum_inflight_b = 0.0;

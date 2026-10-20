@@ -22,7 +22,10 @@ int sf_ahead=4;
 
 int main(int argc, char *argv[]) {
     LOG_I(TEST_MAC, "5G Player starting...\n");
-    std::string config_path = "/home/kruffka/5g_player/configs/rlc_scenarios/scenario1_reasm_35_poll_5_sp_0.json";
+    /* fullgrid_ra: full-buffer DL + load-aware initial CC (3/3/2/2 UE на CC0..3).
+     * Именно этот профиль показывает полную ресурсную сетку на каждом луче;
+     * для прежних CBR-экспериментов передайте путь аргументом argv[1]. */
+    std::string config_path = "/home/kruffka/5g_player/configs/beam_screen/leo_10ue_4cc_4beam_fullgrid_ra.json";
 
     if (argc > 1) config_path = argv[1];
 

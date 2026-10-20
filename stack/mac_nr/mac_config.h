@@ -208,6 +208,9 @@ typedef struct {
     double fallback_radius_km;
     double beam_hyst_db;
     int    rsrp_report;
+    int    load_aware;
+    double load_sinr_margin_db;
+    int    freq_reuse;   /* 0 = full reuse (все лучи на всей полосе), 1 = orthogonal */
 } nr_sdm_config_t;
 
 /* Максимальное число компонентных несущих (CC) в конфигурации: один CC на луч/соту */
@@ -265,6 +268,36 @@ typedef struct mac_config_s {
     /// Оба ключа опциональны; по умолчанию логика планировщика не меняется.
     bool ul_full_buffer;
     double ul_bsr_window_scale;
+    /// --- BSR age/rate и общая fairness DL/UL (новый эксперимент) ------------
+    /// ul_bsr_age_comp: компенсировать возраст BSR оценкой темпа прихода:
+    ///   B_hat = B_bsr + rate_ewma * age - sched_ul_bytes + margin.
+    /// ul_bsr_margin_bytes — статический запас к B_hat (байты), 0 = без запаса.
+    /// joint_fairness: знаменатель PF в DL и UL — общая скорость UE
+    ///   dl_thr_ue + kappa * ul_thr_ue; kappa задаёт масштаб UL/DL.
+    /// Все ключи выключены по умолчанию, поведение прежних прогонов не меняется.
+    bool ul_bsr_age_comp;
+    double ul_bsr_margin_bytes;
+    int ul_bsr_age_max_slots;
+    /// --- Delay-aware adaptive grant (DAAG, новый эксперимент) ----------------
+    /// ul_pred_grant_mode: 0 = off; 1 = прогноз объёма по RTT:
+    ///   B_eff = max(0, max(B_remaining, lambda * H_rtt)
+    ///                   - sched_ul_bytes + margin).
+    /// B_remaining — текущий estimated_ul_buffer (он уже уменьшается при
+    /// приёме данных, поэтому served повторно не вычитается).
+    /// Сумма B_remaining и lambda*H не используется: при большом BSR она даёт
+    /// пере-грант; max оставляет запас только когда очередь меньше ожидаемого
+    /// прихода за RTT.
+    /// H_rtt = ul_pred_horizon_rtt * 2 * cellSpecificKoffset_slots.
+    /// lambda — EWMA фактического полезного UL-потока (байт/слот) с окном
+    /// ul_pred_rate_tau_ms (0 => историческое окно ~125 мс).
+    /// Все ключи по умолчанию выключены/нейтральны, поведение старых прогонов
+    /// не меняется.
+    int ul_pred_grant_mode;
+    double ul_pred_rate_tau_ms;
+    double ul_pred_horizon_rtt;
+    double ul_pred_margin_bytes;
+    bool joint_fairness;
+    double joint_fairness_kappa;
     /// --- Проактивный минимальный UL-грант («keep-alive grant») ----------------
     /// В NTN при пустом UL-буфере UE обязан сначала попросить ресурс (SR/BSR),
     /// а запрос и ответ стоят порядка RTT: первый байт всплеска ждёт ~RTT
@@ -284,6 +317,10 @@ typedef struct mac_config_s {
     int ul_min_grant_mode;
     int ul_min_grant_prd;
     int ul_min_grant_prb;
+    /// ul_min_grant_adaptive: размер минимального/soft-CG гранта не фиксированные
+    /// 5 PRB, а оценка lambda * T_min (ожидаемый приход за период). По умолчанию
+    /// false — прежнее поведение.
+    bool ul_min_grant_adaptive;
     double ul_proactive_w_target;
     double ul_proactive_eta;
     int ul_proactive_off_hint_slots;
@@ -395,6 +432,17 @@ typedef struct mac_config_s {
     int beam_num;
     /// beam duration in slots; must divide the number of slots per frame (0 = auto)
     int beam_duration;
+    /// Beam hopping (time-multiplexing) by MAC: 0 = off (all beams active every slot),
+    /// 1 = on (each slot one beam, dwell per beam proportional to load).
+    int beam_hopping_mode;
+    int beam_hopping_period_slots; // длина периода hopping, слотов (0 = auto)
+    int beam_hopping_max_active;   // максимум одновременно активных лучей (поддерживается 1)
+    int cc_load_aware_ra;          // 1 = балансировать стартовый CC по нагрузке ДО PRACH (UE side); на gNB CC не меняется
+    double cc_rtt_beta;             // зарезервировано: вес RTT в score выбора CC (слоты); сейчас не используется
+    /// MAC-гистерезис переключения луча по RSRP, дБ (0 = прежнее поведение:
+    /// переключаться на первый же максимум). Отдельный ключ, чтобы не менять
+    /// поведение старых multi-beam прогонов через sdm.beam_hyst_db.
+    double beam_mac_hyst_db;
     /// список обслуживаемых сот (H3) с привязкой к лучам и временем обслуживания
     int num_beam_cells;
     nr_beam_cell_config_t beam_cells[MAX_CONFIG_BEAM_CELLS];

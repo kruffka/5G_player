@@ -419,6 +419,10 @@ typedef struct NR_sched_pdsch {
   // time_domain_allocation is the index of a list of tda
   int time_domain_allocation;
   NR_tda_info_t tda_info;
+  /// Индекс слота луча (beam.idx), в чьём vrb_map[beam_idx] лежит этот грант.
+  /// Нужен пост-обработке (дозаполнение RB), чтобы не перепутать карту луча:
+  /// beam.idx — это позиция в beam_allocation[], а не UE_beam_index.
+  int beam_idx;
 } NR_sched_pdsch_t;
 
 typedef struct NR_UE_harq {
@@ -633,6 +637,39 @@ typedef struct {
   uint64_t ul_granted_bytes;
   uint64_t ul_useful_bytes;
 
+  /// --- BSR age/rate для age-aware UL grant (новый эксперимент, выкл. по умолчанию)
+  /// last_bsr_slot — физический слот последнего принятого BSR; have_bsr — был ли
+  /// BSR вообще; last_bsr_value — абсолютная оценка буфера из BSR; bsr_rate_ewma
+  /// — EWMA темпа прихода в байтах/слот (по приращениям BSR).
+  uint64_t last_bsr_slot;
+  bool     have_bsr;
+  uint32_t last_bsr_value;
+  uint64_t last_bsr_useful_bytes;
+  double   bsr_rate_ewma;
+  /// Оценка темпа прихода UL по фактическим полезным байтам (обновляется
+  /// каждый вызов pf_ul; не зависит от периода BSR).
+  uint64_t last_ul_rate_slot;
+  uint64_t last_ul_rate_bytes;
+  bool     have_ul_rate;
+  double   ul_rate_ewma;
+  /// Диагностика для [CSI ul]: возраст BSR и оценка буфера на момент решения.
+  double   bsr_age_slots;
+  double   bsr_bhat_bytes;
+  /// Диагностика DAAG: сколько уже обслужено с момента BSR, горизонт в слотах,
+  /// оценка темпа (байт/слот) и итоговый B_eff.
+  double   ul_pred_served_bytes;
+  double   ul_pred_h_slots;
+  double   ul_pred_lambda;
+  double   ul_pred_bhat_bytes;
+  /// Слот последней печати диагностики DAAG (не чаще раза в секунду).
+  uint64_t ul_pred_log_slot;
+
+  /// --- Общая fairness DL/UL (новый эксперимент, выкл. по умолчанию) ---------
+  /// При joint_fairness знаменатель PF в обоих направлениях включает суммарную
+  /// скорость UE: dl_thr_ue + kappa * ul_thr_ue.
+  bool     joint_fairness;
+  double   joint_fairness_kappa;
+
   /// --- Проактивный минимальный UL-грант (см. gnb_mac_config_t) ---------------
   /// Оценка цепи on/off по наблюдаемой активности UE на приёмнике gNB:
   ///   act_on      — текущее наблюдённое состояние (есть полезные байты/BSR);
@@ -647,9 +684,11 @@ typedef struct {
   uint64_t act_last_useful_slot;
   uint64_t min_grant_last_slot;      /* слот последнего минимального гранта */
   uint64_t min_grant_verdict_slot;   /* когда вынести вердикт по последнему (0 = нет) */
+  uint64_t min_grant_target_slot;    /* физический слот PUSCH, назначенный минимальным грантом */
   bool     min_grant_useful;         /* был ли он полезен */
   bool     min_grant_is_status_only; /* выдан как STATUS-минимум (без прогноза) */
   bool     min_grant_pending;        /* решение «дать минимальный грант» в этом слоте */
+  int      min_grant_bytes;          /* адаптивный объём soft-CG (0 = min_grant_prb) */
   uint64_t ul_useful_seen;           /* снимок ul_useful_bytes для детекции приёма */
   double   pro_th_theta;             /* порог решения в единицах логита */
   uint64_t pro_grants, pro_grants_useful, pro_grants_waste;
@@ -829,6 +868,9 @@ typedef struct {
   measgap_config_t measgap_config;
   // UE selected beam index
   uint8_t UE_beam_index;
+  /// RSRP (dBm) луча, выбранного MAC в последний раз. Нужен для гистерезиса:
+  /// переключаемся только если новый RSRP выше текущего на beam_hyst_db.
+  int last_beam_rsrp;
   /// Component carrier (cell) this UE is served on: 0..num_cc-1.
   /// Derived from the serving beam at RA: CC_id = beam % num_cc.
   uint8_t UE_CC_id;
@@ -897,13 +939,31 @@ typedef struct {
   uid_allocator_t uid_allocator;
 } NR_UEs_t;
 
+#define MAX_BEAM_SCHED_SLOTS 80
+
 typedef struct {
   /// list of allocated beams per period
   int **beam_allocation;
   int beam_duration; // in slots
   int beams_per_period;
   int beam_allocation_size;
+  /// 1 = каждая карта vrb_map[i] жёстко закреплена за физическим лучом i
+  /// (multi-CC: луч i живёт на CC i). 0 = прежняя аналоговая схема с
+  /// перепривязкой логических карт раз в beam_duration слотов.
+  int one_map_per_beam;
+  /// Beam hopping / time-multiplexing (0 = off, все лучи активны каждый слот).
+  int hop_enabled;
+  int hop_period_slots;   // длина периода hopping, слотов
+  int hop_max_active;     // максимум одновременно активных лучей
+  int hop_cache_period;   // абсолютный индекс периода, для которого построен паттерн
+  int hop_active_slot[MAX_BEAM_SCHED_SLOTS]; // какой луч активен в слоте периода (-1 = none)
 } NR_beam_info_t;
+
+/* Возвращает true, если луч beam активен в данном слоте. При beam hopping
+ * выключенном — все лучи активны (совместимость с прежним поведением). */
+bool nr_beam_hop_active(nr_mac_gnb_t *mac, int beam, int frame, int slot, int slots_per_frame);
+/* Диапазон PRB (WRT BWP start) для луча при частотном переиспользовании. */
+void nr_beam_freq_range(const nr_mac_gnb_t *mac, int beam, int bwp_size, int *start, int *stop);
 
 #define UE_iterator(BaSe, VaR) NR_UE_info_t ** VaR##pptr=BaSe, *VaR; while ((VaR=*(VaR##pptr++)))
 

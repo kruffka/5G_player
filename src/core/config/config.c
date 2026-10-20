@@ -704,6 +704,52 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         mac->ul_bsr_window_scale = (_j && cJSON_IsNumber(_j) && _j->valuedouble > 0.0)
                                        ? _j->valuedouble : 1.0;
     }
+    /* BSR age/rate и общая fairness DL/UL: выключено по умолчанию. */
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_bsr_age_comp");
+        mac->ul_bsr_age_comp = (_j && cJSON_IsBool(_j)) ? cJSON_IsTrue(_j)
+                                                        : ((_j && cJSON_IsNumber(_j))
+                                                               ? (_j->valueint != 0) : false);
+        cJSON *_jm = cJSON_GetObjectItem(mac_config, "ul_bsr_margin_bytes");
+        mac->ul_bsr_margin_bytes =
+            (_jm && cJSON_IsNumber(_jm) && _jm->valuedouble >= 0.0)
+                ? _jm->valuedouble : 0.0;
+        cJSON *_ja = cJSON_GetObjectItem(mac_config, "ul_bsr_age_max_slots");
+        mac->ul_bsr_age_max_slots =
+            (_ja && cJSON_IsNumber(_ja) && _ja->valueint > 0)
+                ? _ja->valueint : 0;
+        cJSON *_jf = cJSON_GetObjectItem(mac_config, "joint_fairness");
+        mac->joint_fairness = (_jf && cJSON_IsBool(_jf)) ? cJSON_IsTrue(_jf)
+                                                         : ((_jf && cJSON_IsNumber(_jf))
+                                                                ? (_jf->valueint != 0) : false);
+        cJSON *_jk = cJSON_GetObjectItem(mac_config, "joint_fairness_kappa");
+        mac->joint_fairness_kappa =
+            (_jk && cJSON_IsNumber(_jk) && _jk->valuedouble > 0.0)
+                ? _jk->valuedouble : 1.0;
+    }
+    /* Delay-aware adaptive grant (DAAG): выключено по умолчанию. */
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_pred_grant_mode");
+        mac->ul_pred_grant_mode = 0;
+        if (_j && (_j->type == cJSON_True || _j->type == cJSON_False))
+            mac->ul_pred_grant_mode = (_j->type == cJSON_True) ? 1 : 0;
+        else if (_j && cJSON_IsNumber(_j))
+            mac->ul_pred_grant_mode = _j->valueint;
+        if (mac->ul_pred_grant_mode < 0 || mac->ul_pred_grant_mode > 1)
+            mac->ul_pred_grant_mode = 0;
+        cJSON *_jt = cJSON_GetObjectItem(mac_config, "ul_pred_rate_tau_ms");
+        mac->ul_pred_rate_tau_ms =
+            (_jt && cJSON_IsNumber(_jt) && _jt->valuedouble > 0.0)
+                ? _jt->valuedouble : 0.0;
+        cJSON *_jh = cJSON_GetObjectItem(mac_config, "ul_pred_horizon_rtt");
+        mac->ul_pred_horizon_rtt =
+            (_jh && cJSON_IsNumber(_jh) && _jh->valuedouble > 0.0)
+                ? _jh->valuedouble : 1.0;
+        cJSON *_jm = cJSON_GetObjectItem(mac_config, "ul_pred_margin_bytes");
+        mac->ul_pred_margin_bytes =
+            (_jm && cJSON_IsNumber(_jm) && _jm->valuedouble >= 0.0)
+                ? _jm->valuedouble : 0.0;
+    }
     /* Проактивный минимальный UL-грант (см. gnb_mac_config_t). Дефолт — выкл. */
     {
         cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_min_grant_mode");
@@ -723,6 +769,12 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         /* Размер минимального гранта применяется в new_nr_gnb_mac_entity()
          * (поле планировщика nr_mac->min_grant_prb, ветка «B == 0 && do_sched»)
          * и только при включённом режиме — иначе штатное поведение не меняется. */
+    }
+    {
+        cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_min_grant_adaptive");
+        mac->ul_min_grant_adaptive = (_j && cJSON_IsBool(_j)) ? cJSON_IsTrue(_j)
+                                                              : ((_j && cJSON_IsNumber(_j))
+                                                                     ? (_j->valueint != 0) : false);
     }
     {
         cJSON *_j = cJSON_GetObjectItem(mac_config, "ul_proactive_w_target");
@@ -1023,8 +1075,24 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON* bim_dur  = cJSON_GetObjectItem(beam_json, "duration_slots");
         mac->beam_num        = bim_num ? bim_num->valueint : 0;
         mac->beam_duration   = bim_dur ? bim_dur->valueint : 0;
+        cJSON* jh           = cJSON_GetObjectItem(beam_json, "beam_hopping_mode");
+        cJSON* jhp          = cJSON_GetObjectItem(beam_json, "beam_hopping_period_slots");
+        cJSON* jhm          = cJSON_GetObjectItem(beam_json, "beam_hopping_max_active");
+        cJSON* jcra         = cJSON_GetObjectItem(beam_json, "cc_load_aware_ra");
+        cJSON* jcrb         = cJSON_GetObjectItem(beam_json, "cc_rtt_beta");
+        mac->beam_hopping_mode = (jh && cJSON_IsNumber(jh)) ? jh->valueint : 0;
+        mac->beam_hopping_period_slots = (jhp && cJSON_IsNumber(jhp)) ? jhp->valueint : 0;
+        mac->beam_hopping_max_active = (jhm && cJSON_IsNumber(jhm)) ? jhm->valueint : 1;
+        mac->cc_load_aware_ra = (jcra && cJSON_IsNumber(jcra)) ? jcra->valueint : 0;
+        mac->cc_rtt_beta = (jcrb && cJSON_IsNumber(jcrb)) ? jcrb->valuedouble : 0.0;
     }
     // Парсинг списка обслуживаемых сот (опционально): [{lat, lon, beam, time_s}, ...]
+    mac->beam_mac_hyst_db = 0.0;
+    if (beam_json) {
+        cJSON *_jh = cJSON_GetObjectItem(beam_json, "beam_mac_hyst_db");
+        if (_jh && cJSON_IsNumber(_jh) && _jh->valuedouble >= 0.0)
+            mac->beam_mac_hyst_db = _jh->valuedouble;
+    }
     cJSON* beam_cells_json = cJSON_GetObjectItem(mac_config, "beam_cells");
     if (beam_cells_json && cJSON_IsArray(beam_cells_json)) {
         int idx = 0;
@@ -1061,6 +1129,9 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         sdm->fallback_radius_km = 0.0;
         sdm->beam_hyst_db     = 2.0;
         sdm->rsrp_report      = 1;
+        sdm->load_aware       = 0;
+        sdm->load_sinr_margin_db = 3.0;
+        sdm->freq_reuse       = 0;
 
         cJSON *j_sdm = beam_json ? cJSON_GetObjectItem(beam_json, "sdm") : NULL;
         if (!j_sdm)
@@ -1103,13 +1174,21 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             cJSON *_jrsrp = cJSON_GetObjectItem(j_sdm, "rsrp_report");
             if (_jrsrp && cJSON_IsNumber(_jrsrp))
                 sdm->rsrp_report = (_jrsrp->valueint != 0) ? 1 : 0;
+            const int load_aware = SDM_INT("load_aware");
+            if (load_aware > 0) sdm->load_aware = 1;
+            const double sinr_margin = SDM_DBL("load_sinr_margin_db");
+            if (sinr_margin > 0.0) sdm->load_sinr_margin_db = sinr_margin;
+            const int freq_reuse = SDM_INT("freq_reuse");
+            if (freq_reuse > 0) sdm->freq_reuse = 1;
             #undef SDM_INT
             #undef SDM_DBL
             LOG_I(CONFIG, "gNB %u: SDM mode=%d, beams=%d, activity=%s, theta_3dB=%.2f deg, "
-                  "SLL=%.1f dB, iso=%.1f dB, hyst=%.1f dB, rsrp_report=%d\n",
+                  "SLL=%.1f dB, iso=%.1f dB, hyst=%.1f dB, rsrp_report=%d, "
+                  "load_aware=%d, sinr_margin=%.1f dB\n",
                   mac->id, sdm->mode, mac->beam_num,
                   sdm->activity_ewma ? "ewma" : "slot", sdm->theta_3db_deg,
-                  sdm->sll_db, sdm->iso_extra_db, sdm->beam_hyst_db, sdm->rsrp_report);
+                  sdm->sll_db, sdm->iso_extra_db, sdm->beam_hyst_db, sdm->rsrp_report,
+                  sdm->load_aware, sdm->load_sinr_margin_db);
         }
     }
     // parse_int_array(cJSON_GetObjectItem(mac_config, "bw_list"), &mac->bw_list, &mac->bw_list_size);
@@ -1583,11 +1662,21 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  adaptive_mcs_ul: %s\n", config->adaptive_mcs_ul ? "true" : "false");
     printf("  ul_full_buffer: %s\n", config->ul_full_buffer ? "true" : "false");
     printf("  ul_bsr_window_scale: %.2f\n", config->ul_bsr_window_scale);
+    printf("  ul_bsr_age_comp: %s  margin: %.0f B  age_max: %d sl  joint_fairness: %s  kappa: %.2f\n",
+           config->ul_bsr_age_comp ? "true" : "false",
+           config->ul_bsr_margin_bytes,
+           config->ul_bsr_age_max_slots,
+           config->joint_fairness ? "true" : "false",
+           config->joint_fairness_kappa);
+    printf("  ul_pred_grant_mode: %d  horizon: %.2f RTT  tau: %.0f ms  margin: %.0f B\n",
+           config->ul_pred_grant_mode, config->ul_pred_horizon_rtt,
+           config->ul_pred_rate_tau_ms, config->ul_pred_margin_bytes);
     /* Новые ключи (Ф5): проактивный мин-грант, тесты рассогласования, λ,
      * risk-aware PF. Печатаются всегда — так видно, что реально применилось. */
     printf("  ul_min_grant_mode: %d\n", config->ul_min_grant_mode);
     printf("  ul_min_grant_prd: %d slots\n", config->ul_min_grant_prd);
     printf("  ul_min_grant_prb: %d\n", config->ul_min_grant_prb);
+    printf("  ul_min_grant_adaptive: %s\n", config->ul_min_grant_adaptive ? "true" : "false");
     printf("  ul_proactive_w_target: %.2f  eta: %.3f\n",
            config->ul_proactive_w_target, config->ul_proactive_eta);
     printf("  ulsch_max_frame_inactivity: %d frames\n", config->ulsch_max_frame_inactivity);
@@ -1617,6 +1706,7 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
            config->sdm.rsrp_report);
     printf("  sdm geometry: beam_cells=%d (fallback_radius=%.0f km)\n",
            config->num_beam_cells, config->sdm.fallback_radius_km);
+    printf("  beam_mac_hyst_db: %.1f dB\n", config->beam_mac_hyst_db);
     printf("  keep_ue_stats_on_rlf: %s\n", config->keep_ue_stats_on_rlf ? "true" : "false");
     printf("  disable_rlf: %s\n", config->disable_rlf ? "true" : "false");
     printf("\n");

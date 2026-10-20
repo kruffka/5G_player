@@ -4,7 +4,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define MAX_ALLOCATIONS_PER_SLOT 64
+/* На слот: 4 CC × (PDSCH + PDCCH + PUCCH + SSB/PRACH + SIB) — 64 мало,
+ * при multi-CC часть аллокаций молча терялась (fill_resourceGridData
+ * возвращал false), и сетка/GUI показывали не всё. */
+#define MAX_ALLOCATIONS_PER_SLOT 256
 
 typedef enum {
     CHANNEL_UNKNOWN = 0,

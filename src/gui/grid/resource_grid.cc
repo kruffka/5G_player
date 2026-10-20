@@ -11,17 +11,27 @@
 #include "resource_grid.h"
 #include "nr_grid_types.h"
 
-void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul, int num_beams) {
+void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_slots, int koffset_ntn_ul, int num_beams, int num_cc) {
     num_rbs_ = num_rbs;
     nof_symbols_per_slot = symbols_per_slot;
     num_slots_per_frame_ = num_slots;
+    num_cc_ = (num_cc > 0) ? num_cc : 1;
+    /* multi-CC: по умолчанию показываем CC0, иначе аллокации всех несущих
+     * накладываются друг на друга и «80 слотов на луч» не видно. */
+    cc_filter_ = (num_cc_ > 1) ? 0 : -1;
+    beam_filter_ = -1;
+    frame_history_.clear();
+    prev_frame_history_.clear();
+    history_frame_ = -1;
     
     // Лучи видны с самого старта: multi-beam включается по заданному числу лучей
     max_beam_seen_ = num_beams > 1 ? (num_beams - 1) : 0;
     dl_frame_symbols_ = symbols_per_slot * num_slots;
     
-    int ul_extra_symbols = koffset_ntn_ul * symbols_per_slot;
-    ul_frame_symbols_ = dl_frame_symbols_ + ul_extra_symbols;
+    /* UL-вид — всегда один кадр (как DL). Koffset применяется только при
+     * отображении: абсолютный UL-индекс смещается на -Koffset и берётся
+     * по модулю num_slots_per_frame_ (см. UlDisplaySlot). */
+    ul_frame_symbols_ = dl_frame_symbols_;
     
     grid_dl_.resize(num_rbs_, std::vector<ResourceBlock>(dl_frame_symbols_));
     for (int i = 0; i < num_rbs_; ++i) {
@@ -37,31 +47,35 @@ void NRResourceGrid::InitializeGrid(int num_rbs, int symbols_per_slot, int num_s
         }
     }
     
-    if (koffset_ntn_ul > 0) {
-        is_ntn_mode_ = true;
-        ntn_koffset_ul_slots_ = koffset_ntn_ul;
-        ntn_koffset_dl_slots_ = 0;
-        ntn_total_ul_slots_ = koffset_ntn_ul + num_slots_per_frame_;
-    }
+    is_ntn_mode_ = (koffset_ntn_ul > 0);
+    ntn_koffset_ul_slots_ = koffset_ntn_ul;
+    ntn_koffset_dl_slots_ = 0;
+    ntn_total_ul_slots_ = num_slots_per_frame_;
 }
 
 void NRResourceGrid::ConfigureNTN(int koffset_ul_slots, int koffset_dl_slots) {
-    is_ntn_mode_ = true;
+    (void)koffset_dl_slots;
+    is_ntn_mode_ = (koffset_ul_slots > 0);
     ntn_koffset_ul_slots_ = koffset_ul_slots;
     ntn_koffset_dl_slots_ = 0;
-    
-    int total_ul_symbols = dl_frame_symbols_ + ntn_koffset_ul_slots_ * nof_symbols_per_slot;
-    
+
+    /* UL-вид — всегда один кадр; Koffset только смещает отображаемый слот. */
+    const int total_ul_symbols = dl_frame_symbols_;
+
     auto old_grid_ul = std::move(grid_ul_);
     grid_ul_.resize(num_rbs_, std::vector<ResourceBlock>(total_ul_symbols));
-    
+
     for (int i = 0; i < num_rbs_; ++i) {
         for (int j = 0; j < total_ul_symbols; ++j) {
             grid_ul_[i][j] = {i * total_ul_symbols + j, false, -1, 0, 0};
         }
     }
-    
+
     ul_frame_symbols_ = total_ul_symbols;
+    ntn_total_ul_slots_ = num_slots_per_frame_;
+    frame_history_.clear();
+    prev_frame_history_.clear();
+    history_frame_ = -1;
 }
 
 void NRResourceGrid::ClearSlot(int frame, int slot, bool is_dl) {
@@ -99,85 +113,119 @@ void NRResourceGrid::UpdateGrid(int frame, int slot, int ul_future_slot, int cur
     current_slot_num_ = slot;
     ntn_current_ta_ = current_timing_advance;
     
+    (void)ul_future_slot;
     ClearSlot(frame, slot, 1);
-    ClearSlot(frame, ul_future_slot, 0);
 
     if (data == NULL) {
         return;
     }
-    std::vector<int> cleared_ul_slots;
-    cleared_ul_slots.push_back(ul_future_slot);
-    for (int i = 0; i < data->allocation_count; ++i) {
-        const NRAllocation *alloc = &data->allocations[i];
-        
-        uint32_t color = 0;
-        uint32_t channel_type = 0;
-        switch (alloc->type) {
-            case CHANNEL_SSB:   
-                AllocateSSB(frame, alloc->start_rb, alloc->start_sym + alloc->slot * nof_symbols_per_slot, alloc->beam); 
-                continue;
-            case CHANNEL_PDCCH: 
-                color = get_color(PDCCH_COLOR, alloc->rnti);
-                channel_type = NR_GRID_PDCCH_TYPE;
-                break;
-            case CHANNEL_PDSCH: 
-                color = get_color(PDSCH_COLOR, alloc->rnti);
-                channel_type = NR_GRID_PDSCH_TYPE;
-                break;
-            case CHANNEL_CSIRS: 
-                color = CSIRS_COLOR;
-                channel_type = NR_GRID_CSIRS_TYPE;
-                break;
-            case CHANNEL_PRACH: 
-                color = PRACH_COLOR;
-                channel_type = NR_GRID_PRACH_TYPE;
-                break;
-            case CHANNEL_PUSCH: 
-                color = get_color(PUSCH_COLOR, alloc->rnti);
-                channel_type = NR_GRID_PUSCH_TYPE;
-                break;
-            case CHANNEL_PUCCH: 
-                color = get_color(PUCCH_COLOR, alloc->rnti);
-                channel_type = NR_GRID_PUCCH_TYPE;
-                break;
-            case CHANNEL_SRS:
-                color = get_color(SRS_COLOR, alloc->rnti);
-                channel_type = NR_GRID_SRS_TYPE;
-                break;
-            default:            
-                color = 0x7F7F7F;
-                channel_type = NR_GRID_UNKNOWN_TYPE;
-                break;
-        }
 
-        // Вычисляем конечные координаты прямоугольника для вызова SetAllocation
-        int rb_start = alloc->start_rb;
-        int rb_end   = alloc->start_rb + alloc->num_rb; // end_rb обычно исключающий (не включается в блок)
-
-        // Разделяем отрисовку на DL и UL сетки на основе 1-битного поля direction
-        if (alloc->direction) {
-            // Downlink (DL)
-            int sym_start =  alloc->slot * nof_symbols_per_slot + alloc->start_sym;
-            int sym_end   = alloc->slot * nof_symbols_per_slot + alloc->start_sym + alloc->num_sym - 1;
-
-            SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_dl_, alloc->beam);
-        } else {
-            // Uplink (UL) с учетом сдвига Timing Advance (если он применяется к координате символа)
-            if (std::find(cleared_ul_slots.begin(), cleared_ul_slots.end(), alloc->slot) == cleared_ul_slots.end()) {
-                ClearSlot(frame, alloc->slot, 0);
-                cleared_ul_slots.push_back(alloc->slot);
-            }
-            int sym_start = alloc->slot * nof_symbols_per_slot + alloc->start_sym;
-            int sym_end = alloc->slot * nof_symbols_per_slot + alloc->start_sym + alloc->num_sym - 1; // Включающий индекс конца по оси X
-            // printf("[slot %d] sched slot %d (type %d)\n", slot, alloc->slot, alloc->type);
-            if (sym_start >= ul_frame_symbols_) continue;
-            if (sym_end >= ul_frame_symbols_) {
-                sym_end = ul_frame_symbols_ - 1;
-            }
-
-            SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti, color, channel_type, grid_ul_, alloc->beam);
-        }
+    /* История аллокаций текущего кадра. Нужна, чтобы при смене фильтра
+     * CC/Beam мгновенно перерисовать уже принятые слоты (важно, когда
+     * симуляция поставлена на паузу и новых UpdateGrid нет).
+     * Предыдущий кадр тоже храним: UL планируется на Koffset вперёд, и
+     * аллокации для начала текущего 80-слотового вида могли быть выданы
+     * в прошлом кадре. */
+    if (history_frame_ != frame) {
+        prev_frame_history_ = std::move(frame_history_);
+        frame_history_.clear();
+        history_frame_ = frame;
     }
+    for (int i = 0; i < data->allocation_count; ++i)
+        frame_history_.push_back(data->allocations[i]);
+
+    for (int i = 0; i < data->allocation_count; ++i)
+        ApplyAllocation(&data->allocations[i]);
+}
+
+void NRResourceGrid::ApplyAllocation(const NRAllocation *alloc) {
+    if (alloc == NULL)
+        return;
+    const int frame = current_frame_num_;
+
+    uint32_t color = 0;
+    uint32_t channel_type = 0;
+    switch (alloc->type) {
+        case CHANNEL_SSB:
+            AllocateSSB(frame, alloc->start_rb,
+                        alloc->start_sym + alloc->slot * nof_symbols_per_slot,
+                        alloc->beam);
+            return;
+        case CHANNEL_PDCCH:
+            color = get_color(PDCCH_COLOR, alloc->rnti);
+            channel_type = NR_GRID_PDCCH_TYPE;
+            break;
+        case CHANNEL_PDSCH:
+            color = get_color(PDSCH_COLOR, alloc->rnti);
+            channel_type = NR_GRID_PDSCH_TYPE;
+            break;
+        case CHANNEL_CSIRS:
+            color = CSIRS_COLOR;
+            channel_type = NR_GRID_CSIRS_TYPE;
+            break;
+        case CHANNEL_PRACH:
+            color = PRACH_COLOR;
+            channel_type = NR_GRID_PRACH_TYPE;
+            break;
+        case CHANNEL_PUSCH:
+            color = get_color(PUSCH_COLOR, alloc->rnti);
+            channel_type = NR_GRID_PUSCH_TYPE;
+            break;
+        case CHANNEL_PUCCH:
+            color = get_color(PUCCH_COLOR, alloc->rnti);
+            channel_type = NR_GRID_PUCCH_TYPE;
+            break;
+        case CHANNEL_SRS:
+            color = get_color(SRS_COLOR, alloc->rnti);
+            channel_type = NR_GRID_SRS_TYPE;
+            break;
+        default:
+            color = 0x7F7F7F;
+            channel_type = NR_GRID_UNKNOWN_TYPE;
+            break;
+    }
+
+    /* end_rb в SetAllocation включающий — сохраняем прежнее поведение. */
+    const int rb_start = alloc->start_rb;
+    const int rb_end = alloc->start_rb + alloc->num_rb;
+
+    if (alloc->direction) {
+        const int sym_start = alloc->slot * nof_symbols_per_slot + alloc->start_sym;
+        const int sym_end = sym_start + alloc->num_sym - 1;
+        SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti,
+                      color, channel_type, grid_dl_, alloc->beam);
+    } else {
+        const int ul_slot = UlDisplaySlot(alloc->slot);
+        int sym_start = ul_slot * nof_symbols_per_slot + alloc->start_sym;
+        int sym_end = sym_start + alloc->num_sym - 1;
+        if (sym_start >= ul_frame_symbols_)
+            return;
+        if (sym_end >= ul_frame_symbols_)
+            sym_end = ul_frame_symbols_ - 1;
+        SetAllocation(frame, rb_start, rb_end, sym_start, sym_end, alloc->rnti,
+                      color, channel_type, grid_ul_, alloc->beam);
+    }
+}
+
+void NRResourceGrid::ReplayHistory() {
+    for (const auto &a : prev_frame_history_)
+        ApplyAllocation(&a);
+    for (const auto &a : frame_history_)
+        ApplyAllocation(&a);
+}
+
+int NRResourceGrid::UlDisplaySlot(int abs_slot) const {
+    const int slots = (num_slots_per_frame_ > 0) ? num_slots_per_frame_ : 1;
+    int s = abs_slot;
+    /* UL в vrb_map_UL кольцевой и сдвинут на Koffset: PUSCH планируется
+     * на Koffset слотов вперёд. Для отображения одного 80-слотового кадра
+     * снимаем этот сдвиг и берём по модулю кадра. */
+    if (ntn_koffset_ul_slots_ > 0)
+        s -= ntn_koffset_ul_slots_;
+    s %= slots;
+    if (s < 0)
+        s += slots;
+    return s;
 }
 
 void NRResourceGrid::AllocateSSB(int frame, int start_rb, int abs_sym, int beam) {
@@ -200,32 +248,81 @@ void NRResourceGrid::Update() {
 }
 
 // Комбо выбора луча (analogue beamforming) для фильтрации отображения сетки
+// и комбо выбора несущей (multi-CC: луч i живёт на CC i).
 void NRResourceGrid::DrawBeamFilter() {
     if (max_beam_seen_ < 1)
         return; // multi-beam не активен — фильтр не нужен
 
-    char preview[24];
+    char preview[40];
     if (beam_filter_ < 0)
         snprintf(preview, sizeof(preview), "All beams");
+    else if (num_cc_ > 1)
+        snprintf(preview, sizeof(preview), "Beam %d (CC%d)", beam_filter_,
+                 beam_filter_ % num_cc_);
     else
         snprintf(preview, sizeof(preview), "Beam %d", beam_filter_);
     ImGui::Text("Beam:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(110);
+    ImGui::SetNextItemWidth(150);
     if (ImGui::BeginCombo("##beam_filter", preview)) {
-        if (ImGui::Selectable("All beams", beam_filter_ < 0))
+        if (ImGui::Selectable("All beams", beam_filter_ < 0)) {
             beam_filter_ = -1;
+            ResetAllocations();
+        }
         for (int b = 0; b <= max_beam_seen_ && b < 4; b++) {
-            char label[16];
-            snprintf(label, sizeof(label), "Beam %d", b);
-            if (ImGui::Selectable(label, beam_filter_ == b))
+            char label[32];
+            if (num_cc_ > 1)
+                snprintf(label, sizeof(label), "Beam %d (CC%d)", b, b % num_cc_);
+            else
+                snprintf(label, sizeof(label), "Beam %d", b);
+            if (ImGui::Selectable(label, beam_filter_ == b)) {
                 beam_filter_ = b;
+                /* В multi-CC луч b живёт на CC b%num_cc — синхронизируем
+                 * селектор CC, чтобы не получить пустую сетку. */
+                if (num_cc_ > 1)
+                    cc_filter_ = b % num_cc_;
+                ResetAllocations();
+            }
         }
         ImGui::EndCombo();
     }
     if (beam_filter_ >= 0) {
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "(filter: beam %d)", beam_filter_);
+        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "(filter: beam %d)",
+                           beam_filter_);
+    }
+}
+
+void NRResourceGrid::DrawCCFilter() {
+    if (num_cc_ <= 1)
+        return; // одна несущая — фильтр не нужен
+
+    char preview[24];
+    if (cc_filter_ < 0)
+        snprintf(preview, sizeof(preview), "All CC");
+    else
+        snprintf(preview, sizeof(preview), "CC%d", cc_filter_);
+    ImGui::Text("CC:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(100);
+    if (ImGui::BeginCombo("##cc_filter", preview)) {
+        if (ImGui::Selectable("All CC", cc_filter_ < 0)) {
+            cc_filter_ = -1;
+            beam_filter_ = -1;
+            ResetAllocations();
+        }
+        for (int c = 0; c < num_cc_ && c < 8; c++) {
+            char label[16];
+            snprintf(label, sizeof(label), "CC%d", c);
+            if (ImGui::Selectable(label, cc_filter_ == c)) {
+                cc_filter_ = c;
+                /* Показываем все лучи этой несущей; если лучей на CC несколько,
+                 * их можно затем отфильтровать комбо Beam. */
+                beam_filter_ = -1;
+                ResetAllocations();
+            }
+        }
+        ImGui::EndCombo();
     }
 }
 
@@ -241,6 +338,8 @@ void NRResourceGrid::DrawGrid() {
     NRResourceGrid::DrawLegend();
     ImGui::SameLine();
     NRResourceGrid::DrawBeamFilter();
+    ImGui::SameLine();
+    NRResourceGrid::DrawCCFilter();
     ImGui::SameLine();
     ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Current frame.slot: %d.%d", current_frame_num_, current_slot_num_);
     ImGui::EndChild();
@@ -263,6 +362,20 @@ void NRResourceGrid::SetAllocation(int frame, int start_rb, int end_rb, int star
                                    int user_id, uint32_t color, uint32_t type,
                                    std::vector<std::vector<ResourceBlock>>& grid,
                                    int beam) {
+    /* Фильтры отображения: выбранный луч и/или CC.
+     * Для multi-CC каждый луч живёт на своём CC (beam_to_cc = beam % num_cc),
+     * поэтому CC восстанавливается из поля beam. При активном фильтре чужие
+     * аллокации не рисуются вовсе — клетка остаётся свободной (ClearSlot её
+     * уже очистил), а не затирается наложением другого CC. */
+    if (beam_filter_ >= 0 && beam != beam_filter_)
+        return;
+    if (cc_filter_ >= 0) {
+        if (beam < 0)
+            return;
+        const int cc = (num_cc_ > 0) ? (beam % num_cc_) : 0;
+        if (cc != cc_filter_)
+            return;
+    }
     if (beam > max_beam_seen_)
         max_beam_seen_ = beam;  // для списка выбора лучей в UI
     int max_sym = grid[0].size();
@@ -290,14 +403,19 @@ void NRResourceGrid::ResetAllocations() {
             grid_dl_[i][j].user_id = -1;
             grid_dl_[i][j].type = 0;
             grid_dl_[i][j].frame = -1;
+            grid_dl_[i][j].beam = -1;
         }
         for (int j = 0; j < ul_frame_symbols_; ++j) {
             grid_ul_[i][j].allocated = false;
             grid_ul_[i][j].user_id = -1;
             grid_ul_[i][j].type = 0;
             grid_ul_[i][j].frame = -1;
+            grid_ul_[i][j].beam = -1;
         }
     }
+    /* Сразу перерисовываем уже принятые слоты текущего кадра под новый
+     * фильтр CC/Beam — иначе при паузе сетка остаётся пустой. */
+    ReplayHistory();
 }
 
 float NRResourceGrid::GetUtilization(std::vector<std::vector<ResourceBlock>>& grid) const {
@@ -637,6 +755,10 @@ void NRResourceGrid::HandleCellHover(ImDrawList* draw_list, ImVec2 rect_min, ImV
             int slot = j / nof_symbols_per_slot;
             int sym_in_slot = j % nof_symbols_per_slot;
             ImGui::Text("Slot: %d, Symbol in slot: %d", slot, sym_in_slot);
+            if (&grid == &grid_ul_ && is_ntn_mode_ && ntn_koffset_ul_slots_ > 0) {
+                ImGui::Text("UL view: one frame, Koffset=%d slots ahead",
+                            ntn_koffset_ul_slots_);
+            }
             
             if (rb.allocated) {
                 const char* type_name = get_rb_type_name(rb.type);
@@ -673,8 +795,14 @@ void NRResourceGrid::DrawStatistics() {
     
     ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "Uplink (UL):");
     ImGui::SameLine();
-    ImGui::Text("%d/%d (%.1f%%)", allocated_ul, total_blocks_ul, utilization_ul);\
+    ImGui::Text("%d/%d (%.1f%%)", allocated_ul, total_blocks_ul, utilization_ul);
     ImGui::ProgressBar(utilization_ul / 100.0f, ImVec2(-1, 0));
+    if (is_ntn_mode_ && ntn_koffset_ul_slots_ > 0) {
+        ImGui::TextColored(ImVec4(0.8f, 0.8f, 1.0f, 1.0f),
+                           "UL view: %d slots (one frame), Koffset=%d slots ahead",
+                           ul_frame_symbols_ / nof_symbols_per_slot,
+                           ntn_koffset_ul_slots_);
+    }
 
     // Утилизация выбранного луча
     if (beam_filter_ >= 0) {
@@ -692,6 +820,14 @@ void NRResourceGrid::DrawStatistics() {
         ImGui::Text("DL %d/%d (%.1f%%) | UL %d/%d (%.1f%%)",
                     beam_dl, total_blocks_dl, beam_dl_pct,
                     beam_ul, total_blocks_ul, beam_ul_pct);
+    }
+    if (num_cc_ > 1) {
+        if (cc_filter_ < 0)
+            ImGui::TextColored(ImVec4(0.6f, 0.8f, 1.0f, 1.0f),
+                               "View: all CC (overlay)");
+        else
+            ImGui::TextColored(ImVec4(0.6f, 0.8f, 1.0f, 1.0f),
+                               "View: CC%d", cc_filter_);
     }
 
     // Многолучевая ёмкость: каждый луч имеет свою ресурсную сетку,
@@ -734,9 +870,9 @@ void NRResourceGrid::DrawStatistics() {
         ImGui::Text("  koffset_UL: %d slots (%d symbols)", ntn_koffset_ul_slots_, ntn_koffset_ul_slots_ * nof_symbols_per_slot);
         ImGui::Text("  Current TA: %d symbols", ntn_current_ta_);
         ImGui::Text("  DL Frame Size: %d symbols (1 frame)", dl_frame_symbols_);
-        ImGui::Text("  UL Frame Size: %d symbols (%d + %d koffset symbols)",
-                ul_frame_symbols_, dl_frame_symbols_,
-                ntn_koffset_ul_slots_ * nof_symbols_per_slot);
+        ImGui::Text("  UL view: %d symbols (%d slots), Koffset=%d slots ahead",
+                    ul_frame_symbols_, ul_frame_symbols_ / nof_symbols_per_slot,
+                    ntn_koffset_ul_slots_);
         
         int ta_overhead_symbols = std::abs(ntn_current_ta_);
         int ta_overhead_blocks = num_rbs_ * ta_overhead_symbols;

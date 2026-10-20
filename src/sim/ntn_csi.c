@@ -628,6 +628,8 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
             csi->p_db2  = (1.0 - K) * p_prior;
         }
         csi->have_report = true;
+        csi->have_last_report = true;
+        csi->last_report_slot = s;
         csi->sum_age += age;
         csi->n_age++;
     }
@@ -642,6 +644,37 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         csi->n_sigma++;
         csi->sum_sinr_true += sinr_true_db;
         csi->n_sinr_true++;
+
+        /* Аудит: возраст CSI и вход правила именно в этом решении. `age=`
+         * в [CSI pilot] — среднее по доставкам, поэтому для распределения
+         * возраста нужен отдельный счётчик. mu_dec восстанавливает базовый
+         * прогноз правила: sinr_used = mu − margin_z·sigma. */
+        if (csi->have_last_report) {
+            const uint64_t age_dec = (slot >= csi->last_report_slot)
+                                   ? slot - csi->last_report_slot : 0;
+            const uint64_t bin = (age_dec < NTN_CSI_AGE_HIST)
+                               ? age_dec : NTN_CSI_AGE_HIST - 1;
+            csi->age_dec_hist[bin]++;
+            if (csi->n_age_dec == 0 || age_dec < csi->min_age_dec)
+                csi->min_age_dec = (uint32_t)age_dec;
+            if (csi->n_age_dec == 0 || age_dec > csi->max_age_dec)
+                csi->max_age_dec = (uint32_t)age_dec;
+            csi->n_age_dec++;
+            csi->sum_age_dec += (double)age_dec;
+
+            const double mu_dec = sinr_used + cfg->margin_z * sigma;
+            if (csi->n_dec_stats == 0 || mu_dec < csi->min_dec_mu)
+                csi->min_dec_mu = mu_dec;
+            if (csi->n_dec_stats == 0 || mu_dec > csi->max_dec_mu)
+                csi->max_dec_mu = mu_dec;
+            if (csi->n_dec_stats == 0 || sigma < csi->min_dec_sigma)
+                csi->min_dec_sigma = sigma;
+            if (csi->n_dec_stats == 0 || sigma > csi->max_dec_sigma)
+                csi->max_dec_sigma = sigma;
+            csi->sum_dec_mu += mu_dec;
+            csi->sum_dec_sigma += sigma;
+            csi->n_dec_stats++;
+        }
 
         if (mcs_used >= 0 && qm > 0) {
             const double p_act = nr_channel_bler_fast_mcs(sinr_true_db, mcs_used, true);
@@ -661,6 +694,22 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
 }
 
 
+/* Медиана возраста CSI на решении по накопленной гистограмме (слоты). */
+static uint32_t csi_age_dec_p50(const ntn_csi_t *csi)
+{
+    if (csi->n_age_dec == 0)
+        return 0;
+    const uint64_t half = (csi->n_age_dec + 1) / 2;
+    uint64_t acc = 0;
+    for (int i = 0; i < NTN_CSI_AGE_HIST; i++) {
+        acc += csi->age_dec_hist[i];
+        if (acc >= half)
+            return (uint32_t)i;
+    }
+    return NTN_CSI_AGE_HIST - 1;
+}
+
+
 void ntn_csi_print(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
                    int gnb_id, int ue_id, double sim_time_s)
 {
@@ -677,6 +726,14 @@ void ntn_csi_print(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     const double sigma  = csi->n_sigma ? csi->sum_sigma / (double)csi->n_sigma : 0.0;
     const double s_true = csi->n_sinr_true ? csi->sum_sinr_true / (double)csi->n_sinr_true : 0.0;
     const double s_used = csi->n_sinr_used ? csi->sum_sinr_used / (double)csi->n_sinr_used : 0.0;
+    /* Аудит возраста CSI и входа правила на решениях (см. ntn_csi_t). */
+    const double age_dec_mean = csi->n_age_dec
+                              ? csi->sum_age_dec / (double)csi->n_age_dec : 0.0;
+    const double mu_dec_mean  = csi->n_dec_stats
+                              ? csi->sum_dec_mu / (double)csi->n_dec_stats : 0.0;
+    const double sig_dec_mean = csi->n_dec_stats
+                              ? csi->sum_dec_sigma / (double)csi->n_dec_stats : 0.0;
+    const uint32_t age_dec_med = csi_age_dec_p50(csi);
     /* Онлайн-корректор λ (19): печатаем текущее значение и эмпирические
      * частоты ошибок UL/DL — по ним в работе строится график сходимости к p*
      * (раздел 7.3). Пустой блок (eta = 0) означает «корректор выключен». */
@@ -686,11 +743,17 @@ void ntn_csi_print(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     printf("[CSI pilot] t=%6.1fs gNB%d UE%d pred=%-10s age=%6.1fsl "
            "rmse=%5.2fdB bias=%+5.2f mcs=%5.1f p_act=%.3f se=%5.2f "
            "sinr(tru/used)=%6.2f/%6.2f sig=%4.2f "
+           "agedec=%u/%u/%.1f/%usl mudec=%.2f/%.2f/%.2f "
+           "sigdec=%.2f/%.2f/%.2f "
            "lam=%+5.2fdB ul_err=%.3f(%llu) dl_err=%.3f(%llu) "
            "dlSTATUS=%.3f(%llu) dlwin=%llu/%llu tb=%llu %.3f->%.3f dead=%llu "
            "rule=%llu calls, %.3f us/call max %.1f us\n",
            sim_time_s, gnb_id, ue_id, pm, age,
            rmse, bias, mcs, p_act, se, s_true, s_used, sigma,
+           (unsigned)csi->min_age_dec, (unsigned)age_dec_med,
+           age_dec_mean, (unsigned)csi->max_age_dec,
+           csi->min_dec_mu, mu_dec_mean, csi->max_dec_mu,
+           csi->min_dec_sigma, sig_dec_mean, csi->max_dec_sigma,
            csi->lambda_db, ul_err, (unsigned long long)csi->n_ul_fb,
            dl_err, (unsigned long long)csi->n_dl_fb,
            dl_status, (unsigned long long)csi->n_dl_frac,

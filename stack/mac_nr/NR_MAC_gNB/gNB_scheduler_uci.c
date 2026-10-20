@@ -365,6 +365,7 @@ void nr_csi_meas_reporting(nr_mac_gnb_t *nrmac,frame_t frame, slot_t slot)
                                 ul_buffer_index(sched_frame, sched_slot,
                                                 nrmac->frame_structure.numb_slots_frame,
                                                 nrmac->vrb_map_UL_size));
+          set_last_allocation_beam(&nrmac->resourceGridData, UE->UE_beam_index);
         }
 
       }
@@ -1161,7 +1162,7 @@ static bool test_pucch0_vrb_occupation(const NR_sched_pucch_t *pucch, uint16_t *
   return true;
 }
 
-static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_t *pucch, uint16_t *vrb_map_UL, const int bwp_start, int16_t rnti)
+static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_t *pucch, uint16_t *vrb_map_UL, const int bwp_start, int16_t rnti, int beam)
 {
   for (int l=0; l<pucch->nr_of_symb; l++) {
     uint16_t symb = SL_to_bitmap(pucch->start_symb+l, 1);
@@ -1187,6 +1188,7 @@ static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_
                             1, ul_buffer_index(pucch->frame, pucch->ul_slot,
                                                 nrmac->frame_structure.numb_slots_frame,
                                                 nrmac->vrb_map_UL_size));
+      set_last_allocation_beam(&nrmac->resourceGridData, beam);
 
       fill_resourceGridData(&nrmac->resourceGridData, 
                             0,                           // is_dl = 0 (Uplink)
@@ -1198,6 +1200,7 @@ static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_
                             1, ul_buffer_index(pucch->frame, pucch->ul_slot,
                                                 nrmac->frame_structure.numb_slots_frame,
                                                 nrmac->vrb_map_UL_size));
+      set_last_allocation_beam(&nrmac->resourceGridData, beam);
   } 
   else {
       // Без прыжков: один непрерывный блок на всю длительность (1 или 2 символа)
@@ -1212,6 +1215,7 @@ static void set_pucch0_vrb_occupation(nr_mac_gnb_t *nrmac, const NR_sched_pucch_
                             ul_buffer_index(pucch->frame, pucch->ul_slot,
                                             nrmac->frame_structure.numb_slots_frame,
                                             nrmac->vrb_map_UL_size));
+      set_last_allocation_beam(&nrmac->resourceGridData, beam);
   }
 
 }
@@ -1393,7 +1397,7 @@ int nr_acknack_scheduling(nr_mac_gnb_t *mac,
             frame, slot, curr_pucch->frame, curr_pucch->ul_slot, pucch_index, f, curr_pucch->dai_c);
 
       // blocking resources for current PUCCH in VRB map
-      set_pucch0_vrb_occupation(mac, curr_pucch, vrb_map_UL, bwp_start, UE->rnti);
+      set_pucch0_vrb_occupation(mac, curr_pucch, vrb_map_UL, bwp_start, UE->rnti, UE->UE_beam_index);
 
       return pucch_index; // index of current PUCCH structure
     }
@@ -1484,7 +1488,7 @@ void nr_sr_reporting(nr_mac_gnb_t *nrmac, frame_t SFN, slot_t slot)
         curr_pucch->resource_indicator = idx;
         curr_pucch->r_pucch = -1;
         curr_pucch->active = true;
-        set_pucch0_vrb_occupation(nrmac, curr_pucch, vrb_map_UL, bwp_start, UE->rnti);
+        set_pucch0_vrb_occupation(nrmac, curr_pucch, vrb_map_UL, bwp_start, UE->rnti, UE->UE_beam_index);
       }
     }
   }

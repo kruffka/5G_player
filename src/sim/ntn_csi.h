@@ -19,6 +19,7 @@
 
 #define NTN_CSI_RING        512   /* глубина кольца отчётов (слотов) */
 #define NTN_CSI_FB_RING     512   /* кольцо отложенных исходов DL (обратная связь) */
+#define NTN_CSI_AGE_HIST   4096   /* гистограмма возраста CSI на решении, слотов */
 #define NTN_CSI_CQI_MIN_DB  (-6.0)
 #define NTN_CSI_CQI_STEP_DB (2.0) /* шаг 4-битного wideband CQI, дБ */
 
@@ -171,6 +172,23 @@ typedef struct {
     double   sum_sigma; uint64_t n_sigma;              /* sigma прогноза */
     double   sum_sinr_true; uint64_t n_sinr_true;
     double   sum_sinr_used; uint64_t n_sinr_used;
+    /* --- Аудит возраста CSI и входа правила НА КАЖДОМ РЕШЕНИИ -------------
+     * [CSI pilot] печатает `age=` как среднее по доставленным отчётам (возраст
+     * в момент доставки), а не возраст в момент решения. Для проверки модели
+     * нужна именно вторая величина: сколько слотов прошло от измерения
+     * последнего доставленного отчёта до текущего решения. Здесь она
+     * накапливается гистограммой (медиана считается при печати) вместе с
+     * фактическими μ и σ̂, которые видит правило. Поведение симулятора не
+     * меняется: только счётчики. */
+    uint64_t last_report_slot;   /* слот последнего доставленного отчёта */
+    bool     have_last_report;
+    uint32_t age_dec_hist[NTN_CSI_AGE_HIST];
+    uint64_t n_age_dec;
+    double   sum_age_dec;
+    uint32_t min_age_dec, max_age_dec;
+    uint64_t n_dec_stats;
+    double   sum_dec_mu, min_dec_mu, max_dec_mu;
+    double   sum_dec_sigma, min_dec_sigma, max_dec_sigma;
 } ntn_csi_t;
 
 /* Сброс состояния (инициализация; вызывается также при RLF/re-attach). */

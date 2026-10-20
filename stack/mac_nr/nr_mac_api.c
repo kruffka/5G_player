@@ -755,6 +755,11 @@ static void RCconfig_nr_macrlc(nr_mac_gnb_t *gNB, gnb_mac_config_t *mac_cfg)
   gNB->pre_processor_ul = nr_init_ulsch_preprocessor(0);
   gNB->dl_tx_pdu_slots = NFAPI_NR_MAX_TX_REQUEST_PDUS;
   gNB->radio_config.minRXTXTIME = mac_cfg->minRXTXTIME;
+  /* ul_harq_disabled() в gNB_scheduler_ulsch.c читает именно radio_config:
+   * без копирования флага gNB считает HARQ включённым, хотя UE/конфиг его
+   * выключили. Тогда каждый UL-фидбек идёт мимо feedback_ul_harq и thousands
+   * "Unexpected ULSCH HARQ PID" приводят к потере данных. */
+  gNB->radio_config.disable_harq = mac_cfg->disable_harq;
   LOG_I(GNB_APP, "minTXRXTIME %d\n", mac_cfg->minRXTXTIME);
  
   if (mac_cfg->disable_harq)
@@ -920,8 +925,14 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   // Enable analogue multi-beam scheduling (beam-indexed vrb_map / vrb_map_UL) if so configured.
   // The number of beams is capped by MAX_NUM_BEAM_PERIODS (4). beam_info must be initialized
   // BEFORE nr_mac_config_scc() so that the per-beam resource maps are allocated correctly.
+  mac->beam_info.one_map_per_beam = 0;
   if (mac_cfg->beam_num > 1 && mac_cfg->beam_num <= MAX_NUM_BEAM_PERIODS) {
     mac->beam_info.beams_per_period = mac_cfg->beam_num;
+    /* multi-CC: каждый луч — своя несущая (beam_to_cc), поэтому логическая
+     * карта vrb_map[i] закрепляется за физическим лучом i навсегда. Время-
+     * мультиплексирование лучей (beam_duration/beam_allocation) в этом режиме
+     * не нужно: каждый луч имеет полные 80 слотов кадра на своём CC. */
+    mac->beam_info.one_map_per_beam = (mac_cfg->num_cc > 1) ? 1 : 0;
     const int slots_per_frame = get_slots_per_frame_from_scs(mac_cfg->numerology);
     int dur = mac_cfg->beam_duration;
     // beam_duration must divide the number of slots per frame (AssertFatal in initialize_beam_information)
@@ -931,8 +942,17 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
     }
     mac->beam_info.beam_duration = dur < 1 ? 1 : dur;
     mac->beam_info.beam_allocation = calloc(mac_cfg->beam_num, sizeof(int*));
-    LOG_I(NR_MAC, "Analogue multi-beam enabled: %d beams, duration %d slots\n",
-          mac->beam_info.beams_per_period, mac->beam_info.beam_duration);
+    mac->beam_info.hop_enabled = (mac_cfg->beam_hopping_mode != 0);
+    mac->beam_info.hop_max_active = mac_cfg->beam_hopping_max_active > 0
+                                        ? mac_cfg->beam_hopping_max_active : 1;
+    mac->beam_info.hop_period_slots = mac_cfg->beam_hopping_period_slots > 0
+                                          ? mac_cfg->beam_hopping_period_slots
+                                          : slots_per_frame;
+    mac->beam_info.hop_cache_period = -1;
+    LOG_I(NR_MAC, "Analogue multi-beam enabled: %d beams, duration %d slots, hopping %s, one_map_per_beam=%d\n",
+          mac->beam_info.beams_per_period, mac->beam_info.beam_duration,
+          mac->beam_info.hop_enabled ? "on" : "off",
+          mac->beam_info.one_map_per_beam);
   }
 
   nr_mac_config_scc(mac, mac_cfg);
@@ -2809,9 +2829,9 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
 
   /* --- Проактивный минимальный UL-грант: счётчики и корректор ---------------
    * Печатается всегда (нули = режим выключен). pro_* считаются в pf_ul
-   * (gNB_scheduler_ulsch.c): сколько минимальных грантов выдано, сколько из них
-   * оказались полезны (пришли данные/BSR) и сколько пусты; theta — текущий
-   * порог решения (логит), сходящийся так, чтобы доля пустых грантов = w*. */
+    * (gNB_scheduler_ulsch.c): сколько минимальных грантов выдано, сколько из них
+    * несли полезный SDU в целевом PUSCH-слоте и сколько пусты; theta — текущий
+    * порог решения (логит), обновляемый по результатам грантов. */
   {
     LOG_I(NR_MAC,
         "\n[UL min-grant] проактивный минимальный UL-грант (0 = режим выключен)\n"
@@ -2958,6 +2978,7 @@ void mac_gnb_tx_tick(nr_mac_gnb_t *gNB, NR_Sched_Rsp_t *sched_info) {
   // clear_sched info
   gNB_dl_scheduler(gNB, gNB->tx_frame, gNB->tx_slot, sched_info);
   gNB_ul_scheduler(gNB, gNB->rx_frame, gNB->rx_slot, sched_info);
+
 #if ENABLE_GUI
   if (gNB->updateGrid) {
       gNB->updateGrid(gNB, gNB->tx_frame, gNB->tx_slot);

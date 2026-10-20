@@ -1580,7 +1580,12 @@ typedef struct
 
 } nfapi_nr_pdu_t;
 
-#define NFAPI_NR_MAX_TX_REQUEST_PDUS 4
+/* Число data-PDU в одном TX_data.request. Стенду нужно обслуживать все UE
+ * одного CC за слот (в 10 UE / 4 CC на CC0 приходится до 5 UE). MAX_DCI_CORESET
+ * (8) всё равно ограничивает число DCI в одном PDCCH PDU, поэтому 8 — максимум,
+ * который имеет смысл; каждый PDU ~32 КБ inline-TLV, т.е. TX_req растёт с 4 до
+ * 8 PDU на ~4x32 КБ на CC (пул NR_Sched_Rsp_t учитывает sizeof структуры). */
+#define NFAPI_NR_MAX_TX_REQUEST_PDUS 8
 typedef struct
 {
   nfapi_nr_p7_message_header_t header;

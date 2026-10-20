@@ -606,6 +606,7 @@ static bool allocate_dl_retransmission(nr_mac_gnb_t *nr_mac,
   sched_ctrl->sched_pdsch.rbStart = rbStart - bwp_info.bwpStart;
   sched_ctrl->sched_pdsch.pucch_allocation = alloc;
   sched_ctrl->sched_pdsch.bwp_info = bwp_info;
+  sched_ctrl->sched_pdsch.beam_idx = beam_idx;
   /* retransmissions: directly allocate */
   *n_rb_sched -= sched_ctrl->sched_pdsch.rbSize;
 
@@ -664,8 +665,19 @@ static void pf_dl(nr_mac_gnb_t *mac,
   // UEs that could be scheduled
   UEsched_t UE_sched[MAX_MOBILES_PER_GNB + 1] = {0};
   int remainUEs[num_beams];
-  for (int i = 0; i < num_beams; i++)
+  /* Число UE, реально претендующих на новую DL-передачу, по каждому лучу.
+   * Полоса (bwpSize) и бюджет RB (n_rb_sched[beam], vrb_map[beam]) — свои на
+   * луч/CC, поэтому делить полосу на ВСЕ UE gNB нельзя: при 10 UE на 4 CC
+   * каждый получал ceil(66/10)=7 RB, и большая часть сетки простаивала. */
+  int queued_per_beam[MAX_NUM_BEAM_PERIODS] = {0};
+  /* Сколько UE вообще можно запланировать на луч за слот (DCI/PDU/CCE limit).
+   * Нужно, чтобы при избытке очередников делить полосу на число реально
+   * обслуживаемых, а не на всех сразу. */
+  int sched_cap_per_beam[MAX_NUM_BEAM_PERIODS] = {0};
+  for (int i = 0; i < num_beams; i++) {
     remainUEs[i] = max_num_ue;
+    sched_cap_per_beam[i] = max_num_ue;
+  }
   int curUE = 0;
   int CC_id = 0; /* переназначается по лучу UE в цикле (луч -> CC) */
   int slots_per_frame = mac->frame_structure.numb_slots_frame;
@@ -676,6 +688,8 @@ static void pf_dl(nr_mac_gnb_t *mac,
     NR_UE_DL_BWP_t *current_BWP = &UE->current_DL_BWP;
 
     if (sched_ctrl->ul_failure)
+      continue;
+    if (!nr_beam_hop_active(mac, UE->UE_beam_index, frame, slot, slots_per_frame))
       continue;
 
     const NR_mac_dir_stats_t *stats = &UE->mac_stats.dl;
@@ -764,7 +778,13 @@ static void pf_dl(nr_mac_gnb_t *mac,
       const uint64_t now_slot = (uint64_t)frame * slots_per_frame + slot;
       const float starve_w =
           nr_pf_starvation_weight(now_slot, &sched_ctrl->last_dl_sched_slot);
-      float coeff_ue = (float) tbs / UE->dl_thr_ue * starve_w;
+      const gnb_mac_config_t *cfg_dl = mac->mac_config;
+      double thr_den = (double)UE->dl_thr_ue;
+      if (cfg_dl && cfg_dl->joint_fairness)
+        thr_den += cfg_dl->joint_fairness_kappa * (double)UE->ul_thr_ue;
+      if (thr_den < 1.0)
+        thr_den = 1.0;
+      float coeff_ue = (float) tbs / (float)thr_den * starve_w;
       /* Risk-aware PF ((23)): приоритет по ОЖИДАЕМОЙ полезной скорости,
        * а не номинальной. Абонент с неопределённым/плохим каналом реально
        * доставит меньше, поэтому его вес умножается на (1 − Ē), где Ē —
@@ -795,6 +815,9 @@ static void pf_dl(nr_mac_gnb_t *mac,
       UE_sched[curUE].coef=coeff_ue;
       UE_sched[curUE].UE=UE;
       curUE++;
+      const int qb = UE->UE_beam_index;
+      if (qb >= 0 && qb < num_beams)
+        queued_per_beam[qb]++;
     }
   }
 
@@ -802,8 +825,6 @@ static void pf_dl(nr_mac_gnb_t *mac,
   UEsched_t *iterator = UE_sched;
 
   const int min_rbSize = 5;
-  /* Число UE, реально стоящих в очереди на новую DL-передачу в этом слоте. */
-  const int queued_ues = curUE;
 
   /* Loop UE_sched to find max coeff and allocate transmission */
   while (iterator->UE != NULL) {
@@ -865,6 +886,9 @@ static void pf_dl(nr_mac_gnb_t *mac,
     sched_pdsch->bwp_info = get_pdsch_bwp_start_size(mac, iterator->UE);
     int rbStart = 0; // WRT BWP start
     int rbStop = sched_pdsch->bwp_info.bwpSize - 1;
+    /* Частотное переиспользование: луч получает только свой поддиапазон PRB. */
+    nr_beam_freq_range(mac, iterator->UE->UE_beam_index,
+                       sched_pdsch->bwp_info.bwpSize, &rbStart, &rbStop);
     int bwp_start = sched_pdsch->bwp_info.bwpStart;
     // Freq-demain allocation
     while (rbStart < rbStop && (rballoc_mask[rbStart + bwp_start] & slbitmap))
@@ -876,18 +900,38 @@ static void pf_dl(nr_mac_gnb_t *mac,
       max_rbSize++;
 
     /* Fairness-ограничение новой DL-передачи одного UE: если в этом слоте
-     * несколько UE стоят в очереди на данные, делим полосу между ними поровну.
-     * Без этого одно UE с большим буфером и максимальным приоритетом PF
-     * забирает весь PDSCH-ресурс (до 66 PRB из 66), а остальные connected UE
-     * не получают ни одного PDSCH -> их RLF watchdog (декодируется только
-     * PDSCH) объявляет RLF -> вечная перерегистрация «всех кроме одного». */
-    if (queued_ues > 1) {
-      int share = (sched_pdsch->bwp_info.bwpSize + queued_ues - 1) / queued_ues;
-      if (share < min_rbSize)
-        share = min_rbSize;
-      if (max_rbSize > share)
-        max_rbSize = share;
+     * несколько UE стоят в очереди на данные, делим полосу МЕЖДУ НИМИ НА ЭТОМ
+     * ЖЕ ЛУЧЕ/CC. Без ограничения одно UE с большим буфером и максимальным
+     * приоритетом PF забирает весь PDSCH-ресурс (до 66 PRB из 66), а остальные
+     * connected UE не получают ни одного PDSCH -> их RLF watchdog (декодируется
+     * только PDSCH) объявляет RLF -> вечная перерегистрация «всех кроме одного».
+     *
+     * ВАЖНО: раньше здесь стоял глобальный queued_ues (все UE всех лучей/CC),
+     * поэтому при 10 UE и 4 CC каждый получал ceil(66/10)=7 RB даже на CC, где
+     * его обслуживает один луч. Это и было причиной простоя сетки.
+     * Делитель = min(очередь на луче, сколько UE реально влезает в слот):
+     * при избытке очередников последние всё равно не получат DCI/PDU, поэтому
+     * им нет смысла резервировать долю полосы. */
+    const int phys_b = iterator->UE->UE_beam_index;
+    const int queued_b =
+        (phys_b >= 0 && phys_b < num_beams) ? queued_per_beam[phys_b] : 0;
+    const int cap_b =
+        (phys_b >= 0 && phys_b < num_beams && sched_cap_per_beam[phys_b] > 0)
+            ? sched_cap_per_beam[phys_b] : 1;
+    const int divisor = (queued_b > 0 && queued_b < cap_b) ? queued_b : cap_b;
+    int share_b = 0;
+    if (divisor > 1) {
+      share_b = (sched_pdsch->bwp_info.bwpSize + divisor - 1) / divisor;
+      if (share_b < min_rbSize)
+        share_b = min_rbSize;
+      if (max_rbSize > share_b)
+        max_rbSize = share_b;
     }
+    LOG_D(NR_MAC,
+          "[PF/DL] %4d.%2d cc%d beam%d UE %04x: queued_b=%d cap=%d share=%d "
+          "rbStart=%d rbMax=%d bytes=%d\n",
+          frame, slot, CC_id, beam.idx, rnti, queued_b, cap_b, share_b,
+          rbStart, max_rbSize, sched_ctrl->num_total_bytes);
 
     if (max_rbSize < min_rbSize) {
       LOG_D(NR_MAC,
@@ -964,6 +1008,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
     sched_pdsch->rbSize = rbSize;
     sched_pdsch->rbStart = rbStart;
     sched_pdsch->tb_size = TBS;
+    sched_pdsch->beam_idx = beam.idx;
     /* starvation-aware PF: отмечаем фактическую выдачу DL-гранта.
      * Здесь же копим метрики планировщика по каждому UE:
      *  - Scheduling Opportunity Gap: интервал между последовательными
@@ -1005,6 +1050,64 @@ static void pf_dl(nr_mac_gnb_t *mac,
 
     remainUEs[beam.idx]--;
     iterator++;
+  }
+
+  /* ---- Второй проход: дозаполнить свободные RB луча -----------------------
+   * Деление по queued_per_beam/sched_cap_per_beam уже отдаёт остаток полосы
+   * последнему UE, но если у него маленькая очередь, часть RB остаётся
+   * свободной, хотя у ранее запланированных UE данных ещё много. Расширяем
+   * такой грант вправо, пока есть непрерывный свободный участок и backlog не
+   * исчерпан. Ретрансмиссии не трогаем: их TBS должен совпадать с исходным. */
+  for (UEsched_t *it = UE_sched; it->UE != NULL; it++) {
+    NR_UE_info_t *UE = it->UE;
+    NR_UE_sched_ctrl_t *sc = &UE->UE_sched_ctrl;
+    NR_sched_pdsch_t *p = &sc->sched_pdsch;
+    if (p->rbSize == 0 || p->dl_harq_pid < 0)
+      continue;
+    if (sc->harq_processes[p->dl_harq_pid].round > 0)
+      continue; /* ретрансмиссия: размер/TBS менять нельзя */
+    const int b = p->beam_idx; /* именно beam.idx, а не UE_beam_index */
+    const int cc = UE->UE_CC_id;
+    if (b < 0 || b >= num_beams || cc < 0 || cc >= mac->num_cc)
+      continue;
+    const int bwp_start = p->bwp_info.bwpStart;
+    const int bwp_size = p->bwp_info.bwpSize;
+    const int rb_end = p->rbStart + p->rbSize; /* WRT BWP */
+    if (rb_end >= bwp_size)
+      continue;
+    const uint16_t slbitmap =
+        SL_to_bitmap(p->tda_info.startSymbolIndex, p->tda_info.nrOfSymbols);
+    uint16_t *rballoc_mask = mac->common_channels[cc].vrb_map[b];
+    int free_run = 0;
+    while (rb_end + free_run < bwp_size &&
+           !(rballoc_mask[rb_end + free_run + bwp_start] & slbitmap))
+      free_run++;
+    if (free_run <= 0)
+      continue;
+    const int oh = 3 * 4 + 2 * (frame == (sc->ta_frame + 100) % 1024);
+    const uint32_t need =
+        (uint32_t)(sc->num_total_bytes > 0 ? sc->num_total_bytes : 0) + (uint32_t)oh;
+    if (need <= p->tb_size)
+      continue; /* выданный TBS уже покрывает очередь */
+    const uint8_t Qm = nr_get_Qm_dl(p->mcs, UE->current_DL_BWP.mcsTableIdx);
+    const uint16_t R = nr_get_code_rate_dl(p->mcs, UE->current_DL_BWP.mcsTableIdx);
+    uint32_t tbs = 0;
+    uint16_t rbSize = p->rbSize;
+    nr_find_nb_rb(Qm, R, 1, p->nrOfLayers, p->tda_info.nrOfSymbols,
+                  p->dmrs_parms.N_PRB_DMRS * p->dmrs_parms.N_DMRS_SLOT,
+                  need, p->rbSize + 1, p->rbSize + free_run, &tbs, &rbSize);
+    if (rbSize <= p->rbSize)
+      continue;
+    const int delta = rbSize - p->rbSize;
+    for (int rb = rb_end; rb < rb_end + delta; rb++)
+      rballoc_mask[rb + bwp_start] |= slbitmap;
+    fill_resourceGridData(&mac->resourceGridData, 1, CHANNEL_PDSCH, UE->rnti,
+                          bwp_start + rb_end, delta, p->tda_info.startSymbolIndex,
+                          p->tda_info.nrOfSymbols, slot);
+    set_last_allocation_beam(&mac->resourceGridData, b);
+    p->rbSize = rbSize;
+    p->tb_size = tbs;
+    n_rb_sched[b] -= delta;
   }
 }
 

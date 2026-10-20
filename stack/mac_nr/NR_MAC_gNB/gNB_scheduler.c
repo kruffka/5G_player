@@ -66,6 +66,8 @@ static void clear_beam_information(NR_beam_info_t *beam_info, int frame, int slo
   // reset after 1 frame with the exception of 15kHz
   if(!beam_info->beam_allocation)
     return;
+  if (beam_info->one_map_per_beam)
+    return; /* карты закреплены за физическими лучами — период не нужен */
   // initialization done only once
   AssertFatal(beam_info->beam_allocation_size >= 0, "Beam information not initialized\n");
   int idx_to_clear = (frame * slots_per_frame + slot) / beam_info->beam_duration;
