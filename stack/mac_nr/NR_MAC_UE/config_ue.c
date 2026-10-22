@@ -2015,6 +2015,18 @@ void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_star
   }
   // ret = pthread_mutex_unlock(&mac->dl_if);
   // AssertFatal(!ret, "mutex failed %d\n", ret);
+
+  /* Освобождаем SIB1: владение передано из RRC
+   * (см. nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(): указатель в bcch_message
+   * обнуляется с комментарием "mac layer will free after usage the sib1").
+   * Указатели внутрь дерева, которые MAC забирает себе, переданы через
+   * UPDATE_IE(): макрос МЕНЯЕТ местами указатели (старое значение MAC уходит в
+   * sib1), поэтому free освобождает именно устаревшие объекты MAC, а новые
+   * остаются в mac->... — утечки и use-after-free нет.
+   * Без этого free каждый принятый SIB1 (~десятки КБ ASN.1-дерева) остаётся в
+   * куче навсегда: в MAC-only прогонах это десятки МБ на секунду модельного
+   * времени (10 UE × 8000 слотов/с), см. README «рост RSS на длинных прогонах». */
+  ASN_STRUCT_FREE(asn_DEF_NR_SIB1, sib1);
 }
 
 // prepare data for orbit propagation based on SIB19 ephemeris data to be able to compute the round-trip-time between ue and sat

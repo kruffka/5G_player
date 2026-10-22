@@ -24,6 +24,30 @@ add_definitions("-DNFAPI_NR_MAX_TX_TLV_WORDS=${NFAPI_TX_TLV_WORDS}")
 add_definitions("-DNB_ANTENNAS_RX=1")
 add_definitions("-DNB_ANTENNAS_TX=1")
 
+# Ревизия git на момент КОНФИГУРАЦИИ CMake — только для отчёта в логе
+# ([BUILD] ..., см. src/core/build_info.c). Точный идентификатор кода —
+# SHA-256 самого бинарника, он печатается вместе с ревизией; незакоммиченные
+# правки в ревизии не видны, поэтому добавлен маркер "+dirty".
+execute_process(COMMAND git rev-parse --short=12 HEAD
+                WORKING_DIRECTORY ${APP_DIR}
+                OUTPUT_VARIABLE SIM_GIT_REV
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET RESULT_VARIABLE SIM_GIT_RC)
+if (SIM_GIT_RC EQUAL 0)
+  execute_process(COMMAND git status --porcelain
+                  WORKING_DIRECTORY ${APP_DIR}
+                  OUTPUT_VARIABLE SIM_GIT_STATUS
+                  OUTPUT_STRIP_TRAILING_WHITESPACE
+                  ERROR_QUIET)
+  if (NOT SIM_GIT_STATUS STREQUAL "")
+    set(SIM_GIT_REV "${SIM_GIT_REV}+dirty")
+  endif()
+else()
+  set(SIM_GIT_REV "unknown")
+endif()
+message(STATUS "SIM_GIT_REV = ${SIM_GIT_REV}")
+add_definitions("-DSIM_GIT_REV=\"${SIM_GIT_REV}\"")
+
 option(SANITIZE_ADDRESS "enable the address sanitizer (ASan)" OFF)
 if (SANITIZE_ADDRESS)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -fno-omit-frame-pointer -fno-common")

@@ -24,11 +24,25 @@
 
 #include "assertions.h"
 #include <stdint.h>
+#include <stdatomic.h>
+#include <stdlib.h>
 #include <memory.h>
 #include "task.h"
 #include <pthread.h>
 #include "pthread_utils.h"
 #include <errno.h>
+
+/* Подсказка процессору «это spin-wait»: на x86 — pause, на aarch64 — yield. */
+static inline void spin_pause(void)
+{
+#if defined(__x86_64__) || defined(__i386__)
+  __builtin_ia32_pause();
+#elif defined(__aarch64__)
+  __asm__ __volatile__("yield" ::: "memory");
+#else
+  __asm__ __volatile__("" ::: "memory");
+#endif
+}
 
 // For working correctly, maintain the default elements to a 2^N e.g., 2^5=32
 #define DEFAULT_ELM 256
@@ -132,6 +146,12 @@ typedef struct {
   pthread_cond_t cv;
   seq_ring_task_t r;
   size_t idx;
+  /* Сколько итераций «холостого» ожидания (pause) делать, прежде чем уйти в
+   * condwait/futex. В тиковом сценарии (пул зовут каждый слот) задача
+   * появляется через единицы микросекунд, и syscall на парковку/побудку стоит
+   * дороже самой работы: замер на 10 UE — ~0.2 мс sys на тик. 0 = прежнее
+   * поведение (сразу futex). Настраивается SIM_TPOOL_SPIN. */
+  int spin;
 } not_q_t;
 
 typedef struct {
@@ -149,6 +169,18 @@ static void init_not_q(not_q_t* q, size_t idx)
 
   mutexinit(q->mtx);
   condinit(q->cv);
+
+  /* SIM_TPOOL_SPIN — число итераций pause перед futex-ожиданием (см. not_q_t).
+   * По умолчанию 100 (~3–5 мкс): покрывает передачу задачи на тик-барьере, но
+   * не жжёт CPU, когда пул простаивает (например, во время последовательной
+   * части тика). SIM_TPOOL_SPIN=0 возвращает прежнее поведение. */
+  q->spin = 100;
+  const char* env = getenv("SIM_TPOOL_SPIN");
+  if (env != NULL && env[0] != '\0') {
+    q->spin = atoi(env);
+    if (q->spin < 0)
+      q->spin = 0;
+  }
 }
 
 static void free_not_q(not_q_t* q)
@@ -229,6 +261,16 @@ static bool pop_not_q(not_q_t* q, ret_try_t* out)
 {
   DevAssert(q != NULL);
   DevAssert(out != NULL);
+
+  /* Короткий spin по атомарному размеру очереди (без мьютекса): если задача
+   * придёт в ближайшие микросекунды, обойдёмся без futex-парковки. Флаг
+   * sz обновляется только под мьютексом, но нам достаточно «увидеть ненулевое
+   * значение» — дальше берём мьютекс и проверяем как обычно. */
+  for (int i = 0; i < q->spin; i++) {
+    if (atomic_load_explicit(&q->r.sz, memory_order_relaxed) != 0)
+      break;
+    spin_pause();
+  }
 
   mutexlock(q->mtx);
 

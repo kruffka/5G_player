@@ -9,6 +9,6 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/threadPool)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/barrier)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/alg
 )
-add_library(UTIL STATIC log/log.c time/time_stat.c config/config.c mempool/mempool.c)
+add_library(UTIL STATIC log/log.c time/time_stat.c config/config.c mempool/mempool.c build_info.c)
 target_link_libraries(UTIL PRIVATE cjson)
 target_link_libraries(UTIL PUBLIC thread-pool barrier alg)

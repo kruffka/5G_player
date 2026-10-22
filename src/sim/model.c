@@ -2,6 +2,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <malloc.h>
 #include "thread-pool.h"
 #include "task_ans.h"
 #include "gui/gui.h"
@@ -14,10 +15,14 @@
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h" /* find_nr_UE() */
 
 /* Description of one per-UE job submitted to the thread pool. Kept at the top
- * so both nr_model_init() and the worker helpers below can refer to it. */
+ * so both nr_model_init() and the worker helpers below can refer to it.
+ * Одна задача обслуживает НЕСКОЛЬКО UE: u0, u0+stride, ... (см. run_ue_jobs).
+ * Так пул получает по одной задаче на воркер вместо одной на UE — при 10 UE и
+ * 10 воркерах это 10 push/pop и 10 пробуждений на фазу, а не на UE. */
 typedef struct nr_model_ue_job_s {
     nr_model_t *model;    /* back-ref to the model               */
-    int         u;         /* UE index = write slot (ue_id)       */
+    int         u0;        /* первый UE индекса в этой задаче      */
+    int         stride;    /* шаг по UE (= число задач)            */
     task_ans_t *ans;       /* tick barrier handed to every worker */
 } ue_job_desc_t;
 
@@ -910,6 +915,16 @@ static inline void nr_model_ul_stamp_cc(nr_model_t *model, int g, int u,
     req->CC_id = (uint8_t)nr_model_ue_serving_cc_cached(model, g, u);
 }
 
+static void nr_model_assoc_ecef(double lat_deg, double lon_deg, double alt_km,
+                                double out[3]) {
+    const double r = 6371.0 + alt_km;
+    const double lat = lat_deg * M_PI / 180.0;
+    const double lon = lon_deg * M_PI / 180.0;
+    out[0] = r * cos(lat) * cos(lon);
+    out[1] = r * cos(lat) * sin(lon);
+    out[2] = r * sin(lat);
+}
+
 nr_model_t *nr_model_init(const char *cfg_filepath) {
 
     LOG_I(TEST_RLC, "Version: TODO\n");
@@ -997,28 +1012,131 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         }
     }
 
-    /* Load-aware initial CC selection (multi-CC NTN).
-     * UE выбирает несущую ДО PRACH (в реальной системе — по нагрузке,
-     * широковещательной в SIB). Это принципиально: RAR/Msg3/Msg4 должны
-     * идти на том же CC, где принята преамбула, поэтому менять CC в
-     * nr_initiate_ra_proc нельзя — UE слушает только свой CC и RAR с
-     * чужого CC не декодирует. Балансируем стартовые CC по числу UE:
-     * каждый следующий UE садится на наименее загруженный CC.
-     * Пишем в конфиг ДО nr_ue_app_init(), чтобы PHY/MAC UE инициализировались
-     * уже на выбранной несущей. */
-    if (cfg->num_gNBs > 0 && cfg->gNBs[0].mac &&
-        cfg->gNBs[0].mac->cc_load_aware_ra && cfg->gNBs[0].mac->num_cc > 1) {
-        const int num_cc = cfg->gNBs[0].mac->num_cc;
-        int cc_load[NFAPI_CC_MAX] = {0};
-        if (num_cc <= NFAPI_CC_MAX) {
+    /* Начальная ассоциация UE -> CC (multi-CC NTN) ДО PRACH.
+     *
+     * Режимы (beam_config.cc_assoc_mode):
+     *   0 — static: cc_index берётся из конфига UE;
+     *   1 — load-aware: каждый следующий UE садится на наименее загруженный CC
+     *       (обратная совместимость с cc_load_aware_ra);
+     *   2 — SINR-ограниченная load-aware: для каждого CC оценивается RSRP луча,
+     *       который RA выберет на этом CC (beam = cc % num_beams), и берётся
+     *       максимум score = RSRP - lambda * load. Кандидаты с RSRP ниже
+     *       лучшего более чем на sinr_margin_db отбрасываются.
+     *
+     * Геометрия SDM уже построена (nr_model_sdm_model_init выше), gNB и его
+     * орбита — тоже (nr_gnb_app_init выше), поэтому RSRP считается по той же
+     * диаграмме A(theta), что и в nr_model_sdm_slot_update. C/N берём из
+     * статической части channel_model (для dynamic это оценка на t=0; выбор CC
+     * всё равно делается один раз при attach).
+     *
+     * Записываем cc_index в конфиг ДО nr_ue_app_init(), чтобы PHY/MAC UE
+     * инициализировались на выбранной несущей: RAR/Msg3/Msg4 должны идти на
+     * том же CC, где принята преамбула.
+     */
+    if (cfg->num_gNBs > 0 && cfg->gNBs[0].mac && cfg->num_UEs > 0) {
+        gnb_mac_config_t *gmc = cfg->gNBs[0].mac;
+        const int num_cc = gmc->num_cc;
+        const int assoc_mode = gmc->cc_assoc_mode;
+        if (num_cc > 1 && num_cc <= NFAPI_CC_MAX && assoc_mode > 0) {
+            int nb = gmc->beam_num;
+            if (nb < 1)
+                nb = 1;
+            if (nb > NR_SDM_MAX_BEAMS)
+                nb = NR_SDM_MAX_BEAMS;
+            nr_model_sdm_t *sd = nr_model_sdm_state(model, 0);
+            nr_gnb_t *gNB = model->gNBs[0];
+            double sat_ecef[3] = {0.0, 0.0, 0.0};
+            if (gNB && gNB->orbit.semi_major_axis > 0.0) {
+                double x_eci = 0.0, y_eci = 0.0, z_eci = 0.0;
+                calculate_satellite_position(&gNB->orbit, model->elapsed_time_s,
+                                             &x_eci, &y_eci, &z_eci);
+                eci_to_ecef(x_eci, y_eci, z_eci, model->elapsed_time_s,
+                            &sat_ecef[0], &sat_ecef[1], &sat_ecef[2]);
+            }
+            int cc_load[NFAPI_CC_MAX] = {0};
+            const bool have_sat = (sat_ecef[0] != 0.0 || sat_ecef[1] != 0.0 ||
+                                   sat_ecef[2] != 0.0);
             for (int i = 0; i < cfg->num_UEs; i++) {
+                if (cfg->UEs[i].mac == NULL)
+                    continue;
+
+                double snr_common = cfg->UEs[i].channel_model.sinr_dl_db;
+                if (snr_common <= 0.0)
+                    snr_common = 15.0;
+                snr_common += NR_CHANNEL_I_DB;
+
+                double rsrp_b[NR_SDM_MAX_BEAMS];
+                double ue_ecef[3];
+                nr_model_assoc_ecef(cfg->UEs[i].latitude,
+                                    cfg->UEs[i].longitude, 0.0, ue_ecef);
+                for (int b = 0; b < nb; b++) {
+                    double roll = 0.0;
+                    if (sd && sd->ready && have_sat && b < sd->n_beams) {
+                        const double ct = nr_sdm_cos_theta(&sd->beams, b,
+                                                           sat_ecef, ue_ecef);
+                        roll = nr_sdm_rolloff_db(&sd->beams, ct);
+                    }
+                    rsrp_b[b] = snr_common + roll;
+                }
+
+                /* RSRP лучшего CC/луча — опора SINR-ограничения. */
+                double best_rsrp_all = -1e18;
+                for (int c = 0; c < num_cc; c++) {
+                    const int b = c % nb;
+                    if (rsrp_b[b] > best_rsrp_all)
+                        best_rsrp_all = rsrp_b[b];
+                }
+
                 int best_cc = 0;
-                for (int c = 1; c < num_cc; c++)
-                    if (cc_load[c] < cc_load[best_cc])
+                double best_score = -1e18;
+                double best_rsrp = -1e18;
+                for (int c = 0; c < num_cc; c++) {
+                    const int b = c % nb;
+                    const double rsrp_c = rsrp_b[b];
+                    double score;
+                    if (assoc_mode >= 2) {
+                        if (rsrp_c + gmc->cc_assoc_sinr_margin_db < best_rsrp_all)
+                            continue;      /* SINR/RSRP-ограничение */
+                        score = rsrp_c - gmc->cc_assoc_load_weight_db * cc_load[c];
+                    } else {
+                        score = -(double)cc_load[c];  /* чистый load-aware */
+                    }
+                    if (score > best_score ||
+                        (assoc_mode >= 2 && score == best_score && rsrp_c > best_rsrp)) {
+                        best_score = score;
+                        best_rsrp = rsrp_c;
                         best_cc = c;
+                    }
+                }
+
+                if (best_rsrp < -1e17) {
+                    /* Все кандидаты отброшены SINR-ограничением (типично для
+                     * B>C, когда луч CC далёк). Не оставляем UE без CC:
+                     * выбираем CC с максимальным RSRP, чтобы attach состоялся;
+                     * в отчёте это видно по cc_assoc/RSRP. */
+                    for (int c = 0; c < num_cc; c++) {
+                        const double rsrp_c = rsrp_b[c % nb];
+                        if (rsrp_c > best_rsrp) {
+                            best_rsrp = rsrp_c;
+                            best_cc = c;
+                        }
+                    }
+                }
+
+                const int assigned_beam = best_cc % nb;
+                LOG_I(NR_MODEL,
+                      "[CC-ASSOC] mode=%d UE %d -> cc%d beam%d rsrp=%.1f dB "
+                      "load_before=%d weight=%.1f margin=%.1f\n",
+                      assoc_mode, i, best_cc, assigned_beam, best_rsrp,
+                      cc_load[best_cc], gmc->cc_assoc_load_weight_db,
+                      gmc->cc_assoc_sinr_margin_db);
                 cfg->UEs[i].mac->cc_index = best_cc;
                 cc_load[best_cc]++;
             }
+            LOG_I(NR_MODEL,
+                  "[CC-ASSOC] summary mode=%d cc=%d beams=%d weight=%.1f margin=%.1f\n",
+                  assoc_mode, num_cc, nb, gmc->cc_assoc_load_weight_db,
+                  gmc->cc_assoc_sinr_margin_db);
         }
     }
 
@@ -1028,6 +1146,25 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         nr_model_deinit(model);
         return NULL;
     }
+
+    /* MAC-only прогоны (gNB без PHY): UE PHY в модели не используется — ниже
+     * UE->stack.phy всё равно обнулялся БЫ (см. блок выбора пайплайна). Раньше
+     * PHY-сущность успевала создаться и выброситься: new_nr_ue_phy_entity() с
+     * init_nr_ue_signal() + init_nr_ue_transport() — это ~340 МБ RSS на UE
+     * (HARQ-буферы LDPC, rxdata/txData, CSI-RS) и ~0.2 с на UE, причём все эти
+     * буферы ещё и зануляются. Для 10 UE это ~3.4 ГБ RSS и ~1 млн page-fault
+     * на прогон (см. docs: оценка времени кампаний). Поэтому phy_config в
+     * nr_ue_app_init() для MAC-only конфигурации не передаём вовсе. */
+    const bool model_phy_mode = (model->gNBs[0]->stack.phy != NULL);
+    if (!model_phy_mode) {
+        for (int i = 0; i < cfg->num_UEs; i++) {
+            if (cfg->UEs[i].phy) {
+                free(cfg->UEs[i].phy); /* распарсен, но не нужен */
+                cfg->UEs[i].phy = NULL;
+            }
+        }
+    }
+
     for (int i = 0; i < cfg->num_UEs; i++) {
         model->UEs[i] = nr_ue_app_init(&cfg->UEs[i]);
         if (model->UEs[i] == NULL) {
@@ -1064,6 +1201,23 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
     model->elapsed_time_s = 0;
     model->step_size = model->time_of_tick_s;
 
+    /* Период возврата свободных страниц ОС (см. nr_model_tick()):
+     * SIM_MALLOC_TRIM_SEC секунд модельного времени. По умолчанию 0 —
+     * ВЫКЛЮЧЕНО: после устранения утечки SIB1 (см. nr_rrc_mac_config_req_sib1)
+     * живая память стабилизируется на ~1.2 ГБ и возврат страниц ничего не даёт
+     * (проверено: 60 с прогон даёт одинаковый RSS с trim и без). Оставлено
+     * ручкой для длинных прогонов старых сборок/профилей. */
+    {
+        const char *env_trim = getenv("SIM_MALLOC_TRIM_SEC");
+        const double trim_s = (env_trim && env_trim[0] != '\0') ? atof(env_trim) : 0.0;
+        model->malloc_trim_period_ticks =
+            (trim_s > 0.0 && model->time_of_tick_s > 0.0)
+                ? (int)(trim_s / model->time_of_tick_s + 0.5)
+                : 0;
+        if (model->malloc_trim_period_ticks < 1)
+            model->malloc_trim_period_ticks = 0;
+    }
+
     /* Инициализация LUT для быстрого BLER (nr_channel_bler_fast).
      * Таблица 512-entry статическая, заполняется один раз. */
     nr_channel_bler_fast_init();
@@ -1082,16 +1236,11 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
      * из ul_pool -> heap-buffer-overflow. Отключаем UE PHY принудительно.
      * (Случай "gNB с PHY, UE без PHY" не поддерживается по конструкции -
      * логируем ошибку.) */
-    bool model_phy_mode = (model->gNBs[0]->stack.phy != NULL);
-    for (int j = 0; j < cfg->num_UEs; j++) {
-        nr_ue_t *UE = model->UEs[j];
-        if (!model_phy_mode && UE->stack.phy) {
-            LOG_W(NR_MODEL,
-                  "UE %d has phy_config but gNB 0 runs MAC-only pipeline: "
-                  "disabling UE PHY stack (use MAC UL path instead)\n", j);
-            UE->stack.phy = NULL;
-        }
-    }
+    /* PHY-сущности UE в MAC-only прогоне не создавались вовсе (см. выше, перед
+     * циклом nr_ue_app_init), поэтому обнулять UE->stack.phy здесь не нужно. */
+    if (!model_phy_mode)
+        LOG_I(NR_MODEL, "MAC-only pipeline: UE PHY stack not allocated (%d UE)\n",
+              cfg->num_UEs);
 
     if (model->gNBs[0]->stack.phy) {
         model->dl_tick = nr_model_dl_tick_phy;
@@ -1402,8 +1551,16 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
 
     /* ------------------------------------------------------------------
      * Thread-pool for UE-parallel processing. Created once at startup and
-     * torn down in nr_model_deinit(). Thread count: SIM_UE_THREADS env var,
-     * defaulting to host cores (capped to the number of UEs and 32).
+     * torn down in nr_model_deinit().
+     *
+     * По умолчанию — ОДИН поток (последовательный обход UE). Замер после
+     * устранения обхода RX-окна RLC (см. nr_rlc_entity_am.c:status_size):
+     * 10 UE / 5 с sim — 1 поток 8.6 с против 12.5 с на 10 потоках; 20 UE / 2 с
+     * sim — 4.75 с против 5.72 с. Причина: работа на UE стала маленькой, а
+     * барьер тика (парковка/побудка воркеров дважды за тик) платится всегда,
+     * плюс последовательная часть тика (планировщик gNB) не параллелится.
+     * Параллелизм по UE оставлен опцией: SIM_UE_THREADS=N (полезен на очень
+     * больших N UE / тяжёлых профилях). Число потоков ограничено числом UE.
      * ------------------------------------------------------------------ */
     {
         const int n_ue = (cfg->num_UEs > 0) ? cfg->num_UEs : 1;
@@ -1412,9 +1569,6 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         const char *env = getenv("SIM_UE_THREADS");
         if (env && env[0] != '\0') {
             nthreads = atoi(env);
-        } else {
-            long nc = sysconf(_SC_NPROCESSORS_ONLN);
-            nthreads = (nc > 0) ? (int)nc : 2;
         }
         if (nthreads < 1) nthreads = 1;
         if (nthreads > n_ue) nthreads = n_ue;
@@ -1589,10 +1743,21 @@ static void run_ue_jobs(nr_model_t *model, int count, void (*fn)(void *))
 
     int cap = (count < model->ue_jobs_cap) ? count : model->ue_jobs_cap;
 
-    if (cap == 1) {
+    /* Одна задача на воркер (UE распределяются по задачам циклически). Раньше
+     * задач было по одной на UE: на каждый тик это лишние push/pop в очередь
+     * пула и лишние пробуждения воркеров, которые на малой работе стоят
+     * дороже самой работы (замер: ~0.2 мс sys на тик при 10 UE). */
+    int njobs = (model->num_threads > 0) ? model->num_threads : 1;
+    if (njobs > cap)
+        njobs = cap;
+    if (njobs < 1)
+        njobs = 1;
+
+    if (njobs == 1) {
         ue_job_desc_t *jdcur = &jobs[0];
         jdcur->model = model;
-        jdcur->u = 0;
+        jdcur->u0 = 0;
+        jdcur->stride = 1;
         jdcur->ans = NULL;
         fn(jdcur);
         return;
@@ -1600,13 +1765,14 @@ static void run_ue_jobs(nr_model_t *model, int count, void (*fn)(void *))
 
     /* Barrier round for THIS tick. join_task_ans() below blocks until the
      * last job called completed_task_ans(). */
-    init_task_ans(ans, cap);
+    init_task_ans(ans, njobs);
 
-    for (int j = 0; j < cap; j++) {
+    for (int j = 0; j < njobs; j++) {
         ue_job_desc_t *jdcur = &jobs[j];
-        jdcur->model = model;
-        jdcur->u     = j;
-        jdcur->ans   = ans;
+        jdcur->model  = model;
+        jdcur->u0     = j;
+        jdcur->stride = njobs;
+        jdcur->ans    = ans;
         task_t t = {.func = fn, .args = jdcur};
         pushTpool(pool, t);
     }
@@ -1622,12 +1788,14 @@ static void ue_dl_delivery_job(void *arg)
 {
     ue_job_desc_t *job  = (ue_job_desc_t *)arg;
     nr_model_t   *model = job->model;
-    int            u    = job->u;
 
     nr_model_config_t *cfg = model->cfg;
-    nr_ue_t *UE = model->UEs[u];
     const int frame = model->frame;
     const int slot  = model->slot;
+
+    /* Задача обслуживает UE u0, u0+stride, ... (см. run_ue_jobs). */
+    for (int u = job->u0; u < cfg->num_UEs; u += job->stride) {
+    nr_ue_t *UE = model->UEs[u];
 
     for (int g = 0; g < cfg->num_gNBs; g++) {
         nr_channel_t *ch = &model->channel[g][u];
@@ -1671,7 +1839,8 @@ static void ue_dl_delivery_job(void *arg)
             nr_sched_rsp_clear_counts(rsp, frame, slot);
             ue_rx_tick((void *)UE, rsp);
         }
-    }
+    } /* for g */
+    } /* for u */
     if (job->ans)
         completed_task_ans(job->ans);
 }
@@ -1685,8 +1854,9 @@ static void ue_ul_output_job(void *arg)
 {
     ue_job_desc_t *jd    = (ue_job_desc_t *)arg;
     nr_model_t   *model = jd->model;
-    int            u    = jd->u;
 
+    /* Задача обслуживает UE u0, u0+stride, ... (см. run_ue_jobs). */
+    for (int u = jd->u0; u < model->cfg->num_UEs; u += jd->stride) {
     /* Each worker allocates from its own... but ul_pool is shared and already
      * mutex-protected, so parallel alloc/free stays correct. */
     ul_model_request_t *ue_data = (ul_model_request_t *)nr_model_pool_alloc_raw(model, &model->ul_pool);
@@ -1705,6 +1875,7 @@ static void ue_ul_output_job(void *arg)
 
     /* Independent write: indexed by ue_id, no lock needed. */
     ((void **)model->ul_data)[u] = (void *)ue_data;
+    }
 
     if (jd->ans)
         completed_task_ans(jd->ans);
@@ -2939,6 +3110,33 @@ void nr_model_tick(nr_model_t *model) {
 
     model->slot = model->tick % model->slots_per_frame;
     model->frame = (model->tick / model->slots_per_frame) % 1024;
+
+    /* --- Диагностика памяти и (опционально) возврат страниц ОС ---------------
+     * SIM_MALLOC_STATS=1 — раз в период печатать живые/свободные байты glibc
+     * (mallinfo2): так и была найдена утечка SIB1 — uordblks рос линейно при
+     * стабильных RLC-очередях.
+     * SIM_MALLOC_TRIM_SEC=N>0 — раз в N секунд модельного времени вызывать
+     * malloc_trim(0), возвращая свободные страницы арен ОС. После устранения
+     * утечки SIB1 (см. nr_rrc_mac_config_req_sib1) по умолчанию ВЫКЛЮЧЕНО:
+     * живая память стабилизируется на ~1.2 ГБ и trim ничего не даёт
+     * (проверено: 60-секундный прогон даёт одинаковый RSS с trim и без).
+     * Оставлено ручкой для длинных прогонов/старых профилей. */
+    if (model->malloc_trim_period_ticks > 0 &&
+        (model->tick % (uint64_t)model->malloc_trim_period_ticks) == 0) {
+        static int stats_on = -1;
+        if (stats_on < 0)
+            stats_on = (getenv("SIM_MALLOC_STATS") != NULL);
+        if (stats_on) {
+            struct mallinfo2 mi = mallinfo2();
+            fprintf(stderr,
+                    "[malloc] t=%.1f s in_use=%.1f MB free=%.1f MB "
+                    "arena=%.1f MB mmap=%.1f MB\n",
+                    model->elapsed_time_s, (double)mi.uordblks / 1048576.0,
+                    (double)mi.fordblks / 1048576.0, (double)mi.arena / 1048576.0,
+                    (double)mi.hblkhd / 1048576.0);
+        }
+        malloc_trim(0);
+    }
 
     /* SDM: межлучевые помехи. Идёт ПОСЛЕ обновления эфемерид (позиции спутника
      * выше) и ДО recompute_channel_bler — чтобы BLER планировщика в этом же

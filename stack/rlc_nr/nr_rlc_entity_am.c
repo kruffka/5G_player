@@ -30,6 +30,27 @@
 #include "time_stat.h"
 #include "assertions.h"
 
+#include <stdio.h>
+
+/* --- Диагностика стоимости расчёта размера STATUS (RLC_STATUS_WALK_STATS=1) --
+ * Включается переменной окружения (по умолчанию выключена, на горячем пути —
+ * одна проверка флага). Нужна, чтобы видеть, ПОЧЕМУ статус дорогой: насколько
+ * широк диапазон SN между rx_next и rx_highest_status (span), сколько в нём
+ * реально присутствующих PDU (pdus), сколько «дыр» (gaps) и сколько вызовов
+ * next_missing (runs). Если span близок к размеру окна, а pdus мал — в окне
+ * много никогда не полученных SN; это не только стоимость CPU, но и вопрос к
+ * достоверности метрик RLC. Счётчики атомарные: status_size() зовут
+ * UE-воркеры из разных потоков. */
+static int g_rlc_walk_stats_on = -1;
+static uint64_t g_rlc_walk_calls;
+static uint64_t g_rlc_walk_span;
+static uint64_t g_rlc_walk_span_max;
+static uint64_t g_rlc_walk_pdus;
+static uint64_t g_rlc_walk_gaps;
+static uint64_t g_rlc_walk_runs;
+static uint64_t g_rlc_walk_skip_try;
+static uint64_t g_rlc_walk_skip_ok;
+
 /* for a given SDU/SDU segment, computes the corresponding PDU header size */
 /* Прототипы компонент задержки (определения — ниже, рядом с замером RTT):
  * используются в reception_actions()/check_t_reassembly() выше по файлу. */
@@ -234,6 +255,19 @@ static void reassemble_and_deliver(nr_rlc_entity_am_t *entity, int sn)
   entity->common.stats.txsdu_pkts++;
   /* AM 'txsdu_bytes' now only count successfully transmitted bytes */
   // entity->common.stats.txsdu_bytes += so;
+}
+
+/* Обновить бит «SDU на этом SN принят не полностью» (nr_rlc_rx_manager_t::nack).
+ * Нужен для быстрого пропуска полностью принятых SDU в status_size():
+ * см. am_skip_complete_sdu(). */
+static void am_rx_refresh_nack_bit(nr_rlc_entity_am_t *entity, int sn)
+{
+  nr_rlc_pdu_t *l = nr_rlc_rx_manager_get_pdu_from_sn(entity->rx, sn);
+  int need = 0;
+  /* data == NULL => SDU уже собран и доставлен: отчитываться не о чем. */
+  if (l != NULL && l->data != NULL)
+    need = !sdu_full(entity, sn);
+  nr_rlc_rx_manager_set_nack_bit(entity->rx, sn, need);
 }
 
 static void reception_actions(nr_rlc_entity_am_t *entity, nr_rlc_pdu_t *pdu)
@@ -1005,6 +1039,9 @@ void nr_rlc_entity_am_recv_pdu(nr_rlc_entity_t *_entity,
   pdu = nr_rlc_new_pdu(sn, so, is_first, is_last,
                        buffer + size - data_size, data_size);
   nr_rlc_rx_manager_add_pdu(entity->rx, pdu);
+  /* Бит «есть дырки в этом SDU» для быстрого пропуска полных SDU в
+   * status_size(): пересчитываем сразу после вставки PDU. */
+  am_rx_refresh_nack_bit(entity, sn);
 
   /* do reception actions (38.322 5.2.3.2.3) */
   LOG_D(RLC, "RLC received PDU sn %d so %d is_first %d is_last %d data_size = %d \n", sn, so, is_first, is_last, data_size);
@@ -1208,9 +1245,26 @@ static nr_rlc_pdu_t *get_first_rx_pdu(nr_rlc_entity_am_t *entity)
 {
   nr_rlc_rx_manager_t *m = entity->rx;
   const int size = m->size;
+  const int last_sn = entity->rx_highest_status;
+  /* Диапазон поиска: [rx_next .. rx_highest_status] включительно. */
+  const int count =
+      (last_sn - entity->rx_next + entity->sn_modulus) % entity->sn_modulus + 1;
+
+  /* Быстрый путь: битмап присутствия даёт следующий PDU за O(число слов), а
+   * не за O(окно). На 18-битном SN окно — 131072 SN, и именно этот перебор
+   * съедал почти всё время прогона (см. комментарий в nr_rlc_rx_manager.h). */
+  if (m->present.l0 != NULL) {
+    const int off =
+        nr_rlc_rx_manager_next_present_offset(m, entity->rx_next, count);
+    if (off < 0)
+      return NULL;
+    return nr_rlc_rx_manager_get_pdu_from_sn(
+        m, (entity->rx_next + off) % entity->sn_modulus);
+  }
+
+  /* Резервный путь (битмап не выделился) — прежний обход rx_list. */
   int pos = (m->start + (entity->rx_next - m->sn_start + m->size * 2))
             % m->size;
-  const int last_sn = entity->rx_highest_status;
   const int n =
       (last_sn - entity->rx_next + entity->sn_modulus) % entity->sn_modulus;
 
@@ -1241,8 +1295,23 @@ static nr_rlc_pdu_t *get_next_rx_pdu(nr_rlc_entity_am_t *entity,
   if (cur->sn == entity->rx_highest_status)
     return NULL;
 
-  int first_sn = (cur->sn + 1) % entity->sn_modulus;
-  int last_sn = entity->rx_highest_status;
+  const int first_sn = (cur->sn + 1) % entity->sn_modulus;
+  const int last_sn = entity->rx_highest_status;
+  const int count =
+      (last_sn - first_sn + entity->sn_modulus) % entity->sn_modulus + 1;
+
+  /* Быстрый путь: ближайший присутствующий SN из [first_sn .. last_sn] через
+   * битмап (без перебора всех SN окна). */
+  if (entity->rx->present.l0 != NULL) {
+    const int off =
+        nr_rlc_rx_manager_next_present_offset(entity->rx, first_sn, count);
+    if (off < 0)
+      return NULL;
+    return nr_rlc_rx_manager_get_pdu_from_sn(
+        entity->rx, (first_sn + off) % entity->sn_modulus);
+  }
+
+  /* Резервный путь (битмап не выделился) — прежний перебор по SN. */
   int sn = first_sn;
 
   while (sn != last_sn) {
@@ -1253,6 +1322,84 @@ static nr_rlc_pdu_t *get_next_rx_pdu(nr_rlc_entity_am_t *entity,
   }
 
   return nr_rlc_rx_manager_get_pdu_from_sn(entity->rx, sn);
+}
+
+/* Куда продолжить обход окна, если текущий SN (sn) принят ПОЛНОСТЬЮ: по нему
+ * ни NACK, ни диапазона не требуется, а перебирать его сегменты бессмысленно —
+ * именно этот перебор и был главным пожирателем CPU (см. nr_rlc_rx_manager.h).
+ *
+ * Возвращает:
+ *   1  — прыжок нужен, *jump указывает на PDU (last_reached/max_so сбросить);
+ *   0  — отчитываться выше по окну не о чем (sn_start = -1);
+ *   2  — нужно выдать диапазон *emit (дырка в начале SDU, см. ниже);
+ *  -1  — прыгать нельзя, продолжать обычный обход.
+ *
+ * Логика повторяет то, что сделал бы обычный обход:
+ *  - ближайшая «дырка» (SN без PDU) => нужен последний принятый PDU перед ней:
+ *    дальше сработает обычная ветка «нет следующего PDU» и выдаст диапазон;
+ *  - ближайший неполный SDU (есть дырки в байтах) => прыгаем на него; но если
+ *    у него не принято НАЧАЛО SDU (первый сегмент не is_first), обычный обход
+ *    сначала выдаёт диапазон [sn, 0 .. so-1] — его надо выдать здесь же, иначе
+ *    NACK (и размер статуса) изменится;
+ *  - что раньше, то и берём (сравниваем смещения от sn+1). */
+static int am_skip_complete_sdu(nr_rlc_entity_am_t *entity, int sn,
+                                nr_rlc_pdu_t **jump, missing_data_t *emit)
+{
+  nr_rlc_rx_manager_t *m = entity->rx;
+  const int end = entity->rx_highest_status;
+  if (sn == end)
+    return 0; /* выше rx_highest_status ничего не отчитывается */
+
+  const int first = (sn + 1) % entity->sn_modulus;
+  const int count =
+      (end - first + entity->sn_modulus) % entity->sn_modulus + 1;
+
+  const int off_nack = nr_rlc_rx_manager_next_nack_offset(m, first, count);
+  const int off_abs = nr_rlc_rx_manager_next_absent_offset(m, first, count);
+
+  int target;
+  if (off_abs < 0) {
+    if (off_nack < 0)
+      return 0;
+    target = (first + off_nack) % entity->sn_modulus;
+  } else if (off_nack >= 0 && off_nack < off_abs) {
+    target = (first + off_nack) % entity->sn_modulus;
+  } else if (off_abs > 0) {
+    /* между sn и дыркой все SDU полные (иначе off_nack был бы меньше) */
+    target = (first + off_abs - 1 + entity->sn_modulus) % entity->sn_modulus;
+  } else {
+    /* дырка сразу за текущим SN: именно текущий PDU и есть конец полного
+     * участка, диапазон должен выдать обычный обход. */
+    return -1;
+  }
+
+  if (target == sn)
+    return -1;
+  nr_rlc_pdu_t *l = nr_rlc_rx_manager_get_pdu_from_sn(m, target);
+  if (l == NULL)
+    return -1; /* страховка: не должно случаться */
+
+  /* Не принято начало SDU: обычный обход выдал бы по нему диапазон
+   * [target, so_start=0 .. l->so-1] (см. set_end_different_sdu). */
+  if (!l->is_first && l->so > 0) {
+    if (sn_compare_rx(entity, entity->rx_highest_status, target) <= 0)
+      return 0; /* за пределами окна отчёта — как и в обычном обходе */
+    emit->sn_start = target;
+    emit->so_start = 0;
+    emit->sn_end = target;
+    emit->so_end = l->so - 1;
+    emit->next = l;
+    if (sn_compare_rx(entity, entity->rx_highest_status, emit->sn_end) <= 0) {
+      emit->sn_end = (entity->rx_highest_status - 1 + entity->sn_modulus) %
+                     entity->sn_modulus;
+      emit->so_end = 0xffff;
+      emit->next = NULL;
+    }
+    return 2;
+  }
+
+  *jump = l;
+  return 1;
 }
 
 /* todo: rewrite this function, too messy */
@@ -1288,7 +1435,40 @@ static missing_data_t next_missing(nr_rlc_entity_am_t *entity,
   }
 
 next_pdu:
+  if (g_rlc_walk_stats_on > 0)
+    __atomic_fetch_add(&g_rlc_walk_pdus, 1, __ATOMIC_RELAXED);
   sn = cur->sn;
+
+  /* Полностью принятый (или уже доставленный) SDU: по нему отчитываться нечего,
+   * и перебирать его сегменты не нужно. Прыгаем к следующему SN, который
+   * требует NACK (см. am_skip_complete_sdu), сохраняя состояние обхода как при
+   * обычном проходе: SDU заканчивается is_last, новый SN начинается с so=0. */
+  if (entity->rx->nack.l0 != NULL &&
+      !nr_rlc_rx_manager_get_nack_bit(entity->rx, sn)) {
+    nr_rlc_pdu_t *jump = NULL;
+    const int st = am_skip_complete_sdu(entity, sn, &jump, &ret);
+    if (g_rlc_walk_stats_on > 0) {
+      __atomic_fetch_add(&g_rlc_walk_skip_try, 1, __ATOMIC_RELAXED);
+      if (st > 0)
+        __atomic_fetch_add(&g_rlc_walk_skip_ok, 1, __ATOMIC_RELAXED);
+    }
+    if (st == 0) {
+      /* выше по окну ни дырок, ни неполных SDU — NACK не нужен */
+      ret.next = NULL;
+      ret.sn_start = -1;
+      return ret;
+    }
+    if (st == 1) {
+      cur = jump;
+      max_so = 0;
+      last_reached = 0;
+      goto next_pdu;
+    }
+    if (st == 2)
+      return ret; /* диапазон уже заполнен (дырка в начале SDU) */
+    /* st < 0: прыгать нельзя, идём обычным путём */
+  }
+
   cur_max_so = cur->so + cur->size - 1;
   if (cur_max_so > max_so)
     max_so = cur_max_so;
@@ -1764,12 +1944,50 @@ static int missing_size(nr_rlc_entity_am_t *entity, missing_data_t *m,
   return range_count;
 }
 
+/* --- Диагностика стоимости расчёта размера STATUS (RLC_STATUS_WALK_STATS=1).
+ * Счётчики объявлены в начале файла (см. g_rlc_walk_*). */
+static void rlc_walk_stats_add(uint64_t span, uint64_t gaps, uint64_t runs)
+{
+  uint64_t max_seen = __atomic_load_n(&g_rlc_walk_span_max, __ATOMIC_RELAXED);
+  while (span > max_seen &&
+         !__atomic_compare_exchange_n(&g_rlc_walk_span_max, &max_seen, span,
+                                      false, __ATOMIC_RELAXED,
+                                      __ATOMIC_RELAXED)) {
+  }
+  __atomic_fetch_add(&g_rlc_walk_calls, 1, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&g_rlc_walk_span, span, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&g_rlc_walk_gaps, gaps, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&g_rlc_walk_runs, runs, __ATOMIC_RELAXED);
+
+  const uint64_t calls = __atomic_load_n(&g_rlc_walk_calls, __ATOMIC_RELAXED);
+  if (calls == 1 || (calls % 20000) == 0) {
+    const double inv = 1.0 / (double)calls;
+    fprintf(stderr,
+            "[RLC walk] calls=%llu span/call=%.1f span_max=%llu "
+            "pdus/call=%.1f gaps/call=%.2f runs/call=%.2f skip=%llu/%llu\n",
+            (unsigned long long)calls,
+            (double)__atomic_load_n(&g_rlc_walk_span, __ATOMIC_RELAXED) * inv,
+            (unsigned long long)__atomic_load_n(&g_rlc_walk_span_max,
+                                                __ATOMIC_RELAXED),
+            (double)__atomic_load_n(&g_rlc_walk_pdus, __ATOMIC_RELAXED) * inv,
+            (double)__atomic_load_n(&g_rlc_walk_gaps, __ATOMIC_RELAXED) * inv,
+            (double)__atomic_load_n(&g_rlc_walk_runs, __ATOMIC_RELAXED) * inv,
+            (unsigned long long)__atomic_load_n(&g_rlc_walk_skip_ok,
+                                                __ATOMIC_RELAXED),
+            (unsigned long long)__atomic_load_n(&g_rlc_walk_skip_try,
+                                                __ATOMIC_RELAXED));
+  }
+}
+
 static int status_size(nr_rlc_entity_am_t *entity, int maxsize)
 {
   missing_data_t  m;
   nr_rlc_pdu_t    *cur;
   int             nack_count = 0;
   int             size;
+
+  if (g_rlc_walk_stats_on < 0)
+    g_rlc_walk_stats_on = (getenv("RLC_STATUS_WALK_STATS") != NULL);
 
   /* if not enough room, do nothing */
   if (maxsize < 3)
@@ -1780,16 +1998,26 @@ static int status_size(nr_rlc_entity_am_t *entity, int maxsize)
 
   cur = get_first_rx_pdu(entity);
 
+  int runs = 0, gaps = 0;
   while (cur != NULL) {
+    runs++;
     m = next_missing(entity, cur, nack_count == 0);
 
     /* stop here if no more nack to report */
     if (m.sn_start == -1)
       break;
+    gaps++;
 
     nack_count += missing_size(entity, &m, &size, maxsize);
 
     cur = m.next;
+  }
+
+  if (g_rlc_walk_stats_on) {
+    const uint64_t span =
+        (uint64_t)((entity->rx_highest_status - entity->rx_next +
+                    entity->sn_modulus) % entity->sn_modulus);
+    rlc_walk_stats_add(span, (uint64_t)gaps, (uint64_t)runs);
   }
 
   return size;
@@ -2325,11 +2553,56 @@ static void rlc_am_window_stats_update(nr_rlc_entity_am_t *entity, uint64_t now)
   entity->win_util_last_dist = dist;
 }
 
+/* --- Диагностика TX-очередей (RLC_TX_DUMP=1) ------------------------------
+ * Раз в секунду модели печатает размеры списков tx/wait/retransmit и счётчик
+ * tx_size. Нужна, чтобы отличать «очередь растёт по проекту» (ограничена
+ * tx_maxsize) от утечки (память растёт, а tx_size нет). */
+static void am_tx_dump(nr_rlc_entity_am_t *entity, uint64_t now)
+{
+  static int on = -1;
+  if (on < 0)
+    on = (getenv("RLC_TX_DUMP") != NULL);
+  if (!on || now == 0 || (now % 1000000ull) != 0)
+    return;
+
+  size_t n_tx = 0, b_tx = 0, n_w = 0, b_w = 0, n_r = 0, b_r = 0;
+  for (nr_rlc_sdu_segment_t *s = entity->tx_list; s != NULL; s = s->next) {
+    n_tx++;
+    b_tx += (size_t)s->size;
+  }
+  for (nr_rlc_sdu_segment_t *s = entity->wait_list; s != NULL; s = s->next) {
+    n_w++;
+    b_w += (size_t)s->size;
+  }
+  for (nr_rlc_sdu_segment_t *s = entity->retransmit_list; s != NULL; s = s->next) {
+    n_r++;
+    b_r += (size_t)s->size;
+  }
+  size_t n_rx = 0, b_rx = 0;
+  for (int i = 0; i < entity->rx->size; i++) {
+    for (nr_rlc_pdu_t *p = entity->rx->rx_list[i]; p != NULL; p = p->next) {
+      n_rx++;
+      b_rx += (size_t)p->size;
+    }
+  }
+  fprintf(stderr,
+          "[RLC tx] e=%p t=%.3f tx_list=%zu(%zuB) wait=%zu(%zuB) "
+          "retx=%zu(%zuB) tx_size=%d bstatus.tx=%d rx_next=%d rx_high=%d "
+          "rx_pdus=%zu(%zuB) span=%d\n",
+          (void *)entity, (double)now / 1e6, n_tx, b_tx, n_w, b_w, n_r, b_r,
+          entity->tx_size, entity->common.bstatus.tx_size, entity->rx_next,
+          entity->rx_highest_status, n_rx, b_rx,
+          (entity->rx_highest_status - entity->rx_next + entity->sn_modulus) %
+              entity->sn_modulus);
+}
+
 void nr_rlc_entity_am_set_time(nr_rlc_entity_t *_entity, uint64_t now)
 {
   nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
 
   entity->t_current = now;
+
+  am_tx_dump(entity, now);
 
   check_t_poll_retransmit(entity);
 

@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <ctime>
 #include "sim/simulation_controller.h"
+#include "build_info.h"
 #include "log.h"
 
 int sync_var=-1;
@@ -24,6 +25,12 @@ int main(int argc, char* argv[]) {
     std::string config_path = argv[1];
     double sim_seconds    = (argc > 2) ? atof(argv[2]) : 150.0;
     int    wall_timeout_s = (argc > 3) ? atoi(argv[3]) : 900;
+
+    /* Идентификатор прогона (хэши бинарника и конфига, дата сборки, ревизия,
+     * параметры окружения) — печатается в лог до инициализации, чтобы по
+     * одному логу можно было восстановить, чем именно он снят. См.
+     * src/core/build_info.c. */
+    sim_print_build_info(config_path.c_str(), sim_seconds);
 
     auto& simulator = SimulationController::getInstance();
     if (!simulator.initialize(config_path)) {
