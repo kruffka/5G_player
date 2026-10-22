@@ -900,6 +900,9 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
    * точнее, чем вывод CC из луча (ssb->beam->CC может «уехать» в чужой CC,
    * т.к. ssb_index_from_prach восстанавливает SSB из RO приближённо). */
   UE->UE_CC_id = (CC_id < nr_mac->num_cc) ? (uint8_t)CC_id : 0;
+  if (nr_mac->num_cc > 1)
+    LOG_I(NR_MAC, "[multi-CC] UE %04x RA on cc%d (beam %d, preamble %d)\n",
+          UE->rnti, UE->UE_CC_id, beam_derived, preamble_index);
   NR_SCHED_UNLOCK(&nr_mac->sched_lock);
 }
 

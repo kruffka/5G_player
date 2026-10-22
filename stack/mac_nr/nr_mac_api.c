@@ -2476,7 +2476,23 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   uint64_t cc_dl_win[NFAPI_CC_MAX] = {0};
   uint64_t cc_ul_win[NFAPI_CC_MAX] = {0};
   const int num_cc_cfg = (gNB->num_cc > 0 && gNB->num_cc <= NFAPI_CC_MAX) ? gNB->num_cc : 1;
+  /* При B>C на один CC приходится несколько лучей, и cc_*_rbs суммирует их
+   * PRB. Чтобы утилизация оставалась долей (≤1), нормируем на число
+   * одновременных лучей этого CC. Для beam hopping лучи делят время, поэтому
+   * множитель 1; для B<=C — тоже 1. */
+  const int beam_num_cfg = gNB->mac_config ? gNB->mac_config->beam_num : 1;
+  const bool parallel_beams = gNB->mac_config && gNB->beam_info.one_map_per_beam &&
+                              !gNB->mac_config->beam_hopping_mode;
   for (int cc = 0; cc < num_cc_cfg; cc++) {
+    int beams_for_cc = 1;
+    if (parallel_beams) {
+      beams_for_cc = 0;
+      for (int b = 0; b < beam_num_cfg; b++)
+        if (beam_to_cc(gNB, b) == cc)
+          beams_for_cc++;
+      if (beams_for_cc < 1)
+        beams_for_cc = 1;
+    }
     cc_dl_win[cc] = nr_mac_win_delta(gNB->counters.cc_dl_rbs[cc],
                                      gNB->counters.cc_win_prev_dl_rbs[cc]);
     cc_ul_win[cc] = nr_mac_win_delta(gNB->counters.cc_ul_rbs[cc],
@@ -2496,9 +2512,13 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
                                      ->scs_SpecificCarrierList.list.array[0]->carrierBandwidth
                                : ul_prbs_per_slot;
     cc_dl_util[cc] = (win_slots && dl_bw)
-                         ? (double)cc_dl_win[cc] / ((double)win_slots * (double)dl_bw) : 0.0;
+                         ? (double)cc_dl_win[cc] /
+                               ((double)win_slots * (double)dl_bw * (double)beams_for_cc)
+                         : 0.0;
     cc_ul_util[cc] = (win_slots && ul_bw)
-                         ? (double)cc_ul_win[cc] / ((double)win_slots * (double)ul_bw) : 0.0;
+                         ? (double)cc_ul_win[cc] /
+                               ((double)win_slots * (double)ul_bw * (double)beams_for_cc)
+                         : 0.0;
   }
   gNB->counters.cc_win_prev_slot = gNB->tx_slot_abs;
   for (int cc = 0; cc < NFAPI_CC_MAX; cc++) {

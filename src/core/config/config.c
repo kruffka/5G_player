@@ -1069,6 +1069,9 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     parse_fixed_int_array(cJSON_GetObjectItem(mac_config, "nb_bfw"), mac->nb_bfw, 2);
 
     // Парсинг аналогового multi-beam (опционально)
+    mac->cc_assoc_mode = 0;
+    mac->cc_assoc_load_weight_db = 2.0;
+    mac->cc_assoc_sinr_margin_db = 3.0;
     cJSON* beam_json = cJSON_GetObjectItem(mac_config, "beam_config");
     if (beam_json && cJSON_IsObject(beam_json)) {
         cJSON* bim_num  = cJSON_GetObjectItem(beam_json, "num_beams");
@@ -1084,6 +1087,17 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         mac->beam_hopping_period_slots = (jhp && cJSON_IsNumber(jhp)) ? jhp->valueint : 0;
         mac->beam_hopping_max_active = (jhm && cJSON_IsNumber(jhm)) ? jhm->valueint : 1;
         mac->cc_load_aware_ra = (jcra && cJSON_IsNumber(jcra)) ? jcra->valueint : 0;
+        cJSON* jam = cJSON_GetObjectItem(beam_json, "cc_assoc_mode");
+        cJSON* jaw = cJSON_GetObjectItem(beam_json, "cc_assoc_load_weight_db");
+        cJSON* jasm = cJSON_GetObjectItem(beam_json, "cc_assoc_sinr_margin_db");
+        if (jam && cJSON_IsNumber(jam))
+            mac->cc_assoc_mode = jam->valueint;
+        else if (mac->cc_load_aware_ra)
+            mac->cc_assoc_mode = 1;
+        if (jaw && cJSON_IsNumber(jaw))
+            mac->cc_assoc_load_weight_db = jaw->valuedouble;
+        if (jasm && cJSON_IsNumber(jasm))
+            mac->cc_assoc_sinr_margin_db = jasm->valuedouble;
         mac->cc_rtt_beta = (jcrb && cJSON_IsNumber(jcrb)) ? jcrb->valuedouble : 0.0;
     }
     // Парсинг списка обслуживаемых сот (опционально): [{lat, lon, beam, time_s}, ...]
@@ -1707,6 +1721,9 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  sdm geometry: beam_cells=%d (fallback_radius=%.0f km)\n",
            config->num_beam_cells, config->sdm.fallback_radius_km);
     printf("  beam_mac_hyst_db: %.1f dB\n", config->beam_mac_hyst_db);
+    printf("  cc_assoc: mode=%d (0 static,1 load,2 sinr-load), load_weight=%.1f dB/UE, sinr_margin=%.1f dB\n",
+           config->cc_assoc_mode, config->cc_assoc_load_weight_db,
+           config->cc_assoc_sinr_margin_db);
     printf("  keep_ue_stats_on_rlf: %s\n", config->keep_ue_stats_on_rlf ? "true" : "false");
     printf("  disable_rlf: %s\n", config->disable_rlf ? "true" : "false");
     printf("\n");
