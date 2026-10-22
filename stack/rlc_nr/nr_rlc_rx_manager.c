@@ -47,7 +47,15 @@ static inline void *calloc_or_fail(size_t nmemb, size_t size)
 
 static inline int bm_idx(const nr_rlc_rx_manager_t *m, int sn)
 {
-  return m->pow2 ? (sn & m->mask) : (sn % m->size);
+  /* Нормализованный остаток. ВАЖНО: sn иногда приходит отрицательным (см.
+   * get_pos(): там `%` от отрицательного выражения даёт отрицательный индекс, и
+   * исходный код с этим живёт). Простой `sn % size` в этом случае дал бы индекс
+   * -1 и порчу памяти перед массивом — проверено на кампании C_het: прогоны
+   * `band` деградировали (сотни RLF, DL 0) вместо бит-в-бит с эталоном. */
+  int idx = sn % m->size;
+  if (idx < 0)
+    idx += m->size;
+  return idx;
 }
 
 static int bm_alloc(nr_rlc_rx_manager_t *m, nr_rlc_sn_bitmap_t *b)
@@ -190,11 +198,6 @@ nr_rlc_rx_manager_t *nr_rlc_new_rx_manager(int size)
 
   ret->rx_list = calloc_or_fail(size, sizeof(*ret->rx_list));
   ret->size = size;
-  /* Окно всегда степень двойки (1 << (sn_field_length-1)): индексируем маской,
-   * а не %, см. комментарий в заголовке. */
-  ret->pow2 = (size > 0) && ((size & (size - 1)) == 0);
-  ret->mask = size - 1;
-
   /* Битмапы небольшие: для 18-битного SN это 16 КБ на сущность. При неудаче
    * выделения остаётся рабочий (медленный) путь перебора SN. */
   if (bm_alloc(ret, &ret->present) != 0)
@@ -235,8 +238,7 @@ void nr_rlc_free_rx_manager(nr_rlc_rx_manager_t *m)
 
 static inline int get_pos(nr_rlc_rx_manager_t *m, int sn)
 {
-  const int v = sn - m->sn_start + (m->size << 1);
-  return m->pow2 ? ((m->start + v) & m->mask) : ((m->start + v) % m->size);
+  return (m->start + (sn - m->sn_start + m->size * 2)) % m->size;
 }
 
 nr_rlc_pdu_t *nr_rlc_rx_manager_get_pdu_from_sn(nr_rlc_rx_manager_t *m, int sn)

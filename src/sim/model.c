@@ -1155,8 +1155,14 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
      * буферы ещё и зануляются. Для 10 UE это ~3.4 ГБ RSS и ~1 млн page-fault
      * на прогон (см. docs: оценка времени кампаний). Поэтому phy_config в
      * nr_ue_app_init() для MAC-only конфигурации не передаём вовсе. */
+    /* Оставляем возможность создать UE PHY и в MAC-only прогоне
+     * (SIM_UE_PHY=1) — для диагностики и сравнения с прежним поведением:
+     * часть глобальных инициализаций PHY (таблицы CRC/DFT/RS) выполняется
+     * именно при создании UE-PHY, и MAC-путь может от них зависеть. */
+    const char *env_ue_phy = getenv("SIM_UE_PHY");
+    const bool want_ue_phy = (env_ue_phy != NULL && atoi(env_ue_phy) != 0);
     const bool model_phy_mode = (model->gNBs[0]->stack.phy != NULL);
-    if (!model_phy_mode) {
+    if (!model_phy_mode && !want_ue_phy) {
         for (int i = 0; i < cfg->num_UEs; i++) {
             if (cfg->UEs[i].phy) {
                 free(cfg->UEs[i].phy); /* распарсен, но не нужен */
@@ -1237,10 +1243,20 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
      * (Случай "gNB с PHY, UE без PHY" не поддерживается по конструкции -
      * логируем ошибку.) */
     /* PHY-сущности UE в MAC-only прогоне не создавались вовсе (см. выше, перед
-     * циклом nr_ue_app_init), поэтому обнулять UE->stack.phy здесь не нужно. */
-    if (!model_phy_mode)
-        LOG_I(NR_MODEL, "MAC-only pipeline: UE PHY stack not allocated (%d UE)\n",
-              cfg->num_UEs);
+     * циклом nr_ue_app_init), поэтому обнулять UE->stack.phy здесь не нужно.
+     * Исключение — диагностический режим SIM_UE_PHY=1: тогда PHY создан и его
+     * надо отключить, чтобы не включался PHY-пайплайн модели. */
+    if (!model_phy_mode) {
+        for (int j = 0; j < cfg->num_UEs; j++) {
+            nr_ue_t *UE = model->UEs[j];
+            if (UE->stack.phy) {
+                LOG_W(NR_MODEL,
+                      "UE %d: UE PHY создан (SIM_UE_PHY=1), но gNB 0 без PHY — "
+                      "отключаем UE PHY (используется MAC UL-путь)\n", j);
+                UE->stack.phy = NULL;
+            }
+        }
+    }
 
     if (model->gNBs[0]->stack.phy) {
         model->dl_tick = nr_model_dl_tick_phy;

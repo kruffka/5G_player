@@ -57,12 +57,6 @@ typedef struct {
    * старым перебором. */
   nr_rlc_sn_bitmap_t present;
   nr_rlc_sn_bitmap_t nack;
-  /* Быстрый индекс SN: size — степень двойки (окно = 2^(sn_field_length-1)),
-   * поэтому sn % size считается маской, без целочисленного деления на каждой
-   * операции с битмапом и на каждом get_pdu_from_sn (это были проценты CPU на
-   * 10-UE профиле). pow2 = 0 — страховка для не-степени-двойки: тогда %. */
-  int mask;
-  int pow2;
 } nr_rlc_rx_manager_t;
 
 nr_rlc_rx_manager_t *nr_rlc_new_rx_manager(int size);

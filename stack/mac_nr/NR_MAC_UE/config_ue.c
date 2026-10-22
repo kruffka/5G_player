@@ -2016,17 +2016,22 @@ void nr_rrc_mac_config_req_sib1(nr_mac_ue_t *mac, NR_SIB1_t *sib1, bool can_star
   // ret = pthread_mutex_unlock(&mac->dl_if);
   // AssertFatal(!ret, "mutex failed %d\n", ret);
 
-  /* Освобождаем SIB1: владение передано из RRC
-   * (см. nr_rrc_ue_decode_NR_BCCH_DL_SCH_Message(): указатель в bcch_message
-   * обнуляется с комментарием "mac layer will free after usage the sib1").
-   * Указатели внутрь дерева, которые MAC забирает себе, переданы через
-   * UPDATE_IE(): макрос МЕНЯЕТ местами указатели (старое значение MAC уходит в
-   * sib1), поэтому free освобождает именно устаревшие объекты MAC, а новые
-   * остаются в mac->... — утечки и use-after-free нет.
-   * Без этого free каждый принятый SIB1 (~десятки КБ ASN.1-дерева) остаётся в
-   * куче навсегда: в MAC-only прогонах это десятки МБ на секунду модельного
-   * времени (10 UE × 8000 слотов/с), см. README «рост RSS на длинных прогонах». */
-  ASN_STRUCT_FREE(asn_DEF_NR_SIB1, sib1);
+  /* ВНИМАНИЕ (2026-10-22): освобождать SIB1 здесь НЕЛЬЗЯ.
+   *
+   * MAC забирает себе подобъекты SIB1 через UPDATE_IE(): макрос МЕНЯЕТ
+   * указатели местами, т.е. mac->tdd_UL_DL_ConfigurationCommon,
+   * bwp->tdaList_Common, pdcch->commonControlResourceSet, поля searchSpace и
+   * т.д. начинают указывать ВНУТРЬ этого SIB1, а старые объекты MAC уезжают в
+   * него же. Поэтому free(sib1) оставляет MAC с висячими указателями:
+   * проверено на кампании C_het — прогоны `band` деградировали (RLF 940-2644,
+   * newDL ≈ 0 вместо 64 Мбит/с), т.е. ломается штатная AMC-петля.
+   *
+   * Следствие: каждый принятый SIB1 остаётся в куче (утечка ~десятки МБ на
+   * секунду модельного времени на 10 UE). Корректное решение — либо глубокая
+   * копия передаваемых MAC'у подобъектов (asn_copy, как в
+   * stack/mac_nr/NR_MAC_gNB/nr_radio_config.c), либо хранение SIB1 в MAC с
+   * освобождением предыдущего и явной отвязкой переданных полей. См. TODO.
+   */
 }
 
 // prepare data for orbit propagation based on SIB19 ephemeris data to be able to compute the round-trip-time between ue and sat
