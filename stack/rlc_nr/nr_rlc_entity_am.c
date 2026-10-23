@@ -1019,6 +1019,12 @@ void nr_rlc_entity_am_recv_pdu(nr_rlc_entity_t *_entity,
   }
 
   if (!sn_in_recv_window(entity, sn)) {
+    static int ow_logged = 0;
+    if (ow_logged < 12) {
+      LOG_W(RLC, "[RX-DIAG] discard OW: sn=%d so=%d rx_next=%d rx_high=%d\n",
+            sn, so, entity->rx_next, entity->rx_next_highest);
+      ow_logged++;
+    }
     LOG_D(RLC, "%s:%d:%s: warning: discard PDU, sn out of window (sn %d rx_next %d)\n",
           __FILE__, __LINE__, __FUNCTION__,
            sn, entity->rx_next);
@@ -1044,6 +1050,10 @@ void nr_rlc_entity_am_recv_pdu(nr_rlc_entity_t *_entity,
   entity->rx_size += data_size;
   pdu = nr_rlc_new_pdu(sn, so, is_first, is_last,
                        buffer + size - data_size, data_size);
+  if (sn == 0) {
+    LOG_W(RLC, "[RX-DIAG] accept sn=0 so=%d rx_next=%d rx_size=%d\n",
+          so, entity->rx_next, entity->rx_size);
+  }
   nr_rlc_rx_manager_add_pdu(entity->rx, pdu);
   /* Бит «есть дырки в этом SDU» для быстрого пропуска полных SDU в
    * status_size(): пересчитываем сразу после вставки PDU. */
