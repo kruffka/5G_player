@@ -30,6 +30,7 @@
  */
 
 #include "nr_common.h"
+#include <stdlib.h>   /* getenv: SIM_PF_FILL (абляция T6) */
 /*MAC*/
 #include "nr_mac.h"
 #include "NR_MAC_gNB/nr_mac_gNB.h"
@@ -1057,8 +1058,20 @@ static void pf_dl(nr_mac_gnb_t *mac,
    * последнему UE, но если у него маленькая очередь, часть RB остаётся
    * свободной, хотя у ранее запланированных UE данных ещё много. Расширяем
    * такой грант вправо, пока есть непрерывный свободный участок и backlog не
-   * исчерпан. Ретрансмиссии не трогаем: их TBS должен совпадать с исходным. */
+   * исчерпан. Ретрансмиссии не трогаем: их TBS должен совпадать с исходным.
+   *
+   * Абляция T6 (E10): SIM_PF_FILL=0 отключает второй проход. По умолчанию
+   * поведение не меняется (флаг не задан → проход включён). */
+  static int sim_pf_fill = -1;
+  if (sim_pf_fill < 0) {
+    const char *e = getenv("SIM_PF_FILL");
+    sim_pf_fill = (e && e[0] == '0') ? 0 : 1;
+    LOG_I(NR_MAC, "[PF-FILL] second pass %s (SIM_PF_FILL=%s)\n",
+          sim_pf_fill ? "ON" : "OFF", e ? e : "unset");
+  }
   for (UEsched_t *it = UE_sched; it->UE != NULL; it++) {
+    if (!sim_pf_fill)
+      break;
     NR_UE_info_t *UE = it->UE;
     NR_UE_sched_ctrl_t *sc = &UE->UE_sched_ctrl;
     NR_sched_pdsch_t *p = &sc->sched_pdsch;
