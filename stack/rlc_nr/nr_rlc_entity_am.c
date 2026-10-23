@@ -502,11 +502,16 @@ static void process_control_pdu(nr_rlc_entity_am_t *entity,
    * tx_next_ack is the modulus base)
    */
   if (sn_compare_tx(entity, ack_sn, entity->tx_next) > 0) {
-    /* Ожидаемо после re-establishment: старые STATUS-ы из прежнего
-     * SN-пространства ещё летят по NTN-каналу. Отбрасываем тихо. */
-    LOG_D(RLC, "ack_sn (%d) not valid (tx_next_ack %d tx_next %d), discard control PDU\n",
-          ack_sn, entity->tx_next_ack, entity->tx_next);
-    return;
+    /* После re-establishment UE присылает ACK_SN из СТАРОГО SN-пространства,
+     * т.е. больше нашего tx_next. Это не «битый» STATUS: он означает, что всё
+     * отправленное принято (окно приёмника ушло вперёд). Раньше такой STATUS
+     * отбрасывался целиком — и SN 0 нового инстанса gNB не подтверждался
+     * никогда: gNB poll-ретрансмитил его до max_retx, объявлял RLF, UE
+     * re-attach'ился, и цикл повторялся (DL деградировал до нуля).
+     * Клампим ACK_SN к tx_next: «подтверждено всё отправленное». */
+    LOG_W(RLC, "[RLC] clamp ack_sn %d -> tx_next %d (stale SN space)\n",
+          ack_sn, entity->tx_next);
+    ack_sn = entity->tx_next;
   }
 
   /* discard the whole control PDU if NACKs are bad (not <= ack_sn, not in
@@ -1025,6 +1030,13 @@ void nr_rlc_entity_am_recv_pdu(nr_rlc_entity_t *_entity,
             sn, so, entity->rx_next, entity->rx_next_highest);
       ow_logged++;
     }
+    /* 38.322 5.2.2.2: отброшенный «старый» PDU должен приводить к STATUS, чтобы
+     * передатчик узнал, что SN уже принят. Раньше STATUS триггерился только при
+     * наличии poll-бита (дискриминатор `p` ниже), из-за чего повтор SN 0 после
+     * re-attach (у UE rx_next уже в новом/старом пространстве) не подтверждался,
+     * gNB повторял его до max_retx → RLF → замкнутый цикл. */
+    entity->status_triggered = 1;
+    am_status_trigger_mark(entity);
     LOG_D(RLC, "%s:%d:%s: warning: discard PDU, sn out of window (sn %d rx_next %d)\n",
           __FILE__, __LINE__, __FUNCTION__,
            sn, entity->rx_next);
