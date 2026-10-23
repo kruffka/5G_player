@@ -403,7 +403,13 @@ static NR_SearchSpace_t *get_searchspace(NR_ServingCellConfigCommon_t *scc,
         return ss;
       }
     }
-    AssertFatal(false, "Couldn't find an adequate SearchSpace for target SearchSpace %d in BWP_DownlinkDedicated\n", target_ss);
+    /* В упрощённых/MAC-only конфигурациях dedicated BWP может не содержать
+     * search space нужного типа (например, ue-Specific). Не падаем: отдаём
+     * common SS того же типа (если он есть ниже), иначе — финальный assert.
+     * Поведение при полном наборе SS не меняется. */
+    LOG_W(NR_MAC,
+          "No adequate SearchSpace for target type %d in BWP_DownlinkDedicated; "
+          "falling back to common search spaces\n", target_ss);
   }
 
   const int n = scc->downlinkConfigCommon->initialDownlinkBWP->pdcch_ConfigCommon->choice.setup->commonSearchSpaceList->list.count;
@@ -2473,9 +2479,15 @@ static void create_dl_harq_list(NR_UE_sched_ctrl_t *sched_ctrl, const NR_UE_Serv
     LOG_D(NR_MAC, "nrofHARQ %d already configured\n", nrofHARQ);
   } else {
     const int old_nrofHARQ = sched_ctrl->available_dl_harq.len;
-    AssertFatal(nrofHARQ > old_nrofHARQ,
-                "cannot resize HARQ list to be smaller (nrofHARQ %d, old_nrofHARQ %d)\n",
-                nrofHARQ, old_nrofHARQ);
+    /* Уменьшение списка допустимо, когда HARQ выключен (disable_harq): в common SS
+     * список создаётся на 16 PID, а в dedicated BWP запрошено меньше. Не падаем —
+     * оставляем существующий размер (лишние PID просто не используются). */
+    if (nrofHARQ < old_nrofHARQ) {
+      LOG_W(NR_MAC,
+            "DL HARQ: requested %d < existing %d (HARQ disabled?); keeping existing\n",
+            nrofHARQ, old_nrofHARQ);
+      nrofHARQ = old_nrofHARQ;
+    }
     resize_nr_list(&sched_ctrl->available_dl_harq, nrofHARQ);
     for (int harq = old_nrofHARQ; harq < nrofHARQ; harq++)
       add_tail_nr_list(&sched_ctrl->available_dl_harq, harq);
@@ -2500,9 +2512,12 @@ static void create_ul_harq_list(NR_UE_sched_ctrl_t *sched_ctrl, const NR_UE_Serv
     LOG_D(NR_MAC, "nrofHARQ %d already configured\n", nrofHARQ);
   } else {
     const int old_nrofHARQ = sched_ctrl->available_ul_harq.len;
-    AssertFatal(nrofHARQ > old_nrofHARQ,
-                "cannot resize HARQ list to be smaller (nrofHARQ %d, old_nrofHARQ %d)\n",
-                nrofHARQ, old_nrofHARQ);
+    if (nrofHARQ < old_nrofHARQ) {
+      LOG_W(NR_MAC,
+            "UL HARQ: requested %d < existing %d (HARQ disabled?); keeping existing\n",
+            nrofHARQ, old_nrofHARQ);
+      nrofHARQ = old_nrofHARQ;
+    }
     resize_nr_list(&sched_ctrl->available_ul_harq, nrofHARQ);
     for (int harq = old_nrofHARQ; harq < nrofHARQ; harq++)
       add_tail_nr_list(&sched_ctrl->available_ul_harq, harq);

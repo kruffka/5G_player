@@ -1183,6 +1183,28 @@ void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot)
   mac->state = UE_CONNECTED;
   free_and_zero(ra->Msg3_buffer);
   nr_ue_rlf_watchdog_reset(mac); /* (re)arm the RLF watchdog for the new connection */
+
+  /* MAC-only стенд: реального RRC нет. После RLF→RA UE переключается на
+   * initial BWP (без pdsch_Config), DCI 1_1 отбрасывается, и UE перестаёт
+   * получать DL. Возвращаем dedicated BWP из конфигурации — первый BWP,
+   * у которого заполнен pdsch_Config (и, если есть, UL BWP с тем же bwp_id). */
+  if (mac->current_DL_BWP && !mac->current_DL_BWP->pdsch_Config) {
+    for (int i = 0; i < mac->dl_BWPs.count; i++) {
+      NR_UE_DL_BWP_t *b = mac->dl_BWPs.array[i];
+      if (b && b->pdsch_Config) {
+        LOG_I(MAC, "[UE %d] restore dedicated DL BWP id=%d after RA (MAC-only)\n",
+              mac->id, b->bwp_id);
+        mac->current_DL_BWP = b;
+        for (int j = 0; j < mac->ul_BWPs.count; j++) {
+          if (mac->ul_BWPs.array[j] && mac->ul_BWPs.array[j]->bwp_id == b->bwp_id) {
+            mac->current_UL_BWP = mac->ul_BWPs.array[j];
+            break;
+          }
+        }
+        break;
+      }
+    }
+  }
   // nr_mac_rrc_ra_ind(mac->ue_id, true); // rrc timers
 }
 

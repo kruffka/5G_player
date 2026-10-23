@@ -1037,6 +1037,21 @@ static int nr_ue_process_dci_dl_11(nr_mac_ue_t*mac,
   }
   NR_UE_DL_BWP_t *current_DL_BWP = mac->current_DL_BWP;
   NR_PDSCH_Config_t *pdsch_Config = current_DL_BWP->pdsch_Config;
+  /* MAC-only режим (gNB без PHY, UE-PHY не создаётся): у части UE текущий
+   * DL BWP может не иметь pdsch_Config (например, после реконфигурации/RLF).
+   * DCI 1_1 в таком состоянии обрабатывать нечем — DMRS/scrambling берутся из
+   * pdsch_Config. Пропускаем DCI как «ложный», иначе разыменование NULL
+   * (проверено gdb: nr_ue_procedures.c:1092). */
+  if (pdsch_Config == NULL) {
+    static int warned_no_pdsch_cfg = 0;
+    if (!warned_no_pdsch_cfg) {
+      LOG_W(MAC,
+            "[%d.%d] DCI 1_1 ignored: current DL BWP has no pdsch_Config "
+            "(MAC-only mode); further messages suppressed\n", frame, slot);
+      warned_no_pdsch_cfg = 1;
+    }
+    return -1;
+  }
   fapi_nr_dl_config_request_t *dl_config = get_dl_config_request(mac, slot);
   fapi_nr_dl_config_request_pdu_t *dl_conf_req = &dl_config->dl_config_list[dl_config->number_pdus];
 
@@ -1089,21 +1104,25 @@ static int nr_ue_process_dci_dl_11(nr_mac_ue_t*mac,
   dlsch_pdu->number_symbols = tda_info.nrOfSymbols;
   dlsch_pdu->start_symbol = tda_info.startSymbolIndex;
 
-  struct NR_DMRS_DownlinkConfig *dl_dmrs_config = (tda_info.mapping_type == typeA)
-                                                      ? pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->choice.setup
-                                                      : pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeB->choice.setup;
+  struct NR_DMRS_DownlinkConfig *dl_dmrs_config = NULL;
+  if (tda_info.mapping_type == typeA) {
+    if (pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA)
+      dl_dmrs_config = pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->choice.setup;
+  } else if (pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeB) {
+    dl_dmrs_config = pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeB->choice.setup;
+  }
 
   switch (dci->dmrs_sequence_initialization.val) {
     case 0:
       dlsch_pdu->nscid = 0;
-      if (dl_dmrs_config->scramblingID0)
+      if (dl_dmrs_config && dl_dmrs_config->scramblingID0)
         dlsch_pdu->dlDmrsScramblingId = *dl_dmrs_config->scramblingID0;
       else
         dlsch_pdu->dlDmrsScramblingId = mac->physCellId;
       break;
     case 1:
       dlsch_pdu->nscid = 1;
-      if (dl_dmrs_config->scramblingID1)
+      if (dl_dmrs_config && dl_dmrs_config->scramblingID1)
         dlsch_pdu->dlDmrsScramblingId = *dl_dmrs_config->scramblingID1;
       else
         dlsch_pdu->dlDmrsScramblingId = mac->physCellId;
@@ -1322,7 +1341,9 @@ static int nr_ue_process_dci_dl_11(nr_mac_ue_t*mac,
   dlsch_pdu->tbslbrm = nr_compute_tbslbrm(dlsch_pdu->mcs_table, sc_info->dl_bw_tbslbrm, nl_tbslbrm);
   /*PTRS configuration */
   dlsch_pdu->pduBitmap = 0;
-  if (pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->choice.setup->phaseTrackingRS != NULL) {
+  if (pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA &&
+      pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->choice.setup &&
+      pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->choice.setup->phaseTrackingRS != NULL) {
     bool valid_ptrs_setup =
         set_dl_ptrs_values(pdsch_Config->dmrs_DownlinkForPDSCH_MappingTypeA->choice.setup->phaseTrackingRS->choice.setup,
                            dlsch_pdu->number_rbs,
