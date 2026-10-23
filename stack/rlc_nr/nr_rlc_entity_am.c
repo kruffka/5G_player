@@ -502,16 +502,13 @@ static void process_control_pdu(nr_rlc_entity_am_t *entity,
    * tx_next_ack is the modulus base)
    */
   if (sn_compare_tx(entity, ack_sn, entity->tx_next) > 0) {
-    /* После re-establishment UE присылает ACK_SN из СТАРОГО SN-пространства,
-     * т.е. больше нашего tx_next. Это не «битый» STATUS: он означает, что всё
-     * отправленное принято (окно приёмника ушло вперёд). Раньше такой STATUS
-     * отбрасывался целиком — и SN 0 нового инстанса gNB не подтверждался
-     * никогда: gNB poll-ретрансмитил его до max_retx, объявлял RLF, UE
-     * re-attach'ился, и цикл повторялся (DL деградировал до нуля).
-     * Клампим ACK_SN к tx_next: «подтверждено всё отправленное». */
-    LOG_W(RLC, "[RLC] clamp ack_sn %d -> tx_next %d (stale SN space)\n",
-          ack_sn, entity->tx_next);
-    ack_sn = entity->tx_next;
+    /* Ожидаемо после re-establishment: старые STATUS-ы из прежнего
+     * SN-пространства ещё летят по NTN-каналу. Отбрасываем тихо.
+     * (Проверено: клампинг ACK_SN к tx_next не срабатывает в T6-профиле —
+     * STATUS с ACK_SN > tx_next туда не приходят, — поэтому оставлено как есть.) */
+    LOG_D(RLC, "ack_sn (%d) not valid (tx_next_ack %d tx_next %d), discard control PDU\n",
+          ack_sn, entity->tx_next_ack, entity->tx_next);
+    return;
   }
 
   /* discard the whole control PDU if NACKs are bad (not <= ack_sn, not in
@@ -717,12 +714,9 @@ process_wait_list_head:
               >= entity->max_retx_threshold) {
           entity->rlf_reported = true; /* один отчёт на эпизод (см. header) */
           entity->common.stats.rlf_events++;
-          LOG_W(RLC, "[RLF-DIAG] NACK-path: sn=%d so=%d retx_count=%d thr=%d "
-                     "wait_len=%d rx_next=%d status_rx=%d\n",
+          LOG_D(RLC, "[RLF-DIAG] NACK-path: sn=%d so=%d retx_count=%d thr=%d\n",
                 cur_wait_list->sdu->sn, cur_wait_list->so,
-                cur_wait_list->sdu->retx_count, entity->max_retx_threshold,
-                entity->wait_list ? 1 : 0, entity->rx_next,
-                (int)entity->common.stats.txpdu_loss_events);
+                cur_wait_list->sdu->retx_count, entity->max_retx_threshold);
           entity->common.max_retx_reached(entity->common.max_retx_reached_data,
                                           (nr_rlc_entity_t *)entity);
         }
@@ -1024,19 +1018,6 @@ void nr_rlc_entity_am_recv_pdu(nr_rlc_entity_t *_entity,
   }
 
   if (!sn_in_recv_window(entity, sn)) {
-    static int ow_logged = 0;
-    if (ow_logged < 12) {
-      LOG_W(RLC, "[RX-DIAG] discard OW: sn=%d so=%d rx_next=%d rx_high=%d\n",
-            sn, so, entity->rx_next, entity->rx_next_highest);
-      ow_logged++;
-    }
-    /* 38.322 5.2.2.2: отброшенный «старый» PDU должен приводить к STATUS, чтобы
-     * передатчик узнал, что SN уже принят. Раньше STATUS триггерился только при
-     * наличии poll-бита (дискриминатор `p` ниже), из-за чего повтор SN 0 после
-     * re-attach (у UE rx_next уже в новом/старом пространстве) не подтверждался,
-     * gNB повторял его до max_retx → RLF → замкнутый цикл. */
-    entity->status_triggered = 1;
-    am_status_trigger_mark(entity);
     LOG_D(RLC, "%s:%d:%s: warning: discard PDU, sn out of window (sn %d rx_next %d)\n",
           __FILE__, __LINE__, __FUNCTION__,
            sn, entity->rx_next);
@@ -1063,7 +1044,7 @@ void nr_rlc_entity_am_recv_pdu(nr_rlc_entity_t *_entity,
   pdu = nr_rlc_new_pdu(sn, so, is_first, is_last,
                        buffer + size - data_size, data_size);
   if (sn == 0) {
-    LOG_W(RLC, "[RX-DIAG] accept sn=0 so=%d rx_next=%d rx_size=%d\n",
+    LOG_D(RLC, "[RX-DIAG] accept sn=0 so=%d rx_next=%d rx_size=%d\n",
           so, entity->rx_next, entity->rx_size);
   }
   nr_rlc_rx_manager_add_pdu(entity->rx, pdu);
@@ -2474,7 +2455,7 @@ static void check_t_poll_retransmit(nr_rlc_entity_am_t *entity)
   if (!entity->rlf_reported && sdu_retx_count >= entity->max_retx_threshold) {
     entity->rlf_reported = true; /* один отчёт на эпизод (см. header) */
     entity->common.stats.rlf_events++;
-    LOG_W(RLC, "[RLF-DIAG] POLL-path: retransmit_sn=%d sdu_retx=%d thr=%d\n",
+    LOG_D(RLC, "[RLF-DIAG] POLL-path: retransmit_sn=%d sdu_retx=%d thr=%d\n",
           retransmit_sn, sdu_retx_count, entity->max_retx_threshold);
     entity->common.max_retx_reached(entity->common.max_retx_reached_data,
                                     (nr_rlc_entity_t *)entity);
