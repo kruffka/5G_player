@@ -1331,7 +1331,39 @@ void nr_rlc_reset_rlf_reported(nr_rlc_t *rlc)
       nr_rlc_am_reset_rlf_reported(rlc->drb[i]);
 }
 
+void nr_rlc_reset_rx_all(nr_rlc_t *rlc)
+{
+  if (!rlc)
+    return;
+  for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+    if (rlc->srb[i] && rlc->srb[i]->stats.mode == NR_RLC_AM)
+      nr_rlc_am_reset_rx(rlc->srb[i]);
+  for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+    if (rlc->drb[i] && rlc->drb[i]->stats.mode == NR_RLC_AM)
+      nr_rlc_am_reset_rx(rlc->drb[i]);
+}
+
 static char message[] = "Message to the other RLC AM entity";
+
+/* Re-establish ВСЕ AM-сущности инстанса: состояние TX/RX очищается, SN
+ * начинается с 0 (NR RLC, re-establishment). Нужно UE-стороне после RLF:
+ * инстанс RLC на UE персистентный, а gNB создаёт новый на каждый attach, поэтому
+ * без сброса UE хранит старый rx_next и отбрасывает SN 0 нового инстанса gNB как
+ * «старый» → не подтверждает его → gNB poll-retransmit'ит SN 0 до max_retx и
+ * снова объявляет RLF (замкнутый цикл: DL деградирует до нуля). */
+void nr_rlc_reestablish_all(nr_rlc_t *rlc)
+{
+  if (!rlc)
+    return;
+  for (int i = 0; i < MAX_SRBS_PER_INST; i++)
+    if (rlc->srb[i] && rlc->srb[i]->stats.mode == NR_RLC_AM &&
+        rlc->srb[i]->reestablishment)
+      rlc->srb[i]->reestablishment(rlc->srb[i]);
+  for (int i = 0; i < MAX_DRBS_PER_INST; i++)
+    if (rlc->drb[i] && rlc->drb[i]->stats.mode == NR_RLC_AM &&
+        rlc->drb[i]->reestablishment)
+      rlc->drb[i]->reestablishment(rlc->drb[i]);
+}
 
 size_t rlc_tx_tick(void *arg, void *data_out, size_t size_out) {
 

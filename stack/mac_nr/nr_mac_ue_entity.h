@@ -121,6 +121,11 @@ typedef struct nr_mac_ue_s {
     NR_CSIRS_meas_t csirs_measurements;
     int dci_format_type;
     struct nr_ue_stack_s *stack_p;
+    /* UE-side RLC instance (ue->stack.rlc). Нужен MAC-пути для re-establishment
+     * при RLF: инстанс RLC на UE персистентный, а gNB создаёт новый на каждый
+     * attach, поэтому после RLF UE обязан сбросить состояние RLC (SN с нуля),
+     * иначе он не подтверждает SN 0 нового инстанса gNB (см. nr_ue_declare_rlf). */
+    struct nr_rlc_s *rlc_inst;
 
     /* ---- mac2mac TB/slot loss simulation (SINR/BLER), см. nr_mac_api.h ----
      * dl_bler/ul_bler: текущий BLER для направления (статика: init из

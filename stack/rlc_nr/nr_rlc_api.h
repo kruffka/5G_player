@@ -44,6 +44,13 @@ void nr_rlc_set_traffic_seed(nr_rlc_t *rlc, uint32_t seed);
 void nr_rlc_adapt_am_timers(nr_rlc_t *rlc, double rtt_ms);
 /* Сброс защёлки rlf_reported (re-arm RLF-отчётов) у всех AM-сущностей. */
 void nr_rlc_reset_rlf_reported(nr_rlc_t *rlc);
+/* Re-establish всех AM-сущностей инстанса (TX/RX state → SN с 0). Вызывается
+ * UE-стороной при RLF, чтобы синхронизироваться с новым инстансом RLC на gNB.
+ * ВНИМАНИЕ: освобождает TX-списки — нельзя вызывать, пока MAC держит указатели
+ * на SDU (см. nr_rlc_am_reset_rx — безопасный вариант только для RX). */
+void nr_rlc_reestablish_all(nr_rlc_t *rlc);
+/* Сбросить только RX-состояние всех AM-сущностей (безопасно в работе). */
+void nr_rlc_reset_rx_all(nr_rlc_t *rlc);
 
 nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg);
 

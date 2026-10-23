@@ -712,6 +712,12 @@ process_wait_list_head:
               >= entity->max_retx_threshold) {
           entity->rlf_reported = true; /* один отчёт на эпизод (см. header) */
           entity->common.stats.rlf_events++;
+          LOG_W(RLC, "[RLF-DIAG] NACK-path: sn=%d so=%d retx_count=%d thr=%d "
+                     "wait_len=%d rx_next=%d status_rx=%d\n",
+                cur_wait_list->sdu->sn, cur_wait_list->so,
+                cur_wait_list->sdu->retx_count, entity->max_retx_threshold,
+                entity->wait_list ? 1 : 0, entity->rx_next,
+                (int)entity->common.stats.txpdu_loss_events);
           entity->common.max_retx_reached(entity->common.max_retx_reached_data,
                                           (nr_rlc_entity_t *)entity);
         }
@@ -2446,6 +2452,8 @@ static void check_t_poll_retransmit(nr_rlc_entity_am_t *entity)
   if (!entity->rlf_reported && sdu_retx_count >= entity->max_retx_threshold) {
     entity->rlf_reported = true; /* один отчёт на эпизод (см. header) */
     entity->common.stats.rlf_events++;
+    LOG_W(RLC, "[RLF-DIAG] POLL-path: retransmit_sn=%d sdu_retx=%d thr=%d\n",
+          retransmit_sn, sdu_retx_count, entity->max_retx_threshold);
     entity->common.max_retx_reached(entity->common.max_retx_reached_data,
                                     (nr_rlc_entity_t *)entity);
   }
@@ -2732,6 +2740,40 @@ static void clear_entity(nr_rlc_entity_am_t *entity)
 
   entity->common.bstatus.tx_size   = 0;
   entity->common.bstatus.retx_size = 0;
+}
+
+/* Сброс ТОЛЬКО приёмного состояния AM-сущности (RX SN-пространство).
+ *
+ * Зачем: на UE инстанс RLC персистентный, а gNB создаёт новый на каждый attach
+ * (SN с 0). UE хранит старый rx_next и отбрасывает SN 0 нового инстанса gNB как
+ * «старый» → не подтверждает его → gNB poll-retransmit'ит SN 0 до max_retx и
+ * объявляет RLF (а при большом пороге — вечно жжёт ресурс на эти повторы).
+ *
+ * Полный re-establishment (clear_entity) здесь не годится: он освобождает
+ * TX-списки, указатели на которые ещё держит UL-путь MAC (use-after-free).
+ * Поэтому трогаем только RX: rx_next/битовые карты/t-Reassembly. */
+static void reset_rx_state(nr_rlc_entity_am_t *entity)
+{
+  entity->rx_next                = 0;
+  entity->rx_next_status_trigger = 0;
+  entity->rx_highest_status      = 0;
+  entity->rx_next_highest        = 0;
+  entity->status_triggered       = 0;
+  entity->status_poll_triggered  = false;
+  entity->hole_sn                = -1;
+  entity->hole_retries           = 0;
+  entity->hole_start_us          = 0;
+  entity->t_reassembly_start     = 0;
+  entity->t_status_prohibit_start = 0;
+  nr_rlc_clear_rx_manager(entity->rx);
+  entity->rx_size = 0;
+}
+
+void nr_rlc_am_reset_rx(nr_rlc_entity_t *_entity)
+{
+  if (_entity == NULL || _entity->stats.mode != NR_RLC_AM)
+    return;
+  reset_rx_state((nr_rlc_entity_am_t *)_entity);
 }
 
 void nr_rlc_entity_am_reestablishment(nr_rlc_entity_t *_entity)

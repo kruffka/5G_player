@@ -1346,6 +1346,24 @@ void nr_ue_declare_rlf(nr_mac_ue_t *mac)
       continue;
     lc->rb_suspended = true;
   }
+
+  /* Re-establish RLC (NR RLC, re-establishment): UE-инстанс RLC персистентный,
+   * а gNB создаёт новый на каждый attach (SN с 0). Без этого UE хранит старый
+   * rx_next, отбрасывает SN 0 нового инстанса gNB как «старый», и gNB
+   * poll-retransmit'ит SN 0 до max_retx → RLF → снова re-attach (замкнутый цикл,
+   * DL падает до нуля). Проверено диагностикой: все RLF имели retransmit_sn=0. */
+  if (mac->rlc_inst) {
+    /* Экспериментально: сброс RX-состояния UE при RLF (синхронизация SN с новым
+     * инстансом gNB). По умолчанию ВЫКЛЮЧЕНО: не закрывает проблему «poll-path
+     * retransmit SN 0» (см.  §9.3), но меняет
+     * поведение после RLF. Включается SIM_UE_RLC_RXRESET=1. */
+    const char *e = getenv("SIM_UE_RLC_RXRESET");
+    if (e && e[0] == '1') {
+      LOG_I(MAC, "UE %d: reset RLC RX state after RLF (SN sync with new gNB entity)\n",
+            mac->id);
+      nr_rlc_reset_rx_all((nr_rlc_t *)mac->rlc_inst);
+    }
+  }
   mac->crnti = 0;
   mac->msg3_C_RNTI = false;
   mac->state = UE_NOT_SYNC;

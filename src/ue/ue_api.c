@@ -61,6 +61,7 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
             goto exit;
         }
         ue->stack.mac->stack_p = &ue->stack;
+        ue->stack.mac->rlc_inst = ue->stack.rlc;
         ue->stack.rrc->stack_p = &ue->stack;
         ue->slots_per_frame = (1 << ue_cfg->mac->numerology) * NR_NUMBER_OF_SUBFRAMES_PER_FRAME;
 
