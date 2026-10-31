@@ -1235,7 +1235,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             const int csi_with_interf = SDM_INT("csi_with_interf");
             if (csi_with_interf > 0) sdm->csi_with_interf = 1;
             const int interf_correct = SDM_INT("interf_correct");
-            if (interf_correct > 0) sdm->interf_correct = 1;
+            if (interf_correct > 0) sdm->interf_correct = interf_correct; /* 0/1/2 (2 = oracle) */
             const int interf_per_prb = SDM_INT("interf_per_prb");
             if (interf_per_prb > 0) sdm->interf_per_prb = 1;
             #undef SDM_INT

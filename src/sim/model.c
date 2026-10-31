@@ -2990,8 +2990,9 @@ static void nr_model_csi_tick(nr_model_t *model)
                 }
             }
             /* I7: CSI следит за чистым каналом (отчёт = SINR + помеха измерения),
-             * а правило MCS вычитает помеху гранта (interfer_db_grant). */
-            if (mcfg && mcfg->sdm.interf_correct) {
+             * а правило MCS вычитает помеху гранта (interfer_db_grant).
+             * Режим 2 (oracle) — отдельно ниже: MCS по истинному SINR гранта. */
+            if (mcfg && mcfg->sdm.interf_correct == 1) {
                 cs->st.interfer_db_grant = interf_grant_db;
                 sinr_rep += interf_grant_db;
             } else {
@@ -3076,6 +3077,33 @@ static void nr_model_csi_tick(nr_model_t *model)
                 nrUE->UE_sched_ctrl.ul_max_mcs = mcfg->ul_max_mcs;
                 nrUE->UE_sched_ctrl.mcs_override_dl = -1;
                 nrUE->UE_sched_ctrl.mcs_override_ul = -1;
+            }
+
+            /* I7-oracle (interf_correct == 2): MCS по ИСТИННОМУ SINR гранта
+             * (без задержки/квантования/прогноза) — верхняя граница любой
+             * коррекции. Используется для отделения SINR-лимита от MCS-лимита. */
+            if (mcfg && mcfg->sdm.interf_correct == 2 && nrUE) {
+                nr_model_sdm_t *sdmO = nr_model_sdm_state(model, g);
+                double s_true = sinr_true;
+                if (sdmO && sdmO->ready && u < NR_MODEL_SDM_MAX_UE && sdmO->active[u])
+                    s_true = sdmO->res_dl[u].sinr_db;
+                const int mcs_cap = (mcfg->dl_max_mcs > 0) ? mcfg->dl_max_mcs
+                                                           : (NR_NUM_MCS - 1);
+                int mcs_oracle = -1;
+                for (int mm = mcs_cap; mm >= 0; mm--) {
+                    if (nr_channel_bler_fast_mcs(s_true, mm, true) <= cs->cfg.bler_target) {
+                        mcs_oracle = mm;
+                        break;
+                    }
+                }
+                if (mcs_oracle >= 0) {
+                    nrUE->UE_sched_ctrl.dl_max_mcs = mcs_oracle;
+                    nrUE->UE_sched_ctrl.ul_max_mcs = mcs_oracle;
+                    nrUE->UE_sched_ctrl.mcs_override_dl = (int8_t)mcs_oracle;
+                    nrUE->UE_sched_ctrl.mcs_override_ul = (int8_t)mcs_oracle;
+                    nrUE->UE_sched_ctrl.channel_bler_dl = (float)cs->cfg.bler_target;
+                    nrUE->UE_sched_ctrl.channel_bler_ul = (float)cs->cfg.bler_target;
+                }
             }
 
             /* 5) UL: учёт in-flight, предсказание бэклога и метрики
