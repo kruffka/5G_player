@@ -3256,7 +3256,7 @@ static void nr_model_csi_tick(nr_model_t *model)
                                                    : NULL;
                         nr_rlc_entity_t *gnd = (nrUE && nrUE->rlc_inst) ? nrUE->rlc_inst->drb[0] : NULL;
                         printf("[STATUS-DIAG] t=%6.1fs UE%d ue_rxpdu=%u ue_status_tx=%u ue_rxnext=%d ue_highest=%d "
-                               "gnb_txpdu=%u gnb_retx=%u gnb_status_rx=%u gnb_txnext=%d gnb_txnextack=%d gnb_seg=%u\n",
+                               "gnb_txpdu=%u gnb_retx=%u gnb_status_rx=%u gnb_txnext=%d gnb_txnextack=%d gnb_seg=%u false=%u useful=%u\n",
                                model->elapsed_time_s, u,
                                ued ? ued->stats.rxpdu_pkts : 0,
                                ued ? ued->stats.txpdu_status_pkts : 0,
@@ -3267,7 +3267,9 @@ static void nr_model_csi_tick(nr_model_t *model)
                                gnd ? gnd->stats.rxpdu_status_pkts : 0,
                                gnd ? ((nr_rlc_entity_am_t *)gnd)->tx_next : -1,
                                gnd ? ((nr_rlc_entity_am_t *)gnd)->tx_next_ack : -1,
-                               gnd ? gnd->stats.txpdu_segmented : 0);
+                               gnd ? gnd->stats.txpdu_segmented : 0,
+                               gnd ? gnd->stats.txpdu_false_retx_pkts : 0,
+                               gnd ? gnd->stats.txpdu_useful_retx_pkts : 0);
                     }
 
                     /* UL-KPI: полезное/выданное (grant waste) по ЧЕСТНЫМ счётчикам
