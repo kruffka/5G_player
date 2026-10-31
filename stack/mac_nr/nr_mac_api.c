@@ -928,11 +928,12 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->beam_info.one_map_per_beam = 0;
   if (mac_cfg->beam_num > 1 && mac_cfg->beam_num <= MAX_NUM_BEAM_PERIODS) {
     mac->beam_info.beams_per_period = mac_cfg->beam_num;
-    /* multi-CC: каждый луч — своя несущая (beam_to_cc), поэтому логическая
-     * карта vrb_map[i] закрепляется за физическим лучом i навсегда. Время-
-     * мультиплексирование лучей (beam_duration/beam_allocation) в этом режиме
-     * не нужно: каждый луч имеет полные 80 слотов кадра на своём CC. */
-    mac->beam_info.one_map_per_beam = (mac_cfg->num_cc > 1) ? 1 : 0;
+    /* Параллельные лучи: карта vrb_map[i] закрепляется за физическим лучом i
+     * навсегда (без временного мультиплексирования). Включается при num_cc > 1
+     * (каждый луч на своей несущей) или явно ключом parallel_beams (FRF1 —
+     * несколько лучей на одной несущей). */
+    mac->beam_info.one_map_per_beam =
+        (mac_cfg->num_cc > 1 || mac_cfg->parallel_beams) ? 1 : 0;
     const int slots_per_frame = get_slots_per_frame_from_scs(mac_cfg->numerology);
     int dur = mac_cfg->beam_duration;
     // beam_duration must divide the number of slots per frame (AssertFatal in initialize_beam_information)

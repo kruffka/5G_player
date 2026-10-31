@@ -1099,11 +1099,13 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON* jh           = cJSON_GetObjectItem(beam_json, "beam_hopping_mode");
         cJSON* jhp          = cJSON_GetObjectItem(beam_json, "beam_hopping_period_slots");
         cJSON* jhm          = cJSON_GetObjectItem(beam_json, "beam_hopping_max_active");
+        cJSON* jpar         = cJSON_GetObjectItem(beam_json, "parallel_beams");
         cJSON* jcra         = cJSON_GetObjectItem(beam_json, "cc_load_aware_ra");
         cJSON* jcrb         = cJSON_GetObjectItem(beam_json, "cc_rtt_beta");
         mac->beam_hopping_mode = (jh && cJSON_IsNumber(jh)) ? jh->valueint : 0;
         mac->beam_hopping_period_slots = (jhp && cJSON_IsNumber(jhp)) ? jhp->valueint : 0;
         mac->beam_hopping_max_active = (jhm && cJSON_IsNumber(jhm)) ? jhm->valueint : 1;
+        mac->parallel_beams = (jpar && cJSON_IsNumber(jpar)) ? jpar->valueint : 0;
         mac->cc_load_aware_ra = (jcra && cJSON_IsNumber(jcra)) ? jcra->valueint : 0;
         cJSON* jam = cJSON_GetObjectItem(beam_json, "cc_assoc_mode");
         cJSON* jaw = cJSON_GetObjectItem(beam_json, "cc_assoc_load_weight_db");

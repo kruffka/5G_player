@@ -437,6 +437,10 @@ typedef struct mac_config_s {
     int beam_hopping_mode;
     int beam_hopping_period_slots; // длина периода hopping, слотов (0 = auto)
     int beam_hopping_max_active;   // максимум одновременно активных лучей (поддерживается 1)
+    /// 1 = все лучи активны каждый слот даже на одной несущей (FRF1, пространственное
+    /// переиспользование одной частоты). Требует beam_num > 1. При 0 на одной несущей
+    /// лучи делят время (прежнее поведение); при num_cc > 1 параллельны всегда.
+    int parallel_beams;
     int cc_load_aware_ra;          // 1 = балансировать стартовый CC по нагрузке ДО PRACH (UE side); на gNB CC не меняется
     /// 0 = static (cc_index из конфига), 1 = load-aware (как cc_load_aware_ra),
     /// 2 = SINR-ограниченная load-aware ассоциация (RSRP/луч + штраф за нагрузку),
