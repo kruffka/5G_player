@@ -371,7 +371,7 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                     const int cur_load = load_est[cur];
                     const double ref_sinr =
                         nr_sdm_ue_sinr(&sd->beams, &sd->slot, best,
-                                       sd->cos_theta[u], snr_common, false).sinr_db;
+                                       sd->cos_theta[u], snr_common, false, NULL).sinr_db;
                     target = cur;
                     int alt = -1;
                     int alt_load = 1000000;
@@ -385,7 +385,7 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                             continue;
                         const double cand_sinr =
                             nr_sdm_ue_sinr(&sd->beams, &sd->slot, b,
-                                           sd->cos_theta[u], snr_common, false).sinr_db;
+                                           sd->cos_theta[u], snr_common, false, NULL).sinr_db;
                         if (cand_sinr + mcfg->sdm.load_sinr_margin_db < ref_sinr)
                             continue;
                         if (load_est[b] < alt_load ||
@@ -451,10 +451,32 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
             if (nrUE == NULL)
                 continue;
             const int serving = sd->serving[u];
+            /* I5: доля PRB гранта UE, занятых соседним лучом b (per-PRB помеха).
+             * vrb_map[b][prb] != 0 — PRB занят лучом b (любой символ). rbStart —
+             * BWP-относительный; для стенда BWP стартует с 0 (стандартный конфиг). */
+            double ovlp[NR_SDM_MAX_BEAMS];
+            for (int b = 0; b < NR_SDM_MAX_BEAMS; b++)
+                ovlp[b] = 0.0;
+            if (mcfg && mcfg->sdm.interf_per_prb) {
+                const uint16_t rbs = nrUE->UE_sched_ctrl.sched_pdsch.rbSize;
+                const uint16_t rb0 = nrUE->UE_sched_ctrl.sched_pdsch.rbStart;
+                if (rbs > 0) {
+                    for (int b = 0; b < nb; b++) {
+                        if (b == serving)
+                            continue;
+                        int hit = 0;
+                        for (int p = 0; p < rbs && rb0 + p < 275; p++)
+                            if (mac->common_channels[0].vrb_map[b][rb0 + p] != 0)
+                                hit++;
+                        ovlp[b] = (double)hit / (double)rbs;
+                    }
+                }
+            }
+            const double *ovp = (mcfg && mcfg->sdm.interf_per_prb) ? ovlp : NULL;
             sd->res_dl[u] = nr_sdm_ue_sinr(&sd->beams, &sd->slot, serving,
-                                           sd->cos_theta[u], sd->snr_common_dl[u], false);
+                                           sd->cos_theta[u], sd->snr_common_dl[u], false, ovp);
             sd->res_ul[u] = nr_sdm_ue_sinr(&sd->beams, &sd->slot, serving,
-                                           sd->cos_theta[u], sd->snr_common_ul[u], true);
+                                           sd->cos_theta[u], sd->snr_common_ul[u], true, ovp);
             if (nrUE->uid >= MAX_MOBILES_PER_GNB)
                 continue;
             /* Публикация per-UE SDM-метрик (таблица счётчиков gNB). */

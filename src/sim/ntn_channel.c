@@ -525,7 +525,8 @@ void nr_sdm_slot_fill_cos_cell(nr_sdm_slot_t *s, const nr_sdm_beams_t *sdm,
 
 nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
                              int serving, const double *cos_theta,
-                             double snr_common_db, bool ul)
+                             double snr_common_db, bool ul,
+                             const double *overlap)
 {
     nr_sdm_sinr_t r;
     r.sinr_db = snr_common_db;
@@ -556,7 +557,8 @@ nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
     for (int b = 0; b < sdm->n_beams; b++) {
         if (b == serving)
             continue;
-        const double act = ul ? s->activity_ul[b] : s->activity_dl[b];
+        const double act = overlap ? overlap[b]
+                                   : (ul ? s->activity_ul[b] : s->activity_dl[b]);
         if (act <= 0.0)
             continue;
         const double cn = ul ? s->snr_beam_ul[b] : s->snr_beam_dl[b];

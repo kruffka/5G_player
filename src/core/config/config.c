@@ -1179,6 +1179,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         sdm->freq_reuse       = 0;
         sdm->csi_with_interf  = 0;
         sdm->interf_correct   = 0;
+        sdm->interf_per_prb   = 0;
 
         cJSON *j_sdm = beam_json ? cJSON_GetObjectItem(beam_json, "sdm") : NULL;
         if (!j_sdm)
@@ -1231,6 +1232,8 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             if (csi_with_interf > 0) sdm->csi_with_interf = 1;
             const int interf_correct = SDM_INT("interf_correct");
             if (interf_correct > 0) sdm->interf_correct = 1;
+            const int interf_per_prb = SDM_INT("interf_per_prb");
+            if (interf_per_prb > 0) sdm->interf_per_prb = 1;
             #undef SDM_INT
             #undef SDM_DBL
             LOG_I(CONFIG, "gNB %u: SDM mode=%d, beams=%d, activity=%s, theta_3dB=%.2f deg, "

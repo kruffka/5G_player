@@ -130,7 +130,7 @@ int main(void)
     nr_sdm_slot_set_activity(&slot, 1, 1.0, 1.0);
     nr_sdm_slot_add_ue(&slot, 1, 10.0, 10.0);
     double ct_one[4] = {1.0, 1.0, 0.0, 0.0};
-    nr_sdm_sinr_t r_off = nr_sdm_ue_sinr(&sdm_off, &slot, 0, ct_one, 12.0, false);
+    nr_sdm_sinr_t r_off = nr_sdm_ue_sinr(&sdm_off, &slot, 0, ct_one, 12.0, false, NULL);
     check_near(r_off.sinr_db, 12.0, 1e-12,
                "SDM off: SINR = C/N (12 дБ) — бит-в-бит прежнее поведение");
     check_near(r_off.rolloff_db, 0.0, 1e-12, "SDM off: rolloff = 0 дБ");
@@ -146,13 +146,13 @@ int main(void)
     nr_sdm_slot_add_ue(&slot, 1, 10.0, 10.0);   /* мешающий луч */
     double ct3[4] = {1.0, 1.0, 0.0, 0.0};
 
-    nr_sdm_sinr_t r_a = nr_sdm_ue_sinr(&s3, &slot, 0, ct3, 12.0, false);
+    nr_sdm_sinr_t r_a = nr_sdm_ue_sinr(&s3, &slot, 0, ct3, 12.0, false, NULL);
     check_near(r_a.sinr_db, 12.0, 1e-12, "соседние лучи молчат: SINR = C/N = 12 дБ");
     check(r_a.n_interf == 0 && r_a.ci_db >= 119.0,
           "помех нет: ci_db в верхнем полу (120 дБ)");
 
     nr_sdm_slot_set_activity(&slot, 1, 1.0, 0.0);
-    nr_sdm_sinr_t r_b = nr_sdm_ue_sinr(&s3, &slot, 0, ct3, 12.0, false);
+    nr_sdm_sinr_t r_b = nr_sdm_ue_sinr(&s3, &slot, 0, ct3, 12.0, false, NULL);
     check(r_b.n_interf == 1, "учтён ровно один мешающий луч");
     check_near(r_b.inter_db, 10.0 - 20.0, 1e-9,
                "I/N = C/N(луч1) + A(0) - iso = 10 - 20 = -10 дБ");
@@ -162,7 +162,7 @@ int main(void)
     check(r_b.sinr_db < r_b.ci_db, "SINR строго ниже C/I (шум + помеха)");
 
     nr_sdm_slot_set_activity(&slot, 1, 0.5, 0.0);
-    nr_sdm_sinr_t r_c = nr_sdm_ue_sinr(&s3, &slot, 0, ct3, 12.0, false);
+    nr_sdm_sinr_t r_c = nr_sdm_ue_sinr(&s3, &slot, 0, ct3, 12.0, false, NULL);
     check_near(r_c.inter_db, r_b.inter_db - 10.0 * log10(2.0), 1e-9,
                "I/N линейно по занятости: activity 0.5 => -3.01 дБ");
     check(r_c.sinr_db > r_b.sinr_db, "ниже занятость соседа => SINR выше");
@@ -170,14 +170,14 @@ int main(void)
     /* Свой луч косит на UE (край луча): A(theta_3dB/2) = -3 дБ. */
     nr_sdm_slot_set_activity(&slot, 1, 0.0, 0.0);
     double ct_edge[4] = {cos(0.5 * s3.theta_3db_rad), 0.0, 0.0, 0.0};
-    nr_sdm_sinr_t r_d = nr_sdm_ue_sinr(&s3, &slot, 0, ct_edge, 12.0, false);
+    nr_sdm_sinr_t r_d = nr_sdm_ue_sinr(&s3, &slot, 0, ct_edge, 12.0, false, NULL);
     check_near(r_d.rolloff_db, -3.0, 1e-9, "rolloff своего луча = -3 дБ (край луча)");
     check_near(r_d.sinr_db, 9.0, 1e-9, "SINR = C/N + A(theta) = 9 дБ (без помех)");
 
     /* Мешающий луч в боковиках (угол 90 град => A = -SLL). */
     double ct_sl[4] = {1.0, 0.0, 0.0, 0.0};
     nr_sdm_slot_set_activity(&slot, 1, 1.0, 0.0);
-    nr_sdm_sinr_t r_e = nr_sdm_ue_sinr(&s3, &slot, 0, ct_sl, 12.0, false);
+    nr_sdm_sinr_t r_e = nr_sdm_ue_sinr(&s3, &slot, 0, ct_sl, 12.0, false, NULL);
     check_near(r_e.inter_db, 10.0 - 25.0 - 20.0, 1e-9,
                "боковики мешающего луча: I/N = 10 - SLL - iso = -35 дБ");
     check(r_e.sinr_db > r_b.sinr_db && r_e.sinr_db < 12.0,
@@ -188,7 +188,7 @@ int main(void)
     nr_sdm_slot_begin(&slot, 4);
     nr_sdm_slot_add_ue(&slot, 0, 12.0, 12.0);
     nr_sdm_slot_set_activity(&slot, 1, 1.0, 1.0);
-    nr_sdm_sinr_t r_g = nr_sdm_ue_sinr(&s3, &slot, 0, ct3, 12.0, false);
+    nr_sdm_sinr_t r_g = nr_sdm_ue_sinr(&s3, &slot, 0, ct3, 12.0, false, NULL);
     check(r_g.n_interf == 0 && fabs(r_g.sinr_db - 12.0) < 1e-6,
           "луч без UE (C/N = -120 дБ) не считается мешающим");
 
@@ -212,8 +212,8 @@ int main(void)
     check_near(slot.cos_cell[0][1], 1.0, 1e-9, "cos_cell[0][1] = 1 (общий центр лучей)");
 
     nr_sdm_slot_set_activity(&slot, 1, 0.0, 1.0);  /* занят только UL */
-    nr_sdm_sinr_t u_dl = nr_sdm_ue_sinr(&s4, &slot, 0, ct_one, 12.0, false);
-    nr_sdm_sinr_t u_ul = nr_sdm_ue_sinr(&s4, &slot, 0, ct_one, 12.0, true);
+    nr_sdm_sinr_t u_dl = nr_sdm_ue_sinr(&s4, &slot, 0, ct_one, 12.0, false, NULL);
+    nr_sdm_sinr_t u_ul = nr_sdm_ue_sinr(&s4, &slot, 0, ct_one, 12.0, true, NULL);
     check(u_dl.n_interf == 0 && u_ul.n_interf == 1,
           "activity_ul не влияет на DL-расчёт (и наоборот)");
     check_near(u_ul.inter_db, 10.0 - 20.0, 1e-9, "I/N(UL) = C/N_ul - iso = -10 дБ");

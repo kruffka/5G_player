@@ -213,6 +213,7 @@ typedef struct {
     int    freq_reuse;   /* 0 = full reuse (все лучи на всей полосе), 1 = orthogonal */
     int    csi_with_interf; /* 1 = честный CQI видит межлучевую помеху (I8); 0 = чистый линк-бюджет */
     int    interf_correct;  /* I7: 1 = CSI следит за чистым каналом, помеха гранта вычитается в правиле MCS; 0 = off */
+    int    interf_per_prb;  /* I5: 1 = помеха по фактическому пересечению PRB гранта (не по доле полосы); 0 = wideband activity */
 } nr_sdm_config_t;
 
 /* Максимальное число компонентных несущих (CC) в конфигурации: один CC на луч/соту */

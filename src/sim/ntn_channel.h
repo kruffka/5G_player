@@ -304,10 +304,13 @@ void nr_sdm_slot_fill_cos_cell(nr_sdm_slot_t *s, const nr_sdm_beams_t *sdm,
 
 /* SINR UE: snr_common_db — общий для всех лучей C/N (шум вычтен, помех нет),
  * cos_theta[b] — косинус угла UE↔луч b. При выключенном SDM возвращается
- * snr_common_db (т.е. прежний линк-бюджет, включая константу NR_CHANNEL_I_DB). */
+ * snr_common_db (т.е. прежний линк-бюджет, включая константу NR_CHANNEL_I_DB).
+ * overlap (nullable) — доля PRB гранта абонента, занятых лучом b (I5, per-PRB);
+ * при NULL используется wideband activity (s->activity_*[b]). */
 nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
                              int serving, const double *cos_theta,
-                             double snr_common_db, bool ul);
+                             double snr_common_db, bool ul,
+                             const double *overlap);
 
 /* Инициализация таблицы BLER (один раз при старте). */
 void nr_channel_bler_fast_init(void);
