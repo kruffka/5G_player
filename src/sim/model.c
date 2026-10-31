@@ -2954,7 +2954,16 @@ static void nr_model_csi_tick(nr_model_t *model)
             if (csi_tau_slots < 1)
                 csi_tau_slots = 1;
             cs->st.trace_ch_state = nr_channel_markov_state(&ch->sinr_cache);
-            ntn_csi_tick(&cs->st, &cs->cfg, model->tick, 1, sinr_geo, sinr_true,
+            /* I8: честный CQI видит межлучевую помеху. Истина для отчёта —
+             * SDM-SINR с помехами (то же, по чему считается BLER), иначе чистый
+             * линк-бюджет. sinr_geo/сцинтилляция/след канала остаются прежними. */
+            double sinr_rep = sinr_true;
+            if (mcfg && mcfg->sdm.csi_with_interf) {
+                nr_model_sdm_t *sdm8 = nr_model_sdm_state(model, g);
+                if (sdm8 && sdm8->ready && u < NR_MODEL_SDM_MAX_UE && sdm8->active[u])
+                    sinr_rep = sdm8->res_dl[u].sinr_db;
+            }
+            ntn_csi_tick(&cs->st, &cs->cfg, model->tick, 1, sinr_geo, sinr_rep,
                          csi_tau_slots, mcs, qm, rate);
 
             /* 4) решение планировщика: BLER на прогнозном SINR (с запасом).
