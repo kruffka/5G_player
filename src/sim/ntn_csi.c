@@ -237,7 +237,7 @@ double ntn_csi_sinr_for_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         return csi ? csi->x_db : 0.0;
 
     const int h = (delay_slots > 0) ? delay_slots : 0;
-    double base = csi->x_db;
+    double base = csi->x_db - csi->interfer_db_grant;   /* I7: помеха гранта */
     double var  = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
 
     if (cfg->pred_mode >= NTN_PRED_EPH) {
@@ -308,7 +308,7 @@ int ntn_csi_risk_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         return -1;
 
     const int h = (delay_slots > 0) ? delay_slots : 0;
-    double mu = csi->x_db;
+    double mu = csi->x_db - csi->interfer_db_grant;   /* I7: помеха гранта */
     if (cfg->pred_mode >= NTN_PRED_EPH)
         mu += csi->drift_db_per_slot * (double)h;
     /* Корректор (λ или OLLA): сдвигаем прогноз (положительное значение =
@@ -437,7 +437,7 @@ int ntn_csi_risk_mcs_table(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     /* Прогноз и σ — ровно те же, что у точного правила: таблица подменяет
      * только способ решения неравенства E[BLER(mcs)] ≤ p*. */
     const int h = (delay_slots > 0) ? delay_slots : 0;
-    double mu = csi->x_db;
+    double mu = csi->x_db - csi->interfer_db_grant;   /* I7: помеха гранта */
     if (cfg->pred_mode >= NTN_PRED_EPH)
         mu += csi->drift_db_per_slot * (double)h;
     mu -= ntn_csi_offset_db(csi, cfg);
@@ -507,7 +507,7 @@ int ntn_csi_predictive_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         return -1;
 
     const int h = (delay_slots > 0) ? delay_slots : 0;
-    double sinr_hat = csi->x_db;
+    double sinr_hat = csi->x_db - csi->interfer_db_grant;  /* I7: помеха гранта */
     if (cfg->pred_mode >= NTN_PRED_EPH)
         sinr_hat += csi->drift_db_per_slot * (double)h;
     double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;

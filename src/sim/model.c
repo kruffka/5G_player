@@ -2958,10 +2958,22 @@ static void nr_model_csi_tick(nr_model_t *model)
              * SDM-SINR с помехами (то же, по чему считается BLER), иначе чистый
              * линк-бюджет. sinr_geo/сцинтилляция/след канала остаются прежними. */
             double sinr_rep = sinr_true;
+            double interf_grant_db = 0.0;
             if (mcfg && mcfg->sdm.csi_with_interf) {
                 nr_model_sdm_t *sdm8 = nr_model_sdm_state(model, g);
-                if (sdm8 && sdm8->ready && u < NR_MODEL_SDM_MAX_UE && sdm8->active[u])
+                if (sdm8 && sdm8->ready && u < NR_MODEL_SDM_MAX_UE && sdm8->active[u]) {
                     sinr_rep = sdm8->res_dl[u].sinr_db;
+                    const double in_lin = pow(10.0, sdm8->res_dl[u].inter_db / 10.0);
+                    interf_grant_db = 10.0 * log10(1.0 + in_lin);
+                }
+            }
+            /* I7: CSI следит за чистым каналом (отчёт = SINR + помеха измерения),
+             * а правило MCS вычитает помеху гранта (interfer_db_grant). */
+            if (mcfg && mcfg->sdm.interf_correct) {
+                cs->st.interfer_db_grant = interf_grant_db;
+                sinr_rep += interf_grant_db;
+            } else {
+                cs->st.interfer_db_grant = 0.0;
             }
             ntn_csi_tick(&cs->st, &cs->cfg, model->tick, 1, sinr_geo, sinr_rep,
                          csi_tau_slots, mcs, qm, rate);

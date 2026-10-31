@@ -107,6 +107,9 @@ typedef struct {
     double   prev_geo_db;       /* предыдущий геометрический SINR */
     bool     have_prev_geo;
     bool     have_report;       /* был ли хотя бы один доставленный отчёт */
+    /* I7: межлучевая помеха на момент гранта (дБ), которую правило вычитает из
+     * прогноза чистого канала. Выставляет model.c каждый слот; 0 = выключено. */
+    double   interfer_db_grant;
     /* прогноз на текущий слот, сделанный слотом ранее (метрика RMSE) */
     double   pred_for_slot_db;
     bool     have_pred;
