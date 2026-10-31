@@ -12,6 +12,7 @@
 #include "ntn_channel.h"
 #include "ntn_csi.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
+#include "stack/rlc_nr/nr_rlc_entity_am.h"   /* TEMP-DIAG D1: rx_next/tx_next_ack */
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h" /* find_nr_UE() */
 
 /* Description of one per-UE job submitted to the thread pool. Kept at the top
@@ -3254,14 +3255,18 @@ static void nr_model_csi_tick(nr_model_t *model)
                                                    ? model->UEs[u]->stack.rlc->drb[0]
                                                    : NULL;
                         nr_rlc_entity_t *gnd = (nrUE && nrUE->rlc_inst) ? nrUE->rlc_inst->drb[0] : NULL;
-                        printf("[STATUS-DIAG] t=%6.1fs UE%d ue_rxpdu=%u ue_status_tx=%u "
-                               "gnb_txpdu=%u gnb_retx=%u gnb_status_rx=%u\n",
+                        printf("[STATUS-DIAG] t=%6.1fs UE%d ue_rxpdu=%u ue_status_tx=%u ue_rxnext=%d ue_highest=%d "
+                               "gnb_txpdu=%u gnb_retx=%u gnb_status_rx=%u gnb_txnext=%d gnb_txnextack=%d\n",
                                model->elapsed_time_s, u,
                                ued ? ued->stats.rxpdu_pkts : 0,
                                ued ? ued->stats.txpdu_status_pkts : 0,
+                               ued ? ((nr_rlc_entity_am_t *)ued)->rx_next : -1,
+                               ued ? ((nr_rlc_entity_am_t *)ued)->rx_highest_status : -1,
                                gnd ? gnd->stats.txpdu_pkts : 0,
                                gnd ? gnd->stats.txpdu_retx_pkts : 0,
-                               gnd ? gnd->stats.rxpdu_status_pkts : 0);
+                               gnd ? gnd->stats.rxpdu_status_pkts : 0,
+                               gnd ? ((nr_rlc_entity_am_t *)gnd)->tx_next : -1,
+                               gnd ? ((nr_rlc_entity_am_t *)gnd)->tx_next_ack : -1);
                     }
 
                     /* UL-KPI: полезное/выданное (grant waste) по ЧЕСТНЫМ счётчикам
