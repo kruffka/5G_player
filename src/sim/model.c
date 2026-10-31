@@ -3245,6 +3245,25 @@ static void nr_model_csi_tick(nr_model_t *model)
                            (unsigned long long)(r0 - cs->last_rounds0));
                     cs->last_rounds0 = r0;
 
+                    /* TEMP-DIAG (D1): где теряется STATUS. UE-сторона — что UE
+                     * отправил (status_tx) и принял DL (rxpdu); gNB-сторона — что
+                     * получил (status_rx) и сколько DL-повторов. Удалить после
+                     * диагноза. */
+                    {
+                        nr_rlc_entity_t *ued = (model->UEs[u] && model->UEs[u]->stack.rlc)
+                                                   ? model->UEs[u]->stack.rlc->drb[0]
+                                                   : NULL;
+                        nr_rlc_entity_t *gnd = (nrUE && nrUE->rlc_inst) ? nrUE->rlc_inst->drb[0] : NULL;
+                        printf("[STATUS-DIAG] t=%6.1fs UE%d ue_rxpdu=%u ue_status_tx=%u "
+                               "gnb_txpdu=%u gnb_retx=%u gnb_status_rx=%u\n",
+                               model->elapsed_time_s, u,
+                               ued ? ued->stats.rxpdu_pkts : 0,
+                               ued ? ued->stats.txpdu_status_pkts : 0,
+                               gnd ? gnd->stats.txpdu_pkts : 0,
+                               gnd ? gnd->stats.txpdu_retx_pkts : 0,
+                               gnd ? gnd->stats.rxpdu_status_pkts : 0);
+                    }
+
                     /* UL-KPI: полезное/выданное (grant waste) по ЧЕСТНЫМ счётчикам
                      * MAC (ul_granted_bytes/ul_useful_bytes), in-flight, оценка
                      * прихода λ̂ и предсказанный бэклог B̂. */
