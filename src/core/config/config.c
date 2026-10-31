@@ -453,10 +453,26 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
             cm->sh_exponent     = 0.5;
             cm->sh_tau_ms       = 100.0;
             cJSON *elm = cJSON_GetObjectItem(channel_model, "extra_loss_mode");
-            if (elm && cJSON_IsString(elm) && elm->valuestring)
-                cm->extra_loss_mode = (strcmp(elm->valuestring, "lognormal") == 0) ? 1 : 0;
-            else if (elm && cJSON_IsNumber(elm))
-                cm->extra_loss_mode = (elm->valueint != 0) ? 1 : 0;
+            if (elm && cJSON_IsString(elm) && elm->valuestring) {
+                if (strcmp(elm->valuestring, "lognormal") == 0)    cm->extra_loss_mode = 1;
+                else if (strcmp(elm->valuestring, "markov") == 0)  cm->extra_loss_mode = 2;
+                else                                               cm->extra_loss_mode = 0;
+            } else if (elm && cJSON_IsNumber(elm)) {
+                cm->extra_loss_mode = (elm->valueint == 2) ? 2 : (elm->valueint != 0) ? 1 : 0;
+            }
+            /* Марковская цепь LOS/NLOS (только при extra_loss_mode == 2). */
+            cm->mk_nlos_db       = 6.0;
+            cm->mk_sigma_nlos_db = 0.0;
+            cm->mk_mean_los_ms   = 2000.0;
+            cm->mk_mean_nlos_ms  = 300.0;
+            cJSON *mkn = cJSON_GetObjectItem(channel_model, "mk_nlos_db");
+            if (mkn && cJSON_IsNumber(mkn)) cm->mk_nlos_db = mkn->valuedouble;
+            cJSON *mks = cJSON_GetObjectItem(channel_model, "mk_sigma_nlos_db");
+            if (mks && cJSON_IsNumber(mks)) cm->mk_sigma_nlos_db = mks->valuedouble;
+            cJSON *mkl = cJSON_GetObjectItem(channel_model, "mk_mean_los_ms");
+            if (mkl && cJSON_IsNumber(mkl)) cm->mk_mean_los_ms = mkl->valuedouble;
+            cJSON *mkm = cJSON_GetObjectItem(channel_model, "mk_mean_nlos_ms");
+            if (mkm && cJSON_IsNumber(mkm)) cm->mk_mean_nlos_ms = mkm->valuedouble;
             cJSON *sh0 = cJSON_GetObjectItem(channel_model, "sh_sigma0_db");
             if (sh0 && cJSON_IsNumber(sh0)) cm->sh_sigma0_db = sh0->valuedouble;
             cJSON *she = cJSON_GetObjectItem(channel_model, "sh_exponent");
@@ -1072,6 +1088,8 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->cc_assoc_mode = 0;
     mac->cc_assoc_load_weight_db = 2.0;
     mac->cc_assoc_sinr_margin_db = 3.0;
+    mac->cc_assoc_shadow_sigma_db = 0.0;   /* затенение RSRP при ассоциации выкл. */
+    mac->cc_assoc_shadow_seed = 0;
     cJSON* beam_json = cJSON_GetObjectItem(mac_config, "beam_config");
     if (beam_json && cJSON_IsObject(beam_json)) {
         cJSON* bim_num  = cJSON_GetObjectItem(beam_json, "num_beams");
@@ -1098,6 +1116,17 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             mac->cc_assoc_load_weight_db = jaw->valuedouble;
         if (jasm && cJSON_IsNumber(jasm))
             mac->cc_assoc_sinr_margin_db = jasm->valuedouble;
+        cJSON* jabt = cJSON_GetObjectItem(beam_json, "cc_assoc_bler_target");
+        mac->cc_assoc_bler_target =
+            (jabt && cJSON_IsNumber(jabt)) ? jabt->valuedouble : 0.0;
+        /* Лог-нормальное затенение RSRP при ассоциации (0 = выключено):
+         * имитирует ошибку измерения RSRP на attach, не меняя рабочий SINR. */
+        cJSON* jash = cJSON_GetObjectItem(beam_json, "cc_assoc_shadow_sigma_db");
+        if (jash && cJSON_IsNumber(jash) && jash->valuedouble > 0.0)
+            mac->cc_assoc_shadow_sigma_db = jash->valuedouble;
+        cJSON* jase = cJSON_GetObjectItem(beam_json, "cc_assoc_shadow_seed");
+        if (jase && cJSON_IsNumber(jase))
+            mac->cc_assoc_shadow_seed = (unsigned)jase->valueint;
         mac->cc_rtt_beta = (jcrb && cJSON_IsNumber(jcrb)) ? jcrb->valuedouble : 0.0;
     }
     // Парсинг списка обслуживаемых сот (опционально): [{lat, lon, beam, time_s}, ...]

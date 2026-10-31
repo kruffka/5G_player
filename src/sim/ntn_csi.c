@@ -6,7 +6,13 @@
 #include <math.h>
 #include <time.h>   /* clock_gettime для замера бюджета правила (табл. 7.7) */
 #include <stdio.h>
+#include <stdlib.h> /* getenv/atoi: трасса SIM_CSI_TRACE */
 #include <string.h>
+
+static void ntn_csi_trace_row(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                              uint64_t slot, double sinr_geo_db,
+                              double sinr_true_db, int delay_slots,
+                              int mcs_used);
 
 /* --- Квантование SINR -> 4-битный wideband CQI -----------------------------
  * Простая и проверяемая модель: равномерная сетка с шагом NTN_CSI_CQI_STEP_DB
@@ -190,7 +196,16 @@ void ntn_csi_feedback_dl_frac(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
 
 void ntn_csi_reset(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg)
 {
+    /* Файл трассы переживает сброс состояния (RLF/re-attach): иначе запись
+     * обрывалась бы на каждом повторном подключении UE. Идентификаторы тоже. */
+    void *trace_fp = csi->trace_fp;
+    const int trace_tried = csi->trace_tried;
+    const int trace_gnb = csi->trace_gnb, trace_ue = csi->trace_ue;
     memset(csi, 0, sizeof(*csi));
+    csi->trace_fp    = trace_fp;
+    csi->trace_tried = trace_tried;
+    csi->trace_gnb   = trace_gnb;
+    csi->trace_ue    = trace_ue;
     /* Стартовое смещение конкурента OLLA (ключ pred_olla_init_db): ненулевой
      * старт сокращает переходный процесс, когда начальная рабочая точка далека
      * от равновесия. λ (градиент) стартует с нуля — как в прогонах Ф5/Ф8. */
@@ -630,6 +645,8 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         csi->have_report = true;
         csi->have_last_report = true;
         csi->last_report_slot = s;
+        csi->trace_last_rx_db   = z;   /* для трассы SIM_CSI_TRACE */
+        csi->trace_last_rx_slot = s;
         csi->sum_age += age;
         csi->n_age++;
     }
@@ -691,6 +708,92 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     /* 6. Прогноз на следующий слот (для метрики RMSE). */
     csi->pred_for_slot_db = csi->x_db + csi->drift_db_per_slot;
     csi->have_pred = true;
+
+    /* 7. Трасса для офлайн-обучения предиктора (SIM_CSI_TRACE). */
+    ntn_csi_trace_row(csi, cfg, slot, sinr_geo_db, sinr_true_db, delay_slots,
+                      mcs_used);
+}
+
+/* --- Трасса CSV (SIM_CSI_TRACE) ------------------------------------------- */
+
+static int csi_trace_every(const ntn_csi_cfg_t *cfg)
+{
+    const char *e = getenv("SIM_CSI_TRACE_EVERY");
+    int every = (e != NULL) ? atoi(e) : 0;
+    if (every <= 0)
+        every = (cfg->report_period_slots > 0) ? cfg->report_period_slots : 1;
+    return every;
+}
+
+static void csi_trace_open(ntn_csi_t *csi)
+{
+    csi->trace_tried = 1;
+    const char *dir = getenv("SIM_CSI_TRACE");
+    if (dir == NULL || dir[0] == '\0')
+        return;
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/csi_g%d_u%d.csv", dir,
+             csi->trace_gnb, csi->trace_ue);
+    FILE *fp = fopen(path, "w");
+    if (fp == NULL) {
+        fprintf(stderr, "[CSI trace] cannot open %s\n", path);
+        return;
+    }
+    fprintf(fp, "slot,sinr_true,sinr_geo,cqi_rx,age_rx,drift,mu_hat,sigma_hat,"
+                "delay,mcs,p_act,ch_state\n");
+    csi->trace_fp = fp;
+}
+
+static void ntn_csi_trace_row(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                              uint64_t slot, double sinr_geo_db,
+                              double sinr_true_db, int delay_slots,
+                              int mcs_used)
+{
+    if (!csi->trace_tried)
+        csi_trace_open(csi);
+    FILE *fp = (FILE *)csi->trace_fp;
+    if (fp == NULL)
+        return;
+    if ((slot % (uint64_t)csi_trace_every(cfg)) != 0)
+        return;
+
+    /* Прогноз на горизонт delay_slots — тот же, что видит правило. */
+    const int h = (delay_slots > 0) ? delay_slots : 0;
+    double mu = csi->x_db;
+    if (cfg->pred_mode >= NTN_PRED_EPH)
+        mu += csi->drift_db_per_slot * (double)h;
+    double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
+    if (var < 0.0)
+        var = 0.0;
+    const double sigma = csi_sigma_scaled(cfg, var);
+
+    const double cqi_rx = csi->have_last_report ? csi->trace_last_rx_db : NAN;
+    const double age_rx = csi->have_last_report
+                        ? (double)(slot - csi->trace_last_rx_slot) : NAN;
+    const double p_act = (mcs_used >= 0)
+                       ? nr_channel_bler_fast_mcs(sinr_true_db, mcs_used, true)
+                       : NAN;
+
+    fprintf(fp, "%llu,%.4f,%.4f,%.2f,%.0f,%.6f,%.4f,%.4f,%d,%d,%.5f,%d\n",
+            (unsigned long long)slot, sinr_true_db, sinr_geo_db,
+            cqi_rx, age_rx, csi->drift_db_per_slot, mu, sigma,
+            delay_slots, mcs_used, p_act, csi->trace_ch_state);
+}
+
+void ntn_csi_set_id(ntn_csi_t *csi, int gnb_id, int ue_id)
+{
+    if (!csi)
+        return;
+    csi->trace_gnb = gnb_id;
+    csi->trace_ue  = ue_id;
+}
+
+void ntn_csi_trace_close(ntn_csi_t *csi)
+{
+    if (!csi || csi->trace_fp == NULL)
+        return;
+    fclose((FILE *)csi->trace_fp);
+    csi->trace_fp = NULL;
 }
 
 

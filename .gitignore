@@ -73,3 +73,7 @@ imgui.ini
 /test*.txt
 /CHANGELOG_final.md
 /CHANGELOG_test_v2.md
+# Материалы анализа чужих работ (временные, не относятся к проекту)
+/vak_research/
+__pycache__/
+*.pyc

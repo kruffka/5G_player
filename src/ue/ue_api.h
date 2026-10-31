@@ -32,11 +32,19 @@ typedef struct nr_channel_model_cfg_s {
      *   rho = exp(-T_slot / (sh_tau_ms/1000)), время корреляции sh_tau_ms.
      * Физически: угломестное затенение/сцинтилляция Ka-диапазона (ITU-R P.681);
      * нужны как источник остатка для предиктора состояния канала. */
-    int      extra_loss_mode;
+    int      extra_loss_mode; // 2 = "markov": + цепь LOS/NLOS (см. ниже)
     double   static_loss_db; // статические доп. потери пары (дБ), 0 = выкл.
     double   sh_sigma0_db;   // СКО при зените, дБ
     double   sh_exponent;    // показатель угломестной зависимости
     double   sh_tau_ms;      // время корреляции, мс
+
+    /* Марковская цепь LOS/NLOS (extra_loss_mode == 2): ступенчатые потери
+     * NLOS поверх AR(1), средние длительности состояний. Источник динамики,
+     * которую линейно-гауссовский фильтр Калмана не моделирует (глава 3/4). */
+    double   mk_nlos_db;        // добавочные потери в NLOS, дБ (дефолт 6)
+    double   mk_sigma_nlos_db;  // СКО AR(1) в NLOS, дБ (0 = как в LOS)
+    double   mk_mean_los_ms;    // средняя длительность LOS, мс (дефолт 2000)
+    double   mk_mean_nlos_ms;   // средняя длительность NLOS, мс (дефолт 300)
 } nr_channel_model_cfg_t;
 
 typedef struct nr_ue_config_s {

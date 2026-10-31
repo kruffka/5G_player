@@ -187,37 +187,98 @@ void nr_sinr_cache_set_extra(nr_sinr_cache_t *cache, int mode,
                              double tau_ms, uint32_t seed, double static_db) {
     if (!cache)
         return;
-    cache->ex_mode       = (mode == 1) ? 1 : 0;
+    cache->ex_mode       = (mode == 2) ? 2 : (mode == 1) ? 1 : 0;
     cache->ex_static_db  = static_db;
     cache->ex_sigma0_db  = sigma0_db;
     cache->ex_exponent   = exponent;
     cache->ex_tau_s      = (tau_ms > 0.0) ? tau_ms / 1000.0 : 0.1;
     cache->ex_db         = 0.0;
     cache->ex_rng        = seed ? seed : 0x9E3779B9u;
+    /* Марковская часть: нейтральные значения (цепь не переключается), пока
+     * не вызван nr_sinr_cache_set_markov(). */
+    cache->mk_state         = 0;
+    cache->mk_nlos_db       = 0.0;
+    cache->mk_sigma_nlos_db = 0.0;
+    cache->mk_p_los_to_nlos = 0.0;
+    cache->mk_p_nlos_to_los = 0.0;
+    cache->mk_ar_db         = 0.0;
+    cache->mk_rng           = seed ? (seed ^ 0xA5A5A5A5u) : 0x2545F491u;
+}
+
+void nr_sinr_cache_set_markov(nr_sinr_cache_t *cache, double nlos_db,
+                              double sigma_nlos_db, double mean_los_ms,
+                              double mean_nlos_ms, double slot_s, uint32_t seed)
+{
+    if (!cache)
+        return;
+    cache->mk_nlos_db       = nlos_db;
+    cache->mk_sigma_nlos_db = sigma_nlos_db;
+    cache->mk_p_los_to_nlos = (mean_los_ms > 0.0 && slot_s > 0.0)
+                            ? 1.0 - exp(-slot_s / (mean_los_ms / 1000.0)) : 0.0;
+    cache->mk_p_nlos_to_los = (mean_nlos_ms > 0.0 && slot_s > 0.0)
+                            ? 1.0 - exp(-slot_s / (mean_nlos_ms / 1000.0)) : 0.0;
+    if (seed)
+        cache->mk_rng = seed;
+    cache->mk_state = 0;
+    cache->mk_ar_db = 0.0;
+}
+
+int nr_channel_markov_state(const nr_sinr_cache_t *cache) {
+    return (cache && cache->ex_mode == 2) ? cache->mk_state : 0;
 }
 
 double nr_channel_scint_sigma_db(const nr_sinr_cache_t *cache) {
-    if (!cache || cache->ex_mode != 1)
+    if (!cache || cache->ex_mode == 0)
         return 0.0;
     double el = cache->elev_deg;
     if (el < NR_CHANNEL_MIN_ELEVATION_DEG)
         el = NR_CHANNEL_MIN_ELEVATION_DEG;
-    return cache->ex_sigma0_db / pow(sin(DEG2RAD(el)), cache->ex_exponent);
+    double sigma0 = cache->ex_sigma0_db;
+    if (cache->ex_mode == 2 && cache->mk_state == 1 && cache->mk_sigma_nlos_db > 0.0)
+        sigma0 = cache->mk_sigma_nlos_db;
+    return sigma0 / pow(sin(DEG2RAD(el)), cache->ex_exponent);
 }
 
 void nr_channel_scint_step(nr_sinr_cache_t *cache, double dt_s) {
-    if (!cache || cache->ex_mode != 1) {
+    if (!cache || cache->ex_mode == 0) {
         if (cache)
             cache->ex_db = 0.0;
         return;
     }
+    if (cache->ex_mode == 1) {
+        /* Прежний путь без изменений (бит-идентичность работ T5/T6). */
+        const double sigma = nr_channel_scint_sigma_db(cache);
+        const double rho = exp(-dt_s / cache->ex_tau_s);
+        const double g = ntn_rng_gauss(&cache->ex_rng);
+        cache->ex_db = rho * cache->ex_db + sigma * sqrt(1.0 - rho * rho) * g;
+        /* Ограничение ±3σ: выбросы не должны «ломать» линк-бюджет демо-сценария. */
+        if (cache->ex_db > 3.0 * sigma)  cache->ex_db = 3.0 * sigma;
+        if (cache->ex_db < -3.0 * sigma) cache->ex_db = -3.0 * sigma;
+        return;
+    }
+
+    /* ex_mode == 2: марковская цепь LOS/NLOS + AR(1) внутри состояния.
+     * 1) переход состояния (один розыгрыш на слот, независимый ГПСЧ); */
+    {
+        const double u = ((double)(ntn_rng_u32(&cache->mk_rng) >> 8) + 0.5) / 16777216.0;
+        if (cache->mk_state == 0) {
+            if (u < cache->mk_p_los_to_nlos)
+                cache->mk_state = 1;
+        } else {
+            if (u < cache->mk_p_nlos_to_los)
+                cache->mk_state = 0;
+        }
+    }
+    /* 2) AR(1)-остаток с СКО, зависящим от состояния; */
     const double sigma = nr_channel_scint_sigma_db(cache);
     const double rho = exp(-dt_s / cache->ex_tau_s);
     const double g = ntn_rng_gauss(&cache->ex_rng);
-    cache->ex_db = rho * cache->ex_db + sigma * sqrt(1.0 - rho * rho) * g;
-    /* Ограничение ±3σ: выбросы не должны «ломать» линк-бюджет демо-сценария. */
-    if (cache->ex_db > 3.0 * sigma)  cache->ex_db = 3.0 * sigma;
-    if (cache->ex_db < -3.0 * sigma) cache->ex_db = -3.0 * sigma;
+    cache->mk_ar_db = rho * cache->mk_ar_db + sigma * sqrt(1.0 - rho * rho) * g;
+    if (cache->mk_ar_db > 3.0 * sigma)  cache->mk_ar_db = 3.0 * sigma;
+    if (cache->mk_ar_db < -3.0 * sigma) cache->mk_ar_db = -3.0 * sigma;
+    /* 3) итоговые добавочные потери: ступенька состояния + остаток. */
+    cache->ex_db = cache->mk_ar_db +
+                   ((cache->mk_state == 1) ? cache->mk_nlos_db : 0.0);
 }
 
 /* ============================================================================

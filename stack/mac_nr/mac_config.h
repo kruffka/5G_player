@@ -439,12 +439,24 @@ typedef struct mac_config_s {
     int beam_hopping_max_active;   // максимум одновременно активных лучей (поддерживается 1)
     int cc_load_aware_ra;          // 1 = балансировать стартовый CC по нагрузке ДО PRACH (UE side); на gNB CC не меняется
     /// 0 = static (cc_index из конфига), 1 = load-aware (как cc_load_aware_ra),
-    /// 2 = SINR-ограниченная load-aware ассоциация (RSRP/луч + штраф за нагрузку).
+    /// 2 = SINR-ограниченная load-aware ассоциация (RSRP/луч + штраф за нагрузку),
+    /// 3 = rate-aware: UE садится на CC с максимальной ожидаемой долей скорости
+    ///     eta(SINR_c) / (L_c + 1), где eta — спектральная эффективность MCS,
+    ///     который AMC выберет при данном SINR (целевой BLER cc_assoc_bler_target).
+    ///     Без порогов и весов: единственный параметр — целевой BLER.
     int cc_assoc_mode;
     /// Штраф за одного UE на CC в score ассоциации, дБ/UE (mode 2).
     double cc_assoc_load_weight_db;
     /// Допустимая просадка RSRP/SINR относительно лучшего луча, дБ (mode 2).
     double cc_assoc_sinr_margin_db;
+    /// Целевой BLER первой попытки для оценки MCS в mode 3 (0 → 0.10).
+    double cc_assoc_bler_target;
+    /// Лог-нормальное затенение RSRP при ассоциации, СКО в дБ (0 = выключено).
+    /// Имитирует ошибку ИЗМЕРЕНИЯ RSRP на attach (рабочий SINR не меняется),
+    /// т.е. ровно тот риск, из-за которого правило (7) может выбрать «не тот» CC.
+    double cc_assoc_shadow_sigma_db;
+    /// Seed затенения: N(0,1) детерминированно от (seed, UE, луч).
+    unsigned cc_assoc_shadow_seed;
     double cc_rtt_beta;             // зарезервировано: вес RTT в score выбора CC (слоты); сейчас не используется
     /// MAC-гистерезис переключения луча по RSRP, дБ (0 = прежнее поведение:
     /// переключаться на первый же максимум). Отдельный ключ, чтобы не менять

@@ -322,7 +322,27 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
              * Выбор SDM — «советующий»: по нему считаются метрики и помехи,
              * стек MAC при этом не трогаем. */
             if (mcfg && mcfg->sdm.rsrp_report) {
-                const int cur = sd->sdm_beam_valid[u] ? (int)sd->sdm_beam[u] : beam;
+                /* Multi-CC (T6): UE привязан к CC при attach (cc_assoc_mode >= 1),
+                 * а луч i обслуживает CC beam_to_cc(i) = i mod C. Физически UE
+                 * может приниматься только лучами СВОЕГО CC — иначе UE,
+                 * ассоциированный на CC2 с плохим RSRP луча 2, «перепрыгивал»
+                 * в модели на луч 0 (CC0) и получал его SINR, хотя планировщик
+                 * продолжал обслуживать его на CC2. Это обнуляло стоимость
+                 * слепой load-aware ассоциации и делало SINR-режим бессмысленным
+                 * (см. , разд. «асимметрия»).
+                 * Правило: при C > 1 кандидаты ограничиваются лучами с
+                 * beam_to_cc(b) == UE_CC_id; при одном CC поведение прежнее
+                 * (бит-в-бит). */
+                const bool cc_locked = (mac->num_cc > 1) &&
+                                       (nrUE->UE_CC_id < mac->num_cc);
+                const int  ue_cc     = cc_locked ? (int)nrUE->UE_CC_id : -1;
+                int cur = sd->sdm_beam_valid[u] ? (int)sd->sdm_beam[u] : beam;
+                if (cc_locked && beam_to_cc(mac, cur) != ue_cc) {
+                    /* текущий луч не принадлежит CC UE — стартуем с первого
+                     * луча своего CC, чтобы опора гистерезиса была допустимой */
+                    for (int b = 0; b < nb; b++)
+                        if (beam_to_cc(mac, b) == ue_cc) { cur = b; break; }
+                }
                 int    best = cur;
                 double rsrp_b[NR_SDM_MAX_BEAMS];
                 double best_rsrp = snr_common +
@@ -333,6 +353,8 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                         continue;
                     rsrp_b[b] = snr_common +
                                 nr_sdm_rolloff_db(&sd->beams, sd->cos_theta[u][b]);
+                    if (cc_locked && beam_to_cc(mac, b) != ue_cc)
+                        continue;      /* луч другого CC — недопустим */
                     if (rsrp_b[b] > best_rsrp + mcfg->sdm.beam_hyst_db) {
                         best_rsrp = rsrp_b[b];
                         best = b;
@@ -356,6 +378,8 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                     for (int b = 0; b < nb; b++) {
                         if (b == cur)
                             continue;
+                        if (cc_locked && beam_to_cc(mac, b) != ue_cc)
+                            continue;  /* луч другого CC — недопустим */
                         if (load_est[b] + 1 >= cur_load)
                             continue;
                         const double cand_sinr =
@@ -924,6 +948,166 @@ static void nr_model_assoc_ecef(double lat_deg, double lon_deg, double alt_km,
     out[1] = r * cos(lat) * sin(lon);
     out[2] = r * sin(lat);
 }
+/* Ожидаемая спектральная эффективность (бит/с/Гц) UE на CC с заданным SINR:
+ * берётся максимальный MCS в [0, max_mcs], у которого BLER первой попытки
+ * по сигмоиде стенда (nr_channel_bler_sigmoid_mcs — та же кривая, что
+ * применяется в drop-sim и в AMC) не превышает bler_target. Если даже MCS 0
+ * не проходит — возвращается малое положительное число, чтобы CC не получил
+ * score 0 и остался «хуже любого», но не «запрещённым».
+ * Используется только в cc_assoc_mode = 3 (rate-aware). */
+static double nr_model_assoc_eta(double sinr_db, double bler_target, int max_mcs) {
+    if (bler_target <= 0.0 || bler_target >= 1.0)
+        bler_target = 0.10;
+    if (max_mcs < 0 || max_mcs >= NR_NUM_MCS)
+        max_mcs = NR_NUM_MCS - 1;
+    for (int m = max_mcs; m >= 0; m--) {
+        if (nr_channel_bler_sigmoid_mcs(sinr_db, m) <= bler_target)
+            return (double)NR_CHANNEL_MCS_QM(m) * (double)NR_CHANNEL_MCS_RATE(m) / 1024.0;
+    }
+    return 1e-3;
+}
+
+/* Детерминированный N(0,1) для затенения RSRP при ассоциации: splitmix64 от
+ * (seed, UE, луч) + Бокс–Мюллер. Нужен только на attach — прогон с одним и тем
+ * же seed воспроизводится бит-в-бит (в кампании затенений это важно: правило
+ * должно видеть одну и ту же ошибку измерения). */
+static double nr_model_assoc_gauss(unsigned seed, int ue, int beam)
+{
+    uint64_t x = ((uint64_t)seed * 0xD6E8FEB86659FD93ULL)
+               ^ ((uint64_t)(ue + 1) * 0x9E3779B97F4A7C15ULL)
+               ^ ((uint64_t)(beam + 1) * 0xC2B2AE3D27D4EB4FULL);
+    uint64_t z = x + 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    const uint64_t z1 = z ^ (z >> 31);
+    z = z1 * 0x9E3779B97F4A7C15ULL + 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    const uint64_t z2 = z ^ (z >> 31);
+    const double u1 = (double)((z1 >> 11) + 1) / 9007199254740994.0;  /* (0,1] */
+    const double u2 = (double)(z2 >> 11) / 9007199254740992.0;        /* [0,1) */
+    return sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
+}
+
+/* RSRP (C/N, дБ) одного UE на каждом CC: snr_common + A(theta) луча,
+ * обслуживающего этот CC. Луч i обслуживает CC beam_to_cc(i) = i mod C, поэтому
+ * значение для CC c — это усиление луча c % nb (та же величина, что берёт
+ * nr_model_sdm_slot_update при выборе обслуживающего луча).
+ *
+ * shadow_sigma_db > 0 добавляет к RSRP КАЖДОГО луча лог-нормальное затенение
+ * (ошибку измерения на attach); рабочий SINR при этом не меняется — так
+ * изолируется эффект ошибочного решения об ассоциации. */
+static void nr_model_assoc_rsrp_row(const nr_model_sdm_t *sd, bool have_sat,
+                                    const double sat_ecef[3], double snr_common,
+                                    double lat, double lon, int nb, int num_cc,
+                                    double shadow_sigma_db, unsigned shadow_seed,
+                                    int ue_index, double rsrp_cc[NFAPI_CC_MAX])
+{
+    double rsrp_b[NR_SDM_MAX_BEAMS];
+    double ue_ecef[3];
+    nr_model_assoc_ecef(lat, lon, 0.0, ue_ecef);
+    for (int b = 0; b < nb; b++) {
+        double roll = 0.0;
+        if (sd && sd->ready && have_sat && b < sd->n_beams) {
+            const double ct = nr_sdm_cos_theta(&sd->beams, b, sat_ecef, ue_ecef);
+            roll = nr_sdm_rolloff_db(&sd->beams, ct);
+        }
+        rsrp_b[b] = snr_common + roll;
+        if (shadow_sigma_db > 0.0)
+            rsrp_b[b] += shadow_sigma_db *
+                         nr_model_assoc_gauss(shadow_seed, ue_index, b);
+    }
+    for (int c = 0; c < num_cc; c++)
+        rsrp_cc[c] = rsrp_b[c % nb];
+}
+
+/* Значение целевой функции режима 4:
+ *   F = Σ_u log(η(u, c(u)) / L_{c(u)}) = Σ_u log η(u, c(u)) − Σ_c L_c log L_c,
+ * где L_c — число UE на CC c. Это логарифм ожидаемой доли скорости UE при
+ * равнодолевом делении полосы CC (та же прокси-модель, что в правиле (7)). */
+static double nr_model_assoc_pf_value(const double (*eta)[NFAPI_CC_MAX],
+                                      const int *cc, const int *load,
+                                      int num_ue, int num_cc)
+{
+    double s = 0.0;
+    for (int c = 0; c < num_cc; c++)
+        if (load[c] > 1)
+            s -= (double)load[c] * log((double)load[c]);
+    for (int u = 0; u < num_ue; u++)
+        s += log(eta[u][cc[u]] > 0.0 ? eta[u][cc[u]] : 1e-12);
+    return s;
+}
+
+/* Режим 4 — централизованная PF-ассоциация (baseline из литературы:
+ * Ye et al., 2013): жадно-последовательный старт по тому же правилу (7),
+ * затем покоординатный подъём F (см. выше) — каждый ход переводит одно UE на
+ * другой CC, если F растёт; выход, когда улучшающих ходов нет.
+ *
+ * Отличие от (7) принципиальное: здесь до назначения известны RSRP ВСЕХ UE,
+ * поэтому в сети режим применим только офлайн (после attach всех UE) и служит
+ * верхней границей для онлайн-правила, а не рабочим режимом. */
+static void nr_model_assoc_pf_central(const double (*eta)[NFAPI_CC_MAX],
+                                      int num_ue, int num_cc, int *cc_out,
+                                      int *load_out)
+{
+    int load[NFAPI_CC_MAX] = {0};
+    /* Жадный старт — правило (7) в порядке прихода UE. */
+    for (int u = 0; u < num_ue; u++) {
+        int best = 0;
+        double bs = -1.0;
+        for (int c = 0; c < num_cc; c++) {
+            const double s = eta[u][c] / (double)(load[c] + 1);
+            if (s > bs) {
+                bs = s;
+                best = c;
+            }
+        }
+        cc_out[u] = best;
+        load[best]++;
+    }
+    double obj = nr_model_assoc_pf_value(eta, cc_out, load, num_ue, num_cc);
+    for (int iter = 0; iter < 1000; iter++) {
+        bool moved = false;
+        for (int u = 0; u < num_ue && !moved; u++) {
+            const int c0 = cc_out[u];
+            const int l0 = load[c0];
+            const double eta0 = eta[u][c0] > 0.0 ? eta[u][c0] : 1e-12;
+            for (int c = 0; c < num_cc; c++) {
+                if (c == c0)
+                    continue;
+                const int l1 = load[c];
+                const double eta1 = eta[u][c] > 0.0 ? eta[u][c] : 1e-12;
+                /* ΔF = F_new − F_old при переводе u: c0 → c, где
+                 * F = Σ_u log η(u,c(u)) − Σ_c L_c log L_c  (0·log 0 = 0):
+                 *   + L0·log L0 − (L0−1)·log(L0−1) + L1·log L1
+                 *   − (L1+1)·log(L1+1) + log(η1/η0). */
+                double d = log(eta1 / eta0);
+                if (l0 > 1)
+                    d += (double)l0 * log((double)l0);
+                if (l0 > 2)
+                    d -= (double)(l0 - 1) * log((double)(l0 - 1));
+                if (l1 > 1)
+                    d += (double)l1 * log((double)l1);
+                d -= (double)(l1 + 1) * log((double)(l1 + 1));
+                if (d > 1e-9) {
+                    cc_out[u] = c;
+                    load[c0]--;
+                    load[c]++;
+                    obj += d;
+                    moved = true;
+                    break;
+                }
+            }
+        }
+        if (!moved)
+            break;
+    }
+    (void)obj;
+    for (int c = 0; c < num_cc; c++)
+        load_out[c] = load[c];
+}
+
+
 
 nr_model_t *nr_model_init(const char *cfg_filepath) {
 
@@ -1016,12 +1200,25 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
      *
      * Режимы (beam_config.cc_assoc_mode):
      *   0 — static: cc_index берётся из конфига UE;
+     *   3 — rate-aware: score = eta(SINR_c) / (L_c + 1), где eta —
+     *       спектральная эффективность максимального MCS, у которого
+     *       BLER(SINR_c) <= bler_target (та же сигмоида, что в AMC стенда);
+     *       L_c — число уже ассоциированных UE на CC. Это ожидаемая доля
+     *       скорости UE при равнодолевом делении полосы CC. Плохой CC не
+     *       запрещается, а получает UE тогда, когда его низкая eta всё ещё
+     *       даёт большую долю, чем перегруженный хороший CC;
      *   1 — load-aware: каждый следующий UE садится на наименее загруженный CC
      *       (обратная совместимость с cc_load_aware_ra);
      *   2 — SINR-ограниченная load-aware: для каждого CC оценивается RSRP луча,
      *       который RA выберет на этом CC (beam = cc % num_beams), и берётся
      *       максимум score = RSRP - lambda * load. Кандидаты с RSRP ниже
-     *       лучшего более чем на sinr_margin_db отбрасываются.
+     *       лучшего более чем на sinr_margin_db отбрасываются;
+     *   4 — централизованная PF-ассоциация (baseline Ye et al., 2013): жадно-
+     *       последовательный старт по правилу 3, затем покоординатный подъём
+     *       Σ_u log(eta(u,c(u)) / L_{c(u)}) до отсутствия улучшающих ходов
+     *       (nr_model_assoc_pf_central). Требует RSRP ВСЕХ UE до назначения,
+     *       поэтому в сети применим только офлайн — это верхняя граница для
+     *       онлайн-правила (7), а не рабочий режим.
      *
      * Геометрия SDM уже построена (nr_model_sdm_model_init выше), gNB и его
      * орбита — тоже (nr_gnb_app_init выше), поэтому RSRP считается по той же
@@ -1056,45 +1253,115 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
             int cc_load[NFAPI_CC_MAX] = {0};
             const bool have_sat = (sat_ecef[0] != 0.0 || sat_ecef[1] != 0.0 ||
                                    sat_ecef[2] != 0.0);
+
+            /* Матрица RSRP (C/N) UE × CC. Считается один раз на attach: она нужна
+             * режиму 4 (централизованная PF-ассоциация требует RSRP ВСЕХ UE до
+             * назначения) и диагностике SIM_ASSOC_DUMP (полная матрица для
+             * внешнего расчёта оптимума, tools/assoc_optimum.py). Режимы 1–3
+             * берут из матрицы ту же величину, что считали раньше, поэтому
+             * арифметика и результаты не меняются. */
+            double (*rsrp_cc)[NFAPI_CC_MAX] =
+                calloc((size_t)cfg->num_UEs, sizeof(*rsrp_cc));
+            const bool assoc_dump = (getenv("SIM_ASSOC_DUMP") != NULL);
+            if (rsrp_cc != NULL) {
+                for (int i = 0; i < cfg->num_UEs; i++) {
+                    if (cfg->UEs[i].mac == NULL)
+                        continue;
+                    double snr_common = cfg->UEs[i].channel_model.sinr_dl_db;
+                    if (snr_common <= 0.0)
+                        snr_common = 15.0;
+                    snr_common += NR_CHANNEL_I_DB;
+                    nr_model_assoc_rsrp_row(sd, have_sat, sat_ecef, snr_common,
+                                            cfg->UEs[i].latitude,
+                                            cfg->UEs[i].longitude, nb, num_cc,
+                                            gmc->cc_assoc_shadow_sigma_db,
+                                            gmc->cc_assoc_shadow_seed, i,
+                                            rsrp_cc[i]);
+                    if (assoc_dump) {
+                        char buf[12 * NFAPI_CC_MAX];
+                        int off = 0;
+                        buf[0] = '\0';
+                        for (int c = 0; c < num_cc && off < (int)sizeof(buf) - 12; c++)
+                            off += snprintf(buf + off, sizeof(buf) - (size_t)off,
+                                            " %.2f", rsrp_cc[i][c]);
+                        LOG_I(NR_MODEL,
+                              "[CC-ASSOC-RSRP] ncc=%d nbeams=%d UE %d rsrp_cc=%s\n",
+                              num_cc, nb, i, buf);
+                    }
+                }
+            }
+            if (assoc_dump) {
+                LOG_I(NR_MODEL,
+                      "[CC-ASSOC-RSRP] header ncc=%d nbeams=%d max_mcs=%d "
+                      "bler_target=%.4f num_ue=%d\n",
+                      num_cc, nb, gmc->dl_max_mcs, gmc->cc_assoc_bler_target,
+                      cfg->num_UEs);
+            }
+
+            /* Режим 4: централизованное назначение для всех UE сразу — считается
+             * до последовательного цикла (см. nr_model_assoc_pf_central). */
+            int *cc_central = NULL;
+            int cc_central_load[NFAPI_CC_MAX] = {0};
+            if (assoc_mode == 4 && rsrp_cc != NULL) {
+                double (*eta_cc)[NFAPI_CC_MAX] =
+                    calloc((size_t)cfg->num_UEs, sizeof(*eta_cc));
+                cc_central = calloc((size_t)cfg->num_UEs, sizeof(*cc_central));
+                if (eta_cc != NULL && cc_central != NULL) {
+                    for (int i = 0; i < cfg->num_UEs; i++)
+                        for (int c = 0; c < num_cc; c++)
+                            eta_cc[i][c] = nr_model_assoc_eta(
+                                rsrp_cc[i][c], gmc->cc_assoc_bler_target,
+                                gmc->dl_max_mcs);
+                    nr_model_assoc_pf_central(eta_cc, cfg->num_UEs, num_cc,
+                                              cc_central, cc_central_load);
+                } else {
+                    free(cc_central);
+                    cc_central = NULL;
+                }
+                free(eta_cc);
+            }
+
             for (int i = 0; i < cfg->num_UEs; i++) {
-                if (cfg->UEs[i].mac == NULL)
+                if (cfg->UEs[i].mac == NULL || rsrp_cc == NULL)
                     continue;
 
-                double snr_common = cfg->UEs[i].channel_model.sinr_dl_db;
-                if (snr_common <= 0.0)
-                    snr_common = 15.0;
-                snr_common += NR_CHANNEL_I_DB;
-
-                double rsrp_b[NR_SDM_MAX_BEAMS];
-                double ue_ecef[3];
-                nr_model_assoc_ecef(cfg->UEs[i].latitude,
-                                    cfg->UEs[i].longitude, 0.0, ue_ecef);
-                for (int b = 0; b < nb; b++) {
-                    double roll = 0.0;
-                    if (sd && sd->ready && have_sat && b < sd->n_beams) {
-                        const double ct = nr_sdm_cos_theta(&sd->beams, b,
-                                                           sat_ecef, ue_ecef);
-                        roll = nr_sdm_rolloff_db(&sd->beams, ct);
-                    }
-                    rsrp_b[b] = snr_common + roll;
+                if (cc_central != NULL) {
+                    const int c4 = cc_central[i];
+                    const int l4 = (cc_central_load[c4] > 0) ? cc_central_load[c4] : 1;
+                    LOG_I(NR_MODEL,
+                          "[CC-ASSOC] mode=4 UE %d -> cc%d beam%d rsrp=%.1f dB "
+                          "load_final=%d weight=%.1f margin=%.1f score=%.4g\n",
+                          i, c4, c4 % nb, rsrp_cc[i][c4], l4,
+                          gmc->cc_assoc_load_weight_db,
+                          gmc->cc_assoc_sinr_margin_db,
+                          nr_model_assoc_eta(rsrp_cc[i][c4],
+                                             gmc->cc_assoc_bler_target,
+                                             gmc->dl_max_mcs) / (double)l4);
+                    cfg->UEs[i].mac->cc_index = c4;
+                    cc_load[c4]++;
+                    continue;
                 }
 
                 /* RSRP лучшего CC/луча — опора SINR-ограничения. */
                 double best_rsrp_all = -1e18;
                 for (int c = 0; c < num_cc; c++) {
-                    const int b = c % nb;
-                    if (rsrp_b[b] > best_rsrp_all)
-                        best_rsrp_all = rsrp_b[b];
+                    if (rsrp_cc[i][c] > best_rsrp_all)
+                        best_rsrp_all = rsrp_cc[i][c];
                 }
 
                 int best_cc = 0;
                 double best_score = -1e18;
                 double best_rsrp = -1e18;
                 for (int c = 0; c < num_cc; c++) {
-                    const int b = c % nb;
-                    const double rsrp_c = rsrp_b[b];
+                    const double rsrp_c = rsrp_cc[i][c];
                     double score;
-                    if (assoc_mode >= 2) {
+                    if (assoc_mode == 3) {
+                        /* rate-aware: ожидаемая доля скорости на CC */
+                        const double eta = nr_model_assoc_eta(
+                            rsrp_c, gmc->cc_assoc_bler_target,
+                            gmc->dl_max_mcs);
+                        score = eta / (double)(cc_load[c] + 1);
+                    } else if (assoc_mode >= 2) {
                         if (rsrp_c + gmc->cc_assoc_sinr_margin_db < best_rsrp_all)
                             continue;      /* SINR/RSRP-ограничение */
                         score = rsrp_c - gmc->cc_assoc_load_weight_db * cc_load[c];
@@ -1115,7 +1382,7 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                      * выбираем CC с максимальным RSRP, чтобы attach состоялся;
                      * в отчёте это видно по cc_assoc/RSRP. */
                     for (int c = 0; c < num_cc; c++) {
-                        const double rsrp_c = rsrp_b[c % nb];
+                        const double rsrp_c = rsrp_cc[i][c];
                         if (rsrp_c > best_rsrp) {
                             best_rsrp = rsrp_c;
                             best_cc = c;
@@ -1126,10 +1393,10 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                 const int assigned_beam = best_cc % nb;
                 LOG_I(NR_MODEL,
                       "[CC-ASSOC] mode=%d UE %d -> cc%d beam%d rsrp=%.1f dB "
-                      "load_before=%d weight=%.1f margin=%.1f\n",
+                      "load_before=%d weight=%.1f margin=%.1f score=%.4g\n",
                       assoc_mode, i, best_cc, assigned_beam, best_rsrp,
                       cc_load[best_cc], gmc->cc_assoc_load_weight_db,
-                      gmc->cc_assoc_sinr_margin_db);
+                      gmc->cc_assoc_sinr_margin_db, best_score);
                 cfg->UEs[i].mac->cc_index = best_cc;
                 cc_load[best_cc]++;
             }
@@ -1137,6 +1404,8 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                   "[CC-ASSOC] summary mode=%d cc=%d beams=%d weight=%.1f margin=%.1f\n",
                   assoc_mode, num_cc, nb, gmc->cc_assoc_load_weight_db,
                   gmc->cc_assoc_sinr_margin_db);
+            free(cc_central);
+            free(rsrp_cc);
         }
     }
 
@@ -1440,6 +1709,29 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                                             cm->seed,
                                             (cm->static_loss_db > 0.0)
                                                 ? cm->static_loss_db : 0.0);
+                    if (cm->extra_loss_mode == 2) {
+                        /* Марковская цепь LOS/NLOS: отдельный поток ГПСЧ
+                         * (seed ^ const), чтобы AR(1)-часть при mode 1 и 2
+                         * на одном seed совпадала покомпонентно. Длительность
+                         * слота — из нумерологии gNB (mac_link может быть ещё
+                         * не инициализирован в этой точке). */
+                        const double slot_s = mac_cfg0
+                            ? 0.001 / (double)(1 << mac_cfg0->numerology)
+                            : 0.001 / (double)(1 << cfg->UEs[j].mac->numerology);
+                        nr_sinr_cache_set_markov(&ch->sinr_cache,
+                                                 cm->mk_nlos_db,
+                                                 cm->mk_sigma_nlos_db,
+                                                 cm->mk_mean_los_ms,
+                                                 cm->mk_mean_nlos_ms,
+                                                 slot_s,
+                                                 0 /* seed уже задан в set_extra */);
+                        printf("[CHAN markov] gNB%d UE%d NLOS=%.1f dB sigma_nlos=%.1f "
+                               "T_los=%.0f ms T_nlos=%.0f ms p=%.3e/%.3e per slot\n",
+                               i, j, cm->mk_nlos_db, cm->mk_sigma_nlos_db,
+                               cm->mk_mean_los_ms, cm->mk_mean_nlos_ms,
+                               ch->sinr_cache.mk_p_los_to_nlos,
+                               ch->sinr_cache.mk_p_nlos_to_los);
+                    }
                     if (model->csi && mac_cfg0) {
                         nr_model_csi_slot_t *cs =
                             &((nr_model_csi_slot_t *)model->csi)[i * cfg->num_UEs + j];
@@ -1483,13 +1775,14 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                          * добавочных потерях, иначе 1.0 (случайное блуждание). */
                         if (mac_cfg0->pred_ar1_rho > 0.0) {
                             cs->cfg.ar1_rho = mac_cfg0->pred_ar1_rho;
-                        } else if (cm->extra_loss_mode == 1 && cm->sh_tau_ms > 0.0) {
+                        } else if (cm->extra_loss_mode >= 1 && cm->sh_tau_ms > 0.0) {
                             cs->cfg.ar1_rho = exp(-cs->cfg.slot_duration_s /
                                                   (cm->sh_tau_ms / 1000.0));
                         } else {
                             cs->cfg.ar1_rho = 1.0;
                         }
                         ntn_csi_reset(&cs->st, &cs->cfg);
+                        ntn_csi_set_id(&cs->st, i, j); /* имя файла трассы */
                     }
                 }
 
@@ -1630,7 +1923,13 @@ void nr_model_deinit(nr_model_t *model) {
     free(model->mac_dl_scratch);
     model->mac_dl_scratch = NULL;
 
-    /* Ф0-пилот: состояние CSI-контура/предиктора. */
+    /* Ф0-пилот: состояние CSI-контура/предиктора (+ закрыть файлы трассы). */
+    if (model->csi && model->cfg) {
+        const int n_ue = model->cfg->num_UEs ? model->cfg->num_UEs : 1;
+        nr_model_csi_slot_t *arr = (nr_model_csi_slot_t *)model->csi;
+        for (int k = 0; k < model->cfg->num_gNBs * n_ue; k++)
+            ntn_csi_trace_close(&arr[k].st);
+    }
     free(model->csi);
     free(model->ue_cc);
     model->ue_cc = NULL;
@@ -2653,6 +2952,7 @@ static void nr_model_csi_tick(nr_model_t *model)
             int csi_tau_slots = (int)((double)ch->mac_link.delay_slots * tau_scale + 0.5);
             if (csi_tau_slots < 1)
                 csi_tau_slots = 1;
+            cs->st.trace_ch_state = nr_channel_markov_state(&ch->sinr_cache);
             ntn_csi_tick(&cs->st, &cs->cfg, model->tick, 1, sinr_geo, sinr_true,
                          csi_tau_slots, mcs, qm, rate);
 

@@ -189,7 +189,29 @@ typedef struct {
     uint64_t n_dec_stats;
     double   sum_dec_mu, min_dec_mu, max_dec_mu;
     double   sum_dec_sigma, min_dec_sigma, max_dec_sigma;
+
+    /* --- Трасса для офлайн-обучения предиктора (SIM_CSI_TRACE) ------------
+     * Поток CSV открывается лениво при первом tick(), если задана переменная
+     * окружения SIM_CSI_TRACE=<каталог>; файл <каталог>/csi_g<g>_u<u>.csv.
+     * Строка пишется раз в SIM_CSI_TRACE_EVERY слотов (по умолчанию — период
+     * отчёта CSI, минимум 1). Поля: slot, sinr_true, sinr_geo, cqi_rx (центр
+     * бина последнего ДОСТАВЛЕННОГО отчёта, дБ), age_rx (его возраст, слотов),
+     * drift (дБ/слот), mu_hat, sigma_hat (прогноз на горизонт delay_slots),
+     * delay, mcs, p_act. Идентификаторы (gNB, UE) выставляет ntn_csi_set_id();
+     * без них трасса не пишется. */
+    void    *trace_fp;          /* FILE*, NULL = выключено/не открыто */
+    int      trace_tried;       /* 1 = попытка открыть уже была */
+    int      trace_gnb, trace_ue;
+    double   trace_last_rx_db;  /* последний доставленный отчёт (центр бина) */
+    uint64_t trace_last_rx_slot;
+    int      trace_ch_state;    /* состояние канала (0 LOS / 1 NLOS), ставит модель */
 } ntn_csi_t;
+
+/* Идентификаторы пары (gNB, UE) для имени файла трассы; вызывать после
+ * ntn_csi_reset(). Трасса включается только переменной окружения. */
+void ntn_csi_set_id(ntn_csi_t *csi, int gnb_id, int ue_id);
+/* Закрыть файл трассы (если открыт); безопасно вызывать повторно. */
+void ntn_csi_trace_close(ntn_csi_t *csi);
 
 /* Сброс состояния (инициализация; вызывается также при RLF/re-attach). */
 void ntn_csi_reset(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg);

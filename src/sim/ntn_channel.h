@@ -122,7 +122,19 @@ typedef struct {
      *   ex_db <- rho*ex_db + sigma_sh*sqrt(1-rho^2)*N(0,1),  rho = exp(-dt/tau)
      * При ex_mode == 0 добавка тождественно нулевая => SINR, BLER и все
      * метрики совпадают с прежним поведением (обратная совместимость). */
-    int      ex_mode;            /* 0 = off, 1 = lognormal AR(1) */
+    int      ex_mode;            /* 0 = off, 1 = lognormal AR(1),
+                                  * 2 = lognormal AR(1) + 2-состоянийная марковская
+                                  *     цепь LOS/NLOS (по мотивам LMS-модели
+                                  *     TR 38.811 §6.6): в NLOS к потерям добавляется
+                                  *     mk_nlos_db и СКО AR(1) берётся mk_sigma_nlos */
+    /* --- Марковская цепь LOS/NLOS (ex_mode == 2) --------------------------- */
+    int      mk_state;           /* 0 = LOS, 1 = NLOS */
+    double   mk_nlos_db;         /* средние добавочные потери в NLOS, дБ */
+    double   mk_sigma_nlos_db;   /* СКО AR(1) в NLOS, дБ (0 = как в LOS) */
+    double   mk_p_los_to_nlos;   /* вероятность перехода за слот */
+    double   mk_p_nlos_to_los;
+    double   mk_ar_db;           /* AR(1)-часть отдельно от ступеньки состояния */
+    uint32_t mk_rng;             /* ГПСЧ переходов (независим от ex_rng) */
     double   ex_static_db;       /* статические потери пары (дБ): разная
                                   * аппаратура/вынос абонента (тест Jain) */
     double   ex_sigma0_db;       /* СКО при зените, дБ */
@@ -155,6 +167,17 @@ double nr_channel_calc_sinr_geo_fast(nr_sinr_cache_t *cache,
 void nr_sinr_cache_set_extra(nr_sinr_cache_t *cache, int mode,
                              double sigma0_db, double exponent,
                              double tau_ms, uint32_t seed, double static_db);
+
+/* Параметры марковской цепи LOS/NLOS (действуют только при mode == 2 в
+ * nr_sinr_cache_set_extra). Средние длительности состояний задаются в мс и
+ * переводятся в вероятности перехода за слот p = 1 − exp(−T_slot/T_mean).
+ * Вызывать ПОСЛЕ nr_sinr_cache_set_extra(). */
+void nr_sinr_cache_set_markov(nr_sinr_cache_t *cache, double nlos_db,
+                              double sigma_nlos_db, double mean_los_ms,
+                              double mean_nlos_ms, double slot_s, uint32_t seed);
+
+/* Текущее состояние цепи: 0 = LOS, 1 = NLOS (0 при ex_mode != 2). */
+int nr_channel_markov_state(const nr_sinr_cache_t *cache);
 
 /* Шаг AR(1) добавочных потерь (раз в слот). Требует актуального elev_deg
  * (обновляется в nr_channel_calc_sinr_geo_fast / _sinr_fast). */
