@@ -781,7 +781,7 @@ typedef struct
 //table 3-37 
 
 #define DCI_PAYLOAD_BYTE_LEN 8 // 12 ? TS38.212 sec 7.3.1
-#define MAX_DCI_CORESET 8
+#define MAX_DCI_CORESET 32
 
 typedef struct {
   // The RNTI used for identifying the UE when receiving the PDU Value: 1 -> 65535.
@@ -1585,7 +1585,7 @@ typedef struct
  * (8) всё равно ограничивает число DCI в одном PDCCH PDU, поэтому 8 — максимум,
  * который имеет смысл; каждый PDU ~32 КБ inline-TLV, т.е. TX_req растёт с 4 до
  * 8 PDU на ~4x32 КБ на CC (пул NR_Sched_Rsp_t учитывает sizeof структуры). */
-#define NFAPI_NR_MAX_TX_REQUEST_PDUS 8
+#define NFAPI_NR_MAX_TX_REQUEST_PDUS 32
 typedef struct
 {
   nfapi_nr_p7_message_header_t header;
