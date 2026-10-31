@@ -444,6 +444,8 @@ typedef struct mac_config_s {
     /// переиспользование одной частоты). Требует beam_num > 1. При 0 на одной несущей
     /// лучи делят время (прежнее поведение); при num_cc > 1 параллельны всегда.
     int parallel_beams;
+    int prb_order;                 // I6: 0 = low (все лучи с PRB 0), 1 = stagger (чётные снизу, нечётные сверху)
+    int two_pass;                  // I9: 1 = двухпроходный DL (PRB во всех лучах, затем MCS/TBS по фактической помехе)
     int cc_load_aware_ra;          // 1 = балансировать стартовый CC по нагрузке ДО PRACH (UE side); на gNB CC не меняется
     /// 0 = static (cc_index из конфига), 1 = load-aware (как cc_load_aware_ra),
     /// 2 = SINR-ограниченная load-aware ассоциация (RSRP/луч + штраф за нагрузку),

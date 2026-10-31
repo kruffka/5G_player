@@ -3932,8 +3932,18 @@ void nr_beam_freq_range(const nr_mac_gnb_t *mac, int beam, int bwp_size, int *st
   const int nb = mac->beam_info.beams_per_period;
   const int reuse = (mac->mac_config && mac->mac_config->sdm.freq_reuse) ? 1 : 0;
   if (reuse != 1 || nb <= 1 || bwp_size <= 0) {
-    *start = 0;
-    *stop = (bwp_size > 0) ? (bwp_size - 1) : 0;
+    /* FRF1: весь диапазон. I6 (prb_order=stagger): чётные лучи заполняют снизу,
+     * нечётные — сверху (start > stop = направление заполнения вниз), чтобы при
+     * неполной загрузке гранты соседних лучей не пересекались. */
+    const int stagger = (mac->mac_config && mac->mac_config->prb_order == 1) ? 1 : 0;
+    const int b = (beam % nb + nb) % nb;
+    if (stagger && (b & 1) && bwp_size > 0) {
+      *start = bwp_size - 1;
+      *stop = 0;
+    } else {
+      *start = 0;
+      *stop = (bwp_size > 0) ? (bwp_size - 1) : 0;
+    }
     return;
   }
   const int b = (beam % nb + nb) % nb;

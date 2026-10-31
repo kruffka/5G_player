@@ -887,18 +887,27 @@ static void pf_dl(nr_mac_gnb_t *mac,
     sched_pdsch->bwp_info = get_pdsch_bwp_start_size(mac, iterator->UE);
     int rbStart = 0; // WRT BWP start
     int rbStop = sched_pdsch->bwp_info.bwpSize - 1;
-    /* Частотное переиспользование: луч получает только свой поддиапазон PRB. */
+    /* Частотное переиспользование: луч получает только свой поддиапазон PRB.
+     * I6: при prb_order=stagger нечётный луч заполняется сверху вниз (start>stop). */
     nr_beam_freq_range(mac, iterator->UE->UE_beam_index,
                        sched_pdsch->bwp_info.bwpSize, &rbStart, &rbStop);
+    const int fill_dir = (rbStart <= rbStop) ? 1 : -1;
     int bwp_start = sched_pdsch->bwp_info.bwpStart;
     // Freq-demain allocation
-    while (rbStart < rbStop && (rballoc_mask[rbStart + bwp_start] & slbitmap))
-      rbStart++;
+    while ((fill_dir > 0 ? rbStart < rbStop : rbStart > rbStop) &&
+           (rballoc_mask[rbStart + bwp_start] & slbitmap))
+      rbStart += fill_dir;
 
     uint16_t max_rbSize = 1;
 
-    while (rbStart + max_rbSize <= rbStop && !(rballoc_mask[rbStart + max_rbSize + bwp_start] & slbitmap))
+    while ((fill_dir > 0 ? rbStart + max_rbSize <= rbStop
+                         : rbStart - max_rbSize >= rbStop) &&
+           !(rballoc_mask[rbStart + fill_dir * (int)max_rbSize + bwp_start] & slbitmap))
       max_rbSize++;
+
+    /* Нормализация: rbStart = младший PRB гранта (для vrb_map/fillResourceGrid). */
+    if (fill_dir < 0)
+      rbStart = rbStart - (int)max_rbSize + 1;
 
     /* Fairness-ограничение новой DL-передачи одного UE: если в этом слоте
      * несколько UE стоят в очереди на данные, делим полосу МЕЖДУ НИМИ НА ЭТОМ
