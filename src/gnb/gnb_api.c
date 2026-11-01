@@ -284,6 +284,28 @@ void gNB_dl_scheduler(nr_mac_gnb_t *gNB, frame_t frame, slot_t slot, NR_Sched_Rs
         stop_meas(&gNB->schedule_dlsch);
     }
 
+    /* I1-fix: снимок фактического DL-гранта каждого UE (rbStart/rbSize) из
+     * PDSCH-PDU, которые только что сформировал планировщик. В этом форке
+     * sched_pdsch в UE_sched_ctrl не всегда доносит rbSize, поэтому берём из
+     * авторитетного источника. Модель SDM читает эти же поля на следующем слоте
+     * (SDM-update идёт ДО dl_tick), т.е. видит грант прошлого слота — как и нужно
+     * для оценки межлучевой помехи по пересечению PRB. */
+    for (int CC_id = 0; CC_id < gNB->num_cc; CC_id++) {
+        const nfapi_nr_dl_tti_request_body_t *body =
+            &sched_info->DL_req[CC_id].dl_tti_request_body;
+        for (int i = 0; i < body->nPDUs; i++) {
+            const nfapi_nr_dl_tti_request_pdu_t *p = &body->dl_tti_pdu_list[i];
+            if (p->PDUType != NFAPI_NR_DL_TTI_PDSCH_PDU_TYPE)
+                continue;
+            const nfapi_nr_dl_tti_pdsch_pdu_rel15_t *d = &p->pdsch_pdu.pdsch_pdu_rel15;
+            NR_UE_info_t *ue = find_nr_UE(&gNB->UE_info, d->rnti);
+            if (ue == NULL)
+                continue;
+            ue->UE_sched_ctrl.sched_pdsch.rbStart = d->rbStart;
+            ue->UE_sched_ctrl.sched_pdsch.rbSize  = d->rbSize;
+        }
+    }
+
     /* Инвариант согласованности: UE читает payload из TX_req по СВОЕМУ счётчику
      * PDSCH-PDU в DL_req (см. mac_ue_rx_tick). Если число PDSCH-PDU и data-PDU
      * разойдётся, UE подставит чужой/устаревший payload (garbage). */

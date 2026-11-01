@@ -264,7 +264,9 @@ typedef struct {
     double ci_db;        /* C/I = S/N(без помех) - I/N, дБ */
     double inter_db;     /* I/N («шум = 0 дБ»), дБ; ≤ -120 => помех нет */
     double rolloff_db;   /* A(θ) своего луча к UE, дБ (≤ 0) */
+    double sinr_clean_db;/* SINR без помех: S/N = C/N + rolloff, дБ */
     int    n_interf;     /* сколько лучей дали вклад в I/N */
+    int    edge;         /* 1 — краевой UE (rolloff хуже порога SFR) */
 } nr_sdm_sinr_t;
 
 /* Полная инициализация: параметры диаграммы + геометрия лучей. */

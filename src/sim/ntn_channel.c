@@ -533,7 +533,9 @@ nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
     r.ci_db = 0.0;
     r.inter_db = -120.0;
     r.rolloff_db = 0.0;
+    r.sinr_clean_db = snr_common_db;
     r.n_interf = 0;
+    r.edge = 0;
 
     if (!sdm || !s || !sdm->enabled || serving < 0 || serving >= sdm->n_beams)
         return r;
@@ -541,6 +543,7 @@ nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
     /* Сигнал: общий C/N минус затухание диаграммы своего луча к UE. */
     const double roll_self = nr_sdm_rolloff_db(sdm, cos_theta[serving]);
     const double s_db = snr_common_db + roll_self;
+    r.sinr_clean_db = s_db;
 
     /* Помехи: сумма по активным соседним лучам (доля занятой полосы =
      * вероятность совпадения PRB с абонентом этого луча). */
@@ -551,6 +554,7 @@ nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
          * PRB, поэтому межлучевой помехи нет. Полоса делится между лучами. */
         r.sinr_db = s_db;
         r.ci_db = 120.0;
+        r.rolloff_db = roll_self;
         return r;
     }
 

@@ -1184,6 +1184,9 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         sdm->csi_with_interf  = 0;
         sdm->interf_correct   = 0;
         sdm->interf_per_prb   = 0;
+        sdm->sfr_enabled      = 0;
+        sdm->sfr_edge_roll_db = -2.0;
+        sdm->sfr_frac         = 0.15;
 
         cJSON *j_sdm = beam_json ? cJSON_GetObjectItem(beam_json, "sdm") : NULL;
         if (!j_sdm)
@@ -1238,6 +1241,12 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             if (interf_correct > 0) sdm->interf_correct = interf_correct; /* 0/1/2 (2 = oracle) */
             const int interf_per_prb = SDM_INT("interf_per_prb");
             if (interf_per_prb > 0) sdm->interf_per_prb = 1;
+            const int sfr_enabled = SDM_INT("sfr_enabled");
+            if (sfr_enabled > 0) sdm->sfr_enabled = 1;
+            const double sfr_edge_roll = SDM_DBL("sfr_edge_roll_db");
+            if (sfr_edge_roll != 0.0) sdm->sfr_edge_roll_db = sfr_edge_roll;
+            const double sfr_frac = SDM_DBL("sfr_frac");
+            if (sfr_frac > 0.0) sdm->sfr_frac = sfr_frac;
             #undef SDM_INT
             #undef SDM_DBL
             LOG_I(CONFIG, "gNB %u: SDM mode=%d, beams=%d, activity=%s, theta_3dB=%.2f deg, "

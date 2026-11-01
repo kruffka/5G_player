@@ -461,6 +461,7 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                 const uint16_t rbs = nrUE->UE_sched_ctrl.sched_pdsch.rbSize;
                 const uint16_t rb0 = nrUE->UE_sched_ctrl.sched_pdsch.rbStart;
                 if (rbs > 0) {
+                    /* Грант UE известен: пересечение с картой соседа по PRB гранта. */
                     for (int b = 0; b < nb; b++) {
                         if (b == serving)
                             continue;
@@ -470,6 +471,32 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                                 hit++;
                         ovlp[b] = (double)hit / (double)rbs;
                     }
+                } else {
+                    /* Fallback (I5-rework): в этом форке sched_pdsch.rbSize не
+                     * заполняется, поэтому footprint UE берётся как карта PRB его
+                     * обслуживающего луча (UE делят PRB луча, PF без stagger
+                     * раскладывает их непрерывно). Доля занятых соседом PRB
+                     * собственного луча = вероятность совпадения на PRB UE. */
+                    const int lim = (mac->mac_config && mac->mac_config->scc.dl_carrierBandwidth > 0)
+                                        ? mac->mac_config->scc.dl_carrierBandwidth : MAX_BWP_SIZE;
+                    const uint16_t *map_serv = mac->common_channels[0].vrb_map[serving];
+                    int used_serv = 0;
+                    if (map_serv)
+                        for (int rb = 0; rb < lim && rb < MAX_BWP_SIZE; rb++)
+                            if (map_serv[rb]) used_serv++;
+                    if (used_serv > 0) {
+                        for (int b = 0; b < nb; b++) {
+                            if (b == serving)
+                                continue;
+                            const uint16_t *map_b = mac->common_channels[0].vrb_map[b];
+                            if (map_b == NULL)
+                                continue;
+                            int hit = 0;
+                            for (int rb = 0; rb < lim && rb < MAX_BWP_SIZE; rb++)
+                                if (map_serv[rb] && map_b[rb]) hit++;
+                            ovlp[b] = (double)hit / (double)used_serv;
+                        }
+                    }
                 }
             }
             const double *ovp = (mcfg && mcfg->sdm.interf_per_prb) ? ovlp : NULL;
@@ -477,6 +504,17 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                                            sd->cos_theta[u], sd->snr_common_dl[u], false, ovp);
             sd->res_ul[u] = nr_sdm_ue_sinr(&sd->beams, &sd->slot, serving,
                                            sd->cos_theta[u], sd->snr_common_ul[u], true, ovp);
+            /* SFR: классификация «край/центр» по rolloff своего луча. Краевой UE
+             * обслуживается в защищённой зоне без межлучевой помехи (реализация
+             * уровня модели; реальная раскладка PRB по зонам — отдельный шаг). */
+            sd->res_dl[u].edge = 0;
+            sd->res_ul[u].edge = 0;
+            if (mcfg && mcfg->sdm.sfr_enabled) {
+                if (sd->res_dl[u].rolloff_db < mcfg->sdm.sfr_edge_roll_db) {
+                    sd->res_dl[u].edge = 1;
+                    sd->res_ul[u].edge = 1;
+                }
+            }
             if (nrUE->uid >= MAX_MOBILES_PER_GNB)
                 continue;
             /* Публикация per-UE SDM-метрик (таблица счётчиков gNB). */
@@ -711,8 +749,10 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                  * NR_CHANNEL_I_DB (обратная совместимость). */
                 if (sdm_st && sdm_st->ready && u < NR_MODEL_SDM_MAX_UE &&
                     sdm_st->active[u]) {
-                    sinr_dl_db = sdm_st->res_dl[u].sinr_db;
-                    sinr_ul_db = sdm_st->res_ul[u].sinr_db;
+                    sinr_dl_db = sdm_st->res_dl[u].edge ? sdm_st->res_dl[u].sinr_clean_db
+                                                        : sdm_st->res_dl[u].sinr_db;
+                    sinr_ul_db = sdm_st->res_ul[u].edge ? sdm_st->res_ul[u].sinr_clean_db
+                                                        : sdm_st->res_ul[u].sinr_db;
                 }
 
                 /* BLER (MCS-осведомлённый). Приоритет:
@@ -766,8 +806,10 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
              * Теперь BLER пересчитывается и для статики. */
             if (cm->is_static && sdm_st && sdm_st->ready &&
                 u < NR_MODEL_SDM_MAX_UE && sdm_st->active[u]) {
-                sinr_dl_db = sdm_st->res_dl[u].sinr_db;
-                sinr_ul_db = sdm_st->res_ul[u].sinr_db;
+                sinr_dl_db = sdm_st->res_dl[u].edge ? sdm_st->res_dl[u].sinr_clean_db
+                                                    : sdm_st->res_dl[u].sinr_db;
+                sinr_ul_db = sdm_st->res_ul[u].edge ? sdm_st->res_ul[u].sinr_clean_db
+                                                    : sdm_st->res_ul[u].sinr_db;
                 int mcs_dl_for_bler = cm->mcs_dl;
                 int mcs_ul_for_bler = cm->mcs_ul;
                 if (gNB->stack.mac) {
@@ -2980,13 +3022,21 @@ static void nr_model_csi_tick(nr_model_t *model)
              * SDM-SINR с помехами (то же, по чему считается BLER), иначе чистый
              * линк-бюджет. sinr_geo/сцинтилляция/след канала остаются прежними. */
             double sinr_rep = sinr_true;
-            double interf_grant_db = 0.0;
+            double interf_grant_db = 0.0;   /* помеха на гранте (вычитается в правиле) */
+            double interf_meas_db  = 0.0;   /* помеха измерения (добавляется, чтобы очистить отчёт) */
             if (mcfg && mcfg->sdm.csi_with_interf) {
                 nr_model_sdm_t *sdm8 = nr_model_sdm_state(model, g);
                 if (sdm8 && sdm8->ready && u < NR_MODEL_SDM_MAX_UE && sdm8->active[u]) {
                     sinr_rep = sdm8->res_dl[u].sinr_db;
                     const double in_lin = pow(10.0, sdm8->res_dl[u].inter_db / 10.0);
                     interf_grant_db = 10.0 * log10(1.0 + in_lin);
+                    interf_meas_db  = interf_grant_db;
+                    /* SFR: краевой UE обслуживается в защищённой зоне, где на
+                     * гранте межлучевой помехи нет. Отчёт (широкополосный) помеху
+                     * измерения всё ещё видит, поэтому чистим отчёт помехой
+                     * измерения, но помеху гранта в правиле не вычитаем. */
+                    if (mcfg->sdm.sfr_enabled && sdm8->res_dl[u].edge)
+                        interf_grant_db = 0.0;
                 }
             }
             /* I7: CSI следит за чистым каналом (отчёт = SINR + помеха измерения),
@@ -2994,7 +3044,7 @@ static void nr_model_csi_tick(nr_model_t *model)
              * Режим 2 (oracle) — отдельно ниже: MCS по истинному SINR гранта. */
             if (mcfg && mcfg->sdm.interf_correct == 1) {
                 cs->st.interfer_db_grant = interf_grant_db;
-                sinr_rep += interf_grant_db;
+                sinr_rep += interf_meas_db;
             } else {
                 cs->st.interfer_db_grant = 0.0;
             }
@@ -3086,7 +3136,8 @@ static void nr_model_csi_tick(nr_model_t *model)
                 nr_model_sdm_t *sdmO = nr_model_sdm_state(model, g);
                 double s_true = sinr_true;
                 if (sdmO && sdmO->ready && u < NR_MODEL_SDM_MAX_UE && sdmO->active[u])
-                    s_true = sdmO->res_dl[u].sinr_db;
+                    s_true = sdmO->res_dl[u].edge ? sdmO->res_dl[u].sinr_clean_db
+                                                  : sdmO->res_dl[u].sinr_db;
                 const int mcs_cap = (mcfg->dl_max_mcs > 0) ? mcfg->dl_max_mcs
                                                            : (NR_NUM_MCS - 1);
                 int mcs_oracle = -1;
