@@ -123,34 +123,56 @@
       "A10_offm10_lam": {
         "base": "configs/final_f5/A10_offm10_lam.json",
         "patch": {}
+      },
+      "A2_off15_lampos": {
+        "base": "configs/final_f5/A2_off15_lam.json",
+        "patch": {
+          "gNBs[0].mac_config.pred_lambda_min_db": 0.0
+        }
+      },
+      "A10_offm10_lampos": {
+        "base": "configs/final_f5/A10_offm10_lam.json",
+        "patch": {
+          "gNBs[0].mac_config.pred_lambda_min_db": 0.0
+        }
       }
     },
     "B2": {
       "legacy_pi10": {
         "base": "configs/proactive2/legacy_pi10.json",
-        "patch": {}
+        "patch": {
+          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100
+        }
       },
       "pro_pi10": {
         "base": "configs/proactive2/pro_pi10_T5ms.json",
-        "patch": {}
+        "patch": {
+          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100
+        }
       },
       "legacy_pi60": {
         "base": "configs/proactive2/legacy_pi60.json",
-        "patch": {}
+        "patch": {
+          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100
+        }
       },
       "pro_pi60": {
         "base": "configs/proactive2/pro_pi60_T5ms.json",
-        "patch": {}
+        "patch": {
+          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100
+        }
       },
       "prostat_pi10": {
         "base": "configs/proactive2/pro_pi10_T5ms.json",
         "patch": {
+          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100,
           "gNBs[0].mac_config.ul_min_grant_mode": 2
         }
       },
       "prostat_pi60": {
         "base": "configs/proactive2/pro_pi60_T5ms.json",
         "patch": {
+          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100,
           "gNBs[0].mac_config.ul_min_grant_mode": 2
         }
       }
@@ -163,16 +185,18 @@
           "UEs[0].rlc_config.drb.0.traffic_on_ratio": 0.1,
           "UEs[0].rlc_config.drb.0.traffic_on_mean_ms": 44.44444444444444,
           "UEs[0].rlc_config.drb.0.traffic_off_mean_ms": 400.0,
-          "UEs[0].rlc_config.drb.0.traffic_rate_pps": 650.0,
+          "UEs[0].rlc_config.drb.0.traffic_rate_pps": 300.0,
           "UEs[0].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[0].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[0].channel_model.static_loss_db": 0.0,
           "UEs[1].rlc_config.drb.0.traffic_mode": "onoff",
           "UEs[1].rlc_config.drb.0.traffic_on_ratio": 0.2,
           "UEs[1].rlc_config.drb.0.traffic_on_mean_ms": 100.0,
           "UEs[1].rlc_config.drb.0.traffic_off_mean_ms": 400.0,
-          "UEs[1].rlc_config.drb.0.traffic_rate_pps": 650.0,
+          "UEs[1].rlc_config.drb.0.traffic_rate_pps": 450.0,
           "UEs[1].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[1].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[1].channel_model.static_loss_db": 0.0,
           "UEs[2].rlc_config.drb.0.traffic_mode": "onoff",
           "UEs[2].rlc_config.drb.0.traffic_on_ratio": 0.4,
           "UEs[2].rlc_config.drb.0.traffic_on_mean_ms": 266.6666666666667,
@@ -180,13 +204,15 @@
           "UEs[2].rlc_config.drb.0.traffic_rate_pps": 650.0,
           "UEs[2].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[2].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[2].channel_model.static_loss_db": 0.0,
           "UEs[3].rlc_config.drb.0.traffic_mode": "onoff",
           "UEs[3].rlc_config.drb.0.traffic_on_ratio": 0.6,
           "UEs[3].rlc_config.drb.0.traffic_on_mean_ms": 600.0,
           "UEs[3].rlc_config.drb.0.traffic_off_mean_ms": 400.0,
-          "UEs[3].rlc_config.drb.0.traffic_rate_pps": 650.0,
+          "UEs[3].rlc_config.drb.0.traffic_rate_pps": 850.0,
           "UEs[3].rlc_config.drb.0.traffic_pkt_size": 1500,
-          "UEs[3].rlc_config.drb.0.traffic_pkt_size_min": 1500
+          "UEs[3].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[3].channel_model.static_loss_db": 0.0
         }
       },
       "pf_freeze": {
@@ -196,16 +222,18 @@
           "UEs[0].rlc_config.drb.0.traffic_on_ratio": 0.1,
           "UEs[0].rlc_config.drb.0.traffic_on_mean_ms": 44.44444444444444,
           "UEs[0].rlc_config.drb.0.traffic_off_mean_ms": 400.0,
-          "UEs[0].rlc_config.drb.0.traffic_rate_pps": 650.0,
+          "UEs[0].rlc_config.drb.0.traffic_rate_pps": 300.0,
           "UEs[0].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[0].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[0].channel_model.static_loss_db": 0.0,
           "UEs[1].rlc_config.drb.0.traffic_mode": "onoff",
           "UEs[1].rlc_config.drb.0.traffic_on_ratio": 0.2,
           "UEs[1].rlc_config.drb.0.traffic_on_mean_ms": 100.0,
           "UEs[1].rlc_config.drb.0.traffic_off_mean_ms": 400.0,
-          "UEs[1].rlc_config.drb.0.traffic_rate_pps": 650.0,
+          "UEs[1].rlc_config.drb.0.traffic_rate_pps": 450.0,
           "UEs[1].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[1].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[1].channel_model.static_loss_db": 0.0,
           "UEs[2].rlc_config.drb.0.traffic_mode": "onoff",
           "UEs[2].rlc_config.drb.0.traffic_on_ratio": 0.4,
           "UEs[2].rlc_config.drb.0.traffic_on_mean_ms": 266.6666666666667,
@@ -213,13 +241,15 @@
           "UEs[2].rlc_config.drb.0.traffic_rate_pps": 650.0,
           "UEs[2].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[2].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[2].channel_model.static_loss_db": 0.0,
           "UEs[3].rlc_config.drb.0.traffic_mode": "onoff",
           "UEs[3].rlc_config.drb.0.traffic_on_ratio": 0.6,
           "UEs[3].rlc_config.drb.0.traffic_on_mean_ms": 600.0,
           "UEs[3].rlc_config.drb.0.traffic_off_mean_ms": 400.0,
-          "UEs[3].rlc_config.drb.0.traffic_rate_pps": 650.0,
+          "UEs[3].rlc_config.drb.0.traffic_rate_pps": 850.0,
           "UEs[3].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[3].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[3].channel_model.static_loss_db": 0.0,
           "gNBs[0].mac_config.ul_pf_freeze_idle": 1
         }
       },
@@ -230,16 +260,18 @@
           "UEs[0].rlc_config.drb.0.traffic_on_ratio": 0.1,
           "UEs[0].rlc_config.drb.0.traffic_on_mean_ms": 44.44444444444444,
           "UEs[0].rlc_config.drb.0.traffic_off_mean_ms": 400.0,
-          "UEs[0].rlc_config.drb.0.traffic_rate_pps": 650.0,
+          "UEs[0].rlc_config.drb.0.traffic_rate_pps": 300.0,
           "UEs[0].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[0].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[0].channel_model.static_loss_db": 0.0,
           "UEs[1].rlc_config.drb.0.traffic_mode": "onoff",
           "UEs[1].rlc_config.drb.0.traffic_on_ratio": 0.2,
           "UEs[1].rlc_config.drb.0.traffic_on_mean_ms": 100.0,
           "UEs[1].rlc_config.drb.0.traffic_off_mean_ms": 400.0,
-          "UEs[1].rlc_config.drb.0.traffic_rate_pps": 650.0,
+          "UEs[1].rlc_config.drb.0.traffic_rate_pps": 450.0,
           "UEs[1].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[1].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[1].channel_model.static_loss_db": 0.0,
           "UEs[2].rlc_config.drb.0.traffic_mode": "onoff",
           "UEs[2].rlc_config.drb.0.traffic_on_ratio": 0.4,
           "UEs[2].rlc_config.drb.0.traffic_on_mean_ms": 266.6666666666667,
@@ -247,13 +279,15 @@
           "UEs[2].rlc_config.drb.0.traffic_rate_pps": 650.0,
           "UEs[2].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[2].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[2].channel_model.static_loss_db": 0.0,
           "UEs[3].rlc_config.drb.0.traffic_mode": "onoff",
           "UEs[3].rlc_config.drb.0.traffic_on_ratio": 0.6,
           "UEs[3].rlc_config.drb.0.traffic_on_mean_ms": 600.0,
           "UEs[3].rlc_config.drb.0.traffic_off_mean_ms": 400.0,
-          "UEs[3].rlc_config.drb.0.traffic_rate_pps": 650.0,
+          "UEs[3].rlc_config.drb.0.traffic_rate_pps": 850.0,
           "UEs[3].rlc_config.drb.0.traffic_pkt_size": 1500,
           "UEs[3].rlc_config.drb.0.traffic_pkt_size_min": 1500,
+          "UEs[3].channel_model.static_loss_db": 0.0,
           "gNBs[0].mac_config.risk_aware_pf": 1
         }
       }
