@@ -347,8 +347,7 @@
         "ul_min_grant_prd": 40,
         "ul_min_grant_prb": 5,
         "ul_proactive_w_target": 0.2,
-        "ul_proactive_eta": 0.05,
-        "ulsch_max_frame_inactivity": 100
+        "ul_proactive_eta": 0.05
       }
     }
   ]

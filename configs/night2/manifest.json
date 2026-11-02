@@ -140,39 +140,29 @@
     "B2": {
       "legacy_pi10": {
         "base": "configs/proactive2/legacy_pi10.json",
-        "patch": {
-          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100
-        }
+        "patch": {}
       },
       "pro_pi10": {
         "base": "configs/proactive2/pro_pi10_T5ms.json",
-        "patch": {
-          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100
-        }
+        "patch": {}
       },
       "legacy_pi60": {
         "base": "configs/proactive2/legacy_pi60.json",
-        "patch": {
-          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100
-        }
+        "patch": {}
       },
       "pro_pi60": {
         "base": "configs/proactive2/pro_pi60_T5ms.json",
-        "patch": {
-          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100
-        }
+        "patch": {}
       },
       "prostat_pi10": {
         "base": "configs/proactive2/pro_pi10_T5ms.json",
         "patch": {
-          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100,
           "gNBs[0].mac_config.ul_min_grant_mode": 2
         }
       },
       "prostat_pi60": {
         "base": "configs/proactive2/pro_pi60_T5ms.json",
         "patch": {
-          "gNBs[0].mac_config.ulsch_max_frame_inactivity": 100,
           "gNBs[0].mac_config.ul_min_grant_mode": 2
         }
       }
