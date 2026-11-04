@@ -3606,10 +3606,12 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
         g_beam_budget_last_report = g_beam_budget.slot;
         const double slot_ms = 0.125;
         LOG_I(NR_MODEL,
-              "[beam budget] t=%.0f с: SSB-период=%.1f мс (требуется %d), данные=%.1f мс, "
-              "доля broadcast=%.3f, данных: активных=%llu, пустых=%llu, простой=%llu, сот с SSB=%d/%d\n",
+              "[beam budget] t=%.0f с: SSB активных=%.1f мс, пустых=%.1f мс "
+              "(требуется %d слотов), данные=%.1f мс, broadcast=%.3f, "
+              "слоты: активных=%llu, пустых=%llu, простой=%llu, сот с SSB=%d/%d\n",
               (double)g_beam_budget.slot / (double)slots_per_s,
-              nr_beam_budget_ssb_period_ms(&g_beam_budget, slot_ms),
+              nr_beam_budget_ssb_period_active_ms(&g_beam_budget, slot_ms),
+              nr_beam_budget_ssb_period_idle_ms(&g_beam_budget, slot_ms),
               g_beam_budget.t_ssb_slots,
               nr_beam_budget_data_period_ms(&g_beam_budget, slot_ms),
               nr_beam_budget_bc_share(&g_beam_budget),

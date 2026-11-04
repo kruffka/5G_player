@@ -128,20 +128,37 @@ void nr_beam_budget_tick(nr_beam_budget_t *bb, const uint8_t *active)
             bb->slots_data_empty++;
     }
 
-    /* Визиты отмечаем при СМЕНЕ фазы (начало фазы), а не при s == 0:
-     * фаза может начинаться в любом слоте периода. */
+    /* Визиты отмечаем при СМЕНЕ фазы (фаза может начинаться в любом слоте).
+     * Интервал считаем ОДИН раз на визит, а класс (активная/пустая) только
+     * выбирает счётчик — иначе повторный вызов сбрасывает last и gap = 0. */
     if (p != bb->phase_prev) {
         bb->phase_prev = p;
         for (int b = 0; b < bb->n_beams; b++) {
             const int c = bb->phase_cells[p][b];
             if (c < 0 || c >= bb->n_cells)
                 continue;
-            if (is_bc)
-                bb_note_visit(&bb->last_bc[c], bb->slot, &bb->bc_gap_sum,
-                              &bb->bc_gap_n, &bb->bc_cells_seen);
-            else
-                bb_note_visit(&bb->last_data[c], bb->slot, &bb->data_gap_sum,
-                              &bb->data_gap_n, NULL);
+            const int is_act = (active != NULL && active[c]) ? 1 : 0;
+            uint64_t *last = is_bc ? &bb->last_bc[c] : &bb->last_data[c];
+            if (*last != UINT64_MAX && bb->slot >= *last) {
+                const uint64_t gap = bb->slot - *last;
+                if (is_bc) {
+                    bb->bc_gap_sum += gap;
+                    bb->bc_gap_n++;
+                    if (is_act) {
+                        bb->bc_gap_sum_act += gap;
+                        bb->bc_gap_n_act++;
+                    } else {
+                        bb->bc_gap_sum_idle += gap;
+                        bb->bc_gap_n_idle++;
+                    }
+                } else {
+                    bb->data_gap_sum += gap;
+                    bb->data_gap_n++;
+                }
+            } else if (is_bc) {
+                bb->bc_cells_seen++;
+            }
+            *last = bb->slot;
         }
     }
 
@@ -164,6 +181,20 @@ double nr_beam_budget_ssb_period_ms(const nr_beam_budget_t *bb, double slot_ms)
     if (bb == NULL || !bb->enabled || bb->bc_gap_n == 0)
         return 0.0;
     return ((double)bb->bc_gap_sum / (double)bb->bc_gap_n) * slot_ms;
+}
+
+double nr_beam_budget_ssb_period_active_ms(const nr_beam_budget_t *bb, double slot_ms)
+{
+    if (bb == NULL || !bb->enabled || bb->bc_gap_n_act == 0)
+        return 0.0;
+    return ((double)bb->bc_gap_sum_act / (double)bb->bc_gap_n_act) * slot_ms;
+}
+
+double nr_beam_budget_ssb_period_idle_ms(const nr_beam_budget_t *bb, double slot_ms)
+{
+    if (bb == NULL || !bb->enabled || bb->bc_gap_n_idle == 0)
+        return 0.0;
+    return ((double)bb->bc_gap_sum_idle / (double)bb->bc_gap_n_idle) * slot_ms;
 }
 
 double nr_beam_budget_data_period_ms(const nr_beam_budget_t *bb, double slot_ms)

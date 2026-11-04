@@ -56,7 +56,9 @@ typedef struct {
     /* Аудит периодов: для каждой соты — слот последнего SSB- и data-визита */
     uint64_t *last_bc;                    /* [n_cells], UINT64_MAX = не было */
     uint64_t *last_data;                  /* [n_cells] */
-    uint64_t bc_gap_sum, bc_gap_n;        /* сумма/число интервалов SSB-визитов */
+    uint64_t bc_gap_sum, bc_gap_n;        /* сумма/число интервалов SSB-визитов (все) */
+    uint64_t bc_gap_sum_act, bc_gap_n_act;     /* то же для сот с абонентами */
+    uint64_t bc_gap_sum_idle, bc_gap_n_idle;   /* то же для сот без абонентов */
     uint64_t data_gap_sum, data_gap_n;    /* то же для данных */
 
     int      bc_cells_seen;               /* сколько сот получили SSB хотя бы раз */
@@ -82,6 +84,9 @@ double nr_beam_budget_bc_share(const nr_beam_budget_t *bb);
 
 /* Измеренный средний период SSB-визита, мс (0 = визитов ещё нет). */
 double nr_beam_budget_ssb_period_ms(const nr_beam_budget_t *bb, double slot_ms);
+/* То же отдельно по классам: активные соты и пустые. */
+double nr_beam_budget_ssb_period_active_ms(const nr_beam_budget_t *bb, double slot_ms);
+double nr_beam_budget_ssb_period_idle_ms(const nr_beam_budget_t *bb, double slot_ms);
 
 /* Измеренный средний период визита данных, мс (0 = визитов ещё нет). */
 double nr_beam_budget_data_period_ms(const nr_beam_budget_t *bb, double slot_ms);
