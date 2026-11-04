@@ -34,13 +34,16 @@
 #include "log.h"
 #include "sim/simulation_controller.h"
 
-/* Grid-occupancy counters (PRB-symbols over the window; scheduler-side, see
- * stack/mac_nr/nr_mac_api.c). Race-free enough for monitoring: uint64 read. */
+/* Grid-occupancy counters + allocation snapshot types (C linkage). */
 extern "C" {
-uint64_t nr_mac_ovh_get_data(void);
-uint64_t nr_mac_ovh_get_overhead(void);
-uint64_t nr_mac_ovh_get_dir_total(int is_dl);
+#include "gui/grid/nr_grid_types.h"
 }
+#ifdef ENABLE_GUI
+extern "C" {
+void nr_grid_capture(int on);
+int  nr_grid_snapshot_get(NRResourceGridData *out);
+}
+#endif
 
 static SimulationController *g_sim = nullptr;
 /* UE positions (lat, lon) parsed from the config once at startup — /api/map. */
@@ -237,6 +240,12 @@ int main(int argc, char *argv[])
     sim.resume();
     g_sim = &sim;
 
+#ifdef ENABLE_GUI
+    /* Разрешаем снапшот аллокаций сетки для /api/grid (headless по умолчанию
+     * выключен, чтобы не платить за UpdateGrid). */
+    nr_grid_capture(1);
+#endif
+
     /* UE positions for the map (config is static for the run). */
     {
         const std::string txt = read_file(argv[1]);
@@ -340,6 +349,36 @@ int main(int argc, char *argv[])
         } else if (path == "/api/config") {
             send_response(fd, 200, "application/json",
                           g_config_text.empty() ? "{}" : g_config_text);
+#ifdef ENABLE_GUI
+        } else if (path == "/api/grid") {
+            NRResourceGridData d;
+            if (!nr_grid_snapshot_get(&d)) {
+                send_response(fd, 200, "application/json", "{}");
+            } else {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "frame", d.frame);
+                cJSON_AddNumberToObject(o, "slot", d.slot);
+                cJSON_AddNumberToObject(o, "count", d.allocation_count);
+                cJSON *arr = cJSON_AddArrayToObject(o, "alloc");
+                for (int i = 0; i < d.allocation_count && i < MAX_ALLOCATIONS_PER_SLOT; i++) {
+                    const NRAllocation &a = d.allocations[i];
+                    cJSON *e = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(e, "d", a.direction);
+                    cJSON_AddNumberToObject(e, "t", a.type);
+                    cJSON_AddNumberToObject(e, "r", a.rnti);
+                    cJSON_AddNumberToObject(e, "rb", a.start_rb);
+                    cJSON_AddNumberToObject(e, "nrb", a.num_rb);
+                    cJSON_AddNumberToObject(e, "sym", a.start_sym);
+                    cJSON_AddNumberToObject(e, "nsym", a.num_sym);
+                    cJSON_AddNumberToObject(e, "b", a.beam);
+                    cJSON_AddItemToArray(arr, e);
+                }
+                char *s = cJSON_PrintUnformatted(o);
+                send_response(fd, 200, "application/json", s ? s : "{}");
+                free(s);
+                cJSON_Delete(o);
+            }
+#endif
         } else {
             std::string file = (path == "/") ? "web/index.html" : ("web" + path);
             std::string body = read_file(file);

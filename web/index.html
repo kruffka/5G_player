@@ -97,6 +97,10 @@
     <canvas id="map" style="height:320px"></canvas>
   </section>
   <section class="panel" style="grid-column:1/-1">
+    <h2>Resource Grid (allocations)</h2>
+    <canvas id="grid" style="height:260px"></canvas>
+  </section>
+  <section class="panel" style="grid-column:1/-1">
     <h2>Configuration</h2>
     <button onclick="loadConfig()">Load config JSON</button>
     <pre id="cfgpre" style="max-height:320px; overflow:auto; font-size:11px; color:#8aa0c0; margin-top:8px"></pre>
@@ -234,10 +238,37 @@ async function loadConfig(){
     document.getElementById('cfgpre').textContent = t;
   } catch(e) { document.getElementById('cfgpre').textContent = 'error'; }
 }
+async function pollGrid(){
+  try {
+    const r = await fetch('/api/grid'); if(!r.ok) return;
+    drawGrid(await r.json());
+  } catch(e) {}
+}
+function drawGrid(g){
+  const c = document.getElementById('grid');
+  const dpr = window.devicePixelRatio||1;
+  const w = c.clientWidth, hgt = c.clientHeight;
+  c.width = w*dpr; c.height = hgt*dpr;
+  const ctx = c.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,hgt);
+  const a = g.alloc || [];
+  if(!a.length){ ctx.fillStyle='#8aa0c0'; ctx.font='11px system-ui'; ctx.fillText('no allocations', 6, 16); return; }
+  let maxRb = 1;
+  for(const x of a) maxRb = Math.max(maxRb, (x.rb||0)+(x.nrb||0));
+  const NSYM = 14;
+  const cw = w/maxRb, ch = hgt/NSYM;
+  const col = {1:'#21deff',2:'#71f210',3:'#4da3ff',4:'#ffd24d',5:'#ff4d4d',6:'#ff9a3c',7:'#21deff',8:'#00d7ff'};
+  for(const x of a){
+    ctx.fillStyle = col[x.t] || '#555';
+    ctx.fillRect((x.rb||0)*cw, (x.sym||0)*ch, (x.nrb||1)*cw-0.5, (x.nsym||1)*ch-0.5);
+  }
+}
 poll();
 setInterval(poll, 250);
 pollMap();
 setInterval(pollMap, 500);
+pollGrid();
+setInterval(pollGrid, 500);
 </script>
 </body>
 </html>

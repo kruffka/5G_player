@@ -3,9 +3,32 @@
 #include "src/gui/waterfall/waterfall.h"
 #include "src/gui/iq_const/iq_const.h"
 
+#include <pthread.h>
+
+/* Снапшот аллокаций сетки для не-GUI потребителей (web/API). Пишется из
+ * тик-потока в nr_grid_update, читается из потока веб-сервера под мьютексом. */
+static NRResourceGridData g_grid_snap;
+static pthread_mutex_t g_grid_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_grid_capture = 0;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+void nr_grid_capture(int on)
+{
+    g_grid_capture = on;
+}
+
+int nr_grid_snapshot_get(NRResourceGridData *out)
+{
+    if (out == NULL)
+        return 0;
+    pthread_mutex_lock(&g_grid_mu);
+    *out = g_grid_snap;
+    pthread_mutex_unlock(&g_grid_mu);
+    return 1;
+}
 
 #ifdef NR_RESOURCE_GRID_USE_VRB
 void nr_grid_update(nr_mac_gnb_t *gNB, int frame, int slot) {
@@ -34,9 +57,14 @@ void nr_grid_update(nr_mac_gnb_t *gNB, int frame, int slot) {
     /* Сетка обновляется, только если GUI её отображает (см.
      * NRResourceGrid::setUpdateEnabled): headless-прогоны не платят за
      * ClearSlot/UpdateGrid каждый слот. */
-    if (!resource_grid->updateEnabled())
+    if (!resource_grid->updateEnabled() && !g_grid_capture)
         return;
     NRResourceGridData *data = &gNB->resourceGridData;
+    if (g_grid_capture) {
+        pthread_mutex_lock(&g_grid_mu);
+        g_grid_snap = *data;
+        pthread_mutex_unlock(&g_grid_mu);
+    }
     NR_COMMON_channels_t *cc = &gNB->common_channels[0];
     const int ul_future_slot = (frame * gNB->frame_structure.numb_slots_frame + slot) % gNB->vrb_map_UL_size;
     resource_grid->UpdateGrid(frame, slot, ul_future_slot, 0, data);
