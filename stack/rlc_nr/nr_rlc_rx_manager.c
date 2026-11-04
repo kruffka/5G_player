@@ -47,15 +47,14 @@ static inline void *calloc_or_fail(size_t nmemb, size_t size)
 
 static inline int bm_idx(const nr_rlc_rx_manager_t *m, int sn)
 {
-  /* Нормализованный остаток. ВАЖНО: sn иногда приходит отрицательным (см.
-   * get_pos(): там `%` от отрицательного выражения даёт отрицательный индекс, и
-   * исходный код с этим живёт). Простой `sn % size` в этом случае дал бы индекс
-   * -1 и порчу памяти перед массивом — проверено на кампании C_het: прогоны
-   * `band` деградировали (сотни RLF, DL 0) вместо бит-в-бит с эталоном. */
-  int idx = sn % m->size;
-  if (idx < 0)
-    idx += m->size;
-  return idx;
+  /* Индекс = sn mod size. size ВСЕГДА степень двойки (1 << (sn_field_length-1),
+   * sn_field_length ∈ {12,18}), поэтому остаток берётся маской & (size-1) вместо
+   * дорогого целочисленного деления `%`. Для отрицательного sn (он приходит
+   * отрицательным — см. get_pos()) two's-complement маска даёт ТОТ ЖЕ результат
+   * в [0, size-1], что и прежний `sn % size` + коррекция: бит-в-бит идентично,
+   * но без деления. (Прежний `sn % size` без коррекции давал бы -1 и порчу памяти
+   * перед массивом — проверено на кампании C_het.) */
+  return sn & (m->size - 1);
 }
 
 static int bm_alloc(nr_rlc_rx_manager_t *m, nr_rlc_sn_bitmap_t *b)
@@ -238,7 +237,10 @@ void nr_rlc_free_rx_manager(nr_rlc_rx_manager_t *m)
 
 static inline int get_pos(nr_rlc_rx_manager_t *m, int sn)
 {
-  return (m->start + (sn - m->sn_start + m->size * 2)) % m->size;
+  /* size — степень двойки, остаток берётся маской. Слагаемое +size*2 было нужно
+   * только чтобы сделать операнд `%` неотрицательным; маска нормализует знак сама
+   * (два случая совпадают для всех sn в окне), поэтому оно опущено. */
+  return (m->start + (sn - m->sn_start)) & (m->size - 1);
 }
 
 nr_rlc_pdu_t *nr_rlc_rx_manager_get_pdu_from_sn(nr_rlc_rx_manager_t *m, int sn)
