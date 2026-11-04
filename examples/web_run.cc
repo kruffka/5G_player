@@ -32,6 +32,14 @@
 #include "log.h"
 #include "sim/simulation_controller.h"
 
+/* Grid-occupancy counters (PRB-symbols over the window; scheduler-side, see
+ * stack/mac_nr/nr_mac_api.c). Race-free enough for monitoring: uint64 read. */
+extern "C" {
+uint64_t nr_mac_ovh_get_data(void);
+uint64_t nr_mac_ovh_get_overhead(void);
+uint64_t nr_mac_ovh_get_dir_total(int is_dl);
+}
+
 static SimulationController *g_sim = nullptr;
 
 static void json_add_state(cJSON *o)
@@ -138,6 +146,13 @@ static cJSON *build_stats(void)
         cJSON_AddNumberToObject(e, "rtt", snap.ntn_rtt_ms[k]);
         cJSON_AddItemToArray(nh, e);
     }
+
+    /* --- Grid occupancy (Resource Grid metric; PRB-symbols) --- */
+    cJSON *grid = cJSON_AddObjectToObject(o, "grid");
+    cJSON_AddNumberToObject(grid, "data_ps", (double)nr_mac_ovh_get_data());
+    cJSON_AddNumberToObject(grid, "ovh_ps", (double)nr_mac_ovh_get_overhead());
+    cJSON_AddNumberToObject(grid, "dl_total", (double)nr_mac_ovh_get_dir_total(1));
+    cJSON_AddNumberToObject(grid, "ul_total", (double)nr_mac_ovh_get_dir_total(0));
 
     return o;
 }

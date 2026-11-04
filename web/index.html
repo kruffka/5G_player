@@ -83,6 +83,15 @@
       <tbody id="ntntbody"></tbody>
     </table>
   </section>
+  <section class="panel" style="grid-column:1/-1">
+    <h2>Grid occupancy (PRB-symbols)</h2>
+    <div class="kpi" style="grid-template-columns: repeat(4, 1fr)">
+      <div><div class="v" id="g_data">-</div><div class="l">Data</div></div>
+      <div><div class="v" id="g_ovh">-</div><div class="l">Overhead</div></div>
+      <div><div class="v" id="g_dl">-</div><div class="l">DL total</div></div>
+      <div><div class="v" id="g_ul">-</div><div class="l">UL total</div></div>
+    </div>
+  </section>
 </main>
 <script>
 async function poll(){
@@ -95,6 +104,7 @@ async function poll(){
     drawChart((d.cell && d.cell.history) || []);
     renderUe(d.ue || []);
     renderNtn(d.ntn, d.ntn_ue || []);
+    renderGrid(d.grid);
   } catch(e) {
     document.getElementById('conn').textContent = 'disconnected';
   }
@@ -167,6 +177,13 @@ function drawChart(h){
   g.fillStyle='#8aa0c0'; g.font='11px system-ui'; g.fillText('DL',20,12);
   g.fillStyle='#ff9a3c'; g.fillRect(46,6,10,6);
   g.fillStyle='#8aa0c0'; g.fillText('UL',60,12);
+}
+function renderGrid(g){
+  if(!g) return;
+  document.getElementById('g_data').textContent = (g.data_ps??0).toLocaleString();
+  document.getElementById('g_ovh').textContent = (g.ovh_ps??0).toLocaleString();
+  document.getElementById('g_dl').textContent = (g.dl_total??0).toLocaleString();
+  document.getElementById('g_ul').textContent = (g.ul_total??0).toLocaleString();
 }
 async function ctl(cmd, v){
   let u = '/api/control?cmd=' + cmd;
