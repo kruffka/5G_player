@@ -950,10 +950,23 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
                                           ? mac_cfg->beam_hopping_period_slots
                                           : slots_per_frame;
     mac->beam_info.hop_cache_period = -1;
+    /* Сотовый обход: копируем расписание фаз из конфига. Активен при
+     * beam_hopping_mode == 3 (0..2 оставлены прежней логике beam hopping). */
     LOG_I(NR_MAC, "Analogue multi-beam enabled: %d beams, duration %d slots, hopping %s, one_map_per_beam=%d\n",
           mac->beam_info.beams_per_period, mac->beam_info.beam_duration,
           mac->beam_info.hop_enabled ? "on" : "off",
           mac->beam_info.one_map_per_beam);
+  }
+
+  /* Сотовый обход (cell sweep): расписание фаз копируется независимо от
+   * beam_num (работает и с одним лучом). Активен при beam_hopping_mode == 3. */
+  mac->beam_info.cell_hop_enabled = (mac_cfg->beam_hopping_mode == 3);
+  mac->beam_info.cell_hop_n_phases = mac_cfg->cell_hop_n_phases;
+  mac->beam_info.cell_hop_period_slots = mac_cfg->cell_hop_period_slots;
+  for (int p = 0; p < mac_cfg->cell_hop_n_phases && p < MAX_CELL_HOP_PHASES; p++) {
+      mac->beam_info.cell_hop_phase_slots[p] = mac_cfg->cell_hop_phase_slots[p];
+      for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
+          mac->beam_info.cell_hop_cells[p][b] = mac_cfg->cell_hop_cells[p][b];
   }
 
   nr_mac_config_scc(mac, mac_cfg);

@@ -868,6 +868,8 @@ typedef struct {
   measgap_config_t measgap_config;
   // UE selected beam index
   uint8_t UE_beam_index;
+  /// Сотовый обход: сота, в которой находится UE (индекс в beam_cells[], -1 = не задана).
+  int16_t UE_cell_index;
   /// RSRP (dBm) луча, выбранного MAC в последний раз. Нужен для гистерезиса:
   /// переключаемся только если новый RSRP выше текущего на beam_hyst_db.
   int last_beam_rsrp;
@@ -957,7 +959,21 @@ typedef struct {
   int hop_max_active;     // максимум одновременно активных лучей
   int hop_cache_period;   // абсолютный индекс периода, для которого построен паттерн
   int hop_active_slot[MAX_BEAM_SCHED_SLOTS]; // какой луч активен в слоте периода (-1 = none)
+  /* --- Сотовый обход (cell sweep): расписание из файла ----------------------
+   * beam_hopping_mode == 3: лучи одновременно обслуживают соты по явному
+   * расписанию фаз. Фаза p длится cell_hop_phase_slots[p] слотов, и в ней
+   * луч b обслуживает соту cell_hop_cells[p][b] (или -1 = никого). Период —
+   * сумма длительностей фаз; расписание циклическое. */
+  int  cell_hop_enabled;
+  int  cell_hop_n_phases;
+  int  cell_hop_period_slots;
+  int  cell_hop_phase_slots[MAX_CELL_HOP_PHASES];
+  int  cell_hop_cells[MAX_CELL_HOP_PHASES][MAX_NUM_BEAM_PERIODS];
 } NR_beam_info_t;
+
+/* Возвращает true, если в данном слоте луч beam обслуживает соту cell по
+ * расписанию cell sweep. При выключенном расписании — true (без ограничений). */
+bool nr_cell_hop_active(nr_mac_gnb_t *mac, int beam, int cell, int frame, int slot, int slots_per_frame);
 
 /* Возвращает true, если луч beam активен в данном слоте. При beam hopping
  * выключенном — все лучи активны (совместимость с прежним поведением). */

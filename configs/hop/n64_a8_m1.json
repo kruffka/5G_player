@@ -432,7 +432,7 @@
         "beam_config": {
           "num_beams": 4,
           "duration_slots": 80,
-          "beam_hopping_mode": 1,
+          "beam_hopping_mode": 3,
           "beam_hopping_period_slots": 1280,
           "beam_hopping_max_active": 4
         },
@@ -912,7 +912,8 @@
         "csi_report_period_slots": 0,
         "ul_pred_enable": false,
         "ul_full_buffer": false,
-        "risk_aware_pf": 0
+        "risk_aware_pf": 0,
+        "cell_schedule_file": "/home/kruffka/5g_player/configs/hop/n64_a8_m1.sched.json"
       }
     }
   ]

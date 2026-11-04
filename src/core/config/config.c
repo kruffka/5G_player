@@ -1189,6 +1189,72 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         }
         mac->num_beam_cells = idx;
     }
+    /* --- Сотовый обход (cell sweep): расписание фаз из отдельного файла ----
+     * Ключ mac_config.cell_schedule_file — путь к JSON вида
+     *   {"phases":[{"slots":82,"cells":[0,1,2,3]}, ...]}
+     * Фаза длится "slots" слотов, луч b обслуживает соту cells[b] (или -1).
+     * Период = сумма slots по фазам; расписание циклическое. */
+    {
+        cJSON* j_sched = cJSON_GetObjectItem(mac_config, "cell_schedule_file");
+        if (j_sched && cJSON_IsString(j_sched) && j_sched->valuestring[0] != '\0') {
+            snprintf(mac->cell_schedule_file, sizeof(mac->cell_schedule_file),
+                     "%s", j_sched->valuestring);
+            FILE *sf = fopen(mac->cell_schedule_file, "r");
+            if (sf) {
+                fseek(sf, 0, SEEK_END);
+                long slen = ftell(sf);
+                fseek(sf, 0, SEEK_SET);
+                if (slen > 0 && slen < (1 << 22)) {
+                    char *sdata = (char *)malloc((size_t)slen + 1);
+                    if (sdata) {
+                        size_t got = fread(sdata, 1, (size_t)slen, sf);
+                        sdata[got] = '\0';
+                        cJSON *sroot = cJSON_Parse(sdata);
+                        cJSON *ph = sroot ? cJSON_GetObjectItem(sroot, "phases") : NULL;
+                        if (ph && cJSON_IsArray(ph)) {
+                            int p = 0;
+                            cJSON *it = NULL;
+                            cJSON_ArrayForEach(it, ph) {
+                                if (p >= MAX_CELL_HOP_PHASES || !cJSON_IsObject(it))
+                                    break;
+                                cJSON *jsl = cJSON_GetObjectItem(it, "slots");
+                                cJSON *jcl = cJSON_GetObjectItem(it, "cells");
+                                int slots = (jsl && cJSON_IsNumber(jsl)) ? jsl->valueint : 0;
+                                if (slots <= 0)
+                                    continue;
+                                mac->cell_hop_phase_slots[p] = slots;
+                                for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
+                                    mac->cell_hop_cells[p][b] = -1;
+                                if (jcl && cJSON_IsArray(jcl)) {
+                                    int b = 0;
+                                    cJSON *jc = NULL;
+                                    cJSON_ArrayForEach(jc, jcl) {
+                                        if (b >= MAX_NUM_BEAM_PERIODS)
+                                            break;
+                                        mac->cell_hop_cells[p][b] =
+                                            (cJSON_IsNumber(jc)) ? jc->valueint : -1;
+                                        b++;
+                                    }
+                                }
+                                mac->cell_hop_period_slots += slots;
+                                p++;
+                            }
+                            mac->cell_hop_n_phases = p;
+                            if (p > 0)
+                                LOG_I(CONFIG, "cell sweep: %d фаз, период %d слотов (файл %s)\n",
+                                      p, mac->cell_hop_period_slots, mac->cell_schedule_file);
+                        }
+                        cJSON_Delete(sroot);
+                        free(sdata);
+                    }
+                }
+                fclose(sf);
+            } else {
+                LOG_E(CONFIG, "cell_schedule_file не найден: %s\n", mac->cell_schedule_file);
+            }
+        }
+    }
+
     /* --- SDM: межлучевые помехи и выбор луча по RSRP (см. nr_sdm_config_t) ---
      * Объект "sdm" внутри "beam_config" (либо на верхнем уровне). Отсутствие
      * объекта или mode = 0 => SDM выключен, метрики канала прежние. */

@@ -62,6 +62,11 @@ static void log_signal_power(const char *prefix, void *data, int samples, int fr
 /* Период печати метрик Ф0-пилота (слотов). 8000 = 1 c сим. времени при μ=3. */
 #define NR_MODEL_CSI_PRINT_PERIOD_SLOTS 8000
 
+/* Привязка UE -> сота (индекс в beam_cells) для сотового обхода. Заполняется
+ * на инициализации SDM по ближайшему центру соты; -1 = не привязана. */
+static int  g_ue_cell[64];
+static int  g_ue_cell_n;
+
 /* Ф0-пилот: конфиг + состояние честного CSI-контура на пару (gNB, UE). */
 typedef struct {
     ntn_csi_cfg_t cfg;
@@ -424,6 +429,23 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                     nrUE->UE_beam_index = (uint8_t)target;
                     nrUE->last_beam_rsrp = (int)(best_rsrp + 0.5);
                 }
+                /* Сотовый обход: привязываем UE к ближайшей соте, а луч
+                 * принудительно — к лучу, закреплённому за этой сотой в
+                 * расписании (beam_cells[cell].beam). Иначе RSRP-выбор луча
+                 * может разойтись с расписанием, и UE в соте, обслуживаемой
+                 * другим лучом, никогда не получит грант. */
+                if (u < g_ue_cell_n && u < 64 && g_ue_cell[u] >= 0) {
+                    nrUE->UE_cell_index = (int16_t)g_ue_cell[u];
+                    if (mcfg != NULL && mcfg->beam_hopping_mode == 3) {
+                        const int cb = (int)mcfg->beam_cells[g_ue_cell[u]].beam;
+                        if (cb >= 0 && cb < nb) {
+                            nrUE->UE_beam_index = (uint8_t)cb;
+                            beam = cb;
+                            sd->sdm_beam[u] = (uint8_t)cb;
+                            sd->sdm_beam_valid[u] = 1;
+                        }
+                    }
+                }
             }
 
             sd->serving[u] = (uint8_t)beam;
@@ -573,6 +595,32 @@ static void nr_model_sdm_model_init(nr_model_t *model)
             ue_lat[u] = cfg->UEs[u].latitude;
             ue_lon[u] = cfg->UEs[u].longitude;
         }
+    }
+
+    /* Привязка UE к сотам по ближайшему центру соты (нужна сотовому обходу). */
+    {
+        const gnb_mac_config_t *mc0 = (cfg->num_gNBs > 0 && cfg->gNBs[0].mac)
+                                          ? cfg->gNBs[0].mac : NULL;
+        g_ue_cell_n = 0;
+        for (int u = 0; u < n_ue && u < 64; u++) {
+            g_ue_cell[u] = -1;
+            if (mc0 == NULL || mc0->num_beam_cells <= 0)
+                continue;
+            int best = -1;
+            double best_d2 = 1e18;
+            const double coslat = cos(DEG2RAD(ue_lat[u]));
+            for (int c = 0; c < mc0->num_beam_cells; c++) {
+                const double dx = DEG2RAD(ue_lon[u] - mc0->beam_cells[c].lon) * EARTH_RADIUS_KM * coslat;
+                const double dy = DEG2RAD(ue_lat[u] - mc0->beam_cells[c].lat) * EARTH_RADIUS_KM;
+                const double d2 = dx * dx + dy * dy;
+                if (d2 < best_d2) {
+                    best_d2 = d2;
+                    best = c;
+                }
+            }
+            g_ue_cell[u] = best;
+        }
+        g_ue_cell_n = (n_ue < 64) ? n_ue : 64;
     }
 
     for (int g = 0; g < cfg->num_gNBs; g++) {
@@ -3501,6 +3549,23 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
                 n_active++;
         }
 
+        /* Привязка UE -> сота по ближайшему центру (гейту обхода не нужен SDM). */
+        g_ue_cell_n = 0;
+        for (int u = 0; u < model->cfg->num_UEs && u < 64; u++) {
+            g_ue_cell[u] = -1;
+            const double ulat = model->cfg->UEs[u].latitude;
+            const double ulon = model->cfg->UEs[u].longitude;
+            const double coslat = cos(DEG2RAD(ulat));
+            double best_d2 = 1e18;
+            for (int c = 0; c < n_cells; c++) {
+                const double dx = DEG2RAD(ulon - mc->beam_cells[c].lon) * EARTH_RADIUS_KM * coslat;
+                const double dy = DEG2RAD(ulat - mc->beam_cells[c].lat) * EARTH_RADIUS_KM;
+                const double d2 = dx * dx + dy * dy;
+                if (d2 < best_d2) { best_d2 = d2; g_ue_cell[u] = c; }
+            }
+        }
+        g_ue_cell_n = (model->cfg->num_UEs < 64) ? model->cfg->num_UEs : 64;
+
         /* Внешний ключ: 0 = выключено, 1 = фиксированный обход (базовая
          * линия, каждой соте полный data-срез), 2 = обход по активности.
          * Внутренний mode модуля: 0 = FIXED, 1 = ACTIVITY. */
@@ -3510,6 +3575,20 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
                             n_beams, t_ssb, c_bc, data_slots, n_active);
         if (!g_beam_budget.enabled)
             return;
+
+        /* Режим 3 = расписание из файла (cell_hop_* в beam_info): бюджет
+         * отчитываем не внутренним счётчиком, а прямо из загруженного
+         * расписания фаз (period = сумма длительностей фаз). */
+        if (mc->beam_hopping_mode == 3 && model->gNBs != NULL &&
+            model->gNBs[0]->stack.mac != NULL) {
+            const NR_beam_info_t *bi = &model->gNBs[0]->stack.mac->beam_info;
+            LOG_I(NR_MODEL,
+                  "[beam budget] старт (расписание из файла): фаз=%d период=%d "
+                  "слотов = %.1f мс, обязат. загрузка=%.3f\n",
+                  bi->cell_hop_n_phases, bi->cell_hop_period_slots,
+                  bi->cell_hop_period_slots * 0.125,
+                  nr_beam_budget_mandatory_load(&g_beam_budget));
+        }
 
         LOG_I(NR_MODEL,
               "[beam budget] старт: mode=%d сот=%d лучей=%d T_ssb=%d слотов "
@@ -3530,23 +3609,46 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
     for (int c = 0; c < n_cells && c < mc->num_beam_cells; c++)
         act_mask[c] = (uint8_t)(mc->beam_cells[c].active ? 1 : 0);
 
+    /* Режим 3: привязываем подключённых UE к соте и лучу (иначе гейт не видит
+     * соту и не ограничивает планирование). */
+    if (mc->beam_hopping_mode == 3 && model->gNBs != NULL &&
+        model->gNBs[0]->stack.mac != NULL) {
+        nr_mac_gnb_t *mac3 = model->gNBs[0]->stack.mac;
+        for (int u = 0; u < model->cfg->num_UEs && u < g_ue_cell_n && u < 64; u++) {
+            if (g_ue_cell[u] < 0)
+                continue;
+            NR_UE_info_t *nru = find_nr_UE(&mac3->UE_info, model->UEs[u]->stack.mac->crnti);
+            if (nru == NULL)
+                continue;
+            nru->UE_cell_index = (int16_t)g_ue_cell[u];
+            const int cb = (int)mc->beam_cells[g_ue_cell[u]].beam;
+            if (cb >= 0 && cb < MAX_NUM_BEAM_PERIODS)
+                nru->UE_beam_index = (uint8_t)cb;
+            if (g_beam_budget.slot < 3)
+                LOG_I(NR_MODEL, "[cell hop] UE %d: сота %d, луч %d\n",
+                      u, g_ue_cell[u], (int)nru->UE_beam_index);
+        }
+    }
+
     nr_beam_budget_tick(&g_beam_budget, act_mask);
 
-    /* Отчёт раз в 10 с модельного времени: бюджет, период обхода, выполнение
-     * периодичности SSB. */
+    /* Отчёт раз в 10 с: в режиме 3 период берём из расписания. */
     const uint64_t slots_per_s = 8000;   /* μ=3, 0,125 мс */
     if (g_beam_budget.slot - g_beam_budget_last_report >= 10 * slots_per_s) {
         g_beam_budget_last_report = g_beam_budget.slot;
         const double slot_ms = 0.125;
+        double t_cycle_ms = nr_beam_budget_cycle_ms(&g_beam_budget, slot_ms);
+        int ssb_ok = nr_beam_budget_meets_ssb(&g_beam_budget, slot_ms);
+        if (mc->beam_hopping_mode == 3 && model->gNBs[0]->stack.mac != NULL) {
+            const NR_beam_info_t *bi = &model->gNBs[0]->stack.mac->beam_info;
+            t_cycle_ms = bi->cell_hop_period_slots * slot_ms;
+            ssb_ok = (t_cycle_ms <= (double)mc->beam_hopping_period_slots * slot_ms + 1e-9) ? 1 : 0;
+        }
         LOG_I(NR_MODEL,
-              "[beam budget] t=%.0f с: доля broadcast=%.3f, T_cycle=%.1f мс "
-              "(формула %.1f), SSB вовремя=%s, слотов данных в активных=%llu, "
-              "в пустых=%llu\n",
+              "[beam budget] t=%.0f с: T_cycle=%.1f мс, SSB вовремя=%s, "
+              "слотов данных в активных=%llu, в пустых=%llu\n",
               (double)g_beam_budget.slot / (double)slots_per_s,
-              nr_beam_budget_overhead(&g_beam_budget),
-              nr_beam_budget_cycle_ms(&g_beam_budget, slot_ms),
-              nr_beam_budget_cycle_formula_ms(&g_beam_budget, slot_ms),
-              nr_beam_budget_meets_ssb(&g_beam_budget, slot_ms) ? "да" : "НЕТ",
+              t_cycle_ms, ssb_ok ? "да" : "НЕТ",
               (unsigned long long)g_beam_budget.slots_data_act,
               (unsigned long long)g_beam_budget.slots_data_empty);
     }

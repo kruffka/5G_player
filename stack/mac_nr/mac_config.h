@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "stack/mac_nr/NR_MAC_COMMON/platform_types.h"
+#include "stack/mac_nr/NR_MAC_COMMON/nr_common.h"
 
 /* configuration of NR RLC, coming from configuration file */
 typedef struct {
@@ -483,6 +484,14 @@ typedef struct mac_config_s {
     /// список обслуживаемых сот (H3) с привязкой к лучам и временем обслуживания
     int num_beam_cells;
     nr_beam_cell_config_t beam_cells[MAX_CONFIG_BEAM_CELLS];
+    /// Сотовый обход (cell sweep): расписание фаз из отдельного файла.
+    /// Фаза p длится cell_hop_phase_slots[p] слотов, луч b обслуживает
+    /// cell_hop_cells[p][b]. Заполняется из mac_config.cell_schedule_file.
+    char cell_schedule_file[512];
+    int  cell_hop_n_phases;
+    int  cell_hop_period_slots;
+    int  cell_hop_phase_slots[MAX_CELL_HOP_PHASES];
+    int  cell_hop_cells[MAX_CELL_HOP_PHASES][MAX_NUM_BEAM_PERIODS];
     /// SDM (space division multiplexing): межлучевые помехи и выбор луча по RSRP
     nr_sdm_config_t sdm;
     // BWP information

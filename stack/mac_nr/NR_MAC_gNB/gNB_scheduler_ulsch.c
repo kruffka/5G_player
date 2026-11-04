@@ -2154,6 +2154,8 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       continue;
     if (!nr_beam_hop_active(nr_mac, UE->UE_beam_index, sched_frame, sched_slot, slots_per_frame))
       continue;
+    if (!nr_cell_hop_active(nr_mac, UE->UE_beam_index, UE->UE_cell_index, sched_frame, sched_slot, slots_per_frame))
+      continue;
 
     /* EWMA фактического темпа прихода UL: (принятые полезные байты)/слот.
      * Нужен для age-aware BSR; обновляется на каждом вызове pf_ul, поэтому

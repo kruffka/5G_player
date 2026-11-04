@@ -692,6 +692,8 @@ static void pf_dl(nr_mac_gnb_t *mac,
       continue;
     if (!nr_beam_hop_active(mac, UE->UE_beam_index, frame, slot, slots_per_frame))
       continue;
+    if (!nr_cell_hop_active(mac, UE->UE_beam_index, UE->UE_cell_index, frame, slot, slots_per_frame))
+      continue;
 
     const NR_mac_dir_stats_t *stats = &UE->mac_stats.dl;
     NR_sched_pdsch_t *sched_pdsch = &sched_ctrl->sched_pdsch;

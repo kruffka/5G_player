@@ -2823,6 +2823,8 @@ NR_UE_info_t *get_new_nr_ue_inst(rlc_config_t *rlc_cfg, uid_allocator_t *uia, rn
   UE->uid = uid_linear_allocator_new(uia);
   UE->rnti = rnti;
   UE->CellGroup = CellGroup;
+  UE->UE_cell_index = -1;   /* сота не привязана до SDM-ассоциации */
+  UE->UE_beam_index = 0;
   UE->ra = calloc(1, sizeof(*UE->ra));
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
   sched_ctrl->ta_update = 31;
@@ -3925,6 +3927,31 @@ bool nr_beam_hop_active(nr_mac_gnb_t *mac, int beam, int frame, int slot, int sl
 
   return (slot_in_period < MAX_BEAM_SCHED_SLOTS)
              ? (bi->hop_active_slot[slot_in_period] == beam) : true;
+}
+
+bool nr_cell_hop_active(nr_mac_gnb_t *mac, int beam, int cell, int frame, int slot, int slots_per_frame)
+{
+  NR_beam_info_t *bi = &mac->beam_info;
+  if (!bi->cell_hop_enabled || bi->cell_hop_n_phases <= 0 || bi->cell_hop_period_slots <= 0)
+    return true;   /* расписание не задано — все соты обслуживаются */
+  if (cell < 0)
+    return true;   /* сота не привязана — не ограничиваем */
+  if (beam < 0 || beam >= MAX_NUM_BEAM_PERIODS)
+    return true;
+
+  const uint64_t abs_slot = (uint64_t)frame * slots_per_frame + slot;
+  int s = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
+  for (int p = 0; p < bi->cell_hop_n_phases; p++) {
+    const int dur = bi->cell_hop_phase_slots[p];
+    if (s < dur) {
+      const bool ok = (bi->cell_hop_cells[p][beam] == cell);
+      static int dbg = 0;
+      if (!ok && dbg < 5) { dbg++; LOG_I(NR_MAC, "[cell hop] блок: beam=%d cell=%d фаз=%d слот_в_фазе=%d\n", beam, cell, p, s); }
+      return ok;
+    }
+    s -= dur;
+  }
+  return true; /* за пределами списка фаз (не должно случаться) */
 }
 
 void nr_beam_freq_range(const nr_mac_gnb_t *mac, int beam, int bwp_size, int *start, int *stop)
