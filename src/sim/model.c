@@ -3557,9 +3557,43 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
                 sched_flat[p * NR_BEAM_BUDGET_MAX_BEAMS + b] =
                     (b < MAX_NUM_BEAM_PERIODS) ? bi->cell_hop_cells[p][b] : -1;
 
+        /* Требуемый период SSB берём из КОНФИГА (ssb_periodicityServingCell),
+         * а не из ключа обхода: период — величина стандарта. Маппинг
+         * 3GPP: 0=5, 1=10, 2=20, 3=40, 4=80, 5=160 мс. */
+        {
+            static const int ssb_period_ms[6] = {5, 10, 20, 40, 80, 160};
+            const int spv = (int)mc->scc.ssb_periodicityServingCell;
+            if (spv >= 0 && spv < 6) {
+                const int t_ssb_cfg_slots = ssb_period_ms[spv] * 8;   /* 1 мс = 8 слотов */
+                g_beam_budget.t_ssb_slots = t_ssb_cfg_slots;          /* требование из стандарта */
+
+                /* Проверка выполнимости: N*c_min <= B*T_ssb. Если нет — SSB
+                 * физически не развернуть, и это надо сказать явно. */
+                int c_min = 0;
+                for (int p = 0; p < bi->cell_hop_n_phases; p++)
+                    if (bi->cell_hop_phase_type[p] == 0 &&
+                        (c_min == 0 || bi->cell_hop_phase_slots[p] < c_min))
+                        c_min = bi->cell_hop_phase_slots[p];
+                if (c_min > 0) {
+                    const int need = mc->num_beam_cells * c_min;
+                    const int budget = mc->beam_num * t_ssb_cfg_slots;
+                    if (need > budget)
+                        LOG_E(NR_MODEL,
+                              "[beam budget] SSB НЕВЫПОЛНИМ: N*c_min=%d слотов > "
+                              "B*T_ssb=%d (N=%d, c_min=%d, B=%d, T_ssb=%d мс). "
+                              "Минимально допустимый период = %d мс\n",
+                              need, budget, mc->num_beam_cells, c_min, mc->beam_num,
+                              ssb_period_ms[spv],
+                              (need / mc->beam_num + 7) / 8);
+                }
+            }
+        }
+
         int ok = nr_beam_budget_set_schedule(
             &g_beam_budget, mc->num_beam_cells, mc->beam_num,
-            (mc->beam_hopping_period_slots > 0) ? mc->beam_hopping_period_slots : 1280,
+            (g_beam_budget.t_ssb_slots > 0) ? g_beam_budget.t_ssb_slots
+                                            : ((mc->beam_hopping_period_slots > 0)
+                                                   ? mc->beam_hopping_period_slots : 1280),
             np, bi->cell_hop_period_slots,
             bi->cell_hop_phase_slots, bi->cell_hop_phase_type, sched_flat);
         if (!ok) {
