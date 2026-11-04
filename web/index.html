@@ -6,23 +6,29 @@
 <style>
   :root { color-scheme: dark; }
   body { margin:0; font:14px/1.4 system-ui, sans-serif; background:#12151a; color:#e6e6e6; }
-  header { display:flex; gap:16px; align-items:center; padding:10px 16px; background:#0b0e12; border-bottom:1px solid #222; flex-wrap:wrap; }
+  header { display:flex; gap:14px; align-items:center; padding:10px 16px; background:#0b0e12; border-bottom:1px solid #222; flex-wrap:wrap; }
   .badge { padding:2px 8px; border-radius:10px; font-weight:600; }
   .run { background:#123e1f; color:#7CFF9B; }
   .pause { background:#3e3412; color:#FFD37C; }
   button { background:#1c2230; color:#e6e6e6; border:1px solid #2c3446; border-radius:6px; padding:5px 10px; cursor:pointer; }
   button:hover { background:#232b3d; }
-  main { display:grid; grid-template-columns: 1fr 1fr; gap:16px; padding:16px; }
+  button.active { background:#2b3b57; border-color:#4a6a9a; }
+  nav.tabs { display:flex; gap:6px; padding:8px 16px; background:#0e1218; border-bottom:1px solid #222; flex-wrap:wrap; }
+  main { padding:16px; }
+  .tabpanel { display:none; grid-template-columns: 1fr 1fr; gap:16px; }
+  .tabpanel.active { display:grid; }
   .panel { background:#161b24; border:1px solid #232a36; border-radius:8px; padding:12px; }
   .panel h2 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:#8aa0c0; }
-  .kpi { display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; }
+  .kpi { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; }
   .kpi .v { font-size:20px; font-weight:700; }
   .kpi .l { color:#8aa0c0; font-size:11px; }
   table { width:100%; border-collapse:collapse; font-size:12px; }
   th, td { text-align:right; padding:3px 6px; border-bottom:1px solid #1e2530; }
   th:first-child, td:first-child { text-align:left; }
-  canvas { width:100%; height:180px; display:block; }
+  canvas { width:100%; height:200px; display:block; background:#0e1218; border-radius:4px; }
+  .empty { color:#6b7a90; font-size:12px; padding:6px 0; }
   input { width:90px; background:#0e1218; color:#e6e6e6; border:1px solid #2c3446; border-radius:5px; padding:4px 6px; }
+  pre { max-height:320px; overflow:auto; font-size:11px; color:#8aa0c0; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -32,171 +38,245 @@
   <span>ticks <b id="ticks">0</b></span>
   <span>speed <b id="speed">1x</b></span>
   <span id="conn" style="color:#8aa0c0">connecting…</span>
+  <span style="flex:1"></span>
+  <button onclick="ctl('toggle')">Pause / Resume</button>
+  <button onclick="ctl('step')">Step</button>
+  <button onclick="ctl('speed','0.25')">0.25x</button>
+  <button onclick="ctl('speed','0.5')">0.5x</button>
+  <button onclick="ctl('speed','1')">1x</button>
+  <span>stop@tick</span><input id="ttick" type="number" value="0">
+  <button onclick="ctl('target', document.getElementById('ttick').value)">Set</button>
 </header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="stats">Statistics</button>
+  <button class="tab" data-tab="ntn">NTN Metrics</button>
+  <button class="tab" data-tab="grid">Resource Grid</button>
+  <button class="tab" data-tab="map">Map</button>
+  <button class="tab" data-tab="cfg">Configuration</button>
+</nav>
+
 <main>
-  <section class="panel">
-    <h2>Controls</h2>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
-      <button onclick="ctl('toggle')">Pause / Resume</button>
-      <button onclick="ctl('step')">Step</button>
-      <button onclick="ctl('speed','0.25')">0.25x</button>
-      <button onclick="ctl('speed','0.5')">0.5x</button>
-      <button onclick="ctl('speed','1')">1x</button>
-      <span>stop@tick</span><input id="ttick" type="number" value="0">
-      <button onclick="ctl('target', document.getElementById('ttick').value)">Set</button>
-    </div>
-    <div class="kpi" style="margin-top:12px">
-      <div><div class="v" id="dl">-</div><div class="l">DL cell, Mbps</div></div>
-      <div><div class="v" id="ul">-</div><div class="l">UL cell, Mbps</div></div>
-      <div><div class="v" id="pdl">-</div><div class="l">Peak DL</div></div>
-      <div><div class="v" id="pul">-</div><div class="l">Peak UL</div></div>
-      <div><div class="v" id="nue">-</div><div class="l">UEs</div></div>
-      <div><div class="v" id="rlf">-</div><div class="l">RLF</div></div>
-    </div>
+  <!-- Statistics -->
+  <section id="tab-stats" class="tabpanel active">
+    <section class="panel">
+      <h2>Cell</h2>
+      <div class="kpi">
+        <div><div class="v" id="dl">-</div><div class="l">DL cell, Mbps</div></div>
+        <div><div class="v" id="ul">-</div><div class="l">UL cell, Mbps</div></div>
+        <div><div class="v" id="pdl">-</div><div class="l">Peak DL</div></div>
+        <div><div class="v" id="pul">-</div><div class="l">Peak UL</div></div>
+        <div><div class="v" id="nue">-</div><div class="l">UEs</div></div>
+        <div><div class="v" id="rlf">-</div><div class="l">RLF</div></div>
+      </div>
+      <h2 style="margin-top:14px">Throughput (last slots)</h2>
+      <canvas id="chart" style="height:200px"></canvas>
+      <div id="chartEmpty" class="empty">no data yet</div>
+    </section>
+    <section class="panel">
+      <h2>Per-UE</h2>
+      <table>
+        <thead><tr><th>RNTI</th><th>DL Mbit</th><th>UL Mbit</th></tr></thead>
+        <tbody id="uetbody"></tbody>
+      </table>
+      <div id="ueEmpty" class="empty">no UEs yet</div>
+    </section>
   </section>
-  <section class="panel">
-    <h2>Throughput (last slots)</h2>
-    <canvas id="chart"></canvas>
+
+  <!-- NTN Metrics -->
+  <section id="tab-ntn" class="tabpanel">
+    <section class="panel">
+      <h2>NTN cell</h2>
+      <div class="kpi" style="grid-template-columns: repeat(3, 1fr)">
+        <div><div class="v" id="se_dl">-</div><div class="l">SE DL, bps/Hz</div></div>
+        <div><div class="v" id="se_ul">-</div><div class="l">SE UL, bps/Hz</div></div>
+        <div><div class="v" id="jain">-</div><div class="l">Jain</div></div>
+        <div><div class="v" id="diffdelay">-</div><div class="l">ΔRTT, ms</div></div>
+        <div><div class="v" id="dopplermax">-</div><div class="l">Doppler max, Hz</div></div>
+        <div><div class="v" id="koff">-</div><div class="l">k_offset, slots</div></div>
+        <div><div class="v" id="satlat">-</div><div class="l">Sat lat</div></div>
+        <div><div class="v" id="satlon">-</div><div class="l">Sat lon</div></div>
+        <div><div class="v" id="satalt">-</div><div class="l">Sat alt, km</div></div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>NTN per-UE</h2>
+      <table>
+        <thead><tr><th>RNTI</th><th>SINR</th><th>Doppler</th><th>RSRP</th><th>chBLER</th><th>MCS</th><th>RTT</th><th>Az</th><th>El</th><th>TA µs</th></tr></thead>
+        <tbody id="ntntbody"></tbody>
+      </table>
+      <div id="ntnEmpty" class="empty">no data yet</div>
+    </section>
   </section>
-  <section class="panel" style="grid-column:1/-1">
-    <h2>Per-UE</h2>
-    <table>
-      <thead><tr><th>RNTI</th><th>DL Mbit</th><th>UL Mbit</th></tr></thead>
-      <tbody id="uetbody"></tbody>
-    </table>
+
+  <!-- Resource Grid -->
+  <section id="tab-grid" class="tabpanel">
+    <section class="panel" style="grid-column:1/-1">
+      <h2>Resource Grid (allocations)</h2>
+      <canvas id="grid" style="height:260px"></canvas>
+      <div id="gridEmpty" class="empty">no allocations yet</div>
+    </section>
+    <section class="panel" style="grid-column:1/-1">
+      <h2>Grid occupancy (PRB-symbols)</h2>
+      <div class="kpi" style="grid-template-columns: repeat(4, 1fr)">
+        <div><div class="v" id="g_data">-</div><div class="l">Data</div></div>
+        <div><div class="v" id="g_ovh">-</div><div class="l">Overhead</div></div>
+        <div><div class="v" id="g_dl">-</div><div class="l">DL total</div></div>
+        <div><div class="v" id="g_ul">-</div><div class="l">UL total</div></div>
+      </div>
+    </section>
   </section>
-  <section class="panel" style="grid-column:1/-1">
-    <h2>NTN Metrics</h2>
-    <div class="kpi" style="grid-template-columns: repeat(6, 1fr); margin-bottom:10px">
-      <div><div class="v" id="se_dl">-</div><div class="l">SE DL, bps/Hz</div></div>
-      <div><div class="v" id="se_ul">-</div><div class="l">SE UL, bps/Hz</div></div>
-      <div><div class="v" id="jain">-</div><div class="l">Jain</div></div>
-      <div><div class="v" id="diffdelay">-</div><div class="l">ΔRTT, ms</div></div>
-      <div><div class="v" id="dopplermax">-</div><div class="l">Doppler max, Hz</div></div>
-      <div><div class="v" id="koff">-</div><div class="l">k_offset, slots</div></div>
-      <div><div class="v" id="satlat">-</div><div class="l">Sat lat</div></div>
-      <div><div class="v" id="satlon">-</div><div class="l">Sat lon</div></div>
-      <div><div class="v" id="satalt">-</div><div class="l">Sat alt, km</div></div>
-    </div>
-    <table>
-      <thead><tr><th>RNTI</th><th>SINR dB</th><th>Doppler Hz</th><th>RSRP dBm</th><th>chBLER</th><th>MCS</th><th>RTT ms</th><th>Az°</th><th>El°</th><th>TA µs</th></tr></thead>
-      <tbody id="ntntbody"></tbody>
-    </table>
+
+  <!-- Map -->
+  <section id="tab-map" class="tabpanel">
+    <section class="panel" style="grid-column:1/-1">
+      <h2>Map (satellite sub-point + UEs)</h2>
+      <canvas id="map" style="height:340px"></canvas>
+      <div id="mapEmpty" class="empty">no data yet</div>
+    </section>
   </section>
-  <section class="panel" style="grid-column:1/-1">
-    <h2>Grid occupancy (PRB-symbols)</h2>
-    <div class="kpi" style="grid-template-columns: repeat(4, 1fr)">
-      <div><div class="v" id="g_data">-</div><div class="l">Data</div></div>
-      <div><div class="v" id="g_ovh">-</div><div class="l">Overhead</div></div>
-      <div><div class="v" id="g_dl">-</div><div class="l">DL total</div></div>
-      <div><div class="v" id="g_ul">-</div><div class="l">UL total</div></div>
-    </div>
-  </section>
-  <section class="panel" style="grid-column:1/-1">
-    <h2>Map (satellite sub-point + UEs)</h2>
-    <canvas id="map" style="height:320px"></canvas>
-  </section>
-  <section class="panel" style="grid-column:1/-1">
-    <h2>Resource Grid (allocations)</h2>
-    <canvas id="grid" style="height:260px"></canvas>
-  </section>
-  <section class="panel" style="grid-column:1/-1">
-    <h2>Configuration</h2>
-    <button onclick="loadConfig()">Load config JSON</button>
-    <pre id="cfgpre" style="max-height:320px; overflow:auto; font-size:11px; color:#8aa0c0; margin-top:8px"></pre>
+
+  <!-- Configuration -->
+  <section id="tab-cfg" class="tabpanel">
+    <section class="panel" style="grid-column:1/-1">
+      <h2>Configuration</h2>
+      <button onclick="loadConfig()">Load config JSON</button>
+      <pre id="cfgpre">not loaded</pre>
+    </section>
   </section>
 </main>
+
 <script>
+let lastStats=null, lastMap=null, lastGrid=null;
+const $ = id => document.getElementById(id);
+
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
+  // перерисовать canvas активной вкладки (пока вкладка была скрыта, clientWidth=0)
+  if (b.dataset.tab === 'map' && lastMap) drawMap(lastMap);
+  if (b.dataset.tab === 'grid' && lastGrid) drawGrid(lastGrid);
+  if (b.dataset.tab === 'stats' && lastStats) drawChart((lastStats.cell && lastStats.cell.history) || []);
+});
+
 async function poll(){
   try {
     const r = await fetch('/api/stats'); if(!r.ok) throw 0;
-    const d = await r.json();
-    document.getElementById('conn').textContent = 'connected';
-    setState(d.state);
-    setCell(d.cell);
+    const d = await r.json(); lastStats = d;
+    $('conn').textContent = 'connected';
+    setState(d.state); setCell(d.cell); renderUe(d.ue||[]); renderNtn(d.ntn, d.ntn_ue||[]);
     drawChart((d.cell && d.cell.history) || []);
-    renderUe(d.ue || []);
-    renderNtn(d.ntn, d.ntn_ue || []);
-    renderGrid(d.grid);
-  } catch(e) {
-    document.getElementById('conn').textContent = 'disconnected';
-  }
+  } catch(e) { $('conn').textContent = 'disconnected'; }
 }
 function setState(s){
   if(!s) return;
-  const st = document.getElementById('status');
+  const st = $('status');
   st.textContent = s.paused ? 'PAUSED' : 'RUNNING';
   st.className = 'badge ' + (s.paused ? 'pause' : 'run');
-  document.getElementById('simtime').textContent = (s.sim_time||0).toFixed(2);
-  document.getElementById('ticks').textContent = s.ticks||0;
-  document.getElementById('speed').textContent = (s.speed||1) + 'x';
+  $('simtime').textContent = (s.sim_time||0).toFixed(2);
+  $('ticks').textContent = s.ticks||0;
+  $('speed').textContent = (s.speed||1) + 'x';
 }
 function setCell(c){
   if(!c) return;
-  document.getElementById('dl').textContent = (c.dl_mbps||0).toFixed(1);
-  document.getElementById('ul').textContent = (c.ul_mbps||0).toFixed(1);
-  document.getElementById('pdl').textContent = (c.peak_dl_mbps||0).toFixed(1);
-  document.getElementById('pul').textContent = (c.peak_ul_mbps||0).toFixed(1);
-  document.getElementById('nue').textContent = c.n_ue||0;
-  document.getElementById('rlf').textContent = c.rlf||0;
+  $('dl').textContent = (c.dl_mbps||0).toFixed(1);
+  $('ul').textContent = (c.ul_mbps||0).toFixed(1);
+  $('pdl').textContent = (c.peak_dl_mbps||0).toFixed(1);
+  $('pul').textContent = (c.peak_ul_mbps||0).toFixed(1);
+  $('nue').textContent = c.n_ue||0;
+  $('rlf').textContent = c.rlf||0;
 }
 function renderUe(ue){
-  const tb = document.getElementById('uetbody');
-  tb.innerHTML = '';
+  const tb = $('uetbody'); tb.innerHTML = '';
   for(const u of ue){
     const tr = document.createElement('tr');
     tr.innerHTML = `<td>${u.rnti??''}</td><td>${((u.dl_bits||0)/1e6).toFixed(2)}</td><td>${((u.ul_bits||0)/1e6).toFixed(2)}</td>`;
     tb.appendChild(tr);
   }
+  $('ueEmpty').style.display = ue.length ? 'none' : 'block';
 }
 function renderNtn(ntn, ue){
   if(!ntn) return;
-  document.getElementById('se_dl').textContent = (ntn.se_dl||0).toFixed(2);
-  document.getElementById('se_ul').textContent = (ntn.se_ul||0).toFixed(2);
-  document.getElementById('jain').textContent = (ntn.jain||0).toFixed(2);
-  document.getElementById('diffdelay').textContent = (ntn.diff_delay_ms||0).toFixed(1);
-  document.getElementById('dopplermax').textContent = (ntn.doppler_max_hz||0).toFixed(0);
-  document.getElementById('koff').textContent = ntn.k_offset||0;
-  document.getElementById('satlat').textContent = (ntn.sat_lat_deg||0).toFixed(1);
-  document.getElementById('satlon').textContent = (ntn.sat_lon_deg||0).toFixed(1);
-  document.getElementById('satalt').textContent = (ntn.sat_alt_km||0).toFixed(0);
-  const tb = document.getElementById('ntntbody');
-  tb.innerHTML = '';
+  $('se_dl').textContent = (ntn.se_dl||0).toFixed(2);
+  $('se_ul').textContent = (ntn.se_ul||0).toFixed(2);
+  $('jain').textContent = (ntn.jain||0).toFixed(2);
+  $('diffdelay').textContent = (ntn.diff_delay_ms||0).toFixed(1);
+  $('dopplermax').textContent = (ntn.doppler_max_hz||0).toFixed(0);
+  $('koff').textContent = ntn.k_offset||0;
+  $('satlat').textContent = (ntn.sat_lat_deg||0).toFixed(1);
+  $('satlon').textContent = (ntn.sat_lon_deg||0).toFixed(1);
+  $('satalt').textContent = (ntn.sat_alt_km||0).toFixed(0);
+  const tb = $('ntntbody'); tb.innerHTML = '';
   for(const u of ue){
     const tr = document.createElement('tr');
     tr.innerHTML = `<td>${u.rnti??''}</td><td>${(u.sinr_db??0).toFixed(1)}</td><td>${(u.doppler_hz??0).toFixed(0)}</td><td>${(u.rsrp_dbm??0).toFixed(1)}</td><td>${(u.ch_bler_dl??0).toFixed(3)}</td><td>${u.mcs??''}</td><td>${(u.rtt_ms??0).toFixed(2)}</td><td>${(u.az_deg??0).toFixed(1)}</td><td>${(u.el_deg??0).toFixed(1)}</td><td>${(u.ta_delay_us??0).toFixed(1)}</td>`;
     tb.appendChild(tr);
   }
+  $('ntnEmpty').style.display = ue.length ? 'none' : 'block';
 }
 function drawChart(h){
-  const c = document.getElementById('chart');
-  const dpr = window.devicePixelRatio||1;
-  const w = c.clientWidth, hgt = c.clientHeight;
-  c.width = w*dpr; c.height = hgt*dpr;
-  const g = c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
-  g.clearRect(0,0,w,hgt);
-  if(!h.length) return;
-  var max=1; for(const e of h) max = Math.max(max, e.dl||0, e.ul||0);
-  const n=h.length;
-  const px = i => (i/(n-1||1))*w;
-  const py = v => hgt - (v/max)*(hgt-10) - 5;
-  function line(key,color){
-    g.beginPath(); g.strokeStyle=color; g.lineWidth=1.5;
-    h.forEach((e,i)=>{ const x=px(i), y=py(e[key]||0); i?g.lineTo(x,y):g.moveTo(x,y); });
-    g.stroke();
-  }
+  const c = $('chart'); const dpr = window.devicePixelRatio||1;
+  const w = c.clientWidth, hgt = c.clientHeight; c.width = w*dpr; c.height = hgt*dpr;
+  const g = c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,hgt);
+  $('chartEmpty').style.display = h.length ? 'none' : 'block';
+  if(!h.length || !w) return;
+  let max=1; for(const e of h) max = Math.max(max, e.dl||0, e.ul||0);
+  const n=h.length, px=i=>(i/(n-1||1))*w, py=v=>hgt-(v/max)*(hgt-10)-5;
+  const line=(k,col)=>{ g.beginPath(); g.strokeStyle=col; g.lineWidth=1.5;
+    h.forEach((e,i)=>{const x=px(i),y=py(e[k]||0); i?g.lineTo(x,y):g.moveTo(x,y);}); g.stroke(); };
   line('dl','#4da3ff'); line('ul','#ff9a3c');
-  g.fillStyle='#4da3ff'; g.fillRect(6,6,10,6);
-  g.fillStyle='#8aa0c0'; g.font='11px system-ui'; g.fillText('DL',20,12);
-  g.fillStyle='#ff9a3c'; g.fillRect(46,6,10,6);
-  g.fillStyle='#8aa0c0'; g.fillText('UL',60,12);
 }
-function renderGrid(g){
+async function pollMap(){
+  try { const r = await fetch('/api/map'); if(!r.ok) return; const m = await r.json(); lastMap = m; drawMap(m); } catch(e) {}
+}
+function drawMap(m){
+  const c = $('map'); const dpr = window.devicePixelRatio||1;
+  const w = c.clientWidth, hgt = c.clientHeight; c.width = w*dpr; c.height = hgt*dpr;
+  const g = c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,hgt);
+  $('mapEmpty').style.display = (m && m.sat) ? 'none' : 'block';
+  if(!w) return;
+  const X = lon => { lon = ((lon+180)%360+360)%360-180; return (lon+180)/360*w; };
+  const Y = lat => (90-Math.max(-90,Math.min(90,lat)))/180*hgt;
+  g.strokeStyle='#1e2530'; g.lineWidth=1;
+  for(let lon=-180; lon<=180; lon+=30){ g.beginPath(); g.moveTo(X(lon),0); g.lineTo(X(lon),hgt); g.stroke(); }
+  for(let lat=-90; lat<=90; lat+=30){ g.beginPath(); g.moveTo(0,Y(lat)); g.lineTo(w,Y(lat)); g.stroke(); }
+  g.fillStyle='#4da3ff';
+  for(const u of ((m&&m.ues)||[])){ g.beginPath(); g.arc(X(u.lon), Y(u.lat), 3, 0, Math.PI*2); g.fill(); }
+  if(m && m.sat){
+    const x=X(m.sat.lon), y=Y(m.sat.lat);
+    g.fillStyle='#ffd24d'; g.beginPath(); g.arc(x,y,6,0,Math.PI*2); g.fill();
+    g.font='12px system-ui'; g.fillText('SAT '+(m.sat.alt_km||0).toFixed(0)+' km', x+9, y+4);
+  }
+}
+async function pollGrid(){
+  try { const r = await fetch('/api/grid'); if(!r.ok) return; const g = await r.json(); lastGrid = g; drawGrid(g);
+        renderGridOcc(lastStats && lastStats.grid); } catch(e) {}
+}
+function renderGridOcc(g){
   if(!g) return;
-  document.getElementById('g_data').textContent = (g.data_ps??0).toLocaleString();
-  document.getElementById('g_ovh').textContent = (g.ovh_ps??0).toLocaleString();
-  document.getElementById('g_dl').textContent = (g.dl_total??0).toLocaleString();
-  document.getElementById('g_ul').textContent = (g.ul_total??0).toLocaleString();
+  $('g_data').textContent = (g.data_ps||0).toLocaleString();
+  $('g_ovh').textContent = (g.ovh_ps||0).toLocaleString();
+  $('g_dl').textContent = (g.dl_total||0).toLocaleString();
+  $('g_ul').textContent = (g.ul_total||0).toLocaleString();
+}
+function drawGrid(g){
+  const c = $('grid'); const dpr = window.devicePixelRatio||1;
+  const w = c.clientWidth, hgt = c.clientHeight; c.width = w*dpr; c.height = hgt*dpr;
+  const ctx = c.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,hgt);
+  const a = (g&&g.alloc)||[];
+  $('gridEmpty').style.display = a.length ? 'none' : 'block';
+  if(!a.length || !w) return;
+  let maxRb = 1; for(const x of a) maxRb = Math.max(maxRb, (x.rb||0)+(x.nrb||0));
+  const cw = w/maxRb, ch = hgt/14;
+  const col = {1:'#21deff',2:'#71f210',3:'#4da3ff',4:'#ffd24d',5:'#ff4d4d',6:'#ff9a3c',7:'#21deff',8:'#00d7ff'};
+  for(const x of a){
+    ctx.fillStyle = col[x.t] || '#555';
+    ctx.fillRect((x.rb||0)*cw, (x.sym||0)*ch, (x.nrb||1)*cw-0.5, (x.nsym||1)*ch-0.5);
+  }
+}
+async function loadConfig(){
+  try { const r = await fetch('/api/config'); const t = await r.text(); $('cfgpre').textContent = t; }
+  catch(e) { $('cfgpre').textContent = 'error'; }
 }
 async function ctl(cmd, v){
   let u = '/api/control?cmd=' + cmd;
@@ -204,71 +284,9 @@ async function ctl(cmd, v){
   try { await fetch(u); } catch(e) {}
   poll();
 }
-async function pollMap(){
-  try {
-    const r = await fetch('/api/map'); if(!r.ok) return;
-    drawMap(await r.json());
-  } catch(e) {}
-}
-function drawMap(m){
-  const c = document.getElementById('map');
-  const dpr = window.devicePixelRatio||1;
-  const w = c.clientWidth, hgt = c.clientHeight;
-  c.width = w*dpr; c.height = hgt*dpr;
-  const g = c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
-  g.clearRect(0,0,w,hgt);
-  const X = lon => { lon = ((lon+180)%360+360)%360-180; return (lon+180)/360*w; };
-  const Y = lat => (90-Math.max(-90,Math.min(90,lat)))/180*hgt;
-  g.strokeStyle='#1e2530'; g.lineWidth=1;
-  for(let lon=-180; lon<=180; lon+=30){ g.beginPath(); g.moveTo(X(lon),0); g.lineTo(X(lon),hgt); g.stroke(); }
-  for(let lat=-90; lat<=90; lat+=30){ g.beginPath(); g.moveTo(0,Y(lat)); g.lineTo(w,Y(lat)); g.stroke(); }
-  g.fillStyle='#4da3ff';
-  for(const u of (m.ues||[])){ g.beginPath(); g.arc(X(u.lon), Y(u.lat), 3, 0, Math.PI*2); g.fill(); }
-  if(m.sat){
-    const x=X(m.sat.lon), y=Y(m.sat.lat);
-    g.fillStyle='#ffd24d'; g.beginPath(); g.arc(x,y,6,0,Math.PI*2); g.fill();
-    g.font='12px system-ui'; g.fillText('SAT '+(m.sat.alt_km||0).toFixed(0)+' km', x+9, y+4);
-  }
-  g.fillStyle='#8aa0c0'; g.font='11px system-ui'; g.fillText('UE = blue, SAT = yellow', 6, 14);
-}
-async function loadConfig(){
-  try {
-    const r = await fetch('/api/config');
-    const t = await r.text();
-    document.getElementById('cfgpre').textContent = t;
-  } catch(e) { document.getElementById('cfgpre').textContent = 'error'; }
-}
-async function pollGrid(){
-  try {
-    const r = await fetch('/api/grid'); if(!r.ok) return;
-    drawGrid(await r.json());
-  } catch(e) {}
-}
-function drawGrid(g){
-  const c = document.getElementById('grid');
-  const dpr = window.devicePixelRatio||1;
-  const w = c.clientWidth, hgt = c.clientHeight;
-  c.width = w*dpr; c.height = hgt*dpr;
-  const ctx = c.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
-  ctx.clearRect(0,0,w,hgt);
-  const a = g.alloc || [];
-  if(!a.length){ ctx.fillStyle='#8aa0c0'; ctx.font='11px system-ui'; ctx.fillText('no allocations', 6, 16); return; }
-  let maxRb = 1;
-  for(const x of a) maxRb = Math.max(maxRb, (x.rb||0)+(x.nrb||0));
-  const NSYM = 14;
-  const cw = w/maxRb, ch = hgt/NSYM;
-  const col = {1:'#21deff',2:'#71f210',3:'#4da3ff',4:'#ffd24d',5:'#ff4d4d',6:'#ff9a3c',7:'#21deff',8:'#00d7ff'};
-  for(const x of a){
-    ctx.fillStyle = col[x.t] || '#555';
-    ctx.fillRect((x.rb||0)*cw, (x.sym||0)*ch, (x.nrb||1)*cw-0.5, (x.nsym||1)*ch-0.5);
-  }
-}
-poll();
-setInterval(poll, 250);
-pollMap();
-setInterval(pollMap, 500);
-pollGrid();
-setInterval(pollGrid, 500);
+poll(); setInterval(poll, 250);
+pollMap(); setInterval(pollMap, 1000);
+pollGrid(); setInterval(pollGrid, 500);
 </script>
 </body>
 </html>

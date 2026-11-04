@@ -207,6 +207,31 @@ static std::string read_file(const std::string &path)
     return ss.str();
 }
 
+/* Каталог с web/index.html: ищем относительно exe (/proc/self/exe), затем CWD.
+ * exe лежит в build/examples/, поэтому repo-root = exe_dir/../.. — страница
+ * находится независимо от того, откуда запущен web_run. */
+static std::string find_web_root(void)
+{
+    char exe[4096];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    std::string dir;
+    if (n > 0) {
+        exe[n] = 0;
+        dir = exe;
+        size_t pos = dir.rfind('/');
+        if (pos != std::string::npos)
+            dir = dir.substr(0, pos);
+    }
+    const char *cands[] = {"web", "../web", "../../web", "../../../web"};
+    for (const char *c : cands) {
+        std::string root = dir + "/" + c;
+        std::ifstream f(root + "/index.html");
+        if (f.good())
+            return root;
+    }
+    return "web";
+}
+
 static void send_response(int fd, int code, const char *ctype, const std::string &body)
 {
     char hdr[256];
@@ -380,7 +405,8 @@ int main(int argc, char *argv[])
             }
 #endif
         } else {
-            std::string file = (path == "/") ? "web/index.html" : ("web" + path);
+            static std::string web_root = find_web_root();
+            std::string file = (path == "/") ? (web_root + "/index.html") : (web_root + path);
             std::string body = read_file(file);
             if (body.empty())
                 send_response(fd, 404, "text/plain", "not found");
