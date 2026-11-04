@@ -65,6 +65,24 @@
       <tbody id="uetbody"></tbody>
     </table>
   </section>
+  <section class="panel" style="grid-column:1/-1">
+    <h2>NTN Metrics</h2>
+    <div class="kpi" style="grid-template-columns: repeat(6, 1fr); margin-bottom:10px">
+      <div><div class="v" id="se_dl">-</div><div class="l">SE DL, bps/Hz</div></div>
+      <div><div class="v" id="se_ul">-</div><div class="l">SE UL, bps/Hz</div></div>
+      <div><div class="v" id="jain">-</div><div class="l">Jain</div></div>
+      <div><div class="v" id="diffdelay">-</div><div class="l">ΔRTT, ms</div></div>
+      <div><div class="v" id="dopplermax">-</div><div class="l">Doppler max, Hz</div></div>
+      <div><div class="v" id="koff">-</div><div class="l">k_offset, slots</div></div>
+      <div><div class="v" id="satlat">-</div><div class="l">Sat lat</div></div>
+      <div><div class="v" id="satlon">-</div><div class="l">Sat lon</div></div>
+      <div><div class="v" id="satalt">-</div><div class="l">Sat alt, km</div></div>
+    </div>
+    <table>
+      <thead><tr><th>RNTI</th><th>SINR dB</th><th>Doppler Hz</th><th>RSRP dBm</th><th>chBLER</th><th>MCS</th><th>RTT ms</th><th>Az°</th><th>El°</th><th>TA µs</th></tr></thead>
+      <tbody id="ntntbody"></tbody>
+    </table>
+  </section>
 </main>
 <script>
 async function poll(){
@@ -76,6 +94,7 @@ async function poll(){
     setCell(d.cell);
     drawChart((d.cell && d.cell.history) || []);
     renderUe(d.ue || []);
+    renderNtn(d.ntn, d.ntn_ue || []);
   } catch(e) {
     document.getElementById('conn').textContent = 'disconnected';
   }
@@ -104,6 +123,25 @@ function renderUe(ue){
   for(const u of ue){
     const tr = document.createElement('tr');
     tr.innerHTML = `<td>${u.rnti??''}</td><td>${((u.dl_bits||0)/1e6).toFixed(2)}</td><td>${((u.ul_bits||0)/1e6).toFixed(2)}</td>`;
+    tb.appendChild(tr);
+  }
+}
+function renderNtn(ntn, ue){
+  if(!ntn) return;
+  document.getElementById('se_dl').textContent = (ntn.se_dl||0).toFixed(2);
+  document.getElementById('se_ul').textContent = (ntn.se_ul||0).toFixed(2);
+  document.getElementById('jain').textContent = (ntn.jain||0).toFixed(2);
+  document.getElementById('diffdelay').textContent = (ntn.diff_delay_ms||0).toFixed(1);
+  document.getElementById('dopplermax').textContent = (ntn.doppler_max_hz||0).toFixed(0);
+  document.getElementById('koff').textContent = ntn.k_offset||0;
+  document.getElementById('satlat').textContent = (ntn.sat_lat_deg||0).toFixed(1);
+  document.getElementById('satlon').textContent = (ntn.sat_lon_deg||0).toFixed(1);
+  document.getElementById('satalt').textContent = (ntn.sat_alt_km||0).toFixed(0);
+  const tb = document.getElementById('ntntbody');
+  tb.innerHTML = '';
+  for(const u of ue){
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${u.rnti??''}</td><td>${(u.sinr_db??0).toFixed(1)}</td><td>${(u.doppler_hz??0).toFixed(0)}</td><td>${(u.rsrp_dbm??0).toFixed(1)}</td><td>${(u.ch_bler_dl??0).toFixed(3)}</td><td>${u.mcs??''}</td><td>${(u.rtt_ms??0).toFixed(2)}</td><td>${(u.az_deg??0).toFixed(1)}</td><td>${(u.el_deg??0).toFixed(1)}</td><td>${(u.ta_delay_us??0).toFixed(1)}</td>`;
     tb.appendChild(tr);
   }
 }

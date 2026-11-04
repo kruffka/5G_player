@@ -90,6 +90,55 @@ static cJSON *build_stats(void)
         cJSON_AddNumberToObject(e, "ul_bits", snap.ue[i].ul_bits);
         cJSON_AddItemToArray(ue, e);
     }
+
+    /* --- NTN Metrics tab (mirrors the ImGui "NTN Metrics" tab) --- */
+    cJSON *ntn = cJSON_AddObjectToObject(o, "ntn");
+    cJSON_AddNumberToObject(ntn, "se_dl", snap.ntn.se_dl);
+    cJSON_AddNumberToObject(ntn, "se_ul", snap.ntn.se_ul);
+    cJSON_AddNumberToObject(ntn, "jain", snap.ntn.jain);
+    cJSON_AddNumberToObject(ntn, "prb_data_frac", snap.ntn.prb_data_frac);
+    cJSON_AddNumberToObject(ntn, "prb_free_frac", snap.ntn.prb_free_frac);
+    cJSON_AddNumberToObject(ntn, "diff_delay_ms", snap.ntn.diff_delay_ms);
+    cJSON_AddNumberToObject(ntn, "min_rtt_ms", snap.ntn.min_rtt_ms);
+    cJSON_AddNumberToObject(ntn, "max_rtt_ms", snap.ntn.max_rtt_ms);
+    cJSON_AddNumberToObject(ntn, "doppler_max_hz", snap.ntn.doppler_max_hz);
+    cJSON_AddNumberToObject(ntn, "k_offset", snap.ntn.k_offset);
+    cJSON_AddNumberToObject(ntn, "sat_lat_deg", snap.ntn.sat_lat_deg);
+    cJSON_AddNumberToObject(ntn, "sat_lon_deg", snap.ntn.sat_lon_deg);
+    cJSON_AddNumberToObject(ntn, "sat_alt_km", snap.ntn.sat_alt_km);
+    cJSON_AddNumberToObject(ntn, "sim_time_s", snap.ntn.sim_time_s);
+
+    cJSON *nue = cJSON_AddArrayToObject(o, "ntn_ue");
+    int nn = snap.ntn_n_ue;
+    if (nn > simstats::kMaxNtnUe)
+        nn = simstats::kMaxNtnUe;
+    for (int i = 0; i < nn; i++) {
+        const simstats::Snapshot::NtnUe &u = snap.ntn_ue[i];
+        if (!u.active)
+            continue;
+        cJSON *e = cJSON_CreateObject();
+        cJSON_AddNumberToObject(e, "rnti", u.rnti);
+        cJSON_AddNumberToObject(e, "sinr_db", u.sinr_db);
+        cJSON_AddNumberToObject(e, "doppler_hz", u.doppler_hz);
+        cJSON_AddNumberToObject(e, "rsrp_dbm", u.rsrp_dbm);
+        cJSON_AddNumberToObject(e, "ch_bler_dl", u.ch_bler_dl);
+        cJSON_AddNumberToObject(e, "mcs", u.mcs);
+        cJSON_AddNumberToObject(e, "rtt_ms", u.rtt_ms);
+        cJSON_AddNumberToObject(e, "az_deg", u.az_deg);
+        cJSON_AddNumberToObject(e, "el_deg", u.el_deg);
+        cJSON_AddNumberToObject(e, "ta_delay_us", u.ta_delay_us);
+        cJSON_AddItemToArray(nue, e);
+    }
+
+    cJSON *nh = cJSON_AddArrayToObject(o, "ntn_history");
+    for (int i = 0; i < n; i++) {
+        const int k = (snap.head + i) % simstats::kMaxSamples;
+        cJSON *e = cJSON_CreateObject();
+        cJSON_AddNumberToObject(e, "sinr", snap.ntn_sinr[k]);
+        cJSON_AddNumberToObject(e, "rtt", snap.ntn_rtt_ms[k]);
+        cJSON_AddItemToArray(nh, e);
+    }
+
     return o;
 }
 
