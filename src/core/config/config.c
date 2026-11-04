@@ -102,6 +102,28 @@ static double opt_double(cJSON *obj, const char *key, double deflt) {
     return deflt;
 }
 
+/* Обязательное поле конфига: отсутствие/неверный тип раньше давало разыменование
+ * NULL (segfault) без объяснения. Теперь — понятная ошибка с контекстом и
+ * безопасный 0. Для валидных конфигов (все ключи на месте) поведение идентично
+ * прежнему прямому доступу `->valueint`/`->valuedouble`. */
+static int req_int(cJSON *obj, const char *key, const char *ctx) {
+    cJSON *j = obj ? cJSON_GetObjectItem(obj, key) : NULL;
+    if (!j || !cJSON_IsNumber(j)) {
+        LOG_E(CONFIG, "config: missing/invalid int key \"%s\" (%s)\n", key, ctx);
+        return 0;
+    }
+    return j->valueint;
+}
+
+static double req_double(cJSON *obj, const char *key, const char *ctx) {
+    cJSON *j = obj ? cJSON_GetObjectItem(obj, key) : NULL;
+    if (!j || !cJSON_IsNumber(j)) {
+        LOG_E(CONFIG, "config: missing/invalid double key \"%s\" (%s)\n", key, ctx);
+        return 0.0;
+    }
+    return j->valuedouble;
+}
+
 rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     rlc_entity_conf_t *entity = (rlc_entity_conf_t*)calloc(1, sizeof(rlc_entity_conf_t));
     if (!entity) return NULL;
@@ -134,18 +156,18 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
             else
                 entity->t_status_prohibit = sp ? sp->valueint
                                                : NR_RLC_T_STATUS_PROHIBIT_INFINITY;
-            entity->t_poll_retransmit = cJSON_GetObjectItem(entity_json, "t_poll_retransmit")->valueint;
-            entity->poll_pdu = cJSON_GetObjectItem(entity_json, "poll_pdu")->valueint;
-            entity->poll_byte = cJSON_GetObjectItem(entity_json, "poll_byte")->valueint;
-            entity->max_retx_threshold = cJSON_GetObjectItem(entity_json, "max_retx_threshold")->valueint;
+            entity->t_poll_retransmit = req_int(entity_json, "t_poll_retransmit", "rlc_entity");
+            entity->poll_pdu = req_int(entity_json, "poll_pdu", "rlc_entity");
+            entity->poll_byte = req_int(entity_json, "poll_byte", "rlc_entity");
+            entity->max_retx_threshold = req_int(entity_json, "max_retx_threshold", "rlc_entity");
         } // fallthrough
         case RLC_MODE_UM:
-            entity->t_reassembly = cJSON_GetObjectItem(entity_json, "t_reassembly")->valueint;
-            entity->sn_field_length = cJSON_GetObjectItem(entity_json, "sn_field_length")->valueint;
-            entity->rx_maxsize = cJSON_GetObjectItem(entity_json, "rx_maxsize")->valueint;
+            entity->t_reassembly = req_int(entity_json, "t_reassembly", "rlc_entity");
+            entity->sn_field_length = req_int(entity_json, "sn_field_length", "rlc_entity");
+            entity->rx_maxsize = req_int(entity_json, "rx_maxsize", "rlc_entity");
             // fallthrough
         case RLC_MODE_TM:
-            entity->tx_maxsize = cJSON_GetObjectItem(entity_json, "tx_maxsize")->valueint;
+            entity->tx_maxsize = req_int(entity_json, "tx_maxsize", "rlc_entity");
             break;
         default:
             break;
@@ -271,9 +293,9 @@ ue_mac_config_t *parse_ue_mac_config(cJSON *mac_config) {
         return NULL;
     }
     
-    mac->dl_CarrierFreq = (uint64_t)cJSON_GetObjectItem(mac_config, "dl_CarrierFreq")->valuedouble;
-    mac->N_RB_DL = cJSON_GetObjectItem(mac_config, "N_RB_DL")->valueint;
-    mac->numerology = cJSON_GetObjectItem(mac_config, "numerology")->valueint;
+    mac->dl_CarrierFreq = (uint64_t)req_double(mac_config, "dl_CarrierFreq", "ue_mac_config");
+    mac->N_RB_DL = req_int(mac_config, "N_RB_DL", "ue_mac_config");
+    mac->numerology = req_int(mac_config, "numerology", "ue_mac_config");
 
     /* Опционально: список component_carriers [{dl_CarrierFreq, N_RB_DL}, ...].
      * Первый элемент по построению согласован с полями CC0 выше. */
@@ -527,35 +549,35 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
 static void parse_serving_cell_config(cJSON* scc_json, NRconfig_servingCellConfigCommon_t* scc) {
     if (!scc_json) return;
 
-    scc->physCellId = cJSON_GetObjectItem(scc_json, "physCellId")->valueint;
-    scc->n_TimingAdvanceOffset = cJSON_GetObjectItem(scc_json, "n_TimingAdvanceOffset")->valueint;
-    scc->ssbSubcarrierSpacing = cJSON_GetObjectItem(scc_json, "ssbSubcarrierSpacing")->valueint;
-    scc->absoluteFrequencySSB = cJSON_GetObjectItem(scc_json, "absoluteFrequencySSB")->valueint;
-    scc->dl_frequencyBand = cJSON_GetObjectItem(scc_json, "dl_frequencyBand")->valueint;
-    scc->dl_absoluteFrequencyPointA = cJSON_GetObjectItem(scc_json, "dl_absoluteFrequencyPointA")->valueint;
-    scc->dl_offsetToCarrier = cJSON_GetObjectItem(scc_json, "dl_offsetToCarrier")->valueint;
-    scc->dl_subcarrierSpacing = cJSON_GetObjectItem(scc_json, "dl_subcarrierSpacing")->valueint;
-    scc->dl_carrierBandwidth = cJSON_GetObjectItem(scc_json, "dl_carrierBandwidth")->valueint;
-    scc->initialDLBWPlocationAndBandwidth = cJSON_GetObjectItem(scc_json, "initialDLBWPlocationAndBandwidth")->valueint;
-    scc->initialDLBWPsubcarrierSpacing = cJSON_GetObjectItem(scc_json, "initialDLBWPsubcarrierSpacing")->valueint;
-    scc->initialDLBWPcontrolResourceSetZero = cJSON_GetObjectItem(scc_json, "initialDLBWPcontrolResourceSetZero")->valueint;
-    scc->initialDLBWPsearchSpaceZero = cJSON_GetObjectItem(scc_json, "initialDLBWPsearchSpaceZero")->valueint;
-    scc->ul_frequencyBand = cJSON_GetObjectItem(scc_json, "ul_frequencyBand")->valueint;
-    scc->ul_absoluteFrequencyPointA = cJSON_GetObjectItem(scc_json, "ul_absoluteFrequencyPointA")->valueint;
-    scc->ul_offsetToCarrier = cJSON_GetObjectItem(scc_json, "ul_offsetToCarrier")->valueint;
-    scc->ul_subcarrierSpacing = cJSON_GetObjectItem(scc_json, "ul_subcarrierSpacing")->valueint;
-    scc->ul_carrierBandwidth = cJSON_GetObjectItem(scc_json, "ul_carrierBandwidth")->valueint;
-    scc->pMax = cJSON_GetObjectItem(scc_json, "pMax")->valueint;
-    scc->initialULBWPlocationAndBandwidth = cJSON_GetObjectItem(scc_json, "initialULBWPlocationAndBandwidth")->valueint;
-    scc->initialULBWPsubcarrierSpacing = cJSON_GetObjectItem(scc_json, "initialULBWPsubcarrierSpacing")->valueint;
-    scc->prach_ConfigurationIndex = cJSON_GetObjectItem(scc_json, "prach_ConfigurationIndex")->valueint;
-    scc->prach_msg1_FDM = cJSON_GetObjectItem(scc_json, "prach_msg1_FDM")->valueint;
-    scc->prach_msg1_FrequencyStart = cJSON_GetObjectItem(scc_json, "prach_msg1_FrequencyStart")->valueint;
-    scc->zeroCorrelationZoneConfig = cJSON_GetObjectItem(scc_json, "zeroCorrelationZoneConfig")->valueint;
-    scc->preambleReceivedTargetPower = cJSON_GetObjectItem(scc_json, "preambleReceivedTargetPower")->valueint;
-    scc->preambleTransMax = cJSON_GetObjectItem(scc_json, "preambleTransMax")->valueint;
-    scc->powerRampingStep = cJSON_GetObjectItem(scc_json, "powerRampingStep")->valueint;
-    scc->ra_ResponseWindow = cJSON_GetObjectItem(scc_json, "ra_ResponseWindow")->valueint;
+    scc->physCellId = req_int(scc_json, "physCellId", "serving_cell");
+    scc->n_TimingAdvanceOffset = req_int(scc_json, "n_TimingAdvanceOffset", "serving_cell");
+    scc->ssbSubcarrierSpacing = req_int(scc_json, "ssbSubcarrierSpacing", "serving_cell");
+    scc->absoluteFrequencySSB = req_int(scc_json, "absoluteFrequencySSB", "serving_cell");
+    scc->dl_frequencyBand = req_int(scc_json, "dl_frequencyBand", "serving_cell");
+    scc->dl_absoluteFrequencyPointA = req_int(scc_json, "dl_absoluteFrequencyPointA", "serving_cell");
+    scc->dl_offsetToCarrier = req_int(scc_json, "dl_offsetToCarrier", "serving_cell");
+    scc->dl_subcarrierSpacing = req_int(scc_json, "dl_subcarrierSpacing", "serving_cell");
+    scc->dl_carrierBandwidth = req_int(scc_json, "dl_carrierBandwidth", "serving_cell");
+    scc->initialDLBWPlocationAndBandwidth = req_int(scc_json, "initialDLBWPlocationAndBandwidth", "serving_cell");
+    scc->initialDLBWPsubcarrierSpacing = req_int(scc_json, "initialDLBWPsubcarrierSpacing", "serving_cell");
+    scc->initialDLBWPcontrolResourceSetZero = req_int(scc_json, "initialDLBWPcontrolResourceSetZero", "serving_cell");
+    scc->initialDLBWPsearchSpaceZero = req_int(scc_json, "initialDLBWPsearchSpaceZero", "serving_cell");
+    scc->ul_frequencyBand = req_int(scc_json, "ul_frequencyBand", "serving_cell");
+    scc->ul_absoluteFrequencyPointA = req_int(scc_json, "ul_absoluteFrequencyPointA", "serving_cell");
+    scc->ul_offsetToCarrier = req_int(scc_json, "ul_offsetToCarrier", "serving_cell");
+    scc->ul_subcarrierSpacing = req_int(scc_json, "ul_subcarrierSpacing", "serving_cell");
+    scc->ul_carrierBandwidth = req_int(scc_json, "ul_carrierBandwidth", "serving_cell");
+    scc->pMax = req_int(scc_json, "pMax", "serving_cell");
+    scc->initialULBWPlocationAndBandwidth = req_int(scc_json, "initialULBWPlocationAndBandwidth", "serving_cell");
+    scc->initialULBWPsubcarrierSpacing = req_int(scc_json, "initialULBWPsubcarrierSpacing", "serving_cell");
+    scc->prach_ConfigurationIndex = req_int(scc_json, "prach_ConfigurationIndex", "serving_cell");
+    scc->prach_msg1_FDM = req_int(scc_json, "prach_msg1_FDM", "serving_cell");
+    scc->prach_msg1_FrequencyStart = req_int(scc_json, "prach_msg1_FrequencyStart", "serving_cell");
+    scc->zeroCorrelationZoneConfig = req_int(scc_json, "zeroCorrelationZoneConfig", "serving_cell");
+    scc->preambleReceivedTargetPower = req_int(scc_json, "preambleReceivedTargetPower", "serving_cell");
+    scc->preambleTransMax = req_int(scc_json, "preambleTransMax", "serving_cell");
+    scc->powerRampingStep = req_int(scc_json, "powerRampingStep", "serving_cell");
+    scc->ra_ResponseWindow = req_int(scc_json, "ra_ResponseWindow", "serving_cell");
     /* Расширенное окно RAR (Rel-17, работа, разд. 7.6/7.9): 0 = выключено,
      * иначе — длина окна в слотах из набора {240, 320, 640, 960, 1280, 1920,
      * 2560} (значения `ra-ResponseWindow-v1700`). Нужно для MEO/GEO
@@ -566,60 +588,60 @@ static void parse_serving_cell_config(cJSON* scc_json, NRconfig_servingCellConfi
         scc->ra_ResponseWindow_v1700_slots =
             (_jrw && cJSON_IsNumber(_jrw)) ? _jrw->valueint : 0;
     }
-    scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR = cJSON_GetObjectItem(scc_json, "ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR")->valueint;
-    scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB = cJSON_GetObjectItem(scc_json, "ssb_perRACH_OccasionAndCB_PreamblesPerSSB")->valueint;
-    scc->ra_ContentionResolutionTimer = cJSON_GetObjectItem(scc_json, "ra_ContentionResolutionTimer")->valueint;
-    scc->rsrp_ThresholdSSB = cJSON_GetObjectItem(scc_json, "rsrp_ThresholdSSB")->valueint;
-    scc->prach_RootSequenceIndex_PR = cJSON_GetObjectItem(scc_json, "prach_RootSequenceIndex_PR")->valueint;
-    scc->prach_RootSequenceIndex = cJSON_GetObjectItem(scc_json, "prach_RootSequenceIndex")->valueint;
-    scc->msg1_SubcarrierSpacing = cJSON_GetObjectItem(scc_json, "msg1_SubcarrierSpacing")->valueint;
-    scc->restrictedSetConfig = cJSON_GetObjectItem(scc_json, "restrictedSetConfig")->valueint;
-    scc->msg3_DeltaPreamble = cJSON_GetObjectItem(scc_json, "msg3_DeltaPreamble")->valueint;
-    scc->p0_NominalWithGrant = cJSON_GetObjectItem(scc_json, "p0_NominalWithGrant")->valueint;
-    scc->pucchGroupHopping = cJSON_GetObjectItem(scc_json, "pucchGroupHopping")->valueint;
-    scc->hoppingId = cJSON_GetObjectItem(scc_json, "hoppingId")->valueint;
-    scc->p0_nominal = cJSON_GetObjectItem(scc_json, "p0_nominal")->valueint;
-    scc->ssb_periodicityServingCell = cJSON_GetObjectItem(scc_json, "ssb_periodicityServingCell")->valueint;
-    scc->dmrs_TypeA_Position = cJSON_GetObjectItem(scc_json, "dmrs_TypeA_Position")->valueint;
-    scc->subcarrierSpacing = cJSON_GetObjectItem(scc_json, "subcarrierSpacing")->valueint;
-    scc->referenceSubcarrierSpacing = cJSON_GetObjectItem(scc_json, "referenceSubcarrierSpacing")->valueint;
-    scc->dl_UL_TransmissionPeriodicity = cJSON_GetObjectItem(scc_json, "dl_UL_TransmissionPeriodicity")->valueint;
-    scc->nrofDownlinkSlots = cJSON_GetObjectItem(scc_json, "nrofDownlinkSlots")->valueint;
-    scc->nrofDownlinkSymbols = cJSON_GetObjectItem(scc_json, "nrofDownlinkSymbols")->valueint;
-    scc->nrofUplinkSlots = cJSON_GetObjectItem(scc_json, "nrofUplinkSlots")->valueint;
-    scc->nrofUplinkSymbols = cJSON_GetObjectItem(scc_json, "nrofUplinkSymbols")->valueint;
-    scc->ssPBCH_BlockPower = cJSON_GetObjectItem(scc_json, "ssPBCH_BlockPower")->valueint;
+    scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR = req_int(scc_json, "ssb_perRACH_OccasionAndCB_PreamblesPerSSB_PR", "serving_cell");
+    scc->ssb_perRACH_OccasionAndCB_PreamblesPerSSB = req_int(scc_json, "ssb_perRACH_OccasionAndCB_PreamblesPerSSB", "serving_cell");
+    scc->ra_ContentionResolutionTimer = req_int(scc_json, "ra_ContentionResolutionTimer", "serving_cell");
+    scc->rsrp_ThresholdSSB = req_int(scc_json, "rsrp_ThresholdSSB", "serving_cell");
+    scc->prach_RootSequenceIndex_PR = req_int(scc_json, "prach_RootSequenceIndex_PR", "serving_cell");
+    scc->prach_RootSequenceIndex = req_int(scc_json, "prach_RootSequenceIndex", "serving_cell");
+    scc->msg1_SubcarrierSpacing = req_int(scc_json, "msg1_SubcarrierSpacing", "serving_cell");
+    scc->restrictedSetConfig = req_int(scc_json, "restrictedSetConfig", "serving_cell");
+    scc->msg3_DeltaPreamble = req_int(scc_json, "msg3_DeltaPreamble", "serving_cell");
+    scc->p0_NominalWithGrant = req_int(scc_json, "p0_NominalWithGrant", "serving_cell");
+    scc->pucchGroupHopping = req_int(scc_json, "pucchGroupHopping", "serving_cell");
+    scc->hoppingId = req_int(scc_json, "hoppingId", "serving_cell");
+    scc->p0_nominal = req_int(scc_json, "p0_nominal", "serving_cell");
+    scc->ssb_periodicityServingCell = req_int(scc_json, "ssb_periodicityServingCell", "serving_cell");
+    scc->dmrs_TypeA_Position = req_int(scc_json, "dmrs_TypeA_Position", "serving_cell");
+    scc->subcarrierSpacing = req_int(scc_json, "subcarrierSpacing", "serving_cell");
+    scc->referenceSubcarrierSpacing = req_int(scc_json, "referenceSubcarrierSpacing", "serving_cell");
+    scc->dl_UL_TransmissionPeriodicity = req_int(scc_json, "dl_UL_TransmissionPeriodicity", "serving_cell");
+    scc->nrofDownlinkSlots = req_int(scc_json, "nrofDownlinkSlots", "serving_cell");
+    scc->nrofDownlinkSymbols = req_int(scc_json, "nrofDownlinkSymbols", "serving_cell");
+    scc->nrofUplinkSlots = req_int(scc_json, "nrofUplinkSlots", "serving_cell");
+    scc->nrofUplinkSymbols = req_int(scc_json, "nrofUplinkSymbols", "serving_cell");
+    scc->ssPBCH_BlockPower = req_int(scc_json, "ssPBCH_BlockPower", "serving_cell");
 }
 
 static void parse_pdsch_antenna_ports(cJSON* pdsch_json, nr_pdsch_AntennaPorts_t* pdsch) {
     if (!pdsch_json) return;
 
-    pdsch->N1 = cJSON_GetObjectItem(pdsch_json, "N1")->valueint;
-    pdsch->N2 = cJSON_GetObjectItem(pdsch_json, "N2")->valueint;
-    pdsch->XP = cJSON_GetObjectItem(pdsch_json, "XP")->valueint;
+    pdsch->N1 = req_int(pdsch_json, "N1", "pdsch_AntennaPorts");
+    pdsch->N2 = req_int(pdsch_json, "N2", "pdsch_AntennaPorts");
+    pdsch->XP = req_int(pdsch_json, "XP", "pdsch_AntennaPorts");
 }
 
 static void parse_mac_timers(cJSON* timer_json, nr_mac_timers_t* timer) {
     if (!timer_json) return;
 
-    timer->sr_ProhibitTimer = cJSON_GetObjectItem(timer_json, "sr_ProhibitTimer")->valueint;
-    timer->sr_TransMax = cJSON_GetObjectItem(timer_json, "sr_TransMax")->valueint;
-    timer->sr_ProhibitTimer_v1700 = cJSON_GetObjectItem(timer_json, "sr_ProhibitTimer_v1700")->valueint;
-    timer->t300 = cJSON_GetObjectItem(timer_json, "t300")->valueint;
-    timer->t301 = cJSON_GetObjectItem(timer_json, "t301")->valueint;
-    timer->t310 = cJSON_GetObjectItem(timer_json, "t310")->valueint;
-    timer->n310 = cJSON_GetObjectItem(timer_json, "n310")->valueint;
-    timer->t311 = cJSON_GetObjectItem(timer_json, "t311")->valueint;
-    timer->n311 = cJSON_GetObjectItem(timer_json, "n311")->valueint;
-    timer->t319 = cJSON_GetObjectItem(timer_json, "t319")->valueint;
+    timer->sr_ProhibitTimer = req_int(timer_json, "sr_ProhibitTimer", "timer_config");
+    timer->sr_TransMax = req_int(timer_json, "sr_TransMax", "timer_config");
+    timer->sr_ProhibitTimer_v1700 = req_int(timer_json, "sr_ProhibitTimer_v1700", "timer_config");
+    timer->t300 = req_int(timer_json, "t300", "timer_config");
+    timer->t301 = req_int(timer_json, "t301", "timer_config");
+    timer->t310 = req_int(timer_json, "t310", "timer_config");
+    timer->n310 = req_int(timer_json, "n310", "timer_config");
+    timer->t311 = req_int(timer_json, "t311", "timer_config");
+    timer->n311 = req_int(timer_json, "n311", "timer_config");
+    timer->t319 = req_int(timer_json, "t319", "timer_config");
 }
 
 static void parse_redcap_config(cJSON* redcap_json, nr_redcap_config_t* redcap) {
     if (!redcap_json) return;
 
-    redcap->cellBarredRedCap1Rx_r17 = cJSON_GetObjectItem(redcap_json, "cellBarredRedCap1Rx_r17")->valueint;
-    redcap->cellBarredRedCap2Rx_r17 = cJSON_GetObjectItem(redcap_json, "cellBarredRedCap2Rx_r17")->valueint;
-    redcap->intraFreqReselectionRedCap_r17 = cJSON_GetObjectItem(redcap_json, "intraFreqReselectionRedCap_r17")->valueint;
+    redcap->cellBarredRedCap1Rx_r17 = req_int(redcap_json, "cellBarredRedCap1Rx_r17", "redcap");
+    redcap->cellBarredRedCap2Rx_r17 = req_int(redcap_json, "cellBarredRedCap2Rx_r17", "redcap");
+    redcap->intraFreqReselectionRedCap_r17 = req_int(redcap_json, "intraFreqReselectionRedCap_r17", "redcap");
 }
 
 static void parse_int_array(cJSON* array_json, int32_t** array, int* size) {
@@ -1153,10 +1175,16 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             cJSON* j_lon  = cJSON_GetObjectItem(item, "lon");
             cJSON* j_beam = cJSON_GetObjectItem(item, "beam");
             cJSON* j_time = cJSON_GetObjectItem(item, "time_s");
+            cJSON* j_act  = cJSON_GetObjectItem(item, "active");
             mac->beam_cells[idx].lat  = j_lat  && cJSON_IsNumber(j_lat)  ? j_lat->valuedouble  : 0.0;
             mac->beam_cells[idx].lon  = j_lon  && cJSON_IsNumber(j_lon)  ? j_lon->valuedouble  : 0.0;
             mac->beam_cells[idx].beam = j_beam && cJSON_IsNumber(j_beam) ? j_beam->valueint    : -1;
             mac->beam_cells[idx].time_s = j_time && cJSON_IsNumber(j_time) ? j_time->valuedouble : -1.0;
+            /* active: признак «в соте есть абоненты» для расписания обхода.
+             * По умолчанию 1 — совместимость со старыми конфигами, где список
+             * сот использовался только как геометрия лучей. */
+            mac->beam_cells[idx].active = j_act && cJSON_IsBool(j_act) ? (cJSON_IsTrue(j_act) ? 1 : 0)
+                                                                     : 1;
             idx++;
         }
         mac->num_beam_cells = idx;

@@ -10,6 +10,7 @@
 #include "model.h"
 #include "stack/mac_nr/resource_grid_if.h"
 #include "ntn_channel.h"
+#include "beam_budget.h"
 #include "ntn_csi.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/rlc_nr/nr_rlc_entity_am.h"   /* TEMP-DIAG D1: rx_next/tx_next_ack */
@@ -3452,6 +3453,105 @@ static void nr_model_csi_tick(nr_model_t *model)
     }
 }
 
+
+/* ---------------------------------------------------------------------------
+ * Бюджет времени луча: расписание обхода сот и учёт накладных расходов.
+ * Один экземпляр на процесс (модель в прогоне одна).
+ * ------------------------------------------------------------------------- */
+static nr_beam_budget_t g_beam_budget;
+static int             g_beam_budget_init_done;
+static uint64_t       g_beam_budget_last_report;
+
+static void nr_model_beam_budget_tick(nr_model_t *model)
+{
+    if (model == NULL || model->cfg == NULL)
+        return;
+
+    if (!g_beam_budget_init_done) {
+        g_beam_budget_init_done = 1;
+        gnb_mac_config_t *mc = NULL;
+        if (model->cfg->num_gNBs > 0 && model->cfg->gNBs != NULL)
+            mc = model->cfg->gNBs[0].mac;
+        if (mc == NULL || mc->beam_hopping_mode == 0)
+            return;
+        if (mc->num_beam_cells <= 0)
+            return;
+
+        const int n_beams = (mc->beam_num > 0) ? mc->beam_num : 1;
+        /* Период обязательного визита и срезы — в слотах. Ключи:
+         *   beam_hopping_period_slots — T_ssb в слотах (0 => 160 мс при μ=3);
+         *   beam_duration — длительность data-среза (слотов);
+         *   broadcast-срез = 2 слота (SSB 4 символа + SIB/PDCCH + PRACH-окно). */
+        int t_ssb = mc->beam_hopping_period_slots;
+        if (t_ssb <= 0)
+            t_ssb = 1280;                       /* 160 мс при 0,125 мс */
+        int data_slots = mc->beam_duration;
+        if (data_slots <= 0)
+            data_slots = 80;                    /* 10 мс при 0,125 мс */
+        const int c_bc = 2;
+
+        int n_active = 0;
+        uint8_t act[NR_BEAM_BUDGET_MAX_CELLS];
+        const int n_cells = (mc->num_beam_cells > NR_BEAM_BUDGET_MAX_CELLS)
+                                ? NR_BEAM_BUDGET_MAX_CELLS
+                                : mc->num_beam_cells;
+        for (int c = 0; c < n_cells; c++) {
+            act[c] = (uint8_t)(mc->beam_cells[c].active ? 1 : 0);
+            if (act[c])
+                n_active++;
+        }
+
+        /* Внешний ключ: 0 = выключено, 1 = фиксированный обход (базовая
+         * линия, каждой соте полный data-срез), 2 = обход по активности.
+         * Внутренний mode модуля: 0 = FIXED, 1 = ACTIVITY. */
+        const int bb_mode = (mc->beam_hopping_mode >= 2) ? NR_BEAM_HOP_ACTIVITY
+                                                        : NR_BEAM_HOP_FIXED;
+        nr_beam_budget_init(&g_beam_budget, bb_mode, n_cells,
+                            n_beams, t_ssb, c_bc, data_slots, n_active);
+        if (!g_beam_budget.enabled)
+            return;
+
+        LOG_I(NR_MODEL,
+              "[beam budget] старт: mode=%d сот=%d лучей=%d T_ssb=%d слотов "
+              "data=%d слотов, активных сот=%d, обязательная загрузка=%.3f\n",
+              mc->beam_hopping_mode, n_cells, n_beams, t_ssb, data_slots,
+              n_active, nr_beam_budget_mandatory_load(&g_beam_budget));
+    }
+
+    if (!g_beam_budget.enabled)
+        return;
+
+    /* Маска активности: сота считается активной, если в ней есть абоненты.
+     * Пока берётся из конфига (beam_cells[c].active); позже — из фактических
+     * привязок UE. */
+    static uint8_t act_mask[NR_BEAM_BUDGET_MAX_CELLS];
+    gnb_mac_config_t *mc = model->cfg->gNBs[0].mac;
+    const int n_cells = g_beam_budget.n_cells;
+    for (int c = 0; c < n_cells && c < mc->num_beam_cells; c++)
+        act_mask[c] = (uint8_t)(mc->beam_cells[c].active ? 1 : 0);
+
+    nr_beam_budget_tick(&g_beam_budget, act_mask);
+
+    /* Отчёт раз в 10 с модельного времени: бюджет, период обхода, выполнение
+     * периодичности SSB. */
+    const uint64_t slots_per_s = 8000;   /* μ=3, 0,125 мс */
+    if (g_beam_budget.slot - g_beam_budget_last_report >= 10 * slots_per_s) {
+        g_beam_budget_last_report = g_beam_budget.slot;
+        const double slot_ms = 0.125;
+        LOG_I(NR_MODEL,
+              "[beam budget] t=%.0f с: доля broadcast=%.3f, T_cycle=%.1f мс "
+              "(формула %.1f), SSB вовремя=%s, слотов данных в активных=%llu, "
+              "в пустых=%llu\n",
+              (double)g_beam_budget.slot / (double)slots_per_s,
+              nr_beam_budget_overhead(&g_beam_budget),
+              nr_beam_budget_cycle_ms(&g_beam_budget, slot_ms),
+              nr_beam_budget_cycle_formula_ms(&g_beam_budget, slot_ms),
+              nr_beam_budget_meets_ssb(&g_beam_budget, slot_ms) ? "да" : "НЕТ",
+              (unsigned long long)g_beam_budget.slots_data_act,
+              (unsigned long long)g_beam_budget.slots_data_empty);
+    }
+}
+
 void nr_model_tick(nr_model_t *model) {
     if (model == NULL) {
         LOG_E(NR_MODEL, "empty model in tick\n");
@@ -3607,6 +3707,12 @@ void nr_model_tick(nr_model_t *model) {
      * выше) и ДО recompute_channel_bler — чтобы BLER планировщика в этом же
      * слоте считался по SINR с помехами. При выключенном SDM — no-op. */
     nr_model_sdm_slot_update(model);
+
+    /* Бюджет времени луча (beam hopping): считает, какая доля бюджета уходит
+     * на обязательную программу (SSB/SIB/PRACH) и каков период обхода сот.
+     * Включается ключом beam_hopping_mode != 0; при выключенном ключе — no-op,
+     * поведение прежнее. См. src/sim/beam_budget.[ch]. */
+    nr_model_beam_budget_tick(model);
 
     /* mac2mac TB/slot loss simulation: пересчёт SINR/BLER раз в N слотов
      * для UE в динамическом режиме (channel_model.static == false). */
