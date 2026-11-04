@@ -2154,6 +2154,14 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       continue;
     if (!nr_beam_hop_active(nr_mac, UE->UE_beam_index, sched_frame, sched_slot, slots_per_frame))
       continue;
+    /* UL под обходом сот требует двух условий сразу:
+     *  1) луч светит в соту СЕЙЧАС — иначе UE не примет UL-DCI (он в DL);
+     *  2) луч будет светить в соту в ЦЕЛЕВОМ слоте передачи PUSCH
+     *     (slot + K2 + Koffset) — иначе передача физически не состоится.
+     * При большом NTN-Koffset эти два слота попадают в разные фазы, и это
+     * фундаментальное ограничение UL при обходе, а не дефект. */
+    if (!nr_cell_hop_active(nr_mac, UE->UE_beam_index, UE->UE_cell_index, frame, slot, slots_per_frame))
+      continue;
     if (!nr_cell_hop_active(nr_mac, UE->UE_beam_index, UE->UE_cell_index, sched_frame, sched_slot, slots_per_frame))
       continue;
 
