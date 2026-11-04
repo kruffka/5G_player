@@ -77,3 +77,6 @@ imgui.ini
 /vak_research/
 __pycache__/
 *.pyc
+
+# Кэш разбора тяжёлых логов tools/hop_agg.py (перегенерируемый)
+data/hop_parse_cache.json
