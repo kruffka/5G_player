@@ -1253,6 +1253,14 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                                 p++;
                             }
                             mac->cell_hop_n_phases = p;
+                            /* Если фаз в файле больше предела — расписание
+                             * усечено, и период не соответствует файлу.
+                             * Сообщаем явно, чтобы не мерить обрезанное. */
+                            if (cJSON_GetArraySize(ph) > p)
+                                LOG_E(CONFIG,
+                                      "cell sweep: фаз в файле %d > предела %d — "
+                                      "расписание УСЕЧЕНО, период неверен\n",
+                                      cJSON_GetArraySize(ph), MAX_CELL_HOP_PHASES);
                             if (p > 0)
                                 LOG_I(CONFIG, "cell sweep: %d фаз, период %d слотов (файл %s)\n",
                                       p, mac->cell_hop_period_slots, mac->cell_schedule_file);

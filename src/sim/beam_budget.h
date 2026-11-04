@@ -24,7 +24,7 @@
 
 #define NR_BEAM_BUDGET_MAX_CELLS 4096
 #define NR_BEAM_BUDGET_MAX_BEAMS 8
-#define NR_BEAM_BUDGET_MAX_PHASES 1024
+#define NR_BEAM_BUDGET_MAX_PHASES 16384
 
 /* Тип фазы расписания. */
 typedef enum {
