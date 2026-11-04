@@ -292,7 +292,7 @@ void nr_channel_scint_step(nr_sinr_cache_t *cache, double dt_s) {
  * ============================================================================ */
 
 /* LLA -> ECEF (км): центры лучей и точки UE в одной системе координат. */
-static void nr_sdm_lla_to_ecef(double lat_deg, double lon_deg, double alt_km,
+void nr_sdm_lla_to_ecef_public(double lat_deg, double lon_deg, double alt_km,
                                double out[3])
 {
     const double lat = DEG2RAD(lat_deg);
@@ -326,7 +326,7 @@ int nr_sdm_build_geometry(nr_sdm_beams_t *sdm, int n_beams,
         if (b < 0 || b >= n_beams)
             continue;
         double p[3];
-        nr_sdm_lla_to_ecef(cell_lat[c], cell_lon[c], 0.0, p);
+        nr_sdm_lla_to_ecef_public(cell_lat[c], cell_lon[c], 0.0, p);
         acc[b][0] += p[0];
         acc[b][1] += p[1];
         acc[b][2] += p[2];
@@ -379,7 +379,7 @@ int nr_sdm_build_geometry(nr_sdm_beams_t *sdm, int n_beams,
             sdm->cell_lon[b] = lon_c
                 + (ring_r_km * sin(az) / (EARTH_RADIUS_KM * (fabs(cos_lat_c) > 1e-6 ? cos_lat_c : 1e-6)))
                   * 180.0 / M_PI;
-            nr_sdm_lla_to_ecef(sdm->cell_lat[b], sdm->cell_lon[b], 0.0,
+            nr_sdm_lla_to_ecef_public(sdm->cell_lat[b], sdm->cell_lon[b], 0.0,
                                sdm->cell_ecef_km[b]);
             sdm->synthetic = true;
         }

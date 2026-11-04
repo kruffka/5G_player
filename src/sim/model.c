@@ -241,6 +241,61 @@ static double nr_model_sdm_act_ul(nr_model_t *model, const nr_mac_gnb_t *mac,
  * nr_model_recompute_channel_bler(), чтобы BLER планировщика в этом же слоте
  * считался по SINR с помехами. При выключенном SDM — ранний выход, ни одна
  * метрика не меняется. */
+
+/* Наведение лучей по расписанию обхода: центры лучей ставятся в центры сот,
+ * которые луч обслуживает в текущей фазе. Без этого SINR считается по
+ * статическим (синтетическим) центрам, и обход не влияет на физику.
+ * ВАЖНО: вызывается только при смене фазы — пересчёт дешёвый, но зачем чаще.
+ */
+static int g_pointing_phase = -1;
+
+static void nr_model_update_beam_pointing(nr_model_t *model, int g,
+                                          nr_model_sdm_t *sd)
+{
+    if (model == NULL || sd == NULL || model->cfg == NULL)
+        return;
+    gnb_mac_config_t *mc = model->cfg->gNBs[g].mac;
+    if (mc == NULL || model->gNBs == NULL || model->gNBs[g] == NULL ||
+        model->gNBs[g]->stack.mac == NULL)
+        return;
+    const NR_beam_info_t *bi = &model->gNBs[g]->stack.mac->beam_info;
+    if (!bi->cell_hop_enabled || bi->cell_hop_n_phases <= 0 ||
+        bi->cell_hop_period_slots <= 0)
+        return;
+
+    const uint64_t abs_slot = (uint64_t)model->frame * (uint64_t)model->slots_per_frame
+                            + (uint64_t)model->slot;
+    int s = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
+    int p = 0;
+    for (; p < bi->cell_hop_n_phases; p++) {
+        if (s < bi->cell_hop_phase_slots[p])
+            break;
+        s -= bi->cell_hop_phase_slots[p];
+    }
+    if (p >= bi->cell_hop_n_phases)
+        p = bi->cell_hop_n_phases - 1;
+    /* наведение меняется только со сменой фазы; при смене периода — тоже
+     * пересчитываем, поэтому фазу сравниваем вместе с абсолютным слотом */
+    if (p == g_pointing_phase && (abs_slot % (uint64_t)bi->cell_hop_period_slots) != 0)
+        return;
+    g_pointing_phase = p;
+
+    for (int b = 0; b < sd->beams.n_beams && b < MAX_NUM_BEAM_PERIODS; b++) {
+        const int c = bi->cell_hop_cells[p][b];
+        if (c < 0 || c >= mc->num_beam_cells)
+            continue;   /* соты нет — луч не наводим (простой/служебная фаза) */
+        const double la = mc->beam_cells[c].lat;
+        const double lo = mc->beam_cells[c].lon;
+        double ecef[3];
+        nr_sdm_lla_to_ecef_public(la, lo, 0.0, ecef);
+        sd->beams.cell_ecef_km[b][0] = ecef[0];
+        sd->beams.cell_ecef_km[b][1] = ecef[1];
+        sd->beams.cell_ecef_km[b][2] = ecef[2];
+        sd->beams.cell_lat[b] = la;
+        sd->beams.cell_lon[b] = lo;
+    }
+}
+
 static void nr_model_sdm_slot_update(nr_model_t *model)
 {
     if (model == NULL || model->sdm == NULL || model->cfg == NULL)
@@ -315,6 +370,9 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
             int beam = (int)nrUE->UE_beam_index;
             if (beam < 0 || beam >= nb)
                 beam = 0;      /* луч неизвестен/вне диапазона — считаем нулевым */
+
+            /* Наведение лучей по расписанию обхода (раз на фазу). */
+            nr_model_update_beam_pointing(model, g, sd);
 
             for (int b = 0; b < nb; b++)
                 sd->cos_theta[u][b] = nr_sdm_cos_theta(&sd->beams, b, sat_ecef_km,

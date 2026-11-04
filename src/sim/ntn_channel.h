@@ -226,6 +226,10 @@ double nr_channel_bler_fast_mcs(double sinr_db, int mcs, bool clamp);
 
 #define NR_SDM_MAX_BEAMS 8
 
+/* Геодезические координаты -> ECEF (км). Нужна модели, чтобы наводить луч
+ * в центр обслуживаемой соты при обходе. */
+void nr_sdm_lla_to_ecef_public(double lat_deg, double lon_deg, double alt_km, double out_km[3]);
+
 typedef struct {
     bool   enabled;                           /* mode==1 и n_beams >= 2 */
     int    n_beams;
