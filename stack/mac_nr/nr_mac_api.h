@@ -99,4 +99,25 @@ int8_t nr_mac_rrc_data_ind_ue(const struct nr_ue_stack_s *stack_p,
 int handle_ccch_dl(struct nr_ue_stack_s *stack_p,
                    const uint8_t *pduP,
                    const sdu_size_t pdu_len);
+
+/* ---- D2: диагностика цепочки TBS-mismatch / RLF (только при SIM_D2_DBG=1) ----
+ * Считает по UE: сколько DL PDSCH PDU дошло до UE-стека, сколько из них модель
+ * потеряла (tb_is_lost), сколько было предупреждений «NDI re-tx, но TBS другой»
+ * и с каким dl_bler это происходило. Печатается раз в секунду из model_tick.
+ * При SIM_D2_DBG не заданном — счётчики не ведутся (поведение не меняется,
+ * лог не меняется). */
+int  nr_mac_ue_d2_enabled(void);
+void nr_mac_ue_d2_dl_tb(nr_mac_ue_t *mac, int lost);
+void nr_mac_ue_d2_mismatch(nr_mac_ue_t *mac, int harq_pid, int round, int ndi,
+                           int tbs_computed, int tbs_stored);
+void nr_mac_ue_d2_dci(nr_mac_ue_t *mac, int harq_pid, int ndi, int tbs, uint64_t slot, int dedicated);
+void nr_mac_ue_d2_note_tb_lost(nr_mac_ue_t *mac, int harq_pid, int lost);
+void nr_mac_ue_d2_ul_tb(nr_mac_ue_t *mac);
+void nr_mac_ue_d2_dump(void);
+/* D2, gNB-сторона: причина отсутствия UL-гранта (env SIM_D2_DBG).
+ * reason: 0 cellhop_now, 1 cellhop_target, 2 no_harq, 3 no_data, 4 grant, 5 SR */
+void nr_mac_d2_ul_event(int uid, int reason);
+void nr_mac_d2_ul_dump(void);
+void nr_mac_ue_d2_summary(void);
+
 #endif // _NR_MAC_API_H_

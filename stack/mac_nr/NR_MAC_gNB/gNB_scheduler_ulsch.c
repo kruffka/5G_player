@@ -2116,6 +2116,68 @@ static int comparator(const void *p, const void *q) {
   return (fa < fb) - (fa > fb);
 }
 
+/* ---- D2: выполнимость UL-гранта при обходе сот ---------------------------
+ * Гейт UL требует, чтобы луч был на соте UE и в текущем слоте (DCI), и в слоте
+ * PUSCH (slot + K2). Множество таких пар может быть ПУСТЫМ (например K2=86
+ * слотов, а окно освещённости 96 слотов разбито на 1 мс bc + 10 мс данных и
+ * смещено так, что ни одна пара не попадает в окно). Тогда UL не выдаётся
+ * никогда: UE шлёт SR, PUSCH не планируется, RLC-STATUS в DL не приходит, и DL
+ * RLC AM упирается в max_retx => ложный RLF-шторм.
+ *
+ * Функция считает (и кэширует) для соты: существует ли в периоде расписания
+ * хотя бы одна пара (t, t+K2), где оба слота освещены. Кэш — по номеру соты.
+ * Включается ключом mac_config.ul_hop_target_fallback (по умолчанию 0: гейт
+ * строгий, поведение прежнее бит-в-бит). */
+#define NR_UL_HOP_MAX_CELLS 4096
+static int8_t g_ul_hop_feas[NR_UL_HOP_MAX_CELLS];
+static int    g_ul_hop_feas_done[NR_UL_HOP_MAX_CELLS];
+
+static int ul_hop_cell_illum(const NR_beam_info_t *bi, int cell, int beam,
+                             int slot_in_period)
+{
+  int s = slot_in_period;
+  for (int p = 0; p < bi->cell_hop_n_phases; p++) {
+    if (s < bi->cell_hop_phase_slots[p])
+      return (bi->cell_hop_cells[p][beam] == cell) ? 1 : 0;
+    s -= bi->cell_hop_phase_slots[p];
+  }
+  return 0;
+}
+
+static int ul_hop_pair_feasible(nr_mac_gnb_t *nr_mac, int cell, int beam, int K2)
+{
+  const NR_beam_info_t *bi = &nr_mac->beam_info;
+  if (!bi->cell_hop_enabled || bi->cell_hop_n_phases <= 0 ||
+      bi->cell_hop_period_slots <= 0)
+    return 1;   /* расписания нет — гейт не действует */
+  if (cell < 0 || cell >= NR_UL_HOP_MAX_CELLS || beam < 0)
+    return 1;
+  if (!g_ul_hop_feas_done[cell]) {
+    const int period = bi->cell_hop_period_slots;
+    int feasible = 0;
+    for (int t = 0; t < period && !feasible; t++) {
+      if (!ul_hop_cell_illum(bi, cell, beam, t))
+        continue;
+      int tgt = (t + K2) % period;
+      if (ul_hop_cell_illum(bi, cell, beam, tgt))
+        feasible = 1;
+    }
+    g_ul_hop_feas[cell] = (int8_t)feasible;
+    g_ul_hop_feas_done[cell] = 1;
+    if (!feasible) {
+      LOG_W(NR_MAC,
+            "[D2] UL при обходе НЕВЫПОЛНИМ: сота %d, луч %d, K2=%d слотов "
+            "(%.2f мс), период расписания %d слотов — нет ни одной пары "
+            "(слот DCI, слот PUSCH), где луч на соте. UL выдаваться не будет "
+            "=> DL RLC AM упрётся в max_retx (ложный RLF). Лечится: "
+            "cellSpecificKoffset_r17/период так, чтобы K2 < окно освещённости, "
+            "или ключом ul_hop_target_fallback=1 (модельный fallback).\n",
+            cell, beam, K2, K2 * 0.125, period);
+    }
+  }
+  return g_ul_hop_feas[cell];
+}
+
 static void pf_ul(nr_mac_gnb_t *nr_mac,
                   frame_t frame,
                   int slot,
@@ -2150,20 +2212,41 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
   UE_iterator(UE_list, UE) {
 
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
-    if (sched_ctrl->ul_failure)
+    nr_mac_d2_ul_event(UE->uid, 8);   /* D2: UE дошёл до цикла pf_ul */
+    if (sched_ctrl->ul_failure) {
+      nr_mac_d2_ul_event(UE->uid, 6);   /* D2: ul_failure */
       continue;
-    if (!nr_beam_hop_active(nr_mac, UE->UE_beam_index, sched_frame, sched_slot, slots_per_frame))
+    }
+    if (!nr_beam_hop_active(nr_mac, UE->UE_beam_index, sched_frame, sched_slot, slots_per_frame)) {
+      nr_mac_d2_ul_event(UE->uid, 7);   /* D2: beam hop active */
       continue;
+    }
     /* UL под обходом сот требует двух условий сразу:
      *  1) луч светит в соту СЕЙЧАС — иначе UE не примет UL-DCI (он в DL);
      *  2) луч будет светить в соту в ЦЕЛЕВОМ слоте передачи PUSCH
      *     (slot + K2 + Koffset) — иначе передача физически не состоится.
      * При большом NTN-Koffset эти два слота попадают в разные фазы, и это
      * фундаментальное ограничение UL при обходе, а не дефект. */
-    if (!nr_cell_hop_active(nr_mac, UE->UE_beam_index, UE->UE_cell_index, frame, slot, slots_per_frame))
+    if (!nr_cell_hop_active(nr_mac, UE->UE_beam_index, UE->UE_cell_index, frame, slot, slots_per_frame)) {
+      nr_mac_d2_ul_event(UE->uid, 0);   /* D2: луч не на соте UE сейчас */
       continue;
-    if (!nr_cell_hop_active(nr_mac, UE->UE_beam_index, UE->UE_cell_index, sched_frame, sched_slot, slots_per_frame))
-      continue;
+    }
+    /* D2 (ключ ul_hop_target_fallback): если в расписании вообще нет пары
+     * (слот DCI, слот PUSCH), требовать «оба слота освещены» бессмысленно —
+     * UL не выдаётся никогда (см. ul_hop_pair_feasible). В этом случае
+     * ослабляем гейт до «луч на соте сейчас» (DCI доставляем), а доставку
+     * PUSCH решает канальная модель. По умолчанию ключ 0 => строгий гейт. */
+    const bool hop_fallback =
+        nr_mac->mac_config && nr_mac->mac_config->ul_hop_target_fallback;
+    if (!nr_cell_hop_active(nr_mac, UE->UE_beam_index, UE->UE_cell_index, sched_frame, sched_slot, slots_per_frame)) {
+      if (!hop_fallback ||
+          ul_hop_pair_feasible(nr_mac, UE->UE_cell_index, UE->UE_beam_index,
+                               (sched_frame * slots_per_frame + sched_slot) -
+                               (frame * slots_per_frame + slot))) {
+        nr_mac_d2_ul_event(UE->uid, 1);   /* D2: луч не на соте UE в слоте PUSCH */
+        continue;
+      }
+    }
 
     /* EWMA фактического темпа прихода UL: (принятые полезные байты)/слот.
      * Нужен для age-aware BSR; обновляется на каждом вызове pf_ul, поэтому
@@ -2400,6 +2483,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     if (sched_ctrl->available_ul_harq.head < 0) {
       reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
       reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      nr_mac_d2_ul_event(UE->uid, 2);   /* D2: нет свободного UL HARQ */
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] has no free UL HARQ process, skipping\n", UE->rnti, frame, slot);
       continue;
     }
@@ -2427,6 +2511,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     if ((B == 0 && !do_sched) || nr_timer_is_active(&sched_ctrl->transm_interrupt)) {
       reset_beam_status(&nr_mac->beam_info, sched_frame, sched_slot, UE->UE_beam_index, slots_per_frame, beam.new_beam);
       reset_beam_status(&nr_mac->beam_info, frame, slot, UE->UE_beam_index, slots_per_frame, dci_beam.new_beam);
+      nr_mac_d2_ul_event(UE->uid, 3);   /* D2: нет данных и нечего опрашивать */
       continue;
     }
 
@@ -3121,6 +3206,7 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot,
 
     uint16_t rnti = UE->rnti;
     sched_ctrl->SR = false;
+    nr_mac_d2_ul_event(UE->uid, 4);   /* D2: UL-грант выдан (данные) */
     int8_t harq_id = sched_pusch->ul_harq_pid;
     if (harq_id < 0) {
       /* PP has not selected a specific HARQ Process, get a new one */

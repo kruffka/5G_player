@@ -46,6 +46,8 @@
 #include "oai_asn1.h"
 #include "log.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
+/* D2: диагностика TBS-mismatch/RLF (env SIM_D2_DBG) */
+#include "stack/mac_nr/nr_mac_api.h"
 #include "fapi_nr_ue_interface.h"
 
 // #define DEBUG_MIB
@@ -842,11 +844,20 @@ static int nr_ue_process_dci_dl_10(nr_mac_ue_t *mac,
                                     nb_rb_oh,
                                     0,
                                     1);
+    nr_mac_ue_d2_dci(mac, dci->harq_pid.val, (int)dci->ndi, (int)dlsch_pdu->TBS,
+                     (uint64_t)mac->frame * mac->frame_structure.numb_slots_frame + mac->slot,
+                     dl_conf_req->pdu_type == FAPI_NR_DL_CONFIG_TYPE_DLSCH);
     // storing for possible retransmissions
     current_harq->R = dlsch_pdu->targetCodeRate;
     if (!dlsch_pdu->new_data_indicator && current_harq->TBS != dlsch_pdu->TBS) {
-      LOG_W(NR_MAC, "NDI indicates re-transmission but computed TBS %d doesn't match with what previously stored %d\n",
-            dlsch_pdu->TBS, current_harq->TBS);
+      nr_mac_ue_d2_mismatch(mac, dci->harq_pid.val, (int)current_harq->round,
+                            (int)dci->ndi, (int)dlsch_pdu->TBS, (int)current_harq->TBS);
+      /* D2: «ретрансляция того, чего не было» (TBS=0 => буфер пуст) — это не
+       * рассинхронизация, а первая передача после сброса/attach: молча
+       * трактуем как новые данные (ключ mac_config.ue_harq_reset_on_ra). */
+      if (!(mac->ue_harq_reset_on_ra && current_harq->TBS == 0))
+        LOG_W(NR_MAC, "NDI indicates re-transmission but computed TBS %d doesn't match with what previously stored %d\n",
+              dlsch_pdu->TBS, current_harq->TBS);
       dlsch_pdu->new_data_indicator = true; // treated as new data
     }
     current_harq->TBS = dlsch_pdu->TBS;
@@ -1309,10 +1320,19 @@ static int nr_ue_process_dci_dl_11(nr_mac_ue_t*mac,
                                     nb_rb_oh,
                                     0,
                                     Nl);
+    nr_mac_ue_d2_dci(mac, dci->harq_pid.val, (int)dci->ndi, (int)dlsch_pdu->TBS,
+                     (uint64_t)mac->frame * mac->frame_structure.numb_slots_frame + mac->slot,
+                     rnti_type == TYPE_C_RNTI_);
     // storing for possible retransmissions
     if (!dlsch_pdu->new_data_indicator && current_harq->TBS != dlsch_pdu->TBS) {
-      LOG_W(NR_MAC, "NDI indicates re-transmission but computed TBS %d doesn't match with what previously stored %d\n",
-            dlsch_pdu->TBS, current_harq->TBS);
+      nr_mac_ue_d2_mismatch(mac, dci->harq_pid.val, (int)current_harq->round,
+                            (int)dci->ndi, (int)dlsch_pdu->TBS, (int)current_harq->TBS);
+      /* D2: «ретрансляция того, чего не было» (TBS=0 => буфер пуст) — это не
+       * рассинхронизация, а первая передача после сброса/attach: молча
+       * трактуем как новые данные (ключ mac_config.ue_harq_reset_on_ra). */
+      if (!(mac->ue_harq_reset_on_ra && current_harq->TBS == 0))
+        LOG_W(NR_MAC, "NDI indicates re-transmission but computed TBS %d doesn't match with what previously stored %d\n",
+              dlsch_pdu->TBS, current_harq->TBS);
       dlsch_pdu->new_data_indicator = true; // treated as new data
     }
     current_harq->R = dlsch_pdu->targetCodeRate;

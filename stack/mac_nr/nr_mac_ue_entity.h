@@ -202,6 +202,10 @@ typedef struct nr_mac_ue_s {
     /* Б3/Б4: гейт PRACH по расписанию обхода + метрика обнаружения.
      * См. nr_ue_prach_gate_t выше и mac_config.prach_gate_by_schedule. */
     nr_ue_prach_gate_t prach_gate;
+
+    /* D2: сброс DL HARQ-состояния на RA success (mac_config.ue_harq_reset_on_ra).
+     * Прокидывается моделью из конфига gNB (src/sim/model.c). 0 = выключено. */
+    int ue_harq_reset_on_ra;
 } nr_mac_ue_t;
 
 /* UE RLF watchdog: UL-slot ticks in UE_CONNECTED without any decoded

@@ -979,6 +979,7 @@ void handle_nr_uci_pucch_0_1(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, co
     if (uci_01->sr.sr_indication && uci_01->sr.sr_confidence_level == 0 && uci_01->ul_cqi >= 148) {
       // SR detected with SNR >= 10dB
       sched_ctrl->SR |= true;
+      nr_mac_d2_ul_event(UE->uid, 5);   /* D2: принят SR */
       /* Метрика SR→грант. Задержка доступа отсчитывается от ПЕРВОГО
        * необслуженного SR: UE повторяет SR каждую sr-Periodicity, пока не
        * получит грант (38.321), и именно первое ожидание — та задержка,

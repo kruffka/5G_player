@@ -1215,6 +1215,8 @@ void mac_ue_rx_tick(nr_mac_ue_t *mac, NR_Sched_Rsp_t *sched_resp) {
          * nr_ue_process_rar), который уже корректно обрабатывается: HARQ
          * не подтверждается, RRC/RLC не получает "сломанные" данные. */
         const bool tb_lost = tb_is_lost(&mac->dl_drop_rng, mac->dl_bler);
+        nr_mac_ue_d2_dl_tb(mac, tb_lost ? 1 : 0);
+        nr_mac_ue_d2_note_tb_lost(mac, pdsch_pdu->harq_pid, tb_lost ? 1 : 0);
         if (tb_lost) {
           LOG_D(MAC_UE, "[%d.%d] DL TB dropped (BLER=%.4f) rnti 0x%x harq %d\n",
                 dl_req->SFN, dl_req->Slot, mac->dl_bler, pdsch_pdu->rnti, pdsch_pdu->harq_pid);
@@ -1444,6 +1446,247 @@ uint64_t nr_mac_ovh_get_dir_total(int is_dl)
   return g_ovh_acc_tot[nr_mac_ovh_dir(is_dl)];
 }
 
+/* ============================================================================
+ * D2: диагностика цепочки TBS-mismatch / RLF (только при SIM_D2_DBG=1)
+ * ----------------------------------------------------------------------------
+ * Задача диагностики — не гадать, а разделить два механизма:
+ *   (а) модель потеряла DL TB (tb_is_lost) — и тогда UE не подтверждает
+ *       RLC-AM PDU, gNB ретранслирует, а NDI в DCI при следующем «новом»
+ *       TB не совпадает с UE-состоянием (следствие потери DCI/TB);
+ *   (б) TBS-mismatch сам по себе вызывает потерю/недоставку.
+ * Для разделения считаем по UE: сколько DL PDSCH PDU дошло до UE-стека,
+ * сколько модель сочла потерянными, сколько было mismatch-предупреждений,
+ * и каков при этом dl_bler. Если mismatch ≈ lost (а не наоборот) — mismatch
+ * является следствием потерь, а не причиной RLF.
+ *
+ * Включение: env SIM_D2_DBG=1. Без него ВСЕ функции выходят по первому if,
+ * счётчики не ведутся, лишних строк в логе нет => поведение бит-в-бит.
+ * ========================================================================== */
+#define NR_D2_MAX_UE 64
+typedef struct {
+  nr_mac_ue_t *mac;          /* для dl_bler/crnti/state в дампе */
+  uint64_t dl_tb;            /* DL PDSCH PDU, адресованных этому UE */
+  uint64_t dl_lost;          /* из них потеряно моделью (tb_is_lost) */
+  uint64_t mismatch;         /* предупреждений «NDI re-tx, TBS другой» */
+  uint64_t mismatch_lost;    /* из них: предыдущий TB этого pid был потерян */
+  uint64_t ul_tb;            /* UL TB (PUSCH), отданных стеком */
+  double   dl_bler_last;     /* dl_bler на момент события */
+  int      last_mismatch_hpid, last_mismatch_round, last_mismatch_ndi;
+  int      last_mismatch_tbs_new, last_mismatch_tbs_old;
+  uint64_t last_mismatch_slot;
+  /* потерян ли последний TB по каждому HARQ-процессу (32 процесса) */
+  uint8_t  tb_lost_by_pid[32];
+  /* история последних DL DCI (кольцо) — чтобы в момент mismatch видеть, какие
+   * ndi/TBS уже приходили и почему парность NDI совпала */
+  struct { uint64_t slot; int pid, ndi, tbs, rnti; } dci_hist[16];
+  int      dci_hist_n;
+} nr_ue_d2_t;
+
+static nr_ue_d2_t g_d2[NR_D2_MAX_UE];
+static int g_d2_on = -1;
+
+static void d2_print_dci_hist(nr_mac_ue_t *mac, int pid);
+
+int nr_mac_ue_d2_enabled(void)
+{
+  if (g_d2_on < 0) {
+    const char *e = getenv("SIM_D2_DBG");
+    g_d2_on = (e && e[0] != '\0' && e[0] != '0') ? 1 : 0;
+    if (!g_d2_on)
+      return 0;
+    LOG_I(NR_MAC, "[D2-DBG] диагностика TBS-mismatch/RLF включена (SIM_D2_DBG=1)\n");
+  }
+  return g_d2_on;
+}
+
+static inline nr_ue_d2_t *d2_of(nr_mac_ue_t *mac)
+{
+  if (!nr_mac_ue_d2_enabled())
+    return NULL;
+  if (mac->id < 0 || mac->id >= NR_D2_MAX_UE)
+    return NULL;
+  g_d2[mac->id].mac = mac;
+  return &g_d2[mac->id];
+}
+
+void nr_mac_ue_d2_dl_tb(nr_mac_ue_t *mac, int lost)
+{
+  nr_ue_d2_t *d = d2_of(mac);
+  if (d == NULL)
+    return;
+  d->dl_tb++;
+  if (lost)
+    d->dl_lost++;
+  d->dl_bler_last = mac->dl_bler;
+}
+
+void nr_mac_ue_d2_ul_tb(nr_mac_ue_t *mac)
+{
+  nr_ue_d2_t *d = d2_of(mac);
+  if (d == NULL)
+    return;
+  d->ul_tb++;
+}
+
+void nr_mac_ue_d2_mismatch(nr_mac_ue_t *mac, int harq_pid, int round, int ndi,
+                           int tbs_computed, int tbs_stored)
+{
+  nr_ue_d2_t *d = d2_of(mac);
+  if (d == NULL)
+    return;
+  d->mismatch++;
+  int was_lost = 0;
+  if (harq_pid >= 0 && harq_pid < 32) {
+    was_lost = d->tb_lost_by_pid[harq_pid];
+  }
+  if (was_lost)
+    d->mismatch_lost++;
+  d->last_mismatch_hpid = harq_pid;
+  d->last_mismatch_round = round;
+  d->last_mismatch_ndi = ndi;
+  d->last_mismatch_tbs_new = tbs_computed;
+  d->last_mismatch_tbs_old = tbs_stored;
+  LOG_I(NR_MAC,
+        "[D2-DBG] mismatch ue=%d crnti=%04x hpid=%d round=%d ndi=%d "
+        "tbs_new=%d tbs_old=%d dl_bler=%.3f prev_tb_lost=%d\n",
+        mac->id, mac->crnti, harq_pid, round, ndi, tbs_computed, tbs_stored,
+        mac->dl_bler, was_lost);
+  d2_print_dci_hist(mac, harq_pid);
+}
+
+void nr_mac_ue_d2_dci(nr_mac_ue_t *mac, int harq_pid, int ndi, int tbs,
+                      uint64_t slot, int dedicated)
+{
+  nr_ue_d2_t *d = d2_of(mac);
+  if (d == NULL)
+    return;
+  /* только выделенный DL (C-RNTI): SI-RNTI/RA-RNTI идут по другому пути и в
+   * состояние HARQ этого UE не попадают */
+  if (!dedicated)
+    return;
+  d->dci_hist[d->dci_hist_n & 15].slot = slot;
+  d->dci_hist[d->dci_hist_n & 15].pid = harq_pid;
+  d->dci_hist[d->dci_hist_n & 15].ndi = ndi;
+  d->dci_hist[d->dci_hist_n & 15].tbs = tbs;
+  d->dci_hist[d->dci_hist_n & 15].rnti = (int)mac->crnti;
+  d->dci_hist_n++;
+}
+
+/* Печать истории последних DCI (для разбора mismatch). */
+static void d2_print_dci_hist(nr_mac_ue_t *mac, int pid)
+{
+  nr_ue_d2_t *d = d2_of(mac);
+  if (d == NULL)
+    return;
+  const int n = (d->dci_hist_n < 16) ? d->dci_hist_n : 16;
+  LOG_I(NR_MAC, "[D2-DBG] ue=%d DCI history (pid %d) last %d entries:\n",
+        mac->id, pid, n);
+  for (int i = n - 1; i >= 0; i--) {
+    const int idx = (d->dci_hist_n - 1 - i) & 15;
+    LOG_I(NR_MAC, "[D2-DBG]   slot=%llu pid=%d ndi=%d tbs=%d rnti=%04x\n",
+          (unsigned long long)d->dci_hist[idx].slot, d->dci_hist[idx].pid,
+          d->dci_hist[idx].ndi, d->dci_hist[idx].tbs,
+          (unsigned)d->dci_hist[idx].rnti);
+  }
+}
+
+/* Отметить факт потери TB по HARQ-процессу: следующий mismatch на этом pid
+ * можно связать с потерей (NDI-десинхронизация), а не наоборот. */
+void nr_mac_ue_d2_note_tb_lost(nr_mac_ue_t *mac, int harq_pid, int lost)
+{
+  if (harq_pid < 0 || harq_pid >= 32)
+    return;
+  nr_ue_d2_t *d = d2_of(mac);
+  if (d == NULL)
+    return;
+  d->tb_lost_by_pid[harq_pid] = (uint8_t)(lost ? 1 : 0);
+}
+
+/* ---- D2: почему UE не получает UL-гранты (gNB-сторона) -------------------
+ * UL под сотовым обходом требует, чтобы луч светил в соту UE и в текущем
+ * слоте (DCI), и в целевом слоте PUSCH (slot+K2+Koffset). При редком обходе
+ * (N сот / B лучей) эти два условия могут почти не пересекаться — тогда UE
+ * шлёт SR, но гранта нет, UL стоит, RLC-STATUS не приходит, и DL RLC AM
+ * упирается в max_retx (ложный RLF). Счётчики показывают, какая именно
+ * причина отсекает UE — это и есть доказательство механизма. */
+#define NR_D2_MAX_UID 64
+typedef struct {
+  uint64_t sr;          /* принято SR (PUCCH) */
+  uint64_t skip_now;    /* отсечён: луч не на соте UE в текущем слоте */
+  uint64_t skip_tgt;    /* отсечён: луч не на соте UE в целевом слоте PUSCH */
+  uint64_t skip_noharq; /* отсечён: нет свободного UL HARQ */
+  uint64_t skip_nodata; /* отсечён: B==0 && !do_sched */
+  uint64_t grant;       /* выдан UL-грант (есть данные) */
+  uint64_t skip_ulfail; /* отсечён: sched_ctrl->ul_failure */
+  uint64_t skip_beambop;/* отсечён: nr_beam_hop_active (режимы 1/2) */
+  uint64_t seen;        /* UE дошёл до начала цикла pf_ul */
+} nr_d2ul_t;
+static nr_d2ul_t g_d2ul[NR_D2_MAX_UID];
+
+void nr_mac_d2_ul_event(int uid, int reason)
+{
+  if (!nr_mac_ue_d2_enabled())
+    return;
+  if (uid < 0 || uid >= NR_D2_MAX_UID)
+    return;
+  nr_d2ul_t *d = &g_d2ul[uid];
+  switch (reason) {
+    case 0: d->skip_now++; break;
+    case 1: d->skip_tgt++; break;
+    case 2: d->skip_noharq++; break;
+    case 3: d->skip_nodata++; break;
+    case 4: d->grant++; break;
+    case 5: d->sr++; break;
+    case 6: d->skip_ulfail++; break;
+    case 7: d->skip_beambop++; break;
+    case 8: d->seen++; break;
+    default: break;
+  }
+}
+
+void nr_mac_d2_ul_dump(void)
+{
+  if (!nr_mac_ue_d2_enabled())
+    return;
+  for (int u = 0; u < NR_D2_MAX_UID; u++) {
+    nr_d2ul_t *d = &g_d2ul[u];
+    if (d->sr == 0 && d->skip_now == 0 && d->skip_tgt == 0 &&
+        d->skip_noharq == 0 && d->skip_nodata == 0 && d->grant == 0 &&
+        d->skip_ulfail == 0 && d->skip_beambop == 0 && d->seen == 0)
+      continue;
+    LOG_I(NR_MAC,
+          "[D2-DBG] UL uid=%d sr=%llu grant=%llu seen=%llu skip(cellhop_now=%llu "
+          "cellhop_tgt=%llu no_harq=%llu no_data=%llu ul_failure=%llu beam_hop=%llu)\n",
+          u, (unsigned long long)d->sr, (unsigned long long)d->grant,
+          (unsigned long long)d->seen,
+          (unsigned long long)d->skip_now, (unsigned long long)d->skip_tgt,
+          (unsigned long long)d->skip_noharq, (unsigned long long)d->skip_nodata,
+          (unsigned long long)d->skip_ulfail, (unsigned long long)d->skip_beambop);
+  }
+}
+
+void nr_mac_ue_d2_dump(void)
+{
+  if (!nr_mac_ue_d2_enabled())
+    return;
+  for (int u = 0; u < NR_D2_MAX_UE; u++) {
+    nr_ue_d2_t *d = &g_d2[u];
+    if (d->mac == NULL || (d->dl_tb == 0 && d->mismatch == 0 && d->ul_tb == 0))
+      continue;
+    const double loss = (d->dl_tb > 0) ? (double)d->dl_lost / (double)d->dl_tb : 0.0;
+    LOG_I(NR_MAC,
+          "[D2-DBG] ue=%d crnti=%04x state=%d dl_tb=%llu dl_lost=%llu (%.3f) "
+          "mismatch=%llu (prev_tb_lost=%llu) ul_tb=%llu dl_bler=%.3f last_mm"
+          "(pid=%d round=%d ndi=%d %d->%d)\n",
+          u, d->mac->crnti, (int)d->mac->state,
+          (unsigned long long)d->dl_tb, (unsigned long long)d->dl_lost, loss,
+          (unsigned long long)d->mismatch, (unsigned long long)d->mismatch_lost,
+          (unsigned long long)d->ul_tb, d->dl_bler_last,
+          d->last_mismatch_hpid, d->last_mismatch_round, d->last_mismatch_ndi,
+          d->last_mismatch_tbs_new, d->last_mismatch_tbs_old);
+  }
+}
+
 void nr_mac_ovh_win_reset(void)
 {
   memset(g_ovh_bm_data, 0, sizeof(g_ovh_bm_data));
@@ -1664,6 +1907,7 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
       ul_model_req->ul_req_body[ul_model_req->nPDUs].PDUSize = sizeof(nfapi_nr_rx_data_pdu_t);
       nfapi_nr_rx_data_pdu_t *rx = &ul_model_req->ul_req_body[ul_model_req->nPDUs].rx_ind;
       ++ul_model_req->nPDUs;
+      nr_mac_ue_d2_ul_tb(mac);   /* D2: счётчик UL TB (env SIM_D2_DBG) */
 
       rx->handle = 0; // not used?
       rx->harq_id = pdu->pusch_data.harq_process_id;

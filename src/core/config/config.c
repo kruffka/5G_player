@@ -1229,6 +1229,18 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             mac->prach_gate_by_schedule = (j_gate->valueint != 0) ? 1 : 0;
         else if (j_gate && cJSON_IsBool(j_gate))
             mac->prach_gate_by_schedule = cJSON_IsTrue(j_gate) ? 1 : 0;
+        /* D2: (а) сброс DL HARQ UE на RA success; (б) UL-gate fallback при
+         * невыполнимом расписании обхода. Оба по умолчанию 0. */
+        cJSON *j_hres = cJSON_GetObjectItem(mac_config, "ue_harq_reset_on_ra");
+        if (j_hres && cJSON_IsNumber(j_hres))
+            mac->ue_harq_reset_on_ra = (j_hres->valueint != 0) ? 1 : 0;
+        else if (j_hres && cJSON_IsBool(j_hres))
+            mac->ue_harq_reset_on_ra = cJSON_IsTrue(j_hres) ? 1 : 0;
+        cJSON *j_ulfb = cJSON_GetObjectItem(mac_config, "ul_hop_target_fallback");
+        if (j_ulfb && cJSON_IsNumber(j_ulfb))
+            mac->ul_hop_target_fallback = (j_ulfb->valueint != 0) ? 1 : 0;
+        else if (j_ulfb && cJSON_IsBool(j_ulfb))
+            mac->ul_hop_target_fallback = cJSON_IsTrue(j_ulfb) ? 1 : 0;
         cJSON *j_disc = cJSON_GetObjectItem(mac_config, "discovery_report");
         if (j_disc && cJSON_IsNumber(j_disc))
             mac->discovery_report = (j_disc->valueint != 0) ? 1 : 0;

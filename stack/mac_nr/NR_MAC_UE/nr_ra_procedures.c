@@ -1163,6 +1163,21 @@ void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot)
 {
   RA_config_t *ra = &mac->ra;
 
+  /* ---- D2: сброс DL HARQ-состояния UE на успешном RA ---------------------
+   * gNB на каждый attach создаёт НОВЫЙ RLC/MAC-контекст со свежими HARQ-
+   * процессами (ndi=0, TBS=0), а UE между (пере)входами хранит last_ndi/TBS от
+   * прошлого соединения. Тогда первый выделенный DL сразу после attach несёт
+   * тот же ndi, что UE уже видел, и трактуется как ретрансляция со сверкой TBS
+   * => предупреждение «NDI indicates re-transmission but computed TBS …» и
+   * неверный soft-buffer. 38.321 5.12 предписывает сбросить DL HARQ при
+   * (re)установлении; делаем это по ключу mac_config.ue_harq_reset_on_ra
+   * (по умолчанию 0 — поведение прежнее, бит-в-бит). */
+  if (mac->ue_harq_reset_on_ra) {
+    memset(mac->dl_harq_info, 0, sizeof(mac->dl_harq_info));
+    for (int k = 0; k < NR_MAX_HARQ_PROCESSES; k++)
+      mac->dl_harq_info[k].last_ndi = -1;  /* первая передача = всегда новая */
+  }
+
   /* Б4: момент первого успешного доступа (RA завершён) — второй конец
    * метрики обнаружения. См. [discovery] в src/sim/model.c и
    * mac_config.discovery_report. Выключено => поле не пишется. */

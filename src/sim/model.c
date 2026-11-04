@@ -1643,6 +1643,9 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
              * поведение UE при исчерпании попыток преамбулы (RA problem). */
             UE->stack.mac->disable_rlf =
                 gNB->stack.mac->mac_config ? gNB->stack.mac->mac_config->disable_rlf : false;
+            /* D2: ключ сброса DL HARQ на RA success (mac_config.ue_harq_reset_on_ra) */
+            UE->stack.mac->ue_harq_reset_on_ra =
+                gNB->stack.mac->mac_config ? gNB->stack.mac->mac_config->ue_harq_reset_on_ra : 0;
             break;
         }
     }
@@ -4155,6 +4158,16 @@ void nr_model_tick(nr_model_t *model) {
      * Включается ключом beam_hopping_mode != 0; при выключенном ключе — no-op,
      * поведение прежнее. См. src/sim/beam_budget.[ch]. */
     nr_model_beam_budget_tick(model);
+
+    /* D2: диагностика TBS-mismatch/RLF. Раз в секунду печатает по UE: сколько
+     * DL TB дошло, сколько модель потеряла, сколько было mismatch и с каким
+     * dl_bler. Включается ТОЛЬКО env SIM_D2_DBG=1 (иначе первый if выходит и
+     * лог/поведение не меняются вообще). Нужен, чтобы доказать направление
+     * причинности «потери TB -> mismatch» / «mismatch -> потеря». */
+    if (model->tick % 8000 == 0) {
+        nr_mac_ue_d2_dump();
+        nr_mac_d2_ul_dump();
+    }
 
     /* Б3/Б4: гейт PRACH по расписанию обхода + метрика обнаружения.
      * Идёт ПОСЛЕ beam budget (который на первом тике заполняет карту
