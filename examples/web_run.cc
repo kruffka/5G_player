@@ -45,6 +45,8 @@ uint64_t nr_mac_ovh_get_dir_total(int is_dl);
 static SimulationController *g_sim = nullptr;
 /* UE positions (lat, lon) parsed from the config once at startup — /api/map. */
 static std::vector<std::pair<double, double>> g_ues;
+/* Raw config text (served at /api/config for the Configuration tab). */
+static std::string g_config_text;
 
 static void json_add_state(cJSON *o)
 {
@@ -238,6 +240,7 @@ int main(int argc, char *argv[])
     /* UE positions for the map (config is static for the run). */
     {
         const std::string txt = read_file(argv[1]);
+        g_config_text = txt;
         cJSON *root = cJSON_Parse(txt.c_str());
         if (root) {
             cJSON *ues = cJSON_GetObjectItem(root, "UEs");
@@ -334,6 +337,9 @@ int main(int argc, char *argv[])
             send_response(fd, 200, "application/json", s ? s : "{}");
             free(s);
             cJSON_Delete(o);
+        } else if (path == "/api/config") {
+            send_response(fd, 200, "application/json",
+                          g_config_text.empty() ? "{}" : g_config_text);
         } else {
             std::string file = (path == "/") ? "web/index.html" : ("web" + path);
             std::string body = read_file(file);

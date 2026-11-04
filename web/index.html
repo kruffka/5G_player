@@ -96,6 +96,11 @@
     <h2>Map (satellite sub-point + UEs)</h2>
     <canvas id="map" style="height:320px"></canvas>
   </section>
+  <section class="panel" style="grid-column:1/-1">
+    <h2>Configuration</h2>
+    <button onclick="loadConfig()">Load config JSON</button>
+    <pre id="cfgpre" style="max-height:320px; overflow:auto; font-size:11px; color:#8aa0c0; margin-top:8px"></pre>
+  </section>
 </main>
 <script>
 async function poll(){
@@ -221,6 +226,13 @@ function drawMap(m){
     g.font='12px system-ui'; g.fillText('SAT '+(m.sat.alt_km||0).toFixed(0)+' km', x+9, y+4);
   }
   g.fillStyle='#8aa0c0'; g.font='11px system-ui'; g.fillText('UE = blue, SAT = yellow', 6, 14);
+}
+async function loadConfig(){
+  try {
+    const r = await fetch('/api/config');
+    const t = await r.text();
+    document.getElementById('cfgpre').textContent = t;
+  } catch(e) { document.getElementById('cfgpre').textContent = 'error'; }
 }
 poll();
 setInterval(poll, 250);
