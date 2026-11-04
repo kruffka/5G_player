@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>5G Player — Web Dashboard</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:#12151a; color:#e6e6e6; }
+  header { display:flex; gap:16px; align-items:center; padding:10px 16px; background:#0b0e12; border-bottom:1px solid #222; flex-wrap:wrap; }
+  .badge { padding:2px 8px; border-radius:10px; font-weight:600; }
+  .run { background:#123e1f; color:#7CFF9B; }
+  .pause { background:#3e3412; color:#FFD37C; }
+  button { background:#1c2230; color:#e6e6e6; border:1px solid #2c3446; border-radius:6px; padding:5px 10px; cursor:pointer; }
+  button:hover { background:#232b3d; }
+  main { display:grid; grid-template-columns: 1fr 1fr; gap:16px; padding:16px; }
+  .panel { background:#161b24; border:1px solid #232a36; border-radius:8px; padding:12px; }
+  .panel h2 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:#8aa0c0; }
+  .kpi { display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; }
+  .kpi .v { font-size:20px; font-weight:700; }
+  .kpi .l { color:#8aa0c0; font-size:11px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:right; padding:3px 6px; border-bottom:1px solid #1e2530; }
+  th:first-child, td:first-child { text-align:left; }
+  canvas { width:100%; height:180px; display:block; }
+  input { width:90px; background:#0e1218; color:#e6e6e6; border:1px solid #2c3446; border-radius:5px; padding:4px 6px; }
+</style>
+</head>
+<body>
+<header>
+  <span id="status" class="badge pause">…</span>
+  <span>sim <b id="simtime">0.0</b> s</span>
+  <span>ticks <b id="ticks">0</b></span>
+  <span>speed <b id="speed">1x</b></span>
+  <span id="conn" style="color:#8aa0c0">connecting…</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>Controls</h2>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+      <button onclick="ctl('toggle')">Pause / Resume</button>
+      <button onclick="ctl('step')">Step</button>
+      <button onclick="ctl('speed','0.25')">0.25x</button>
+      <button onclick="ctl('speed','0.5')">0.5x</button>
+      <button onclick="ctl('speed','1')">1x</button>
+      <span>stop@tick</span><input id="ttick" type="number" value="0">
+      <button onclick="ctl('target', document.getElementById('ttick').value)">Set</button>
+    </div>
+    <div class="kpi" style="margin-top:12px">
+      <div><div class="v" id="dl">-</div><div class="l">DL cell, Mbps</div></div>
+      <div><div class="v" id="ul">-</div><div class="l">UL cell, Mbps</div></div>
+      <div><div class="v" id="pdl">-</div><div class="l">Peak DL</div></div>
+      <div><div class="v" id="pul">-</div><div class="l">Peak UL</div></div>
+      <div><div class="v" id="nue">-</div><div class="l">UEs</div></div>
+      <div><div class="v" id="rlf">-</div><div class="l">RLF</div></div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Throughput (last slots)</h2>
+    <canvas id="chart"></canvas>
+  </section>
+  <section class="panel" style="grid-column:1/-1">
+    <h2>Per-UE</h2>
+    <table>
+      <thead><tr><th>RNTI</th><th>DL Mbit</th><th>UL Mbit</th></tr></thead>
+      <tbody id="uetbody"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+async function poll(){
+  try {
+    const r = await fetch('/api/stats'); if(!r.ok) throw 0;
+    const d = await r.json();
+    document.getElementById('conn').textContent = 'connected';
+    setState(d.state);
+    setCell(d.cell);
+    drawChart((d.cell && d.cell.history) || []);
+    renderUe(d.ue || []);
+  } catch(e) {
+    document.getElementById('conn').textContent = 'disconnected';
+  }
+}
+function setState(s){
+  if(!s) return;
+  const st = document.getElementById('status');
+  st.textContent = s.paused ? 'PAUSED' : 'RUNNING';
+  st.className = 'badge ' + (s.paused ? 'pause' : 'run');
+  document.getElementById('simtime').textContent = (s.sim_time||0).toFixed(2);
+  document.getElementById('ticks').textContent = s.ticks||0;
+  document.getElementById('speed').textContent = (s.speed||1) + 'x';
+}
+function setCell(c){
+  if(!c) return;
+  document.getElementById('dl').textContent = (c.dl_mbps||0).toFixed(1);
+  document.getElementById('ul').textContent = (c.ul_mbps||0).toFixed(1);
+  document.getElementById('pdl').textContent = (c.peak_dl_mbps||0).toFixed(1);
+  document.getElementById('pul').textContent = (c.peak_ul_mbps||0).toFixed(1);
+  document.getElementById('nue').textContent = c.n_ue||0;
+  document.getElementById('rlf').textContent = c.rlf||0;
+}
+function renderUe(ue){
+  const tb = document.getElementById('uetbody');
+  tb.innerHTML = '';
+  for(const u of ue){
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${u.rnti??''}</td><td>${((u.dl_bits||0)/1e6).toFixed(2)}</td><td>${((u.ul_bits||0)/1e6).toFixed(2)}</td>`;
+    tb.appendChild(tr);
+  }
+}
+function drawChart(h){
+  const c = document.getElementById('chart');
+  const dpr = window.devicePixelRatio||1;
+  const w = c.clientWidth, hgt = c.clientHeight;
+  c.width = w*dpr; c.height = hgt*dpr;
+  const g = c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,hgt);
+  if(!h.length) return;
+  var max=1; for(const e of h) max = Math.max(max, e.dl||0, e.ul||0);
+  const n=h.length;
+  const px = i => (i/(n-1||1))*w;
+  const py = v => hgt - (v/max)*(hgt-10) - 5;
+  function line(key,color){
+    g.beginPath(); g.strokeStyle=color; g.lineWidth=1.5;
+    h.forEach((e,i)=>{ const x=px(i), y=py(e[key]||0); i?g.lineTo(x,y):g.moveTo(x,y); });
+    g.stroke();
+  }
+  line('dl','#4da3ff'); line('ul','#ff9a3c');
+  g.fillStyle='#4da3ff'; g.fillRect(6,6,10,6);
+  g.fillStyle='#8aa0c0'; g.font='11px system-ui'; g.fillText('DL',20,12);
+  g.fillStyle='#ff9a3c'; g.fillRect(46,6,10,6);
+  g.fillStyle='#8aa0c0'; g.fillText('UL',60,12);
+}
+async function ctl(cmd, v){
+  let u = '/api/control?cmd=' + cmd;
+  if(v!==undefined) u += '&v=' + encodeURIComponent(v);
+  try { await fetch(u); } catch(e) {}
+  poll();
+}
+poll();
+setInterval(poll, 250);
+</script>
+</body>
+</html>

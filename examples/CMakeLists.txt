@@ -19,6 +19,10 @@ target_link_libraries(test_mac PRIVATE sim ${FAPI_LIBS} rt sctp z)
 add_executable(run_sim run_sim.cc)
 target_link_libraries(run_sim PRIVATE sim ${FAPI_LIBS} rt sctp z)
 
+# Web dashboard + socket telemetry (usage: web_run <cfg> [port=8080])
+add_executable(web_run web_run.cc)
+target_link_libraries(web_run PRIVATE sim ${FAPI_LIBS} rt sctp z)
+
 # TEST PHY
 ##################################################
 add_executable(test_phy test_phy.cc)
