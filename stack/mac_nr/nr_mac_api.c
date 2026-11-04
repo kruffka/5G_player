@@ -965,6 +965,7 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   mac->beam_info.cell_hop_period_slots = mac_cfg->cell_hop_period_slots;
   for (int p = 0; p < mac_cfg->cell_hop_n_phases && p < MAX_CELL_HOP_PHASES; p++) {
       mac->beam_info.cell_hop_phase_slots[p] = mac_cfg->cell_hop_phase_slots[p];
+      mac->beam_info.cell_hop_phase_type[p] = mac_cfg->cell_hop_phase_type[p];
       for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
           mac->beam_info.cell_hop_cells[p][b] = mac_cfg->cell_hop_cells[p][b];
   }

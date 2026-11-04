@@ -491,6 +491,7 @@ typedef struct mac_config_s {
     int  cell_hop_n_phases;
     int  cell_hop_period_slots;
     int  cell_hop_phase_slots[MAX_CELL_HOP_PHASES];
+    int  cell_hop_phase_type[MAX_CELL_HOP_PHASES];   /* 0 = SSB/broadcast, 1 = данные */
     int  cell_hop_cells[MAX_CELL_HOP_PHASES][MAX_NUM_BEAM_PERIODS];
     /// SDM (space division multiplexing): межлучевые помехи и выбор луча по RSRP
     nr_sdm_config_t sdm;

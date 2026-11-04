@@ -1219,10 +1219,23 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                                     break;
                                 cJSON *jsl = cJSON_GetObjectItem(it, "slots");
                                 cJSON *jcl = cJSON_GetObjectItem(it, "cells");
+                                cJSON *jty = cJSON_GetObjectItem(it, "type");
                                 int slots = (jsl && cJSON_IsNumber(jsl)) ? jsl->valueint : 0;
                                 if (slots <= 0)
                                     continue;
                                 mac->cell_hop_phase_slots[p] = slots;
+                                /* type: "bc"/"ssb"/0 = broadcast, "data"/1 = данные.
+                                 * По умолчанию — данные (совместимость). */
+                                mac->cell_hop_phase_type[p] = 1;
+                                if (jty != NULL) {
+                                    if (cJSON_IsNumber(jty))
+                                        mac->cell_hop_phase_type[p] = jty->valueint ? 1 : 0;
+                                    else if (cJSON_IsString(jty) && jty->valuestring != NULL) {
+                                        const char *ts = jty->valuestring;
+                                        if (strcmp(ts, "bc") == 0 || strcmp(ts, "ssb") == 0)
+                                            mac->cell_hop_phase_type[p] = 0;
+                                    }
+                                }
                                 for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
                                     mac->cell_hop_cells[p][b] = -1;
                                 if (jcl && cJSON_IsArray(jcl)) {
