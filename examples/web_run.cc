@@ -25,6 +25,8 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "build_info.h"
 #include "cJSON.h"
@@ -41,6 +43,8 @@ uint64_t nr_mac_ovh_get_dir_total(int is_dl);
 }
 
 static SimulationController *g_sim = nullptr;
+/* UE positions (lat, lon) parsed from the config once at startup — /api/map. */
+static std::vector<std::pair<double, double>> g_ues;
 
 static void json_add_state(cJSON *o)
 {
@@ -231,6 +235,25 @@ int main(int argc, char *argv[])
     sim.resume();
     g_sim = &sim;
 
+    /* UE positions for the map (config is static for the run). */
+    {
+        const std::string txt = read_file(argv[1]);
+        cJSON *root = cJSON_Parse(txt.c_str());
+        if (root) {
+            cJSON *ues = cJSON_GetObjectItem(root, "UEs");
+            if (ues) {
+                cJSON *it = nullptr;
+                cJSON_ArrayForEach(it, ues) {
+                    cJSON *la = cJSON_GetObjectItem(it, "latitude");
+                    cJSON *lo = cJSON_GetObjectItem(it, "longitude");
+                    g_ues.push_back({la ? la->valuedouble : 0.0,
+                                     lo ? lo->valuedouble : 0.0});
+                }
+            }
+            cJSON_Delete(root);
+        }
+    }
+
     int srv = socket(AF_INET, SOCK_STREAM, 0);
     if (srv < 0) {
         perror("socket");
@@ -292,6 +315,25 @@ int main(int argc, char *argv[])
         } else if (path == "/api/control") {
             const bool ok = do_control(q);
             send_response(fd, 200, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+        } else if (path == "/api/map") {
+            cJSON *o = cJSON_CreateObject();
+            simstats::Snapshot snap = simstats::getSnapshot();
+            cJSON *sat = cJSON_AddObjectToObject(o, "sat");
+            cJSON_AddNumberToObject(sat, "lat", snap.ntn.sat_lat_deg);
+            cJSON_AddNumberToObject(sat, "lon", snap.ntn.sat_lon_deg);
+            cJSON_AddNumberToObject(sat, "alt_km", snap.ntn.sat_alt_km);
+            cJSON *ues = cJSON_AddArrayToObject(o, "ues");
+            for (size_t i = 0; i < g_ues.size(); i++) {
+                cJSON *e = cJSON_CreateObject();
+                cJSON_AddNumberToObject(e, "id", (double)i);
+                cJSON_AddNumberToObject(e, "lat", g_ues[i].first);
+                cJSON_AddNumberToObject(e, "lon", g_ues[i].second);
+                cJSON_AddItemToArray(ues, e);
+            }
+            char *s = cJSON_PrintUnformatted(o);
+            send_response(fd, 200, "application/json", s ? s : "{}");
+            free(s);
+            cJSON_Delete(o);
         } else {
             std::string file = (path == "/") ? "web/index.html" : ("web" + path);
             std::string body = read_file(file);

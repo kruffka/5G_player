@@ -92,6 +92,10 @@
       <div><div class="v" id="g_ul">-</div><div class="l">UL total</div></div>
     </div>
   </section>
+  <section class="panel" style="grid-column:1/-1">
+    <h2>Map (satellite sub-point + UEs)</h2>
+    <canvas id="map" style="height:320px"></canvas>
+  </section>
 </main>
 <script>
 async function poll(){
@@ -191,8 +195,37 @@ async function ctl(cmd, v){
   try { await fetch(u); } catch(e) {}
   poll();
 }
+async function pollMap(){
+  try {
+    const r = await fetch('/api/map'); if(!r.ok) return;
+    drawMap(await r.json());
+  } catch(e) {}
+}
+function drawMap(m){
+  const c = document.getElementById('map');
+  const dpr = window.devicePixelRatio||1;
+  const w = c.clientWidth, hgt = c.clientHeight;
+  c.width = w*dpr; c.height = hgt*dpr;
+  const g = c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,hgt);
+  const X = lon => { lon = ((lon+180)%360+360)%360-180; return (lon+180)/360*w; };
+  const Y = lat => (90-Math.max(-90,Math.min(90,lat)))/180*hgt;
+  g.strokeStyle='#1e2530'; g.lineWidth=1;
+  for(let lon=-180; lon<=180; lon+=30){ g.beginPath(); g.moveTo(X(lon),0); g.lineTo(X(lon),hgt); g.stroke(); }
+  for(let lat=-90; lat<=90; lat+=30){ g.beginPath(); g.moveTo(0,Y(lat)); g.lineTo(w,Y(lat)); g.stroke(); }
+  g.fillStyle='#4da3ff';
+  for(const u of (m.ues||[])){ g.beginPath(); g.arc(X(u.lon), Y(u.lat), 3, 0, Math.PI*2); g.fill(); }
+  if(m.sat){
+    const x=X(m.sat.lon), y=Y(m.sat.lat);
+    g.fillStyle='#ffd24d'; g.beginPath(); g.arc(x,y,6,0,Math.PI*2); g.fill();
+    g.font='12px system-ui'; g.fillText('SAT '+(m.sat.alt_km||0).toFixed(0)+' km', x+9, y+4);
+  }
+  g.fillStyle='#8aa0c0'; g.font='11px system-ui'; g.fillText('UE = blue, SAT = yellow', 6, 14);
+}
 poll();
 setInterval(poll, 250);
+pollMap();
+setInterval(pollMap, 500);
 </script>
 </body>
 </html>
