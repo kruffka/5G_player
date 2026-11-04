@@ -67,6 +67,11 @@ static void log_signal_power(const char *prefix, void *data, int samples, int fr
 static int  g_ue_cell[64];
 static int  g_ue_cell_n;
 
+/* Б3/Б4: хотя бы у одной UE задан UEs[i].on_ms != 0. Тогда пер-слотовый тик
+ * гейта/метрики нужен даже при выключенном prach_gate_by_schedule: момент
+ * включения UE — независимая ось (см. nr_model_prach_gate_tick). */
+static int  g_prach_gate_any_on_ms;
+
 /* Ф0-пилот: конфиг + состояние честного CSI-контура на пару (gNB, UE). */
 typedef struct {
     ntn_csi_cfg_t cfg;
@@ -1639,6 +1644,52 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
             UE->stack.mac->disable_rlf =
                 gNB->stack.mac->mac_config ? gNB->stack.mac->mac_config->disable_rlf : false;
             break;
+        }
+    }
+
+    /* ---- Б3/Б4: начальное состояние гейта PRACH и метрики обнаружения ----
+     * Ключи берём у gNB 0: сотовый обход и карта UE->сота в модели считаются
+     * по gNB 0 (g_ue_cell, nr_model_beam_budget_tick). t_* инициализируем -1
+     * («ещё не было»): 0.0 — допустимое время и неотличимо от «с начала».
+     * При выключенных ключах поля не используются ни одной веткой кода. */
+    {
+        const gnb_mac_config_t *mc0 = (cfg->num_gNBs > 0) ? cfg->gNBs[0].mac : NULL;
+        const int gate_on = (mc0 && mc0->prach_gate_by_schedule) ? 1 : 0;
+        const int disc_on = (mc0 && mc0->discovery_report) ? 1 : 0;
+        for (int i = 0; i < cfg->num_UEs; i++) {
+            if (model->UEs[i] == NULL || model->UEs[i]->stack.mac == NULL)
+                continue;
+            nr_ue_prach_gate_t *pg = &model->UEs[i]->stack.mac->prach_gate;
+            pg->enabled = gate_on;
+            pg->report = disc_on;
+            pg->on_ms = cfg->UEs[i].on_ms;
+            pg->on = (pg->on_ms <= 0.0) ? 1 : 0;
+            pg->t_first_ssb_ms = -1.0;
+            pg->t_first_prach_ms = -1.0;
+            pg->t_first_access_ms = -1.0;
+            if (cfg->UEs[i].on_ms > 0.0)
+                g_prach_gate_any_on_ms = 1;
+        }
+        if (gate_on) {
+            const int have_sched = (mc0 && mc0->beam_hopping_mode == 3 &&
+                                    mc0->cell_hop_n_phases > 0 &&
+                                    mc0->cell_hop_period_slots > 0);
+            if (!have_sched) {
+                LOG_W(NR_MODEL,
+                      "[prach gate] prach_gate_by_schedule=1, но расписание обхода "
+                      "сот не задано (beam_hopping_mode=%d, фаз=%d, период=%d) — "
+                      "гейт НЕ действует, поведение прежнее\n",
+                      mc0 ? mc0->beam_hopping_mode : -1,
+                      mc0 ? mc0->cell_hop_n_phases : 0,
+                      mc0 ? mc0->cell_hop_period_slots : 0);
+            } else {
+                LOG_I(NR_MODEL,
+                      "[prach gate] включён: UE передаёт PRACH только когда луч "
+                      "наведён на её соту и после bc-визита (N=%d сот, %d лучей, "
+                      "период %d слотов = %.1f мс, discovery_report=%d)\n",
+                      mc0->num_beam_cells, mc0->beam_num, mc0->cell_hop_period_slots,
+                      mc0->cell_hop_period_slots * 0.125, disc_on);
+            }
         }
     }
 
@@ -3714,6 +3765,235 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
     }
 }
 
+/* ---------------------------------------------------------------------------
+ * Б3/Б4: гейт PRACH по расписанию обхода сот и метрика обнаружения абонента
+ * ---------------------------------------------------------------------------
+ * ЗАЧЕМ. В сотовом обходе (beam_hopping_mode == 3) луч B раз за период
+ * наводится на каждую соту, и сота «освещена» только в свои фазы. UE,
+ * включившаяся в соте c, физически может принять SSB и быть услышанной
+ * только когда луч, закреплённый за сотой c (beam_cells[c].beam), наведён
+ * на c. До этой работы UE начинала RA в момент t=0 при любом расписании:
+ * время доступа было нулевым «по построению» и от T_ssb не зависело.
+ *
+ * ЧТО СДЕЛАНО (см. также ):
+ *   - Б3: UE передаёт преамбулу только при (а) illum — луч в текущей фазе
+ *     наведён на ЕЁ соту, и (б) seen_ssb — после on_ms прошёл хотя бы один
+ *     broadcast-визит её соты (модельная замена «UE приняла SSB»). Реализация
+ *     на UE-стороне (nr_ue_prach_scheduler) — это именно гейт триггера RA, а
+ *     не только резервирования ресурсов. gNB дополнительно не резервирует RO
+ *     в фазах, где ни один луч ни на что не наведён (schedule_nr_prach).
+ *   - Б4: UEs[i].on_ms + учёт t_first_ssb / t_first_prach / t_first_access и
+ *     печать [discovery] в конце прогона (discovery_report).
+ *
+ * ЧЕГО ЭТО НЕ ДЕЛАЕТ (честно): SSB не декодируется на PHY, RSRP/синхронизация
+ * не моделируются. «Приём SSB» — это факт, что расписание навело луч на соту
+ * UE после её включения. Поэтому измеряется нижняя граница задержки
+ * обнаружения по расписанию, а не полная процедура initial search (PSS/SSS,
+ * MIB, SIB1). Внутри визита (c_min слотов) гранулярность доступа ограничена
+ * периодом RO из rach_ConfigCommon — это тоже видно в результате.
+ *
+ * ВЫКЛЮЧЕНО ПО УМОЛЧАНИЮ: оба ключа (mac_config.prach_gate_by_schedule,
+ * mac_config.discovery_report) нулевые => функция выходит сразу, поля UE не
+ * трогаются, поведение и лог старых конфигов бит-в-бит прежние.
+ * ------------------------------------------------------------------------- */
+static int g_prach_gate_no_sched_warned;
+
+static void nr_model_prach_gate_tick(nr_model_t *model)
+{
+    if (model == NULL || model->cfg == NULL || model->cfg->num_gNBs <= 0)
+        return;
+    gnb_mac_config_t *mc = model->cfg->gNBs[0].mac;
+    if (mc == NULL)
+        return;
+    const int gate = mc->prach_gate_by_schedule ? 1 : 0;
+    const int report = mc->discovery_report ? 1 : 0;
+    if (!gate && !report && !g_prach_gate_any_on_ms)
+        return;   /* ключи выключены (по умолчанию) — тик ничего не делает */
+
+    if (model->gNBs == NULL || model->gNBs[0] == NULL ||
+        model->gNBs[0]->stack.mac == NULL || model->UEs == NULL)
+        return;
+    const NR_beam_info_t *bi = &model->gNBs[0]->stack.mac->beam_info;
+    const double now_ms = model->elapsed_time_s * 1000.0;
+    if (!bi->cell_hop_enabled || bi->cell_hop_n_phases <= 0 ||
+        bi->cell_hop_period_slots <= 0) {
+        if (gate && !g_prach_gate_no_sched_warned) {
+            g_prach_gate_no_sched_warned = 1;
+            LOG_W(NR_MODEL,
+                  "[prach gate] prach_gate_by_schedule=1, но расписание обхода "
+                  "не задано (beam_hopping_mode=%d, фаз=%d, период=%d слотов) — "
+                  "гейт НЕ действует, поведение прежнее\n",
+                  mc->beam_hopping_mode, bi->cell_hop_n_phases,
+                  bi->cell_hop_period_slots);
+        }
+        /* Гейт должен отказывать «в открытую», а не «в закрытую»: без
+         * расписания нечего применять, поэтому снимаем его и на UE-стороне
+         * (иначе illum=0 навсегда заблокировал бы доступ — это противоречило
+         * бы предупреждению выше). on_ms (Б4) при этом продолжает работать:
+         * момент включения UE — отдельная ось. */
+        for (int u = 0; u < model->cfg->num_UEs; u++) {
+            nr_ue_t *UE = model->UEs[u];
+            if (UE == NULL || UE->stack.mac == NULL)
+                continue;
+            nr_ue_prach_gate_t *pg = &UE->stack.mac->prach_gate;
+            pg->enabled = 0;
+            pg->report = report;
+            pg->now_ms = now_ms;
+            pg->on = (now_ms + 1e-6 >= pg->on_ms) ? 1 : 0;
+            pg->illum = 1;
+            pg->seen_ssb = 1;
+        }
+        return;
+    }
+
+    /* Фаза расписания на текущем слоте — та же арифметика, что в
+     * nr_cell_hop_active() (stack) и в nr_model_update_beam_pointing(). */
+    const uint64_t abs_slot = (uint64_t)model->tick;
+    int sp = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
+    int p = 0;
+    for (; p < bi->cell_hop_n_phases; p++) {
+        if (sp < bi->cell_hop_phase_slots[p])
+            break;
+        sp -= bi->cell_hop_phase_slots[p];
+    }
+    if (p >= bi->cell_hop_n_phases)
+        p = bi->cell_hop_n_phases - 1;
+    const int bc_phase = (bi->cell_hop_phase_type[p] == 0);
+
+    for (int u = 0; u < model->cfg->num_UEs; u++) {
+        nr_ue_t *UE = model->UEs[u];
+        if (UE == NULL || UE->stack.mac == NULL)
+            continue;
+        nr_ue_prach_gate_t *pg = &UE->stack.mac->prach_gate;
+        pg->enabled = gate;
+        pg->report = report;
+        pg->now_ms = now_ms;
+        pg->on = (now_ms + 1e-6 >= pg->on_ms) ? 1 : 0;
+
+        int illum = 0;
+        if (g_ue_cell_n > 0 && u < g_ue_cell_n && u < 64 && g_ue_cell[u] >= 0) {
+            const int b = (int)mc->beam_cells[g_ue_cell[u]].beam;
+            if (b >= 0 && b < MAX_NUM_BEAM_PERIODS && b < mc->beam_num)
+                illum = (bi->cell_hop_cells[p][b] == g_ue_cell[u]) ? 1 : 0;
+        }
+        pg->illum = illum;
+        pg->bc_illum = (illum && bc_phase) ? 1 : 0;
+
+        if (pg->on && pg->bc_illum && pg->t_first_ssb_ms < 0.0)
+            pg->t_first_ssb_ms = now_ms;
+        if (pg->on && pg->bc_illum)
+            pg->seen_ssb = 1;
+    }
+}
+
+/* Печать метрики обнаружения: по строке на UE + агрегат. Формат строки
+ * стабильный (его разбирает tools/discovery_delay.py):
+ *   [discovery] ue=<id> on_ms=<..> first_ssb_ms=<..> first_prach_ms=<..>
+ *               first_access_ms=<..> delay_ms=<..>
+ * Неизвестное время печатается как n/a. Молчит, если report выключен. */
+static void nr_disc_fmt_ms(char *buf, size_t n, double v)
+{
+    if (v < 0.0)
+        snprintf(buf, n, "n/a");
+    else
+        snprintf(buf, n, "%.3f", v);
+}
+
+void nr_model_discovery_report(nr_model_t *model)
+{
+    if (model == NULL || model->cfg == NULL || model->UEs == NULL)
+        return;
+    const int n_ue = model->cfg->num_UEs;
+    if (n_ue <= 0)
+        return;
+    int report = 0;
+    for (int u = 0; u < n_ue; u++) {
+        if (model->UEs[u] && model->UEs[u]->stack.mac &&
+            model->UEs[u]->stack.mac->prach_gate.report) {
+            report = 1;
+            break;
+        }
+    }
+    if (!report)
+        return;   /* метрика выключена — лог не меняется */
+
+    gnb_mac_config_t *mc = (model->cfg->num_gNBs > 0) ? model->cfg->gNBs[0].mac : NULL;
+    uint64_t ro_skip_ue = 0, ro_skip_gnb = 0;
+    if (model->gNBs && model->gNBs[0] && model->gNBs[0]->stack.mac)
+        ro_skip_gnb = (uint64_t)model->gNBs[0]->stack.mac->counters.nof_prach_ro_skipped;
+
+    LOG_I(NR_MODEL, "\n===== [discovery] задержка обнаружения нового абонента =====\n");
+    LOG_I(NR_MODEL,
+          "[discovery] ось: t_on (UEs[i].on_ms) -> первый успешный доступ (RA завершён); "
+          "гейт PRACH=%d, отчёт=%d\n",
+          mc ? mc->prach_gate_by_schedule : 0, report);
+
+    /* Массив задержек — по числу UE (конфиг не ограничен 128). Если память
+     * не дали, агрегат считается без медианы: печатать неверное хуже, чем
+     * не печатать медиану. */
+    double *delays = (double *)malloc((size_t)n_ue * sizeof(double));
+    const int delays_cap = (delays != NULL) ? n_ue : 0;
+    int n_delay = 0;
+    int n_accessed = 0;
+    for (int u = 0; u < n_ue; u++) {
+        if (model->UEs[u] == NULL || model->UEs[u]->stack.mac == NULL)
+            continue;
+        const nr_ue_prach_gate_t *pg = &model->UEs[u]->stack.mac->prach_gate;
+        ro_skip_ue += pg->ro_skipped;
+        char s_on[32], s_ssb[32], s_prach[32], s_acc[32], s_delay[32];
+        nr_disc_fmt_ms(s_on, sizeof(s_on), pg->on_ms);
+        nr_disc_fmt_ms(s_ssb, sizeof(s_ssb), pg->t_first_ssb_ms);
+        nr_disc_fmt_ms(s_prach, sizeof(s_prach), pg->t_first_prach_ms);
+        nr_disc_fmt_ms(s_acc, sizeof(s_acc), pg->t_first_access_ms);
+        double delay = -1.0;
+        if (pg->t_first_access_ms >= 0.0) {
+            n_accessed++;
+            delay = pg->t_first_access_ms - pg->on_ms;
+            if (delay < 0.0)
+                delay = 0.0;
+            if (n_delay < delays_cap)
+                delays[n_delay++] = delay;
+        }
+        nr_disc_fmt_ms(s_delay, sizeof(s_delay), delay);
+        LOG_I(NR_MODEL,
+              "[discovery] ue=%d on_ms=%s first_ssb_ms=%s first_prach_ms=%s "
+              "first_access_ms=%s delay_ms=%s ro_skipped=%llu\n",
+              u, s_on, s_ssb, s_prach, s_acc, s_delay,
+              (unsigned long long)pg->ro_skipped);
+    }
+
+    /* Агрегат: mean/median/min/max по доступу (медиана — устойчивее при
+     * нескольких UE; сортировка in-place по локальной копии). */
+    double mean = 0.0, median = 0.0, dmin = 0.0, dmax = 0.0;
+    if (n_delay > 0) {
+        for (int i = 1; i < n_delay; i++) {
+            const double key = delays[i];
+            int j = i - 1;
+            while (j >= 0 && delays[j] > key) {
+                delays[j + 1] = delays[j];
+                j--;
+            }
+            delays[j + 1] = key;
+        }
+        dmin = delays[0];
+        dmax = delays[n_delay - 1];
+        double sum = 0.0;
+        for (int i = 0; i < n_delay; i++)
+            sum += delays[i];
+        mean = sum / (double)n_delay;
+        median = (n_delay % 2) ? delays[n_delay / 2]
+                               : 0.5 * (delays[n_delay / 2 - 1] + delays[n_delay / 2]);
+    }
+    LOG_I(NR_MODEL,
+          "[discovery] summary ues=%d accessed=%d delay_ms_mean=%.3f "
+          "delay_ms_median=%.3f delay_ms_min=%.3f delay_ms_max=%.3f "
+          "gate=%d ro_skipped_ue=%llu ro_skipped_gnb=%llu\n",
+          n_ue, n_accessed, mean, median, dmin, dmax,
+          mc ? mc->prach_gate_by_schedule : 0,
+          (unsigned long long)ro_skip_ue, (unsigned long long)ro_skip_gnb);
+    free(delays);
+}
+
 void nr_model_tick(nr_model_t *model) {
     if (model == NULL) {
         LOG_E(NR_MODEL, "empty model in tick\n");
@@ -3875,6 +4155,13 @@ void nr_model_tick(nr_model_t *model) {
      * Включается ключом beam_hopping_mode != 0; при выключенном ключе — no-op,
      * поведение прежнее. См. src/sim/beam_budget.[ch]. */
     nr_model_beam_budget_tick(model);
+
+    /* Б3/Б4: гейт PRACH по расписанию обхода + метрика обнаружения.
+     * Идёт ПОСЛЕ beam budget (который на первом тике заполняет карту
+     * UE -> сота g_ue_cell[]) и ДО dl_tick/ul_tick: UE-стек читает флаги
+     * on/illum/seen_ssb в этом же слоте из nr_ue_ul_scheduler /
+     * nr_ue_prach_scheduler. При выключенных ключах — no-op, см. функцию. */
+    nr_model_prach_gate_tick(model);
 
     /* mac2mac TB/slot loss simulation: пересчёт SINR/BLER раз в N слотов
      * для UE в динамическом режиме (channel_model.static == false). */

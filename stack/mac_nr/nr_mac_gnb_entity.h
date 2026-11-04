@@ -124,6 +124,11 @@ typedef struct nr_mac_gnb_s {
         
         uint64_t nof_prach_scheduled;
         uint64_t nof_prach_received;
+        /* Б3: сколько RO не запланировано гейтом PRACH (в текущей фазе
+         * расписания обхода ни один луч не наведён ни на одну соту, поэтому
+         * преамбулу физически некому принять). См. mac_config.prach_gate_by_schedule
+         * и gNB_scheduler_RA.c:schedule_nr_prach(). */
+        uint64_t nof_prach_ro_skipped;
         
         uint64_t nof_pucch_received;
         uint64_t nof_harq_failed;

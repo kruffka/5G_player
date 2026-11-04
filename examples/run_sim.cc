@@ -72,6 +72,12 @@ int main(int argc, char* argv[]) {
     simulator.stop();
     simulator.collectStatsNow();
 
+    /* Б4: [discovery] — задержка обнаружения нового абонента (t_on -> первый
+     * успешный доступ). Печатается на остановленной модели, т.е. всегда по
+     * последнему тику; молчит, если discovery_report не включён ни у одной UE
+     * (лог старых конфигов не меняется). */
+    nr_model_discovery_report(simulator.getModel());
+
     printf("\n===== RUN DONE sim=%.3f s ticks=%llu =====\n",
            simulator.getSimulationTime(),
            (unsigned long long)simulator.getTicksCompleted());

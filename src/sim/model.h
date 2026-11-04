@@ -90,4 +90,10 @@ void nr_model_deinit(nr_model_t *model);
 
 void nr_model_tick(nr_model_t *model);
 
+/* Б4: печать метрики обнаружения нового абонента — по одной строке [discovery]
+ * на UE плюс агрегированная строка. Вызывается в конце прогона (run_sim.cc).
+ * Молчит, если ни у одной UE не включён mac_config.discovery_report, поэтому
+ * лог старых конфигов не меняется. */
+void nr_model_discovery_report(nr_model_t *model);
+
 #endif // _NR_MODEL_H_

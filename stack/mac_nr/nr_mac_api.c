@@ -1510,6 +1510,12 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
     prach_pdu->preamble_list[0].timing_advance = 0; // todo in channel
 
     LOG_I(MAC_UE, "[UE %d] Send prach with preamble %d in slot %d, PhysCellId %d, rnti 0x%x\n", mac->id, ue_prach_pdu->ra_PreambleIndex, ue_prach_pdu->prach_slot, ue_prach_pdu->phys_cell_id, mac->ra.ra_rnti);
+    /* Б4: момент первой преамбулы для метрики обнаружения (см. [discovery]).
+     * Пишем только при включённой метрике/гейте: иначе поле не нужно, и
+     * поведение старых конфигов не меняется. */
+    if ((mac->prach_gate.enabled || mac->prach_gate.report) &&
+        mac->prach_gate.t_first_prach_ms < 0.0)
+      mac->prach_gate.t_first_prach_ms = mac->prach_gate.now_ms;
     release_ul_config(ulcfg_pdu, true);
   }
 

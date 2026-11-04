@@ -1163,6 +1163,13 @@ void nr_ra_succeeded(nr_mac_ue_t *mac, const frame_t frame, const int slot)
 {
   RA_config_t *ra = &mac->ra;
 
+  /* Б4: момент первого успешного доступа (RA завершён) — второй конец
+   * метрики обнаружения. См. [discovery] в src/sim/model.c и
+   * mac_config.discovery_report. Выключено => поле не пишется. */
+  if ((mac->prach_gate.enabled || mac->prach_gate.report) &&
+      mac->prach_gate.t_first_access_ms < 0.0)
+    mac->prach_gate.t_first_access_ms = mac->prach_gate.now_ms;
+
   if (ra->cfra) {
     LOG_I(MAC, "[UE %d][%d.%d][RAPROC] RA procedure succeeded. CFRA: RAR successfully received.\n", mac->id, frame, slot);
   } else {

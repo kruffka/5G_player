@@ -1295,6 +1295,14 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
   if (!mac->ul_config_request) {
     return;
   }
+  /* ---- Б4: UE выключена до момента on_ms ---------------------------------
+   * Пока UE «не включена», она не передаёт в UL ничего (ни преамбулу, ни
+   * PUCCH/PUSCH): до t_on её просто нет в эфире. Флаг on ставит модель
+   * (src/sim/model.c, nr_model_prach_gate_tick) из UEs[i].on_ms; при on_ms=0
+   * (значение по умолчанию) он всегда 1, а при выключенных ключах модель
+   * вообще не трогает это поле — поведение прежнее. */
+  if (!mac->prach_gate.on)
+    return;
   int cc_id = ul_info->cc_id;
   frame_t frame_tx = ul_info->frame;
   slot_t slot_tx = ul_info->slot;
@@ -2276,6 +2284,23 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
 
   if (is_ul_slot(slotP, &mac->frame_structure)) {
     if (slotP == prach_occasion_info->slot) {
+      /* ---- Б3: гейт PRACH по расписанию обхода сот -----------------------
+       * Преамбулу передаём, только если (а) луч в текущей фазе расписания
+       * наведён на соту ЭТОЙ UE (иначе gNB её не слышит: приём идёт лучом,
+       * направленным на другую соту) и (б) после включения UE уже был хотя
+       * бы один broadcast-визит её соты — это модельная замена «UE приняла
+       * SSB и синхронизировалась». Флаги illum/seen_ssb ставит модель по
+       * расписанию (гNB->beam_info) и карте UE->сота; структуры расписания
+       * здесь не дублируются. Ключ по умолчанию 0 => ветка не выполняется. */
+      if (mac->prach_gate.enabled &&
+          (!mac->prach_gate.illum || !mac->prach_gate.seen_ssb)) {
+        mac->prach_gate.ro_skipped++;
+        LOG_D(NR_MAC,
+              "[prach gate] UE %d: RO %u.%u пропущено (illum=%d seen_ssb=%d, t=%.3f мс)\n",
+              mac->id, frameP, slotP, mac->prach_gate.illum,
+              mac->prach_gate.seen_ssb, mac->prach_gate.now_ms);
+        return false;
+      }
       fapi_nr_ul_config_request_pdu_t *pdu = lockGet_ul_config(mac, frameP, slotP, FAPI_NR_UL_CONFIG_TYPE_PRACH);
       if (!pdu) {
         LOG_E(NR_MAC, "Error in PRACH allocation\n");

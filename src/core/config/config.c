@@ -422,6 +422,10 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
         } else {
             config->UEs[i].longitude = 0.0;
         }
+        /* Б4: момент включения UE, мс. Ключа нет => 0 (включена с начала),
+         * поведение прежнее. См. mac_config.discovery_report. */
+        cJSON *on_ms = cJSON_GetObjectItem(ue_item, "on_ms");
+        config->UEs[i].on_ms = (on_ms && cJSON_IsNumber(on_ms)) ? on_ms->valuedouble : 0.0;
 
         /* channel_model: статические/начальные SINR-BLER параметры для
          * симуляции потерь TB в mac2mac (см. src/sim/ntn_channel.h). */
@@ -1276,6 +1280,24 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         }
     }
 
+    /* --- Б3/Б4: гейт PRACH по расписанию обхода и метрика обнаружения ----
+     * Оба ключа по умолчанию 0 (calloc выше) => старые конфиги воспроизводятся
+     * бит-в-бит: ни одна ветка кода не включается, лог не меняется.
+     * prach_gate_by_schedule без расписания (beam_hopping_mode != 3) физически
+     * не действует — модель об этом предупреждает один раз при старте. */
+    {
+        cJSON *j_gate = cJSON_GetObjectItem(mac_config, "prach_gate_by_schedule");
+        if (j_gate && cJSON_IsNumber(j_gate))
+            mac->prach_gate_by_schedule = (j_gate->valueint != 0) ? 1 : 0;
+        else if (j_gate && cJSON_IsBool(j_gate))
+            mac->prach_gate_by_schedule = cJSON_IsTrue(j_gate) ? 1 : 0;
+        cJSON *j_disc = cJSON_GetObjectItem(mac_config, "discovery_report");
+        if (j_disc && cJSON_IsNumber(j_disc))
+            mac->discovery_report = (j_disc->valueint != 0) ? 1 : 0;
+        else if (j_disc && cJSON_IsBool(j_disc))
+            mac->discovery_report = cJSON_IsTrue(j_disc) ? 1 : 0;
+    }
+
     /* --- SDM: межлучевые помехи и выбор луча по RSRP (см. nr_sdm_config_t) ---
      * Объект "sdm" внутри "beam_config" (либо на верхнем уровне). Отсутствие
      * объекта или mode = 0 => SDM выключен, метрики канала прежние. */
@@ -1894,6 +1916,14 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
            config->cc_assoc_sinr_margin_db);
     printf("  keep_ue_stats_on_rlf: %s\n", config->keep_ue_stats_on_rlf ? "true" : "false");
     printf("  disable_rlf: %s\n", config->disable_rlf ? "true" : "false");
+    /* Б3/Б4: печатаем только когда включено — иначе лог старых конфигов
+     * изменился бы (проверка бит-в-бит по эталону). */
+    if (config->prach_gate_by_schedule)
+        printf("  prach_gate_by_schedule: %d (гейт PRACH по расписанию обхода)\n",
+               config->prach_gate_by_schedule);
+    if (config->discovery_report)
+        printf("  discovery_report: %d ([discovery] метрика обнаружения)\n",
+               config->discovery_report);
     printf("\n");
 
     // PDSCH Antenna Ports

@@ -493,6 +493,17 @@ typedef struct mac_config_s {
     int  cell_hop_phase_slots[MAX_CELL_HOP_PHASES];
     int  cell_hop_phase_type[MAX_CELL_HOP_PHASES];   /* 0 = SSB/broadcast, 1 = данные */
     int  cell_hop_cells[MAX_CELL_HOP_PHASES][MAX_NUM_BEAM_PERIODS];
+    /// Б3: гейт PRACH по расписанию обхода сот (0 = выкл, по умолчанию).
+    /// При 1 UE не передаёт преамбулу, пока луч в текущей фазе расписания не
+    /// наведён на ЕЁ соту, и пока после включения UE (UEs[i].on_ms) не было
+    /// ни одного broadcast-визита этой соты (модель «приёма SSB»). gNB со
+    /// своей стороны не резервирует RO в фазах, где ни один луч ни на что не
+    /// наведён. Старые конфиги (ключа нет) воспроизводятся бит-в-бит.
+    int  prach_gate_by_schedule;
+    /// Б4: печать метрики обнаружения нового абонента ([discovery] в логе).
+    /// 0 = выкл (по умолчанию) — лог не меняется. Метрика имеет смысл при
+    /// заданном UEs[i].on_ms (момент включения UE).
+    int  discovery_report;
     /// SDM (space division multiplexing): межлучевые помехи и выбор луча по RSRP
     nr_sdm_config_t sdm;
     // BWP information

@@ -373,6 +373,37 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slot
     uint16_t RA_sfn_index = -1;
     frequency_range_t freq_range = get_freq_range_from_arfcn(scc->downlinkConfigCommon->frequencyInfoDL->absoluteFrequencyPointA);
     if (get_nr_prach_sched_from_info(cc->prach_info, config_index, frameP, slotP, mu, freq_range, &RA_sfn_index, cc->frame_type)) {
+      /* ---- Б3: гейт PRACH по расписанию обхода сот -------------------------
+       * RO имеет смысл только если хоть один луч в текущей фазе расписания
+       * наведён на какую-то соту: иначе преамбулу некому принять (и, что
+       * важнее, UE этой соты всё равно не может её передать — см. гейт на
+       * UE-стороне, nr_ue_prach_scheduler()). Здесь мы не резервируем RO в
+       * «пустых» фазах и считаем их, чтобы разница была видна в счётчиках.
+       * Ключ по умолчанию 0 => ветка не выполняется, поведение прежнее. */
+      if (mac->mac_config && mac->mac_config->prach_gate_by_schedule &&
+          mac->beam_info.cell_hop_enabled && mac->beam_info.cell_hop_n_phases > 0 &&
+          mac->beam_info.cell_hop_period_slots > 0) {
+        const NR_beam_info_t *bi = &mac->beam_info;
+        const uint64_t abs_slot = (uint64_t)frameP * (uint64_t)slots_frame + (uint64_t)slotP;
+        int sp = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
+        int any_cell = 0;
+        for (int p = 0; p < bi->cell_hop_n_phases; p++) {
+          if (sp < bi->cell_hop_phase_slots[p]) {
+            for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
+              if (bi->cell_hop_cells[p][b] >= 0)
+                any_cell = 1;
+            break;
+          }
+          sp -= bi->cell_hop_phase_slots[p];
+        }
+        if (!any_cell) {
+          mac->counters.nof_prach_ro_skipped++;
+          LOG_D(NR_MAC,
+                "[prach gate] %d.%d: RO не запланировано — в фазе расписания "
+                "ни один луч не наведён на соту\n", frameP, slotP);
+          return;
+        }
+      }
       uint16_t format0 = cc->prach_info.format & 0xff; // first column of format from table
       uint16_t format1 = (cc->prach_info.format >> 8) & 0xff; // second column of format from table
 

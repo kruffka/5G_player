@@ -21,6 +21,39 @@ typedef struct {
   uint8_t i2;
   uint8_t cqi;
 } NR_CSIRS_meas_t;
+
+/* ---- Б3/Б4: гейт PRACH по расписанию обхода сот + метрика обнаружения ----
+ * Зачем. В сотовом обходе (beam hopping, mac_config.beam_hopping_mode == 3)
+ * луч B раз за период T_ssb наводится на каждую соту. Пока луч не на своей
+ * соте, UE этой соты физически не может ни принять SSB, ни быть услышанной:
+ * её преамбула уходит в луч, наведённый на другую соту. Раньше UE начинала
+ * RA в момент t=0 независимо от расписания — время доступа получалось равно
+ * нулю «по построению» и не зависело от T_ssb.
+ *
+ * Состояние заполняет модель (src/sim/model.c, nr_model_prach_gate_tick()),
+ * у которой уже есть и расписание (gNB->beam_info), и карта UE->сота
+ * (g_ue_cell). UE-стек только читает эти поля, поэтому структуры расписания
+ * не дублируются.
+ *
+ * При выключенных ключах (или при on_ms=0, значении по умолчанию) поля
+ * инициализируются так, что ни одна ветка кода не меняет поведение старых
+ * конфигов: on = 1, illum/seen_ssb не проверяются (гейт выключен),
+ * t_first_* = -1 и только печатаются при discovery_report.
+ */
+typedef struct nr_ue_prach_gate_s {
+  int    enabled;        /* mac_config.prach_gate_by_schedule (копия) */
+  int    report;         /* mac_config.discovery_report (копия) */
+  double on_ms;          /* момент включения UE, мс (UEs[i].on_ms); 0 = с начала */
+  double now_ms;         /* текущее модельное время, мс (ставит модель) */
+  int    on;             /* now_ms >= on_ms */
+  int    illum;          /* луч в текущей фазе наведён на соту UE */
+  int    bc_illum;       /* то же, и фаза broadcast => приём SSB возможен */
+  int    seen_ssb;       /* был хотя бы один bc-визит соты UE после on_ms */
+  double t_first_ssb_ms;    /* -1 = ещё не было */
+  double t_first_prach_ms;  /* -1 = ещё не было */
+  double t_first_access_ms; /* -1 = ещё не было */
+  uint64_t ro_skipped;      /* окна RO, пропущенные из-за гейта (UE-сторона) */
+} nr_ue_prach_gate_t;
 typedef struct nr_mac_ue_s {
     int id;
     uint64_t dl_frequency;
@@ -165,6 +198,10 @@ typedef struct nr_mac_ue_s {
      * rlf_watchdog_slots. Выставляется при создании MAC (конфиг UE
      * rlf_watchdog_slots, 0 = NR_UE_RLF_WATCHDOG_SLOTS). */
     int rlf_watchdog_timeout_slots;
+
+    /* Б3/Б4: гейт PRACH по расписанию обхода + метрика обнаружения.
+     * См. nr_ue_prach_gate_t выше и mac_config.prach_gate_by_schedule. */
+    nr_ue_prach_gate_t prach_gate;
 } nr_mac_ue_t;
 
 /* UE RLF watchdog: UL-slot ticks in UE_CONNECTED without any decoded

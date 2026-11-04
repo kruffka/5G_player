@@ -57,6 +57,13 @@ typedef struct nr_ue_config_s {
     double latitude;      // [градусы] - начальная широта UE
     double longitude;     // [градусы] - начальная долгота UE
 
+    /* Б4: момент включения UE, мс модельного времени (UEs[i].on_ms).
+     * 0 (по умолчанию) = UE включена с начала прогона, поведение прежнее.
+     * >0 = до этого момента UE не передаёт ничего в UL (в т.ч. преамбулу
+     * PRACH), поэтому RA начинается не раньше t_on. Ось для метрики
+     * задержки обнаружения нового абонента ([discovery], discovery_report). */
+    double on_ms;
+
     nr_channel_model_cfg_t channel_model; // SINR/BLER канала (статика/начало для динамики)
 } nr_ue_config_t;
 
