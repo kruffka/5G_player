@@ -23,6 +23,10 @@ target_link_libraries(run_sim PRIVATE sim ${FAPI_LIBS} rt sctp z)
 add_executable(web_run web_run.cc)
 target_link_libraries(web_run PRIVATE sim ${FAPI_LIBS} rt sctp z)
 
+# ZMQ/socket transport smoke test (step 0 of )
+add_executable(test_transport test_transport.c)
+target_link_libraries(test_transport PRIVATE transport)
+
 # TEST PHY
 ##################################################
 add_executable(test_phy test_phy.cc)
