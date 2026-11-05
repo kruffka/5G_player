@@ -105,7 +105,8 @@ bool SimulationController::initialize(const std::string& config_path) {
         ntn_map->initialize(gnbs, ues);
         ntn_map->setH3GridEnabled(true);
         ntn_map->setGroundTrackEnabled(true);
-        ntn_map->setH3Resolution(3);
+        // Покрытие луча по размеру ≈ H3 res 4 (res 3 заметно крупнее луча).
+        ntn_map->setH3Resolution(4);
     }
 
     // SIB19: эфемериды из орбитальных элементов конфига (не из ntn_ephemeris.position*)

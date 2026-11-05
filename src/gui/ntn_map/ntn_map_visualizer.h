@@ -66,6 +66,7 @@ struct Satellite_gNB {
     std::vector<double> h3_loads;            // Нагрузка на каждую ячейку
     std::vector<int> h3_beam_indices;        // Для каждой ячейки h3_cells - какой луч (0..num_beams-1) её обслуживает, -1 если не обслуживается
     std::vector<double> h3_service_times;    // Для каждой ячейки — время обслуживания (сек), -1 если всегда
+    std::vector<uint8_t> h3_lit;             // 1 = соту ПРЯМО СЕЙЧАС освещает луч (иначе 0)
 
     // Обслуживаемые соты из конфига: {lat, lon, beam, time_s}
     struct BeamCellCfg { double lat; double lon; int beam; double time_s; };
@@ -96,7 +97,8 @@ struct H3CellInfo {
     double center_lon;
     std::vector<std::pair<double, double>> vertices;
     int resolution;
-    bool is_active;
+    bool is_active;                     // освещена лучом прямо сейчас
+    bool is_served;                     // входит в расписание обслуживания (пул сот)
     float load;
     int satellite_id;
     int beam_idx;                        // Какой луч обслуживает соту (-1 = не обслуживается)
@@ -105,7 +107,7 @@ struct H3CellInfo {
     CellBoundary boundary;
     
     H3CellInfo() : index(0), center_lat(0), center_lon(0), resolution(4),
-                   is_active(false), load(0.0f), satellite_id(-1), beam_idx(-1),
+                   is_active(false), is_served(false), load(0.0f), satellite_id(-1), beam_idx(-1),
                    service_time_s(-1.0) {}
 };
 

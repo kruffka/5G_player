@@ -74,6 +74,7 @@ static double bearingDeg(double lat1, double lon1, double lat2, double lon2) {
 static void assignBeamCellsToSatellite(Satellite_gNB& sat, double sim_time, int h3_res) {
     sat.served_h3_cells.clear();
     sat.h3_beam_indices.assign(sat.h3_cells.size(), -1);
+    sat.h3_lit.assign(sat.h3_cells.size(), 0);
     if (sat.h3_service_times.size() != sat.h3_cells.size())
         sat.h3_service_times.assign(sat.h3_cells.size(), -1.0);
 
@@ -88,9 +89,52 @@ static void assignBeamCellsToSatellite(Satellite_gNB& sat, double sim_time, int 
     const long period = (period_len_s > 0.0) ? (long)(sim_time / period_len_s) : 0;
 
     if (!sat.beam_cells.empty()) {
-        // Каждый луч за один момент освещает ОДНУ соту; его конфиг-соты — это
-        // цепочка, по которой луч прокатывается во времени. Показываем текущую
-        // соту луча (ротация по периоду beam-hopping), а не все сразу.
+        // 1) Все обслуживаемые соты из расписания (пул beam_cells) — показываем.
+        // 2) Из них одну на луч — освещаемую ПРЯМО СЕЙЧАС (ротация по периоду).
+        auto resolve = [&](const Satellite_gNB::BeamCellCfg &cfg, int b,
+                           bool avoid_assigned) -> int {
+            LatLng ll;
+            ll.lat = DEG2RAD(cfg.lat);
+            ll.lng = DEG2RAD(cfg.lon);
+            H3Index cell = 0;
+            if (H3_EXPORT(latLngToCell)(&ll, h3_res, &cell) != 0 || cell == 0)
+                return -1;
+            for (size_t i = 0; i < ncells; i++)
+                if (sat.h3_cells[i] == cell)
+                    return (int)i;
+            const double step = 360.0 / sat.num_beams;
+            const double target_bearing = b * step;
+            int best = -1;
+            double best_err = 1e9;
+            for (size_t i = 0; i < ncells; i++) {
+                if (avoid_assigned && sat.h3_beam_indices[i] >= 0)
+                    continue;
+                LatLng cl;
+                if (H3_EXPORT(cellToLatLng)(sat.h3_cells[i], &cl) != 0)
+                    continue;
+                const double brg = bearingDeg(sat.latitude, sat.longitude,
+                                              RAD2DEG(cl.lat), RAD2DEG(cl.lng));
+                double err = fabs(brg - target_bearing);
+                if (err > 180.0) err = 360.0 - err;
+                if (err < best_err) { best_err = err; best = (int)i; }
+            }
+            return best;
+        };
+
+        std::vector<int> ci2cell(sat.beam_cells.size(), -1);
+        for (size_t ci = 0; ci < sat.beam_cells.size(); ci++) {
+            const auto &cfg = sat.beam_cells[ci];
+            const int b = (cfg.beam >= 0 && cfg.beam < sat.num_beams) ? cfg.beam : 0;
+            const int best = resolve(cfg, b, true);
+            ci2cell[ci] = best;
+            if (best >= 0 && sat.h3_beam_indices[best] < 0) {
+                sat.h3_beam_indices[best] = b;
+                sat.h3_service_times[best] = cfg.time_s;
+                sat.served_h3_cells.push_back(sat.h3_cells[best]);
+            }
+        }
+
+        // Освещаемая сейчас сота на каждый луч.
         for (int b = 0; b < sat.num_beams; b++) {
             std::vector<int> idxs;
             for (size_t ci = 0; ci < sat.beam_cells.size(); ci++)
@@ -98,43 +142,10 @@ static void assignBeamCellsToSatellite(Satellite_gNB& sat, double sim_time, int 
                     idxs.push_back((int)ci);
             if (idxs.empty())
                 continue;
-
-            // Текущая сота в цепочке этого луча.
             const int pick = (int)(period % (long)idxs.size());
-            const auto &cfg = sat.beam_cells[idxs[pick]];
-
-            // Привязываем конфиг-соту к ближайшей H3-ячейке footprint
-            LatLng ll;
-            ll.lat = DEG2RAD(cfg.lat);
-            ll.lng = DEG2RAD(cfg.lon);
-            H3Index cell = 0;
-            if (H3_EXPORT(latLngToCell)(&ll, h3_res, &cell) != 0 || cell == 0)
-                continue;
-            // Ищем точное совпадение, иначе ближайшую по азимуту от центра
-            int best = -1;
-            for (size_t i = 0; i < ncells; i++) {
-                if (sat.h3_cells[i] == cell) { best = (int)i; break; }
-            }
-            if (best < 0) {
-                const double step = 360.0 / sat.num_beams;
-                const double target_bearing = b * step;
-                double best_err = 1e9;
-                for (size_t i = 0; i < ncells; i++) {
-                    if (sat.h3_beam_indices[i] >= 0) continue;
-                    LatLng cl;
-                    if (H3_EXPORT(cellToLatLng)(sat.h3_cells[i], &cl) != 0) continue;
-                    const double brg = bearingDeg(sat.latitude, sat.longitude,
-                                                  RAD2DEG(cl.lat), RAD2DEG(cl.lng));
-                    double err = fabs(brg - target_bearing);
-                    if (err > 180.0) err = 360.0 - err;
-                    if (err < best_err) { best_err = err; best = (int)i; }
-                }
-            }
-            if (best >= 0 && sat.h3_beam_indices[best] < 0) {
-                sat.h3_beam_indices[best] = b;
-                sat.h3_service_times[best] = cfg.time_s;
-                sat.served_h3_cells.push_back(sat.h3_cells[best]);
-            }
+            const int best = ci2cell[idxs[pick]];
+            if (best >= 0)
+                sat.h3_lit[best] = 1;
         }
         return;
     }
@@ -172,6 +183,7 @@ static void assignBeamCellsToSatellite(Satellite_gNB& sat, double sim_time, int 
 
         if (best >= 0) {
             sat.h3_beam_indices[best] = b;
+            sat.h3_lit[best] = 1;
             sat.served_h3_cells.push_back(sat.h3_cells[best]);
         }
     }
@@ -300,7 +312,8 @@ void NTN_MapVisualizer::updateH3Grid() {
             // Активна (обслуживается) сота, закреплённая за активным лучом gNB
             const int beam_idx = (i < sat.h3_beam_indices.size()) ? sat.h3_beam_indices[i] : -1;
             info.beam_idx = beam_idx;
-            info.is_active = beam_idx >= 0;
+            info.is_served = beam_idx >= 0;
+            info.is_active = (i < sat.h3_lit.size()) && (sat.h3_lit[i] != 0);
             info.service_time_s = (i < sat.h3_service_times.size()) ? sat.h3_service_times[i] : -1.0;
             // Загрузка показывается только в соте, где есть UE (по гео-координатам),
             // независимо от того, какой луч её временно обслуживает.
@@ -369,6 +382,11 @@ void NTN_MapVisualizer::drawH3CellOnMap(const H3CellInfo& cell, bool is_served) 
         fill_color = (cell.beam_idx >= 0) ? beamColor(cell.beam_idx)
                                           : getH3CellColor(cell.load);
         border_color = IM_COL32(255, 255, 255, 200);
+    } else if (cell.is_served) {
+        // В расписании, но не освещена сейчас — приглушённый контур луча
+        fill_color = IM_COL32(60, 70, 90, 40);
+        border_color = (cell.beam_idx >= 0) ? beamColor(cell.beam_idx)
+                                            : IM_COL32(120, 140, 170, 120);
     } else {
         // Необслуживаемая ячейка - бледная, полупрозрачная
         fill_color = IM_COL32(40, 40, 60, 60);
@@ -413,6 +431,10 @@ void NTN_MapVisualizer::drawH3CellOnGlobe(const H3CellInfo& cell, bool is_served
         fill_color = (cell.beam_idx >= 0) ? beamColor(cell.beam_idx)
                                           : getH3CellColor(cell.load);
         border_color = IM_COL32(255, 255, 255, 200);
+    } else if (cell.is_served) {
+        fill_color = IM_COL32(60, 70, 90, 40);
+        border_color = (cell.beam_idx >= 0) ? beamColor(cell.beam_idx)
+                                            : IM_COL32(120, 140, 170, 120);
     } else {
         fill_color = IM_COL32(40, 40, 60, 60);
         border_color = IM_COL32(60, 60, 80, 80);
@@ -639,8 +661,10 @@ void NTN_MapVisualizer::drawH3Grid() {
     // "облако покрытия" (beam_idx < 0) не рисуем — иначе кажется, что лучей
     // больше, чем есть (в конфиге 16 сот = 4 луча × 4 соты на луч).
     for (const auto& cell : h3_cells_) {
-        if (!cell.is_active) continue;
-        bool is_served = true;
+        // Обслуживаемые соты из расписания показываем всегда; освещаемые
+        // прямо сейчас — отдельным ярким стилем (см. drawH3Cell*).
+        if (!cell.is_served && !cell.is_active) continue;
+        bool is_served = cell.is_active;
         
         // Проверяем наведение мыши (только если окно активно)
         if (is_window_hovered && isPointInH3Cell(mouse_pos, cell)) {
