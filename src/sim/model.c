@@ -2542,7 +2542,9 @@ static void gnb_dl_phase(nr_model_t *model) {
     }
 }
 
-/* Phase: UE DL delivery (parallel per-UE jobs) + envelope free (UE side). */
+/* Phase: UE DL delivery (parallel per-UE jobs). The envelope/gnb_data free is
+ * deferred to the gNB side (dl_flush_pending), so a pool is only ever touched
+ * by the thread that allocates from it (no cross-thread pool contention). */
 static void ue_dl_phase(nr_model_t *model) {
     nr_model_config_t *cfg = model->cfg;
 
@@ -2551,10 +2553,12 @@ static void ue_dl_phase(nr_model_t *model) {
      * run_ue_jobs() blocks here on the tick barrier until ALL UEs consumed
      * their delayed envelope for this slot before the next tick may start. */
     run_ue_jobs(model, cfg->num_UEs, ue_dl_delivery_job);
+}
 
-    /* After the barrier no worker touches the shared envelopes anymore, so it
-     * is now safe to free those whose ref-count reached 0 (recorded by the
-     * last subscriber). */
+/* Free envelopes whose ref-count reached 0. Runs on the gNB side (the
+ * allocator) after the UE phase; the tick barrier guarantees no UE worker
+ * still touches them. */
+static void dl_flush_pending(nr_model_t *model) {
     for (int i = 0; i < model->pending_free_n; i++) {
         nr_model_dl_envelope_t *env =
             ((nr_model_dl_envelope_t **)model->pending_free)[i];
@@ -2567,6 +2571,7 @@ static void ue_dl_phase(nr_model_t *model) {
 static void nr_model_dl_tick_mac(nr_model_t *model) {
     gnb_dl_phase(model);
     ue_dl_phase(model);
+    dl_flush_pending(model);
 }
 
 /* Phase: UE UL generation + routing to the delayed gNB link (UE side). */
@@ -4324,6 +4329,8 @@ void nr_model_tick(nr_model_t *model) {
         gnb_ul_phase(model);
         while (__atomic_load_n(&model->pipe_done, __ATOMIC_ACQUIRE) != gen)
             sched_yield();
+        /* Envelope free on the allocator side (gNB), after the UE phase. */
+        dl_flush_pending(model);
     } else {
         model->dl_tick(model);
         model->ul_tick(model);
