@@ -226,7 +226,7 @@ private:
     bool is_grid_enabled_ = true;
     bool is_tropics_enabled_ = true;
     bool is_labels_enabled_ = true;
-    bool show_h3_grid_ = false;
+    bool show_h3_grid_ = true;
     bool show_ground_track_ = true;
     int h3_resolution_ = 4;
     double h3_update_timer_ = 0.0;

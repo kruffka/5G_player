@@ -326,6 +326,22 @@ void NTN_MapVisualizer::updateH3Grid() {
     need_h3_update_ = false;
 }
 
+/* Цвет луча по индексу (0..N-1); -1 — тусклый (не обслуживается). */
+static ImU32 beamColor(int beam) {
+    static const ImU32 cols[] = {
+        IM_COL32(255,  90,  90, 190),  /* 0 — красный   */
+        IM_COL32( 90, 210, 120, 190),  /* 1 — зелёный   */
+        IM_COL32( 90, 150, 255, 190),  /* 2 — синий     */
+        IM_COL32(255, 205,  70, 190),  /* 3 — жёлтый    */
+        IM_COL32(200, 110, 255, 190),  /* 4 — фиолет.   */
+        IM_COL32( 70, 220, 220, 190),  /* 5 — циан      */
+        IM_COL32(255, 150,  70, 190),  /* 6 — оранжевый */
+        IM_COL32(190, 190, 190, 190),  /* 7 — серый     */
+    };
+    if (beam < 0) return IM_COL32(40, 40, 60, 60);
+    return cols[beam % 8];
+}
+
 ImU32 NTN_MapVisualizer::getH3CellColor(float load) const {
     int r = (int)(100 + 155 * load);
     int g = (int)(200 - 150 * load);
@@ -347,8 +363,9 @@ void NTN_MapVisualizer::drawH3CellOnMap(const H3CellInfo& cell, bool is_served) 
     ImU32 border_color;
     
     if (is_served) {
-        // Обслуживаемая ячейка - яркая, цвет зависит от нагрузки
-        fill_color = getH3CellColor(cell.load);
+        // Обслуживаемая ячейка - цвет по лучу (индекс), иначе по нагрузке
+        fill_color = (cell.beam_idx >= 0) ? beamColor(cell.beam_idx)
+                                          : getH3CellColor(cell.load);
         border_color = IM_COL32(255, 255, 255, 200);
     } else {
         // Необслуживаемая ячейка - бледная, полупрозрачная
@@ -360,12 +377,15 @@ void NTN_MapVisualizer::drawH3CellOnMap(const H3CellInfo& cell, bool is_served) 
     dl->AddPolyline(screen_vertices.data(), screen_vertices.size(), border_color, ImDrawFlags_Closed, 
                     is_served ? 1.5f : 0.5f);
     
-    // Для обслуживаемых ячеек показываем нагрузку
+    // Для обслуживаемых ячеек показываем индекс луча (или нагрузку)
     if (is_served && zoom_level_ > 0.5f) {
         ImVec2 center = geoToScreen2D(cell.center_lat, cell.center_lon);
         char buf[16];
-        snprintf(buf, sizeof(buf), "%.0f%%", cell.load * 100);
-        dl->AddText(ImVec2(center.x - 12, center.y - 6), IM_COL32(255, 255, 255, 220), buf);
+        if (cell.beam_idx >= 0)
+            snprintf(buf, sizeof(buf), "B%d", cell.beam_idx);
+        else
+            snprintf(buf, sizeof(buf), "%.0f%%", cell.load * 100);
+        dl->AddText(ImVec2(center.x - 8, center.y - 6), IM_COL32(255, 255, 255, 230), buf);
     }
 }
 
@@ -388,7 +408,8 @@ void NTN_MapVisualizer::drawH3CellOnGlobe(const H3CellInfo& cell, bool is_served
     ImU32 border_color;
     
     if (is_served) {
-        fill_color = getH3CellColor(cell.load);
+        fill_color = (cell.beam_idx >= 0) ? beamColor(cell.beam_idx)
+                                          : getH3CellColor(cell.load);
         border_color = IM_COL32(255, 255, 255, 200);
     } else {
         fill_color = IM_COL32(40, 40, 60, 60);
@@ -399,11 +420,15 @@ void NTN_MapVisualizer::drawH3CellOnGlobe(const H3CellInfo& cell, bool is_served
     dl->AddPolyline(screen_vertices.data(), screen_vertices.size(), border_color, ImDrawFlags_Closed, 
                     is_served ? 1.5f : 0.5f);
     
+    // Для обслуживаемых ячеек показываем индекс луча (или нагрузку)
     if (is_served && globe_zoom_ > 0.5f) {
         ImVec2 center = geoToScreen3D(cell.center_lat, cell.center_lon);
         char buf[16];
-        snprintf(buf, sizeof(buf), "%.0f%%", cell.load * 100);
-        dl->AddText(ImVec2(center.x - 12, center.y - 6), IM_COL32(255, 255, 255, 220), buf);
+        if (cell.beam_idx >= 0)
+            snprintf(buf, sizeof(buf), "B%d", cell.beam_idx);
+        else
+            snprintf(buf, sizeof(buf), "%.0f%%", cell.load * 100);
+        dl->AddText(ImVec2(center.x - 8, center.y - 6), IM_COL32(255, 255, 255, 230), buf);
     }
 }
 
@@ -637,6 +662,28 @@ void NTN_MapVisualizer::drawH3Grid() {
     // Рисуем тултип с информацией, если есть наведение
     if (hovered_h3_cell_.is_hovered) {
         drawH3Tooltip();
+    }
+
+    // --- Легенда лучей: цвет = индекс луча (совпадает с цветом сот) ---
+    {
+        int nb = 4;
+        if (!satellites_.empty() && satellites_[0].num_beams > 1)
+            nb = satellites_[0].num_beams;
+        if (nb > 8) nb = 8;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 wp = ImGui::GetWindowPos();
+        ImVec2 ws = ImGui::GetWindowSize();
+        const float bw = 130.0f, bh = (float)(nb * 16 + 12);
+        ImVec2 p0(wp.x + 10, wp.y + ws.y - bh - 10);
+        dl->AddRectFilled(p0, ImVec2(p0.x + bw, p0.y + bh),
+                          IM_COL32(0, 0, 0, 120), 4.0f);
+        for (int b = 0; b < nb; b++) {
+            ImVec2 r0(p0.x + 6, p0.y + 6 + b * 16);
+            dl->AddRectFilled(r0, ImVec2(r0.x + 12, r0.y + 12), beamColor(b), 2.0f);
+            char buf[16];
+            snprintf(buf, sizeof(buf), "BEAM %d", b);
+            dl->AddText(ImVec2(r0.x + 18, r0.y), IM_COL32(220, 230, 245, 230), buf);
+        }
     }
 }
 void NTN_MapVisualizer::drawH3Cell(const H3CellInfo& cell, bool is_served) {
