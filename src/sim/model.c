@@ -73,6 +73,7 @@ static void nr_model_dl_tick_mac(nr_model_t *model);
 static void nr_model_ul_tick_mac(nr_model_t *model);
 static void nr_model_dl_tick_phy(nr_model_t *model);
 static void nr_model_ul_tick_phy(nr_model_t *model);
+static void *pipe_ue_thread(void *arg);
 
 static void log_signal_power(const char *prefix, void *data, int samples, int frame, int slot) {
     uint32_t pwr = signal_energy_nodc((const c16_t *)data, samples);
@@ -2175,12 +2176,31 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                      nthreads, cfg->num_UEs);
     }
 
+    /* Optional gNB<->UE pipeline (mac2mac only): a persistent UE thread runs
+     * the UE phases while the calling thread runs the gNB phases. Gated by
+     * SIM_UE_PIPELINE; the default stays the serial path. */
+    if (getenv("SIM_UE_PIPELINE") != NULL && model->dl_tick == nr_model_dl_tick_mac) {
+        model->pipe_enabled = 1;
+        model->pipe_run = 1;
+        if (pthread_create((pthread_t *)&model->pipe_thr, NULL, pipe_ue_thread, model) != 0) {
+            LOG_E(MODEL, "pipeline: failed to create UE thread, falling back to serial\n");
+            model->pipe_enabled = 0;
+            model->pipe_run = 0;
+        }
+    }
+
     return model;
 }
 
 void nr_model_deinit(nr_model_t *model) {
     if (model == NULL)
         return;
+
+    if (model->pipe_enabled) {
+        __atomic_store_n(&model->pipe_run, 0, __ATOMIC_RELEASE);
+        pthread_join((pthread_t)model->pipe_thr, NULL);
+        model->pipe_enabled = 0;
+    }
 
     free(model->mac_dl_scratch);
     model->mac_dl_scratch = NULL;
@@ -4085,6 +4105,26 @@ void nr_model_discovery_report(nr_model_t *model)
     free(delays);
 }
 
+/* Persistent UE-side thread for the gNB<->UE pipeline. It waits for the main
+ * thread to publish a new slot generation, runs the UE DL+UL phases for that
+ * slot, then publishes pipe_done = gen. The main thread runs the gNB phases
+ * concurrently. The MAC delay queue (atomic wr/rd) decouples the two sides. */
+static void *pipe_ue_thread(void *arg) {
+    nr_model_t *model = (nr_model_t *)arg;
+    while (__atomic_load_n(&model->pipe_run, __ATOMIC_ACQUIRE)) {
+        int gen = __atomic_load_n(&model->pipe_gen, __ATOMIC_ACQUIRE);
+        if (gen == model->pipe_last) {
+            sched_yield();
+            continue;
+        }
+        model->pipe_last = gen;
+        ue_dl_phase(model);
+        ue_ul_phase(model);
+        __atomic_store_n(&model->pipe_done, gen, __ATOMIC_RELEASE);
+    }
+    return NULL;
+}
+
 void nr_model_tick(nr_model_t *model) {
     if (model == NULL) {
         LOG_E(NR_MODEL, "empty model in tick\n");
@@ -4274,8 +4314,20 @@ void nr_model_tick(nr_model_t *model) {
      * (планировщик должен видеть это значение уже в текущем слоте). */
     nr_model_csi_tick(model);
 
-    model->dl_tick(model);
-    model->ul_tick(model);
+    if (model->pipe_enabled) {
+        /* gNB phases on this thread, UE phases on the persistent UE thread,
+         * for the same slot. Publish the generation, run the gNB side, then
+         * wait for the UE side. The delay queue decouples the two sides. */
+        int gen = ++model->pipe_gen;
+        __atomic_store_n(&model->pipe_gen, gen, __ATOMIC_RELEASE);
+        gnb_dl_phase(model);
+        gnb_ul_phase(model);
+        while (__atomic_load_n(&model->pipe_done, __ATOMIC_ACQUIRE) != gen)
+            sched_yield();
+    } else {
+        model->dl_tick(model);
+        model->ul_tick(model);
+    }
     
 
     for (int g = 0; g < model->cfg->num_gNBs; g++) {        

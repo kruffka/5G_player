@@ -81,6 +81,16 @@ typedef struct model_app_s {
     void *pending_free;           /* void** : nr_model_dl_envelope_t*          */
     int   pending_free_n;         /* how many envelopes waiting for release    */
     int   pending_free_cap;       /* slot capacity == num_gNBs (max shared env per tick) */
+    /* Optional gNB<->UE pipeline: the gNB phases (gnb_dl/gnb_ul) run on the
+     * calling thread while a persistent UE thread runs ue_dl/ue_ul for the same
+     * slot. The MAC delay queue decouples the sides (different ring cells), and
+     * a generation handshake keeps them in lockstep. Gated by SIM_UE_PIPELINE. */
+    int   pipe_enabled;
+    int   pipe_run;               /* UE thread: keep running                   */
+    void *pipe_thr;               /* pthread_t                                  */
+    int   pipe_gen;               /* atomic: generation set by the main thread  */
+    int   pipe_done;              /* atomic: last generation the UE thread did  */
+    int   pipe_last;              /* UE thread: last processed generation       */
 } nr_model_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);
