@@ -1334,7 +1334,11 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
 
   // Schedule ULSCH only if the current frame and slot match those in ul_config_req
   // AND if a UL grant (UL DCI or Msg3) has been received (as indicated by num_pdus)
-  uint8_t ulsch_input_buffer_array[NFAPI_MAX_NUM_UL_PDU][MAX_ULSCH_PAYLOAD_BYTES];
+  /* ~2.5 МБ scratch: раньше лежал на стеке => prologue с stack-clash probing
+   * (трогание ~622 страниц на КАЖДЫЙ вызов; при 32 UE это 22% CPU). Делаем
+   * thread-local: убираем огромный кадр стека и probing. Содержимое — одноразовый
+   * scratch; указатели на него вызывающий использует сразу после вызова. */
+  static __thread uint8_t ulsch_input_buffer_array[NFAPI_MAX_NUM_UL_PDU][MAX_ULSCH_PAYLOAD_BYTES];
   int number_of_pdus = 0;
 
   fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, frame_tx, slot_tx);
@@ -1624,7 +1628,11 @@ void nr_ue_schedule_msg3(nr_mac_ue_t *mac, int frame_tx, int slot_tx) {
   RA_config_t *ra = &mac->ra;
   // Schedule ULSCH only if the current frame and slot match those in ul_config_req
   // AND if a UL grant (UL DCI or Msg3) has been received (as indicated by num_pdus)
-  uint8_t ulsch_input_buffer_array[NFAPI_MAX_NUM_UL_PDU][MAX_ULSCH_PAYLOAD_BYTES];
+  /* ~2.5 МБ scratch: раньше лежал на стеке => prologue с stack-clash probing
+   * (трогание ~622 страниц на КАЖДЫЙ вызов; при 32 UE это 22% CPU). Делаем
+   * thread-local: убираем огромный кадр стека и probing. Содержимое — одноразовый
+   * scratch; указатели на него вызывающий использует сразу после вызова. */
+  static __thread uint8_t ulsch_input_buffer_array[NFAPI_MAX_NUM_UL_PDU][MAX_ULSCH_PAYLOAD_BYTES];
   int number_of_pdus = 0;
 
   fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, frame_tx, slot_tx);
@@ -1682,7 +1690,11 @@ void nr_ue_schedule_ulsch(nr_mac_ue_t *mac, int frame_tx, int slot_tx) {
   RA_config_t *ra = &mac->ra;
   // Schedule ULSCH only if the current frame and slot match those in ul_config_req
   // AND if a UL grant (UL DCI or Msg3) has been received (as indicated by num_pdus)
-  uint8_t ulsch_input_buffer_array[NFAPI_MAX_NUM_UL_PDU][MAX_ULSCH_PAYLOAD_BYTES];
+  /* ~2.5 МБ scratch: раньше лежал на стеке => prologue с stack-clash probing
+   * (трогание ~622 страниц на КАЖДЫЙ вызов; при 32 UE это 22% CPU). Делаем
+   * thread-local: убираем огромный кадр стека и probing. Содержимое — одноразовый
+   * scratch; указатели на него вызывающий использует сразу после вызова. */
+  static __thread uint8_t ulsch_input_buffer_array[NFAPI_MAX_NUM_UL_PDU][MAX_ULSCH_PAYLOAD_BYTES];
   int number_of_pdus = 0;
 
   fapi_nr_ul_config_request_pdu_t *ulcfg_pdu = lockGet_ul_iterator(mac, frame_tx, slot_tx);
