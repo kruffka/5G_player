@@ -27,6 +27,10 @@ target_link_libraries(web_run PRIVATE sim ${FAPI_LIBS} rt sctp z)
 add_executable(test_transport test_transport.c)
 target_link_libraries(test_transport PRIVATE transport)
 
+# HAL (gNB<->UE exchange) smoke: local + zmq through the same function pointers
+add_executable(test_link_hal test_link_hal.c)
+target_link_libraries(test_link_hal PRIVATE transport)
+
 # TEST PHY
 ##################################################
 add_executable(test_phy test_phy.cc)
