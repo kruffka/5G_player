@@ -2180,6 +2180,12 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
      * the UE phases while the calling thread runs the gNB phases. Gated by
      * SIM_UE_PIPELINE; the default stays the serial path. */
     if (getenv("SIM_UE_PIPELINE") != NULL && model->dl_tick == nr_model_dl_tick_mac) {
+        /* SIM_FAST_MAC uses the unlocked pool variants (single-thread fast
+         * path). With the pipeline the pools are shared, so force locking. */
+        if (model->fast_mac_mode) {
+            LOG_W(MODEL, "pipeline: SIM_FAST_MAC needs locked pools; disabling fast mode\n");
+            model->fast_mac_mode = 0;
+        }
         model->pipe_enabled = 1;
         model->pipe_run = 1;
         if (pthread_create((pthread_t *)&model->pipe_thr, NULL, pipe_ue_thread, model) != 0) {
