@@ -28,8 +28,9 @@
 
 /* Тип фазы расписания. */
 typedef enum {
-    NR_BB_PHASE_BC = 0,   /* broadcast-срез: SSB/SIB/PRACH */
-    NR_BB_PHASE_DATA = 1  /* срез данных */
+    NR_BB_PHASE_BC = 0,   /* broadcast-срез: SSB/SIB */
+    NR_BB_PHASE_DATA = 1, /* срез данных */
+    NR_BB_PHASE_PRACH = 2 /* окно PRACH (UL-визит), двухпериодное расписание */
 } nr_bb_phase_type_t;
 
 typedef struct {
@@ -49,6 +50,7 @@ typedef struct {
 
     /* Бюджет */
     uint64_t slots_bc;
+    uint64_t slots_prach;                 /* фазы типа 2 (окна PRACH, UL) */
     uint64_t slots_data_act;
     uint64_t slots_data_empty;
     uint64_t slots_idle;                  /* фазы, где луч не обслуживает ни одной соты */

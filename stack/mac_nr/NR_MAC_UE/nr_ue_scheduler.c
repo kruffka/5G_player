@@ -2279,11 +2279,24 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
   // Get any valid PRACH occasion in the current slot for the selected SSB index
   prach_occasion_info_t *prach_occasion_info = &ra->sched_ro_info;
 
-  if (!is_prach_frame(frameP, prach_occasion_info, ra->association_periods))
+  /* ---- RO внутри prach-окна (task-9) ------------------------------------
+   * Двухпериодное расписание: RO-сетка из SIB1 глобальна для CC, а prach-окно
+   * принадлежит соте; фиксированный RO-слот UE часто в окно не попадает, и
+   * Msg1 не передаётся никогда (ro_skipped растёт, access 1/4). Поэтому в
+   * режиме prach-gate UE передаёт преамбулу в ЛЮБОМ слоте своего prach-окна,
+   * как только выполнено illum/seen_ssb/ssb_age>=delta, а не ждёт RO-слот из
+   * конфига. Параметры RO (format/start_symbol/fdm/root_seq) берём из
+   * выбранного RO, слот — фактический (slotP).
+   * При gate=0 (или расписании без prach-фаз) — прежнее поведение бит-в-бит. */
+  const int ro_in_window_mode =
+      mac->prach_gate.enabled && mac->prach_gate.prach_phase_mode;
+
+  if (!ro_in_window_mode &&
+      !is_prach_frame(frameP, prach_occasion_info, ra->association_periods))
     return is_prach_in_slot;
 
   if (is_ul_slot(slotP, &mac->frame_structure)) {
-    if (slotP == prach_occasion_info->slot) {
+    if (ro_in_window_mode || slotP == prach_occasion_info->slot) {
       /* ---- Б3: гейт PRACH по расписанию обхода сот -----------------------
        * Преамбулу передаём, только если (а) луч в текущей фазе расписания
        * наведён на соту ЭТОЙ UE (иначе gNB её не слышит: приём идёт лучом,
@@ -2292,14 +2305,34 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
        * SSB и синхронизировалась». Флаги illum/seen_ssb ставит модель по
        * расписанию (гNB->beam_info) и карте UE->сота; структуры расписания
        * здесь не дублируются. Ключ по умолчанию 0 => ветка не выполняется. */
-      if (mac->prach_gate.enabled &&
-          (!mac->prach_gate.illum || !mac->prach_gate.seen_ssb)) {
-        mac->prach_gate.ro_skipped++;
-        LOG_D(NR_MAC,
-              "[prach gate] UE %d: RO %u.%u пропущено (illum=%d seen_ssb=%d, t=%.3f мс)\n",
-              mac->id, frameP, slotP, mac->prach_gate.illum,
-              mac->prach_gate.seen_ssb, mac->prach_gate.now_ms);
-        return false;
+      if (mac->prach_gate.enabled) {
+        int gate_ok;
+        if (mac->prach_gate.prach_phase_mode) {
+          /* ---- Двухпериодное расписание SSB/PRACH -------------------------
+           * Msg1 разрешён только в prach-фазе своей соты (луч UL наведён на
+           * неё) И только если SSB этой соты был не менее delta назад (приём
+           * SSB + обработка + выбор RO). Дополнительно нужен сам факт приёма
+           * SSB (seen_ssb) — до первого bc-визита слать нечего. */
+          const double age = mac->prach_gate.ssb_age_ms;
+          gate_ok = mac->prach_gate.prach_illum && mac->prach_gate.seen_ssb &&
+                    (mac->prach_gate.delta_ms <= 0.0 ||
+                     (age >= 0.0 && age + 1e-6 >= mac->prach_gate.delta_ms));
+        } else {
+          /* Старое расписание (bc+data): прежнее условие — луч на соте UE и
+           * был bc-визит. Поведение не меняется. */
+          gate_ok = mac->prach_gate.illum && mac->prach_gate.seen_ssb;
+        }
+        if (!gate_ok) {
+          mac->prach_gate.ro_skipped++;
+          LOG_D(NR_MAC,
+                "[prach gate] UE %d: RO %u.%u пропущено (mode=%d prach_illum=%d "
+                "illum=%d seen_ssb=%d age=%.3f delta=%.3f t=%.3f мс)\n",
+                mac->id, frameP, slotP, mac->prach_gate.prach_phase_mode,
+                mac->prach_gate.prach_illum, mac->prach_gate.illum,
+                mac->prach_gate.seen_ssb, mac->prach_gate.ssb_age_ms,
+                mac->prach_gate.delta_ms, mac->prach_gate.now_ms);
+          return false;
+        }
       }
       fapi_nr_ul_config_request_pdu_t *pdu = lockGet_ul_config(mac, frameP, slotP, FAPI_NR_UL_CONFIG_TYPE_PRACH);
       if (!pdu) {
@@ -2308,10 +2341,25 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
       }
       int format = prach_occasion_info->format;
       fapi_nr_prach_config_t *prach_config = &mac->phy_config.config_req.prach_config;
+      /* слот передачи: в режиме окна — фактический (slotP), иначе RO из SIB1 */
+      const int prach_tx_slot = ro_in_window_mode ? (int)slotP : prach_occasion_info->slot;
+      if (ro_in_window_mode) {
+        /* RA-RNTI должен считаться от ФАКТИЧЕСКОГО слота передачи: gNB берёт
+         * его из принятого слота (get_slot_RA -> nr_get_ra_rnti), и при
+         * передаче вне RO-сетки иначе RAR не совпадёт по RA-RNTI. Правило то же,
+         * что в ra_preamble_msga_transmission(): mu=0 для форматов < 4. */
+        const int ul_mu0 = mac->current_UL_BWP ? mac->current_UL_BWP->scs : 0;
+        const int mu0 = nr_get_prach_or_ul_mu(
+            mac->current_UL_BWP ? mac->current_UL_BWP->msgA_ConfigCommon_r16 : NULL,
+            mac->current_UL_BWP ? mac->current_UL_BWP->rach_ConfigCommon : NULL, ul_mu0);
+        const int slot_rnti = ((format & 0xff) < 4) ? (slotP >> mu0) : (int)slotP;
+        ra->ra_rnti = nr_get_ra_rnti(prach_occasion_info->start_symbol, slot_rnti,
+                                    prach_occasion_info->fdm, 0);
+      }
       pdu->prach_config_pdu = (fapi_nr_ul_config_prach_pdu){
           .phys_cell_id = mac->physCellId,
           .num_prach_ocas = 1,
-          .prach_slot = prach_occasion_info->slot,
+          .prach_slot = prach_tx_slot,
           .prach_frame = frameP,
           .prach_start_symbol = prach_occasion_info->start_symbol,
           .num_ra = prach_occasion_info->fdm,

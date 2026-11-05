@@ -3765,6 +3765,18 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
               (unsigned long long)g_beam_budget.slots_data_empty,
               (unsigned long long)g_beam_budget.slots_idle,
               g_beam_budget.bc_cells_seen, g_beam_budget.n_cells);
+        /* Двухпериодное расписание SSB/PRACH: печатаем отдельную строку только
+         * если prach-фазы есть — иначе лог старых конфигов не меняется. */
+        if (g_beam_budget.slots_prach > 0)
+            LOG_I(NR_MODEL,
+                  "[beam budget] PRACH-окна (UL): %llu слотов, доля %.3f бюджета "
+                  "луча; broadcast %.3f, данные %.3f, простой %.3f\n",
+                  (unsigned long long)g_beam_budget.slots_prach,
+                  (double)g_beam_budget.slots_prach / (double)g_beam_budget.slot,
+                  (double)g_beam_budget.slots_bc / (double)g_beam_budget.slot,
+                  (double)(g_beam_budget.slots_data_act +
+                           g_beam_budget.slots_data_empty) / (double)g_beam_budget.slot,
+                  (double)g_beam_budget.slots_idle / (double)g_beam_budget.slot);
     }
 }
 
@@ -3861,7 +3873,18 @@ static void nr_model_prach_gate_tick(nr_model_t *model)
     }
     if (p >= bi->cell_hop_n_phases)
         p = bi->cell_hop_n_phases - 1;
-    const int bc_phase = (bi->cell_hop_phase_type[p] == 0);
+    /* Тип фазы: 0 = bc (SSB+SIB), 1 = данные, 2 = окно PRACH (UL).
+     * Двухпериодное расписание: если в расписании есть хоть одна prach-фаза,
+     * Msg1 разрешается только в ней и только при «свежем» SSB (age >= delta). */
+    int prach_phase_mode = 0;
+    for (int k = 0; k < bi->cell_hop_n_phases; k++)
+        if (bi->cell_hop_phase_type[k] == 2) {
+            prach_phase_mode = 1;
+            break;
+        }
+    const int cur_phase_type = bi->cell_hop_phase_type[p];
+    const int bc_phase = (cur_phase_type == 0);
+    const int prach_phase = (cur_phase_type == 2);
 
     for (int u = 0; u < model->cfg->num_UEs; u++) {
         nr_ue_t *UE = model->UEs[u];
@@ -3881,11 +3904,18 @@ static void nr_model_prach_gate_tick(nr_model_t *model)
         }
         pg->illum = illum;
         pg->bc_illum = (illum && bc_phase) ? 1 : 0;
+        pg->prach_phase_mode = prach_phase_mode;
+        pg->prach_illum = (illum && prach_phase) ? 1 : 0;
+        pg->delta_ms = mc->prach_delta_ms;
 
         if (pg->on && pg->bc_illum && pg->t_first_ssb_ms < 0.0)
             pg->t_first_ssb_ms = now_ms;
-        if (pg->on && pg->bc_illum)
+        if (pg->on && pg->bc_illum) {
             pg->seen_ssb = 1;
+            pg->t_last_ssb_ms = now_ms;   /* за начало bc-визита: возраст считается
+                                           * от него, т.е. максимально консервативно */
+        }
+        pg->ssb_age_ms = (pg->t_last_ssb_ms >= 0.0) ? (now_ms - pg->t_last_ssb_ms) : -1.0;
     }
 }
 

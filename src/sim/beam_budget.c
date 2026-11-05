@@ -105,8 +105,12 @@ void nr_beam_budget_tick(nr_beam_budget_t *bb, const uint8_t *active)
         p = bb->n_phases - 1;
 
     const int is_bc = (bb->phase_type[p] == NR_BB_PHASE_BC);
+    const int is_prach = (bb->phase_type[p] == NR_BB_PHASE_PRACH);
     if (is_bc) {
         bb->slots_bc++;
+    } else if (is_prach) {
+        /* UL-окно PRACH — отдельный класс: не путать с data-срезами */
+        bb->slots_prach++;
     } else {
         int any_active = 0;
         int any_cell = 0;
@@ -169,8 +173,8 @@ double nr_beam_budget_bc_share(const nr_beam_budget_t *bb)
 {
     if (bb == NULL || !bb->enabled)
         return 0.0;
-    const uint64_t total = bb->slots_bc + bb->slots_data_act + bb->slots_data_empty +
-                           bb->slots_idle;
+    const uint64_t total = bb->slots_bc + bb->slots_prach + bb->slots_data_act +
+                           bb->slots_data_empty + bb->slots_idle;
     if (total == 0)
         return 0.0;
     return (double)bb->slots_bc / (double)total;

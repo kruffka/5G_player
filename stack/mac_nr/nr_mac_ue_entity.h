@@ -49,6 +49,16 @@ typedef struct nr_ue_prach_gate_s {
   int    illum;          /* луч в текущей фазе наведён на соту UE */
   int    bc_illum;       /* то же, и фаза broadcast => приём SSB возможен */
   int    seen_ssb;       /* был хотя бы один bc-визит соты UE после on_ms */
+  /* ---- Двухпериодное расписание SSB/PRACH () ----
+   * Если в расписании есть фазы типа 2 (prach), то Msg1 разрешается только
+   * в prach-фазе своей соты И при достаточно «свежем» SSB (age >= delta).
+   * prach_phase_mode = 1 — расписание двухпериодное (есть prach-фазы);
+   * 0 — старое расписание (bc+data), гейт работает по-прежнему (illum). */
+  int    prach_phase_mode;
+  int    prach_illum;    /* теперь фаза prach и луч наведён на соту UE */
+  double ssb_age_ms;     /* время с последнего bc-визита соты UE (-1 = не было) */
+  double t_last_ssb_ms;  /* абсолютное время последнего bc-визита, мс */
+  double delta_ms;       /* требуемый зазор bc->prach, мс (mac_config.prach_delta_ms) */
   double t_first_ssb_ms;    /* -1 = ещё не было */
   double t_first_prach_ms;  /* -1 = ещё не было */
   double t_first_access_ms; /* -1 = ещё не было */

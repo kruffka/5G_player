@@ -387,8 +387,14 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slot
         const uint64_t abs_slot = (uint64_t)frameP * (uint64_t)slots_frame + (uint64_t)slotP;
         int sp = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
         int any_cell = 0;
+        int cur_type = 1;
+        int prach_mode = 0;
+        for (int k = 0; k < bi->cell_hop_n_phases; k++)
+          if (bi->cell_hop_phase_type[k] == 2)
+            prach_mode = 1;
         for (int p = 0; p < bi->cell_hop_n_phases; p++) {
           if (sp < bi->cell_hop_phase_slots[p]) {
+            cur_type = bi->cell_hop_phase_type[p];
             for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
               if (bi->cell_hop_cells[p][b] >= 0)
                 any_cell = 1;
@@ -396,11 +402,17 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slot
           }
           sp -= bi->cell_hop_phase_slots[p];
         }
-        if (!any_cell) {
+        /* Двухпериодное расписание (есть фазы типа 2 = prach): RO резервируем
+         * ТОЛЬКО в prach-фазах, где луч наведён на соту — иначе UL-окна нет.
+         * Старое расписание (без prach-фаз): прежнее условие «хоть одна сота
+         * освещена» — поведение не меняется. */
+        const int gate_ok = prach_mode ? (cur_type == 2 && any_cell) : any_cell;
+        if (!gate_ok) {
           mac->counters.nof_prach_ro_skipped++;
           LOG_D(NR_MAC,
-                "[prach gate] %d.%d: RO не запланировано — в фазе расписания "
-                "ни один луч не наведён на соту\n", frameP, slotP);
+                "[prach gate] %d.%d: RO не запланировано (тип фазы %d, "
+                "prach-режим %d, освещённых сот %d)\n",
+                frameP, slotP, cur_type, prach_mode, any_cell);
           return;
         }
       }

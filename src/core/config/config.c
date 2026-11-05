@@ -1166,16 +1166,24 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                                 if (slots <= 0)
                                     continue;
                                 mac->cell_hop_phase_slots[p] = slots;
-                                /* type: "bc"/"ssb"/0 = broadcast, "data"/1 = данные.
-                                 * По умолчанию — данные (совместимость). */
+                                /* type: "bc"/"ssb"/0 = broadcast (SSB+SIB),
+                                 * "data"/1 = данные, "prach"/"/2 = окно PRACH (UL).
+                                 * По умолчанию — данные (совместимость).
+                                 * Тип 2 (prach) появился в двухпериодном
+                                 * расписании SSB/PRACH (см. ):
+                                 * UL-визит к соте идёт отдельным окном, позже
+                                 * её bc-визита на prach_delta_ms. */
                                 mac->cell_hop_phase_type[p] = 1;
                                 if (jty != NULL) {
                                     if (cJSON_IsNumber(jty))
-                                        mac->cell_hop_phase_type[p] = jty->valueint ? 1 : 0;
+                                        mac->cell_hop_phase_type[p] =
+                                            (jty->valueint == 2) ? 2 : (jty->valueint ? 1 : 0);
                                     else if (cJSON_IsString(jty) && jty->valuestring != NULL) {
                                         const char *ts = jty->valuestring;
                                         if (strcmp(ts, "bc") == 0 || strcmp(ts, "ssb") == 0)
                                             mac->cell_hop_phase_type[p] = 0;
+                                        else if (strcmp(ts, "prach") == 0)
+                                            mac->cell_hop_phase_type[p] = 2;
                                     }
                                 }
                                 for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
@@ -1231,6 +1239,13 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             mac->prach_gate_by_schedule = cJSON_IsTrue(j_gate) ? 1 : 0;
         /* D2: (а) сброс DL HARQ UE на RA success; (б) UL-gate fallback при
          * невыполнимом расписании обхода. Оба по умолчанию 0. */
+        /* Двухпериодное расписание SSB/PRACH: зазор между bc-визитом соты и её
+         * UL-визитом (приём SSB + обработка + выбор RO). Пишется генератором
+         * tools/gen_h3_beam_cells.py (--delta-ms). 0 = проверка возраста SSB в
+         * гейте не применяется (совместимость). */
+        cJSON *j_pdelta = cJSON_GetObjectItem(mac_config, "prach_delta_ms");
+        if (j_pdelta && cJSON_IsNumber(j_pdelta))
+            mac->prach_delta_ms = j_pdelta->valuedouble;
         cJSON *j_hres = cJSON_GetObjectItem(mac_config, "ue_harq_reset_on_ra");
         if (j_hres && cJSON_IsNumber(j_hres))
             mac->ue_harq_reset_on_ra = (j_hres->valueint != 0) ? 1 : 0;
@@ -1874,6 +1889,9 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     if (config->discovery_report)
         printf("  discovery_report: %d ([discovery] метрика обнаружения)\n",
                config->discovery_report);
+    if (config->prach_delta_ms > 0.0)
+        printf("  prach_delta_ms: %.3f (зазор bc->prach в двухпериодном расписании)\n",
+               config->prach_delta_ms);
     printf("\n");
 
     // PDSCH Antenna Ports
