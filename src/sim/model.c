@@ -2457,7 +2457,8 @@ static void ue_ul_output_job(void *arg)
         ue_bar_done(jd->bar);
 }
 
-static void nr_model_dl_tick_mac(nr_model_t *model) {
+/* Phase: gNB DL scheduling + pushing delayed envelopes (serial, gNB side). */
+static void gnb_dl_phase(nr_model_t *model) {
     if (!model->channel) return;
 
     nr_model_config_t *cfg = model->cfg;
@@ -2519,6 +2520,11 @@ static void nr_model_dl_tick_mac(nr_model_t *model) {
         if (n_subs == 0)
             nr_model_pool_free(model, &model->pool, gnb_data);
     }
+}
+
+/* Phase: UE DL delivery (parallel per-UE jobs) + envelope free (UE side). */
+static void ue_dl_phase(nr_model_t *model) {
+    nr_model_config_t *cfg = model->cfg;
 
     /* Deliver delayed DL. One job per UE: each UE only reads its own channel
      * column and writes its own Rx state, so the per-UE work is independent.
@@ -2538,7 +2544,13 @@ static void nr_model_dl_tick_mac(nr_model_t *model) {
     model->pending_free_n = 0;
 }
 
-static void nr_model_ul_tick_mac(nr_model_t *model) {
+static void nr_model_dl_tick_mac(nr_model_t *model) {
+    gnb_dl_phase(model);
+    ue_dl_phase(model);
+}
+
+/* Phase: UE UL generation + routing to the delayed gNB link (UE side). */
+static void ue_ul_phase(nr_model_t *model) {
     if (!model->channel) return;
 
     nr_model_config_t *cfg = model->cfg;
@@ -2587,6 +2599,12 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
             nr_model_pool_free(model, &model->ul_pool, ue_data);
         /* If delayed, ownership moves with the queue pointer; free on pop. */
     }
+}
+
+/* Phase: gNB UL RX of delayed requests (serial, gNB side). */
+static void gnb_ul_phase(nr_model_t *model) {
+    if (!model->channel) return;
+    nr_model_config_t *cfg = model->cfg;
 
     for (int g = 0; g < cfg->num_gNBs; g++) {
         nr_gnb_t *gNB = model->gNBs[g];
@@ -2622,6 +2640,11 @@ static void nr_model_ul_tick_mac(nr_model_t *model) {
         if (gNB->slot_rx == 0)
             gNB->frame_rx = (gNB->frame_rx + 1) % 1024;
     }
+}
+
+static void nr_model_ul_tick_mac(nr_model_t *model) {
+    ue_ul_phase(model);
+    gnb_ul_phase(model);
 }
 
 static void nr_model_tick_mac_fast_single(nr_model_t *model)
