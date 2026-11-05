@@ -36,6 +36,9 @@ typedef enum {
 void log_write(log_level_t lvl, const char *comp, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
 
+/* Messages below this level are dropped BEFORE formatting (perf knob). */
+void log_set_min_level(log_level_t lvl);
+
 /* Number of messages dropped because the async queue was full. */
 unsigned long log_dropped(void);
 

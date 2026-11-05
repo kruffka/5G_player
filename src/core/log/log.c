@@ -125,7 +125,27 @@ static void *log_worker(void *arg) {
     return NULL;
 }
 
+static int g_min_level = LOG_LVL_INFO;
+
+void log_set_min_level(log_level_t lvl) {
+    g_min_level = (int)lvl;
+}
+
+/* LOG_LEVEL=err|warn|info (or 0|1|2) drops lower-level messages before any
+ * formatting/allocation: a large win on RACH-heavy 32-UE runs. */
+__attribute__((constructor))
+static void log_init_level_from_env(void) {
+    const char *e = getenv("LOG_LEVEL");
+    if (!e) return;
+    if (e[0] == 'e' || e[0] == 'E') g_min_level = LOG_LVL_ERR;
+    else if (e[0] == 'w' || e[0] == 'W') g_min_level = LOG_LVL_WARN;
+    else if (e[0] == 'i' || e[0] == 'I') g_min_level = LOG_LVL_INFO;
+    else if (e[0] >= '0' && e[0] <= '2') g_min_level = e[0] - '0';
+}
+
 void log_write(log_level_t lvl, const char *comp, const char *fmt, ...) {
+    if ((int)lvl < g_min_level)
+        return;
     char ts[LOG_TIME_MAX];
     format_timestamp(ts, sizeof(ts));
 
