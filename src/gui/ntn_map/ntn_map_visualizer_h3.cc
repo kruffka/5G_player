@@ -402,7 +402,7 @@ void NTN_MapVisualizer::drawH3CellOnMap(const H3CellInfo& cell, bool is_served) 
         ImVec2 center = geoToScreen2D(cell.center_lat, cell.center_lon);
         char buf[16];
         if (cell.beam_idx >= 0)
-            snprintf(buf, sizeof(buf), "B%d", cell.beam_idx);
+            snprintf(buf, sizeof(buf), "B%d DL+UL", cell.beam_idx);
         else
             snprintf(buf, sizeof(buf), "%.0f%%", cell.load * 100);
         dl->AddText(ImVec2(center.x - 8, center.y - 6), IM_COL32(255, 255, 255, 230), buf);
@@ -449,7 +449,7 @@ void NTN_MapVisualizer::drawH3CellOnGlobe(const H3CellInfo& cell, bool is_served
         ImVec2 center = geoToScreen3D(cell.center_lat, cell.center_lon);
         char buf[16];
         if (cell.beam_idx >= 0)
-            snprintf(buf, sizeof(buf), "B%d", cell.beam_idx);
+            snprintf(buf, sizeof(buf), "B%d DL+UL", cell.beam_idx);
         else
             snprintf(buf, sizeof(buf), "%.0f%%", cell.load * 100);
         dl->AddText(ImVec2(center.x - 8, center.y - 6), IM_COL32(255, 255, 255, 230), buf);
@@ -702,7 +702,7 @@ void NTN_MapVisualizer::drawH3Grid() {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 wp = ImGui::GetWindowPos();
         ImVec2 ws = ImGui::GetWindowSize();
-        const float bw = 130.0f, bh = (float)(nb * 16 + 12);
+        const float bw = 150.0f, bh = (float)(nb * 16 + 12 + 15);
         ImVec2 p0(wp.x + 10, wp.y + ws.y - bh - 10);
         dl->AddRectFilled(p0, ImVec2(p0.x + bw, p0.y + bh),
                           IM_COL32(0, 0, 0, 120), 4.0f);
@@ -713,6 +713,8 @@ void NTN_MapVisualizer::drawH3Grid() {
             snprintf(buf, sizeof(buf), "BEAM %d", b);
             dl->AddText(ImVec2(r0.x + 18, r0.y), IM_COL32(220, 230, 245, 230), buf);
         }
+        dl->AddText(ImVec2(p0.x + 6, p0.y + 6 + nb * 16),
+                    IM_COL32(200, 210, 225, 200), "DL+UL shared (TDD)");
     }
 }
 void NTN_MapVisualizer::drawH3Cell(const H3CellInfo& cell, bool is_served) {
