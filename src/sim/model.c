@@ -3,6 +3,8 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <malloc.h>
+#include <stdatomic.h>
+#include <sched.h>
 #include "thread-pool.h"
 #include "task_ans.h"
 #include "gui/gui.h"
@@ -16,6 +18,40 @@
 #include "stack/rlc_nr/nr_rlc_entity_am.h"   /* TEMP-DIAG D1: rx_next/tx_next_ack */
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h" /* find_nr_UE() */
 
+/* Lightweight per-tick barrier for the UE jobs. The generic task_ans_t uses a
+ * semaphore (sem_init/sem_wait/sem_post/sem_destroy) on EVERY tick round (2 per
+ * TTI, 8k TTI/s), i.e. a futex round-trip that dominates when the per-UE work
+ * is small. UE jobs are short, so a spin on an atomic counter is much cheaper. */
+typedef struct {
+    atomic_int counter;
+} ue_barrier_t;
+
+static ue_barrier_t g_ue_bar;
+
+static inline void ue_bar_init(ue_barrier_t *b, int n)
+{
+    atomic_store_explicit(&b->counter, n, memory_order_release);
+}
+
+static inline void ue_bar_done(ue_barrier_t *b)
+{
+    atomic_fetch_sub_explicit(&b->counter, 1, memory_order_release);
+}
+
+static inline void ue_bar_wait(ue_barrier_t *b)
+{
+    int spins = 0;
+    while (atomic_load_explicit(&b->counter, memory_order_acquire) != 0) {
+        if (++spins < 2000) {
+#if defined(__x86_64__) || defined(__i386__)
+            __builtin_ia32_pause();
+#endif
+        } else {
+            sched_yield();
+        }
+    }
+}
+
 /* Description of one per-UE job submitted to the thread pool. Kept at the top
  * so both nr_model_init() and the worker helpers below can refer to it.
  * Одна задача обслуживает НЕСКОЛЬКО UE: u0, u0+stride, ... (см. run_ue_jobs).
@@ -25,7 +61,7 @@ typedef struct nr_model_ue_job_s {
     nr_model_t *model;    /* back-ref to the model               */
     int         u0;        /* первый UE индекса в этой задаче      */
     int         stride;    /* шаг по UE (= число задач)            */
-    task_ans_t *ans;       /* tick barrier handed to every worker */
+    ue_barrier_t *bar;     /* tick barrier handed to every worker */
 } ue_job_desc_t;
 
 /* NTN MAC delay path (no PHY):
@@ -2279,7 +2315,6 @@ static void run_ue_jobs(nr_model_t *model, int count, void (*fn)(void *))
     }
 
     tpool_t    *pool = (tpool_t *)model->ue_tpool;
-    task_ans_t *ans  = (task_ans_t *)model->ue_ans;
     ue_job_desc_t *jobs = (ue_job_desc_t *)model->ue_jobs;
 
     int cap = (count < model->ue_jobs_cap) ? count : model->ue_jobs_cap;
@@ -2299,27 +2334,27 @@ static void run_ue_jobs(nr_model_t *model, int count, void (*fn)(void *))
         jdcur->model = model;
         jdcur->u0 = 0;
         jdcur->stride = 1;
-        jdcur->ans = NULL;
+        jdcur->bar = NULL;
         fn(jdcur);
         return;
     }
 
     /* Barrier round for THIS tick. join_task_ans() below blocks until the
      * last job called completed_task_ans(). */
-    init_task_ans(ans, njobs);
+    ue_bar_init(&g_ue_bar, njobs);
 
     for (int j = 0; j < njobs; j++) {
         ue_job_desc_t *jdcur = &jobs[j];
         jdcur->model  = model;
         jdcur->u0     = j;
         jdcur->stride = njobs;
-        jdcur->ans    = ans;
+        jdcur->bar    = &g_ue_bar;
         task_t t = {.func = fn, .args = jdcur};
         pushTpool(pool, t);
     }
 
-    /* Wait for ALL UEs of this TTI -> tick barrier. */
-    join_task_ans(ans);
+    /* Wait for ALL UEs of this TTI -> tick barrier (spin, no futex). */
+    ue_bar_wait(&g_ue_bar);
 }
 
 /* Worker: DL delivery to a single UE (per TTI). Extracted from the body of
@@ -2382,8 +2417,8 @@ static void ue_dl_delivery_job(void *arg)
         }
     } /* for g */
     } /* for u */
-    if (job->ans)
-        completed_task_ans(job->ans);
+    if (job->bar)
+        ue_bar_done(job->bar);
 }
 
 /* Worker: per-UE UL traffic generation (RLC arrival + MAC TX scheduling).
@@ -2418,8 +2453,8 @@ static void ue_ul_output_job(void *arg)
     ((void **)model->ul_data)[u] = (void *)ue_data;
     }
 
-    if (jd->ans)
-        completed_task_ans(jd->ans);
+    if (jd->bar)
+        ue_bar_done(jd->bar);
 }
 
 static void nr_model_dl_tick_mac(nr_model_t *model) {
