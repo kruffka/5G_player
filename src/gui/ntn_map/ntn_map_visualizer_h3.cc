@@ -88,18 +88,20 @@ static void assignBeamCellsToSatellite(Satellite_gNB& sat, double sim_time, int 
     const long period = (period_len_s > 0.0) ? (long)(sim_time / period_len_s) : 0;
 
     if (!sat.beam_cells.empty()) {
-        // Конфигурация: каждая сота закреплена за лучом (или авто) и имеет время обслуживания
-        for (size_t ci = 0; ci < sat.beam_cells.size(); ci++) {
-            const auto& cfg = sat.beam_cells[ci];
-            // Время обслуживания: time_s <= 0 = всегда, иначе сота активна только
-            // в течение своего окна внутри цикла вращения лучей
-            if (cfg.time_s > 0 && period_len_s > 0 &&
-                std::fmod(sim_time, cfg.time_s * sat.num_beams) >= cfg.time_s)
+        // Каждый луч за один момент освещает ОДНУ соту; его конфиг-соты — это
+        // цепочка, по которой луч прокатывается во времени. Показываем текущую
+        // соту луча (ротация по периоду beam-hopping), а не все сразу.
+        for (int b = 0; b < sat.num_beams; b++) {
+            std::vector<int> idxs;
+            for (size_t ci = 0; ci < sat.beam_cells.size(); ci++)
+                if (sat.beam_cells[ci].beam == b)
+                    idxs.push_back((int)ci);
+            if (idxs.empty())
                 continue;
 
-            int b = cfg.beam;
-            if (b < 0 || b >= sat.num_beams)
-                b = (int)((ci + period) % sat.num_beams); // авторотация по периоду
+            // Текущая сота в цепочке этого луча.
+            const int pick = (int)(period % (long)idxs.size());
+            const auto &cfg = sat.beam_cells[idxs[pick]];
 
             // Привязываем конфиг-соту к ближайшей H3-ячейке footprint
             LatLng ll;
