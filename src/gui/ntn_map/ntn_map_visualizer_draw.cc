@@ -1,5 +1,4 @@
 #include "ntn_map_visualizer.h"
-#include "city_list.h"
 
 bool NTN_MapVisualizer::isOnVisibleSide(double lat, double lon) const {
     double rlat=DEG2RAD(lat), rlon=DEG2RAD(lon-globe_rotation_x_);
@@ -662,21 +661,6 @@ void NTN_MapVisualizer::drawGlobe() {
         if(isOnVisibleSide(0,lon) && isOnVisibleSide(0,lon+10)){
             ImVec2 a=geoToScreen3D(0,lon), b=geoToScreen3D(0,lon+10);
             dl->AddLine(a,b,IM_COL32(100,150,200,40),1.0f);
-        }
-    }
-
-    // --- Города: лёгкий слой (точки + подписи для крупных) ---
-    // ~120 городов: стоимость на кадр пренебрежима на фоне сферы (3600 квадов).
-    {
-        ImFont *font = ImGui::GetFont();
-        const bool show_labels = globe_zoom_ >= 0.9f;  // при отдалении не «каша»
-        for (const CityEntry &c : g_cities) {
-            if (!isOnVisibleSide(c.lat, c.lon)) continue;
-            const ImVec2 p = geoToScreen3D(c.lat, c.lon);
-            dl->AddCircleFilled(p, 1.6f, IM_COL32(255, 224, 120, 210));
-            if (show_labels && c.pop_k >= 3000)
-                dl->AddText(font, 9.5f, ImVec2(p.x + 3.0f, p.y - 4.0f),
-                            IM_COL32(255, 240, 190, 200), c.name);
         }
     }
 }
