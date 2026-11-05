@@ -633,9 +633,12 @@ void NTN_MapVisualizer::drawH3Grid() {
     ImVec2 mouse_pos = ImGui::GetMousePos();
     bool is_window_hovered = ImGui::IsWindowHovered();
     
-    // Сначала рисуем все ячейки и проверяем наведение
+    // Показываем только соты, привязанные к лучу (обслуживаемые). Фоновое
+    // "облако покрытия" (beam_idx < 0) не рисуем — иначе кажется, что лучей
+    // больше, чем есть (в конфиге 16 сот = 4 луча × 4 соты на луч).
     for (const auto& cell : h3_cells_) {
-        bool is_served = cell.is_active;
+        if (!cell.is_active) continue;
+        bool is_served = true;
         
         // Проверяем наведение мыши (только если окно активно)
         if (is_window_hovered && isPointInH3Cell(mouse_pos, cell)) {
