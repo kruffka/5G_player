@@ -882,27 +882,36 @@ static void dq_free(ntn_delay_queue_t *q) {
 }
 
 static bool dq_push(ntn_delay_queue_t *q, const void *pdu, uint64_t abs_slot) {
-    if (q->wr - q->rd >= (uint64_t)q->cap) {
+    /* Thread-safe: the gNB writer owns wr, the UE reader owns rd. rd is read
+     * with acquire so the overflow check sees the reader's progress; the data
+     * write is published by the release store of wr. With cap > delay the
+     * writer and reader never touch the same ring cell. */
+    uint64_t wr = __atomic_load_n(&q->wr, __ATOMIC_RELAXED);
+    uint64_t rd = __atomic_load_n(&q->rd, __ATOMIC_ACQUIRE);
+    if (wr - rd >= (uint64_t)q->cap) {
         // Переполнение: выбрасываем самый старый элемент (канал "не успевает")
         fprintf(stderr, "ntn_mac_link: queue overflow, dropping oldest element\n");
-        q->rd++;
+        rd++;
+        __atomic_store_n(&q->rd, rd, __ATOMIC_RELEASE);
     }
-    uint64_t idx = q->wr % (uint64_t)q->cap;
+    uint64_t idx = wr % (uint64_t)q->cap;
     q->tx_slot[idx] = abs_slot;
     memcpy((uint8_t *)q->data + idx * q->elem_size, pdu, q->elem_size);
-    q->wr++;
+    __atomic_store_n(&q->wr, wr + 1, __ATOMIC_RELEASE);
     return true;
 }
 
 // Доставить элемент, если прошло >= delay_slots с момента записи. FIFO.
 static bool dq_pop(ntn_delay_queue_t *q, uint64_t cur_abs_slot, int delay_slots, void *out) {
-    if (q->rd >= q->wr) return false;
-    uint64_t idx = q->rd % (uint64_t)q->cap;
+    uint64_t rd = __atomic_load_n(&q->rd, __ATOMIC_RELAXED);
+    uint64_t wr = __atomic_load_n(&q->wr, __ATOMIC_ACQUIRE);
+    if (rd >= wr) return false;
+    uint64_t idx = rd % (uint64_t)q->cap;
     int eff_delay = delay_slots > 0 ? delay_slots : 0;
     if (cur_abs_slot + 1 < q->tx_slot[idx] + (uint64_t)eff_delay + 1)
         return false; // ещё рано
     memcpy(out, (const uint8_t *)q->data + idx * q->elem_size, q->elem_size);
-    q->rd++;
+    __atomic_store_n(&q->rd, rd + 1, __ATOMIC_RELEASE);
     return true;
 }
 
