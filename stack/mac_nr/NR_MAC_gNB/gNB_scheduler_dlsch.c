@@ -1135,6 +1135,242 @@ static void pf_dl(nr_mac_gnb_t *mac,
   }
 }
 
+/* ============================================================================
+ * Runtime beam-time policy: выбор СОТЫ на data-срез (task-10)
+ * ----------------------------------------------------------------------------
+ * В cell-hop режиме (beam_hopping_mode == 3) data-фазы расписания задают со-
+ * ты лучей из *.sched.json (круговой обход). При mac_config.cell_hop_policy
+ * != 0 сота каждого луча на data-фазе выбирается ПЛАНИРОВЩИКОМ из допустимых:
+ *   - сота c закреплена за лучом b: beam_cells[c].beam == b;
+ *   - у соты есть непереданные DL-байты (num_total_bytes > 0 хотя бы у одного
+ *     подключённого UE этой соты).
+ * Обязательные фазы bc/prach (тип 0/2) НЕ трогаем — SSB/PRACH-дедлайны сохра-
+ * няются; политика влияет только на data-фазы (тип 1).
+ *
+ * r_c (ожидаемая мгновенная скорость соты) оценивается по MCS последнего
+ * гранта каждого UE соты: tbs_per_slot ≈ pf_tbs[mcs_table][mcs]/10 (как в PF-
+ * коэффициенте, где tbs считается на 1 RB × 10 слотов). Единицы — байт/слот
+ * на 1 RB на UE: это НЕ абсолютная скорость соты (у неё вся полоса). Для
+ * argmax общий масштаб сокращается (m_A/m_B = (r_A/r_B)·(R̄_B/R̄_A)), поэтому
+ * сравнение сот корректно; абсолютные значения калибровке не подлежат.
+ * R̄_c — EWMA доставленных байт соты по data-слотам:
+ *   R̄_c ← (1−α)·R̄_c + α·Δ(байт в c за интервал между пересчётами), α=0.01.
+ * Формулы выбора:
+ *   rr    : следующая допустимая сота по кругу (курсор на луч);
+ *   pf    : max r_c / max(R̄_c, ε), ε = 1 байт/слот (как thr_den в pf_dl);
+ *   maxci : max r_c;
+ *   drr   : max дефицит D_c; D_c += квант = T_фазы·r_c на каждом пересчёте,
+ *           при выборе D_c −= T_фазы·r_c выбранной соты (weighted DRR: вес —
+ *           ожидаемая скорость, а не backlog; при равном MCS эквивалентно).
+ *           Сота, не выбранная на этом пересчёте, копит квант и выигрывает
+ *           на следующем, поэтому дефицит ограничен (не растёт безгранично).
+ * Кэш — на ФАЗУ (не на слот): пересчёт только при смене индекса фазы.
+ * Диагностика решений: env SIM_HOP_POLICY_LOG=1 (LOG_I на пересчёт; по умолча-
+ * нию молчит => логи/поведение при policy=0 не меняются).
+ * ========================================================================== */
+#define NR_HOP_MAX_CELLS 4096
+typedef struct {
+  double   rbar[NR_HOP_MAX_CELLS];      /* EWMA доставленных байт/слот, по сотам */
+  double   deficit[NR_HOP_MAX_CELLS];   /* drr */
+  uint64_t last_bytes[NR_HOP_MAX_CELLS];/* накопленные байты соты на прошлом пересчёте */
+  uint64_t acc[NR_HOP_MAX_CELLS];       /* накопитель доставленных байт (per-slot) */
+  /* Рабочие массивы одного пересчёта. Держим в состоянии, а не на стеке:
+   * три массива по NR_HOP_MAX_CELLS — это ~69 КБ кадра (2×8 + 1 байт на
+   * соту), а функция вызывается каждый слот из главного тика; на потоке с
+   * малым стеком это был бы риск, да и обнулять их на стеке дороже. */
+  double   backlog_c[NR_HOP_MAX_CELLS];
+  double   r_c[NR_HOP_MAX_CELLS];
+  uint8_t  used[NR_HOP_MAX_CELLS];
+  uint64_t last_slot;                   /* абсолютный слот прошлого пересчёта */
+  int      rr_cursor[MAX_NUM_BEAM_PERIODS];
+} nr_hop_policy_state_t;
+static nr_hop_policy_state_t g_hop;
+
+void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
+{
+  NR_beam_info_t *bi = &mac->beam_info;
+  gnb_mac_config_t *mc = mac->mac_config;
+  if (mc == NULL || !bi->cell_hop_enabled || bi->cell_hop_n_phases <= 0 ||
+      bi->cell_hop_period_slots <= 0)
+    return;
+  const int policy = mc->cell_hop_policy;
+  if (policy == 0)
+    return;   /* schedule: кэш не используется, поведение прежнее */
+
+  /* Накопитель доставленных байт по сотам — суммируем per-slot счётчик
+   * mac_stats.dl.current_bytes каждого подключённого UE (дёшево, O(#UE)).
+   * Нужен для EWMA R̄_c: обновляем его только на границе фазы. */
+  UE_iterator(mac->UE_info.connected_ue_list, UEacc) {
+    const int ca = UEacc->UE_cell_index;
+    if (ca >= 0 && ca < NR_HOP_MAX_CELLS)
+      g_hop.acc[ca] += UEacc->mac_stats.dl.current_bytes;
+  }
+
+  const int spf = mac->frame_structure.numb_slots_frame > 0
+                      ? mac->frame_structure.numb_slots_frame : 80;
+  const uint64_t abs_slot = (uint64_t)frame * spf + slot;
+  int s = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
+  int p = 0;
+  for (; p < bi->cell_hop_n_phases; p++) {
+    if (s < bi->cell_hop_phase_slots[p])
+      break;
+    s -= bi->cell_hop_phase_slots[p];
+  }
+  if (p >= bi->cell_hop_n_phases)
+    p = bi->cell_hop_n_phases - 1;
+  if (p == bi->cell_hop_rt_phase)
+    return;   /* кэш валиден до конца фазы */
+  bi->cell_hop_rt_phase = p;
+
+  /* Обязательные фазы (bc/prach) — из расписания, кэш не используется. */
+  if (bi->cell_hop_phase_type[p] != 1) {
+    for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
+      bi->cell_hop_rt_cell[b] = -1;
+    return;
+  }
+
+  const int nb = mac->beam_info.beams_per_period;
+  const int n_cells = mc->num_beam_cells;
+
+  /* --- 1) собрать допустимые соты и их backlog / r_c --------------------- */
+  /* Чистим только первые n_cells: индексы >= n_cells не читаются ни здесь,
+   * ни в выборе (оба цикла ограничены n_cells), поэтому обнуление всего
+   * массива было лишней работой на каждой границе фазы. */
+  if (n_cells > 0 && n_cells <= NR_HOP_MAX_CELLS) {
+    memset(g_hop.backlog_c, 0, sizeof(double) * (size_t)n_cells);
+    memset(g_hop.r_c, 0, sizeof(double) * (size_t)n_cells);
+    memset(g_hop.used, 0, (size_t)n_cells);
+  }
+  UE_iterator(mac->UE_info.connected_ue_list, UE) {
+    const int c = UE->UE_cell_index;
+    if (c < 0 || c >= NR_HOP_MAX_CELLS || c >= n_cells)
+      continue;
+    g_hop.used[c] = 1;
+    g_hop.backlog_c[c] += (double)UE->UE_sched_ctrl.num_total_bytes;
+    /* ожидаемая скорость: TBS последнего гранта по MCS (как pf_tbs/10) */
+    const int mcs = UE->UE_sched_ctrl.dl_bler_stats.mcs;
+    int tbl = UE->current_DL_BWP.mcsTableIdx;
+    int mi = mcs;
+    if (mi < 0 || mi > 28) mi = 0;
+    if (tbl < 0 || tbl > 2) tbl = 0;   /* до настройки BWP таблица ещё мусор */
+    const int tbs10 = (int)pf_tbs[tbl][mi & 31];
+    g_hop.r_c[c] += (double)(tbs10 > 0 ? tbs10 : 1) / 10.0;
+  }
+
+  /* --- 2) EWMA R̄_c по доставленным байтам с прошлого пересчёта ----------- */
+  /* dt — РЕАЛЬНЫЙ интервал между пересчётами в слотах. Накопитель g_hop.acc
+   * начинает считать с нулевого слота, поэтому на первом пересчёте dt =
+   * abs_slot (а не 1): иначе все байты, доставленные до первой границы фазы
+   * (в этих конфигах — за bc-визиты), приписывались бы одному слоту и раздували
+   * R̄_c в abs_slot раз. Так R̄_c с первого пересчёта — честное среднее. */
+  const double alpha = (mc->cell_hop_pf_alpha > 0.0) ? mc->cell_hop_pf_alpha : 0.01;
+  const uint64_t dt_slots =
+      (abs_slot > g_hop.last_slot) ? abs_slot - g_hop.last_slot : 0;
+  if (dt_slots > 0) {
+    for (int c = 0; c < n_cells && c < NR_HOP_MAX_CELLS; c++) {
+      const uint64_t prev = g_hop.last_bytes[c];
+      const uint64_t cur = g_hop.acc[c];
+      const double dbytes = (cur >= prev) ? (double)(cur - prev) : 0.0;
+      const double rate = dbytes / (double)dt_slots;   /* байт/слот */
+      g_hop.rbar[c] = (1.0 - alpha) * g_hop.rbar[c] + alpha * rate;
+      g_hop.last_bytes[c] = cur;
+    }
+    g_hop.last_slot = abs_slot;
+  }
+
+  /* --- 3) выбор соты для каждого луча ----------------------------------- */
+  /* квант data-фазы в байтах: длительность фазы × средняя скорость луча */
+  const double phase_slots = (double)bi->cell_hop_phase_slots[p];
+  const int pol_log = (getenv("SIM_HOP_POLICY_LOG") != NULL);
+  for (int b = 0; b < nb && b < MAX_NUM_BEAM_PERIODS; b++) {
+    int best = -1;
+    double best_m = -1e300;
+    for (int c = 0; c < n_cells && c < NR_HOP_MAX_CELLS; c++) {
+      if ((int)mc->beam_cells[c].beam != b)
+        continue;
+      if (!g_hop.used[c] || g_hop.backlog_c[c] <= 0.0)
+        continue;   /* нет непереданных DL-байт — соту не выбираем */
+      double m;
+      switch (policy) {
+        case 1: /* rr: первая допустимая после курсора */
+          m = (c > g_hop.rr_cursor[b]) ? (double)(n_cells - c) : (double)(-c);
+          break;
+        case 2: /* pf: r_c / max(Rbar_c, eps), eps = 1 байт/слот. До первой
+                 * доставки Rbar_c = 0 => метрика = r_c (maxCI), это стартовое
+                 * правило, а не вырождение: как только сота отдала данные,
+                 * Rbar_c > 0 и PF начинает её придерживать. */
+          m = g_hop.r_c[c] / (g_hop.rbar[c] > 1.0 ? g_hop.rbar[c] : 1.0);
+          break;
+        case 3: /* maxci */
+          m = g_hop.r_c[c];
+          break;
+        case 4: { /* drr: дефицит + квант = T_фазы·r_c (weighted DRR) */
+          const double quantum = phase_slots * g_hop.r_c[c];
+          g_hop.deficit[c] += quantum;
+          m = g_hop.deficit[c];
+          break; }
+        default:
+          m = 0;
+          break;
+      }
+      if (m > best_m) { best_m = m; best = c; }
+    }
+    bi->cell_hop_rt_cell[b] = best;
+    bi->cell_hop_rt_metric_x100[b] = (best_m > 1e6) ? 1000000000 : (int)(best_m * 100.0);
+    if (policy == 1 && best >= 0)
+      g_hop.rr_cursor[b] = best;
+    if (policy == 4) {
+      if (best >= 0) {
+        /* выдали квант: списываем оценку выданного за фазу */
+        const double spent = phase_slots * g_hop.r_c[best];
+        g_hop.deficit[best] -= spent;
+      }
+      /* Нормировка «дефицита». Списание выданного ровно равно кванту, который
+       * сота получила в этой же фазе, поэтому D_c выбранной соты не убывает, а
+       * у остальных растёт на квант каждую фазу: D — это накопленный «недоданный
+       * квант», и без нормировки он растёт линейно по времени (на 5 с: 3.6e3 →
+       * 1.2e4; на 120-с кампании — ~1e7). Вычитаем ОБЩИЙ для луча минимум:
+       * разности D_c − D_c' (а значит и выбор, и порядок тай-брейка) не
+       * меняются, но значения остаются порядка одного кванта фазы. Сдвигаем
+       * только ДОПУСТИМЫЕ соты луча (те, кому начислен квант): недопустимая
+       * сота квант не получала, и её D при возврате сравнивается с уже
+       * сдвинутыми — то есть возвращается «как новая очередь», без штрафа. */
+      double dmin = 1e300;
+      for (int c = 0; c < n_cells && c < NR_HOP_MAX_CELLS; c++) {
+        if ((int)mc->beam_cells[c].beam != b)
+          continue;
+        /* Минимум — только по ДОПУСТИМЫМ сотам: у сот без backlog квант в этой
+         * фазе не начислялся, их D=0 обнулил бы сдвиг (проверено: так и было
+         * в первой версии нормировки — Dmax продолжал расти). */
+        if (!g_hop.used[c] || g_hop.backlog_c[c] <= 0.0)
+          continue;
+        if (g_hop.deficit[c] < dmin)
+          dmin = g_hop.deficit[c];
+      }
+      if (dmin > -1e299 && dmin < 1e299) {
+        for (int c = 0; c < n_cells && c < NR_HOP_MAX_CELLS; c++) {
+          if ((int)mc->beam_cells[c].beam != b)
+            continue;
+          if (!g_hop.used[c] || g_hop.backlog_c[c] <= 0.0)
+            continue;   /* квант в этой фазе не начислялся — не сдвигаем */
+          g_hop.deficit[c] -= dmin;
+        }
+      }
+    }
+    if (pol_log && best >= 0)
+      LOG_I(NR_MAC,
+            "[hop policy] %d.%d фаза=%d луч=%d сота=%d метрика=%.3f "
+            "(r_c=%.1f Rbar=%.3f backlog=%.0f D=%.0f pol=%d)\n",
+            frame, slot, p, b, best, best_m, g_hop.r_c[best], g_hop.rbar[best],
+            g_hop.backlog_c[best], g_hop.deficit[best], policy);
+  }
+  bi->cell_hop_rt_updates++;
+  if (pol_log)
+    LOG_I(NR_MAC, "[hop policy] пересчёт на фазе %d: слот %llu, dt=%llu слотов, "
+                  "alpha=%.3f\n", p, (unsigned long long)abs_slot,
+          (unsigned long long)dt_slots, alpha);
+}
+
 static void nr_dlsch_preprocessor(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
 {
   NR_UEs_t *UE_info = &mac->UE_info;
@@ -1153,6 +1389,12 @@ static void nr_dlsch_preprocessor(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
 
   /* Retrieve amount of data to send for this UE */
   nr_store_dlsch_buffer(mac, frame, slot);
+
+  /* Runtime beam-time policy (task-10): выбор соты на data-фазе считается
+   * РАНЬШЕ — в nr_model_tick_sched(), ДО SDM/наведения луча (см. объявление
+   * nr_cell_hop_update_selection в nr_mac_gNB.h). Здесь читается только кэш
+   * через nr_cell_hop_active(); второй вызов на слот удвоил бы накопитель
+   * доставленных байт EWMA, поэтому его тут нет. */
 
   /* Число UE, которые в этом слоте реально претендуют на PDSCH: ретрансмиссии,
    * либо новая передача (есть DL-данные или пора слать TA). Ограничиваем это

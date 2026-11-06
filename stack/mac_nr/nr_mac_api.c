@@ -969,6 +969,18 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
       for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
           mac->beam_info.cell_hop_cells[p][b] = mac_cfg->cell_hop_cells[p][b];
   }
+  /* Runtime beam-time policy (task-10): до первого пересчёта кэш "не посчитан". */
+  mac->beam_info.cell_hop_policy = mac_cfg->cell_hop_policy;
+  mac->beam_info.cell_hop_rt_phase = -1;
+  mac->beam_info.cell_hop_rt_updates = 0;
+  for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++) {
+      mac->beam_info.cell_hop_rt_cell[b] = -1;
+      mac->beam_info.cell_hop_rt_metric_x100[b] = 0;
+  }
+  if (mac_cfg->cell_hop_policy != 0)
+      LOG_I(NR_MAC, "[cell-hop] runtime policy=%d (0=schedule,1=rr,2=pf,3=maxci,4=drr), "
+                    "alpha=%.3f: сота на data-срез выбирается планировщиком\n",
+            mac_cfg->cell_hop_policy, mac_cfg->cell_hop_pf_alpha);
 
   nr_mac_config_scc(mac, mac_cfg);
   nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);

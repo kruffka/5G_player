@@ -970,11 +970,30 @@ typedef struct {
   int  cell_hop_phase_slots[MAX_CELL_HOP_PHASES];
   int  cell_hop_phase_type[MAX_CELL_HOP_PHASES];   /* 0 = SSB/broadcast, 1 = данные */
   int  cell_hop_cells[MAX_CELL_HOP_PHASES][MAX_NUM_BEAM_PERIODS];
+  /* --- Runtime beam-time policy (task-10, mac_config.cell_hop_policy) ------
+   * Для data-фаз (тип 1) при policy != schedule сота каждого луча выбирается
+   * на ГРАНИЦЕ ФАЗЫ планировщиком (rr/pf/maxci/drr) и кэшируется здесь.
+   * И наведение луча (src/sim/model.c), и гейт MAC (nr_cell_hop_active) читают
+   * ОДИН И ТОТ ЖЕ кэш — иначе PF выбрал бы соту, а MAC её не увидит.
+   * Обязательные фазы bc/prach (тип 0/2) кэш не используют: они из расписания. */
+  int  cell_hop_policy;                              /* 0=schedule,1=rr,2=pf,3=maxci,4=drr */
+  int  cell_hop_rt_phase;                            /* фаза, для которой посчитан кэш (-1) */
+  int  cell_hop_rt_cell[MAX_NUM_BEAM_PERIODS];       /* выбранная сота луча b */
+  int  cell_hop_rt_metric_x100[MAX_NUM_BEAM_PERIODS];/* метрика выбора (диагностика) */
+  uint64_t cell_hop_rt_updates;                      /* сколько раз пересчитывали */
 } NR_beam_info_t;
 
 /* Возвращает true, если в данном слоте луч beam обслуживает соту cell по
  * расписанию cell sweep. При выключенном расписании — true (без ограничений). */
 bool nr_cell_hop_active(nr_mac_gnb_t *mac, int beam, int cell, int frame, int slot, int slots_per_frame);
+
+/* Runtime beam-time policy (task-10): посчитать выбор соты для лучей на
+ * data-фазе, в которую попадает (frame, slot). Вызывается РОВНО ОДИН раз за
+ * слот — из модели (src/sim/model.c, nr_model_tick_sched), ДО обновления
+ * SDM/наведения лучей: иначе луч наведётся по кэшу прошлой фазы, а MAC
+ * откроет гейт для новой соты. При cell_hop_policy == 0 — no-op (поведение
+ * прежнее, бит-в-бит). */
+void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot);
 
 /* Возвращает true, если луч beam активен в данном слоте. При beam hopping
  * выключенном — все лучи активны (совместимость с прежним поведением). */

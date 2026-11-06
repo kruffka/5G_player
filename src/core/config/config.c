@@ -1232,6 +1232,28 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
      * prach_gate_by_schedule без расписания (beam_hopping_mode != 3) физически
      * не действует — модель об этом предупреждает один раз при старте. */
     {
+        /* Runtime beam-time policy (task-10): выбор СОТЫ на data-срез.
+         * "schedule" (или ключа нет) = 0 — прежний круговой обход из файла. */
+        {
+            cJSON *j_pol = cJSON_GetObjectItem(mac_config, "cell_hop_policy");
+            mac->cell_hop_policy = 0;
+            if (j_pol && cJSON_IsString(j_pol) && j_pol->valuestring) {
+                const char *ps = j_pol->valuestring;
+                if (strcmp(ps, "rr") == 0)          mac->cell_hop_policy = 1;
+                else if (strcmp(ps, "pf") == 0)     mac->cell_hop_policy = 2;
+                else if (strcmp(ps, "maxci") == 0)  mac->cell_hop_policy = 3;
+                else if (strcmp(ps, "drr") == 0)    mac->cell_hop_policy = 4;
+                else if (strcmp(ps, "schedule") != 0)
+                    LOG_W(CONFIG, "cell_hop_policy: неизвестное значение '%s' — "
+                                  "используется schedule\n", ps);
+            } else if (j_pol && cJSON_IsNumber(j_pol)) {
+                mac->cell_hop_policy = j_pol->valueint;
+            }
+            cJSON *j_alpha = cJSON_GetObjectItem(mac_config, "cell_hop_pf_alpha");
+            mac->cell_hop_pf_alpha = (j_alpha && cJSON_IsNumber(j_alpha) &&
+                                      j_alpha->valuedouble > 0.0)
+                                         ? j_alpha->valuedouble : 0.01;
+        }
         cJSON *j_gate = cJSON_GetObjectItem(mac_config, "prach_gate_by_schedule");
         if (j_gate && cJSON_IsNumber(j_gate))
             mac->prach_gate_by_schedule = (j_gate->valueint != 0) ? 1 : 0;
@@ -1889,6 +1911,12 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     if (config->discovery_report)
         printf("  discovery_report: %d ([discovery] метрика обнаружения)\n",
                config->discovery_report);
+    if (config->cell_hop_policy != 0)
+        printf("  cell_hop_policy: %d (%s), pf_alpha=%.3f (runtime выбор соты на data-срез)\n",
+               config->cell_hop_policy,
+               config->cell_hop_policy == 1 ? "rr" : config->cell_hop_policy == 2 ? "pf" :
+               config->cell_hop_policy == 3 ? "maxci" : "drr",
+               config->cell_hop_pf_alpha);
     if (config->prach_delta_ms > 0.0)
         printf("  prach_delta_ms: %.3f (зазор bc->prach в двухпериодном расписании)\n",
                config->prach_delta_ms);

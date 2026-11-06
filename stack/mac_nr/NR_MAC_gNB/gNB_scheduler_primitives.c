@@ -3944,7 +3944,14 @@ bool nr_cell_hop_active(nr_mac_gnb_t *mac, int beam, int cell, int frame, int sl
   for (int p = 0; p < bi->cell_hop_n_phases; p++) {
     const int dur = bi->cell_hop_phase_slots[p];
     if (s < dur) {
-      const bool ok = (bi->cell_hop_cells[p][beam] == cell);
+      /* Runtime beam-time policy (task-10): на data-фазе при policy != schedule
+       * сота луча выбрана планировщиком (кэш cell_hop_rt_cell, считается на
+       * границе фазы). Обязательные фазы bc/prach всегда из расписания. */
+      const int use_rt = (bi->cell_hop_policy != 0 &&
+                          bi->cell_hop_phase_type[p] == 1 &&
+                          bi->cell_hop_rt_phase == p);
+      const bool ok = use_rt ? (bi->cell_hop_rt_cell[beam] == cell)
+                             : (bi->cell_hop_cells[p][beam] == cell);
       static int dbg = 0;
       if (!ok && dbg < 5) { dbg++; LOG_I(NR_MAC, "[cell hop] блок: beam=%d cell=%d фаз=%d слот_в_фазе=%d\n", beam, cell, p, s); }
       return ok;

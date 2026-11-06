@@ -322,8 +322,29 @@ static void nr_model_update_beam_pointing(nr_model_t *model, int g,
         return;
     g_pointing_phase = p;
 
+    /* Runtime beam-time policy (task-10): для data-фаз при policy != schedule
+     * наводим луч на соту, выбранную планировщиком (тот же кэш, что читает
+     * nr_cell_hop_active), иначе PF выбрал бы соту, а MAC её не увидел.
+     * Обязательные фазы bc/prach — всегда из расписания. */
+    const int use_rt = (bi->cell_hop_policy != 0 &&
+                        bi->cell_hop_phase_type[p] == 1 &&
+                        bi->cell_hop_rt_phase == p);
+    /* Диагностика согласованности наведения с решением политики (task-10):
+     * SIM_HOP_POINT_LOG=1 печатает на границе каждой фазы, куда реально
+     * наведён луч и что выбрал MAC (кэш cell_hop_rt_cell). По умолчанию молчит. */
+    if (getenv("SIM_HOP_POINT_LOG") != NULL && bi->cell_hop_phase_type[p] == 1) {
+        for (int b = 0; b < sd->beams.n_beams && b < MAX_NUM_BEAM_PERIODS; b++) {
+            LOG_I(NR_MODEL,
+                  "[hop point] t=%llu фаза=%d луч=%d сота=%d sched=%d "
+                  "rt_phase=%d rt_cell=%d use_rt=%d\n",
+                  (unsigned long long)abs_slot, p, b,
+                  use_rt ? bi->cell_hop_rt_cell[b] : bi->cell_hop_cells[p][b],
+                  bi->cell_hop_cells[p][b], bi->cell_hop_rt_phase,
+                  bi->cell_hop_rt_cell[b], use_rt);
+        }
+    }
     for (int b = 0; b < sd->beams.n_beams && b < MAX_NUM_BEAM_PERIODS; b++) {
-        const int c = bi->cell_hop_cells[p][b];
+        const int c = use_rt ? bi->cell_hop_rt_cell[b] : bi->cell_hop_cells[p][b];
         if (c < 0 || c >= mc->num_beam_cells)
             continue;   /* соты нет — луч не наводим (простой/служебная фаза) */
         const double la = mc->beam_cells[c].lat;
@@ -4285,6 +4306,23 @@ void nr_model_tick(nr_model_t *model) {
                     (double)mi.hblkhd / 1048576.0);
         }
         malloc_trim(0);
+    }
+
+    /* Runtime beam-time policy (task-10): выбор соты на data-фазе ДО SDM.
+     * SDM ниже пересчитывает наведение лучей (nr_model_update_beam_pointing)
+     * по кэшу cell_hop_rt_cell; если посчитать кэш позже (в dlsch
+     * preprocessor), луч весь фазовый визит светит на соту из расписания, а
+     * MAC открывает гейт для сота политики — данные уходят «мимо луча».
+     * При cell_hop_policy == 0 функция сразу выходит: поведение прежнее,
+     * бит-в-бит. */
+    if (model->cfg != NULL) {
+        for (int g = 0; g < model->cfg->num_gNBs; g++) {
+            nr_gnb_t *gNB = (model->gNBs != NULL) ? model->gNBs[g] : NULL;
+            if (gNB == NULL || gNB->stack.mac == NULL)
+                continue;
+            nr_cell_hop_update_selection(gNB->stack.mac, model->frame,
+                                         model->slot);
+        }
     }
 
     /* SDM: межлучевые помехи. Идёт ПОСЛЕ обновления эфемерид (позиции спутника
