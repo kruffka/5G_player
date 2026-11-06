@@ -2195,6 +2195,11 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
   /* Окно "BSR vs уже выданное" снято/ослаблено конфигом (см.
    * ul_effective_backlog / gnb_mac_config_t): UL грузится как DL full buffer. */
   const bool ul_full_buffer = nr_mac->mac_config && nr_mac->mac_config->ul_full_buffer;
+  /* Внутрисотовый планировщик UE (mac_config.ue_sched_policy, task A5):
+   * pf — дефолт и прежнее поведение; остальные ветки включаются только
+   * не-дефолтным ключом (нужен и при списании drr-дефицита после гранта). */
+  const int ue_pol = nr_mac->mac_config ? nr_mac->mac_config->ue_sched_policy
+                                        : NR_UE_SCHED_PF;
   // UEs that could be scheduled
   UEsched_t UE_sched[MAX_MOBILES_PER_GNB + 1] = {0};
   int remainUEs[num_beams];
@@ -2688,37 +2693,62 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     /* Create UE_sched for UEs eligibale for new data transmission*/
     /* Calculate coefficient*/
     const uint32_t tbs = ul_pf_tbs[current_BWP->mcs_table][sched_pusch->mcs];
-    /* starvation-aware PF: множитель голода сохраняет метрику tbs/thr, но
-     * не даёт одному UE монополизировать UL-ресурсы (bounded latency). */
     const uint64_t now_slot = (uint64_t)sched_frame * slots_per_frame + sched_slot;
-    const float starve_w =
-        nr_pf_starvation_weight(now_slot, &sched_ctrl->last_ul_sched_slot);
-    /* BSR-aware UL: при ul_bsr_age_comp вес считается по оценке буфера B_hat
-     * (возраст BSR + темп + in-flight), а не по гипотетическому TBS. */
     const gnb_mac_config_t *cfg_ul = nr_mac->mac_config;
-    double thr_den = (double)UE->ul_thr_ue;
-    if (cfg_ul && cfg_ul->joint_fairness)
-      thr_den += cfg_ul->joint_fairness_kappa * (double)UE->dl_thr_ue;
-    if (thr_den < 1.0)
-      thr_den = 1.0;
-    double coeff_num = (cfg_ul && cfg_ul->ul_bsr_age_comp) ? (double)B : (double)tbs;
-    if (coeff_num > 1.0e9)
-      coeff_num = 1.0e9;
-    float coeff_ue = (float)(coeff_num / thr_den) * starve_w;
-    /* Risk-aware PF ((23)): см. DL-ветку — вес по ожидаемой полезной
-     * скорости, (1 − Ē) на BLER UL. Включается ключом risk_aware_pf. */
-    sched_ctrl->risk_aware_pf = (nr_mac->mac_config && nr_mac->mac_config->risk_aware_pf);
-    sched_ctrl->risk_aware_pf_alpha =
-        (nr_mac->mac_config && nr_mac->mac_config->risk_aware_pf_alpha > 0.0)
-            ? nr_mac->mac_config->risk_aware_pf_alpha : 1.0;
-    if (sched_ctrl->risk_aware_pf) {
-      double e_bler = sched_ctrl->channel_bler_ul;
-      if (e_bler < 0.0) e_bler = 0.0;
-      if (e_bler > 1.0) e_bler = 1.0;
-      /* α = 1 — точно прежняя ветка (бит-в-бит, без вызова pow). */
-      coeff_ue *= (sched_ctrl->risk_aware_pf_alpha == 1.0)
-                      ? (float)(1.0 - e_bler)
-                      : (float)pow(1.0 - e_bler, sched_ctrl->risk_aware_pf_alpha);
+    /* Внутрисотовый планировщик UE (task A5): pf — дефолт и прежняя формула
+     * (бит-в-бит); остальные ветки включаются только ue_sched_policy != pf. */
+    float coeff_ue;
+    if (ue_pol == NR_UE_SCHED_RR) {
+      /* rr: порядок задаёт круговой курсор — coef выставим после сбора списка */
+      coeff_ue = 0.0f;
+    } else if (ue_pol == NR_UE_SCHED_MAXCI) {
+      /* max-CI: приоритет по мгновенной скорости (tbs) */
+      coeff_ue = (float)tbs;
+    } else if (ue_pol == NR_UE_SCHED_DRR) {
+      /* drr: дефицитный счётчик, квант ∝ backlog (байт B). Списание — по
+       * выданному TBS в момент гранта. */
+      int q = B / NR_DRR_QUANTUM_DIV;
+      if (q < 1)
+        q = 1;
+      int def = sched_ctrl->drr_deficit_ul + q;
+      if (def > NR_DRR_DEFICIT_MAX)
+        def = NR_DRR_DEFICIT_MAX;
+      sched_ctrl->drr_deficit_ul = def;
+      coeff_ue = (float)def;
+    } else {
+      /* starvation-aware PF: множитель голода сохраняет метрику tbs/thr, но
+       * не даёт одному UE монополизировать UL-ресурсы (bounded latency). */
+      const float starve_w = nr_pf_starvation_weight(
+          now_slot,
+          &sched_ctrl->last_ul_sched_slot,
+          cfg_ul ? (float)cfg_ul->pf_starvation_alpha : NR_PF_STARVATION_ALPHA_DEFAULT,
+          cfg_ul ? (float)cfg_ul->pf_starvation_max : NR_PF_STARVATION_MAX_DEFAULT);
+      /* BSR-aware UL: при ul_bsr_age_comp вес считается по оценке буфера B_hat
+       * (возраст BSR + темп + in-flight), а не по гипотетическому TBS. */
+      double thr_den = (double)UE->ul_thr_ue;
+      if (cfg_ul && cfg_ul->joint_fairness)
+        thr_den += cfg_ul->joint_fairness_kappa * (double)UE->dl_thr_ue;
+      if (thr_den < 1.0)
+        thr_den = 1.0;
+      double coeff_num = (cfg_ul && cfg_ul->ul_bsr_age_comp) ? (double)B : (double)tbs;
+      if (coeff_num > 1.0e9)
+        coeff_num = 1.0e9;
+      coeff_ue = (float)(coeff_num / thr_den) * starve_w;
+      /* Risk-aware PF ((23)): см. DL-ветку — вес по ожидаемой полезной
+       * скорости, (1 − Ē) на BLER UL. Включается ключом risk_aware_pf. */
+      sched_ctrl->risk_aware_pf = (nr_mac->mac_config && nr_mac->mac_config->risk_aware_pf);
+      sched_ctrl->risk_aware_pf_alpha =
+          (nr_mac->mac_config && nr_mac->mac_config->risk_aware_pf_alpha > 0.0)
+              ? nr_mac->mac_config->risk_aware_pf_alpha : 1.0;
+      if (sched_ctrl->risk_aware_pf) {
+        double e_bler = sched_ctrl->channel_bler_ul;
+        if (e_bler < 0.0) e_bler = 0.0;
+        if (e_bler > 1.0) e_bler = 1.0;
+        /* α = 1 — точно прежняя ветка (бит-в-бит, без вызова pow). */
+        coeff_ue *= (sched_ctrl->risk_aware_pf_alpha == 1.0)
+                        ? (float)(1.0 - e_bler)
+                        : (float)pow(1.0 - e_bler, sched_ctrl->risk_aware_pf_alpha);
+      }
     }
     LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, ul_thr_ue %f, tbs %d, coeff_ue %f\n",
           UE->rnti,
@@ -2734,6 +2764,15 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     const int qb = UE->UE_beam_index;
     if (qb >= 0 && qb < num_beams)
       queued_per_beam[qb]++;
+  }
+
+  /* rr: круговой порядок от курсора mac->ue_rr_cursor_ul (см. pf_dl). */
+  if (ue_pol == NR_UE_SCHED_RR && curUE > 0) {
+    const int n = curUE;
+    const int cur = ((nr_mac->ue_rr_cursor_ul % n) + n) % n;
+    for (int i = 0; i < n; i++)
+      UE_sched[i].coef = (float)(n - ((i - cur + n) % n));
+    nr_mac->ue_rr_cursor_ul = (cur + 1) % n;
   }
 
   qsort(UE_sched, sizeofArray(UE_sched), sizeof(UEsched_t), comparator);
@@ -2944,6 +2983,13 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
         sched_ctrl->sr_rx_slot = 0;
       }
       sched_ctrl->last_ul_sched_slot = now_slot;
+      /* drr: списываем выданный TBS из UL-дефицита (D = max(0, D − TBS)).
+       * При pf/rr/maxci счётчик не трогаем. */
+      if (ue_pol == NR_UE_SCHED_DRR) {
+        sched_ctrl->drr_deficit_ul -= (int)TBS;
+        if (sched_ctrl->drr_deficit_ul < 0)
+          sched_ctrl->drr_deficit_ul = 0;
+      }
     }
     /* reduce max_num_ue once we are sure UE can be allocated, i.e., has CCE */
     remainUEs[beam.idx]--;

@@ -69,6 +69,12 @@ typedef struct nr_mac_gnb_s {
     uint64_t ssb_bitmap;
 
     gnb_mac_config_t *mac_config;
+    /// Внутрисотовый планировщик UE (mac_config.ue_sched_policy=rr): курсор
+    /// кругового обхода среди допустимых UE, отдельно для DL и UL. Индекс —
+    /// позиция в списке собранных кандидатов pf_dl/pf_ul за слот. 0 после
+    /// calloc = первый слот начинает с первого допустимого UE.
+    int ue_rr_cursor_dl;
+    int ue_rr_cursor_ul;
     NR_UEs_t UE_info;
     nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_pdu_idx[NFAPI_CC_MAX][MAX_NUM_CORESET];
     /// NFAPI UL TTI Request Structure for future TTIs, dynamically allocated

@@ -1254,6 +1254,32 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                                       j_alpha->valuedouble > 0.0)
                                          ? j_alpha->valuedouble : 0.01;
         }
+        /* Внутрисотовый планировщик UE (task A5): "pf" (или ключа нет) = 0 —
+         * прежняя формула бит-в-бит. Ключ и starvation-параметры действуют на
+         * DL и UL одновременно (pf_dl/pf_ul). */
+        {
+            cJSON *j_upol = cJSON_GetObjectItem(mac_config, "ue_sched_policy");
+            mac->ue_sched_policy = 0;
+            if (j_upol && cJSON_IsString(j_upol) && j_upol->valuestring) {
+                const char *ps = j_upol->valuestring;
+                if (strcmp(ps, "rr") == 0)          mac->ue_sched_policy = 1;
+                else if (strcmp(ps, "maxci") == 0)  mac->ue_sched_policy = 2;
+                else if (strcmp(ps, "drr") == 0)    mac->ue_sched_policy = 3;
+                else if (strcmp(ps, "pf") != 0)
+                    LOG_W(CONFIG, "ue_sched_policy: неизвестное значение '%s' — "
+                                  "используется pf\n", ps);
+            } else if (j_upol && cJSON_IsNumber(j_upol)) {
+                mac->ue_sched_policy = j_upol->valueint;
+            }
+            /* Starvation-вес PF: дефолты повторяют прежний хардкод
+             * (α=0.5, потолок веса 1+6=7.0) => бит-в-бит при pf. */
+            cJSON *j_sa = cJSON_GetObjectItem(mac_config, "pf_starvation_alpha");
+            mac->pf_starvation_alpha = (j_sa && cJSON_IsNumber(j_sa) && j_sa->valuedouble >= 0.0)
+                                           ? j_sa->valuedouble : 0.5;
+            cJSON *j_sm = cJSON_GetObjectItem(mac_config, "pf_starvation_max");
+            mac->pf_starvation_max = (j_sm && cJSON_IsNumber(j_sm) && j_sm->valuedouble >= 1.0)
+                                         ? j_sm->valuedouble : 7.0;
+        }
         cJSON *j_gate = cJSON_GetObjectItem(mac_config, "prach_gate_by_schedule");
         if (j_gate && cJSON_IsNumber(j_gate))
             mac->prach_gate_by_schedule = (j_gate->valueint != 0) ? 1 : 0;
@@ -1920,6 +1946,15 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     if (config->prach_delta_ms > 0.0)
         printf("  prach_delta_ms: %.3f (зазор bc->prach в двухпериодном расписании)\n",
                config->prach_delta_ms);
+    /* Внутрисотовый планировщик UE (task A5). Как и cell_hop_policy, печатаем
+     * только не-дефолт: иначе лог старых конфигов (pf) изменился бы и проверка
+     * бит-в-бит по эталону перестала работать. */
+    if (config->ue_sched_policy != 0)
+        printf("  ue_sched_policy: %d (%s), pf_starvation alpha=%.3f max=%.3f "
+               "(внутрисотовый выбор UE, DL+UL)\n",
+               config->ue_sched_policy,
+               config->ue_sched_policy == 1 ? "rr" : config->ue_sched_policy == 2 ? "maxci" : "drr",
+               config->pf_starvation_alpha, config->pf_starvation_max);
     printf("\n");
 
     // PDSCH Antenna Ports

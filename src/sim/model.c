@@ -533,10 +533,17 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                 }
 
                 if (target != cur) {
-                    LOG_I(NR_MODEL,
-                          "[SDM] gNB %d UE %d: beam %d -> %d (RSRP %.1f dB, hyst %.1f dB%s)\n",
-                          g, u, cur, target, best_rsrp, mcfg->sdm.beam_hyst_db,
-                          mcfg->sdm.load_aware ? ", SINR-aware load" : "");
+                    /* Диагностика выбора луча: строка на смену луча на слот —
+                     * 94 % объёма лога (замер: 1,7 млн строк за 60 с). В кампании
+                     * выключается env SIM_SDM_LOG=0; по умолчанию включена, поэтому
+                     * поведение и логи по умолчанию не меняются (бит-в-бит). */
+                    const char *sdm_log = getenv("SIM_SDM_LOG");
+                    const int sdm_log_on = (sdm_log == NULL) ? 1 : (atoi(sdm_log) != 0);
+                    if (sdm_log_on)
+                        LOG_I(NR_MODEL,
+                              "[SDM] gNB %d UE %d: beam %d -> %d (RSRP %.1f dB, hyst %.1f dB%s)\n",
+                              g, u, cur, target, best_rsrp, mcfg->sdm.beam_hyst_db,
+                              mcfg->sdm.load_aware ? ", SINR-aware load" : "");
                     if (nrUE->uid < MAX_MOBILES_PER_GNB)
                         mac->counters.ue_stats[nrUE->uid].beam_switches++;
                     sd->switches_total++;

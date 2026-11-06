@@ -4071,7 +4071,14 @@ void beam_selection_procedures(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
       (double)(new_rsrp - UE->last_beam_rsrp) < hyst_db)
     return; /* выигрыш меньше гистерезиса — остаёмся на текущем луче */
 
-  LOG_I(NR_MAC, "[UE %x] Switching to beam with ID %d (SSB number %d)\n", UE->rnti, new_bf_index, rsrp_report->resource_id[0]);
+  /* Диагностика смены луча — спам при ping-pong: при beam_mac_hyst_db=0 (или
+   * малом гистерезисе) MAC может переключать луч каждый слот, и лог пухнет
+   * (60 тыс. строк за 60 с в замере Lead). В кампании выключается env
+   * SIM_BEAM_SWITCH_LOG=0; по умолчанию включена, поэтому поведение и логи по
+   * умолчанию не меняются (бит-в-бит). */
+  const char *bs_log = getenv("SIM_BEAM_SWITCH_LOG");
+  if (bs_log == NULL || atoi(bs_log) != 0)
+    LOG_I(NR_MAC, "[UE %x] Switching to beam with ID %d (SSB number %d)\n", UE->rnti, new_bf_index, rsrp_report->resource_id[0]);
   UE->UE_beam_index = new_bf_index;
   UE->last_beam_rsrp = new_rsrp;
 }

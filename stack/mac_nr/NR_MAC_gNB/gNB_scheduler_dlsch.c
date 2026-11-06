@@ -682,6 +682,10 @@ static void pf_dl(nr_mac_gnb_t *mac,
   int curUE = 0;
   int CC_id = 0; /* переназначается по лучу UE в цикле (луч -> CC) */
   int slots_per_frame = mac->frame_structure.numb_slots_frame;
+  /* Внутрисотовый планировщик UE (mac_config.ue_sched_policy, task A5):
+   * pf — дефолт и прежнее поведение; остальные ветки включаются только
+   * не-дефолтным ключом. */
+  const int ue_pol = mac->mac_config ? mac->mac_config->ue_sched_policy : NR_UE_SCHED_PF;
 
   /* Loop UE_info->list to check retransmission */
   UE_iterator(UE_list, UE) {
@@ -775,36 +779,64 @@ static void pf_dl(nr_mac_gnb_t *mac,
                                     0 /* N_PRB_oh, 0 for initialBWP */,
                                     0 /* tb_scaling */,
                                     sched_pdsch->nrOfLayers) >> 3;
-      /* starvation-aware PF: множитель голода сохраняет метрику tbs/thr, но
-       * не даёт одному UE (первому в списке при равенстве коэффициентов)
-       * монополизировать ресурсы — гарантирует bounded scheduling latency. */
+      /* Внутрисотовый планировщик UE (task A5): коэффициент, по которому
+       * qsort выбирает UE внутри освещённой соты. pf — прежняя формула
+       * tbs/max(thr,1)·w_starve (бит-в-бит при дефолтных ключах); остальные
+       * ветки включаются только mac_config.ue_sched_policy != pf. */
       const uint64_t now_slot = (uint64_t)frame * slots_per_frame + slot;
-      const float starve_w =
-          nr_pf_starvation_weight(now_slot, &sched_ctrl->last_dl_sched_slot);
       const gnb_mac_config_t *cfg_dl = mac->mac_config;
-      double thr_den = (double)UE->dl_thr_ue;
-      if (cfg_dl && cfg_dl->joint_fairness)
-        thr_den += cfg_dl->joint_fairness_kappa * (double)UE->ul_thr_ue;
-      if (thr_den < 1.0)
-        thr_den = 1.0;
-      float coeff_ue = (float) tbs / (float)thr_den * starve_w;
-      /* Risk-aware PF ((23)): приоритет по ОЖИДАЕМОЙ полезной скорости,
-       * а не номинальной. Абонент с неопределённым/плохим каналом реально
-       * доставит меньше, поэтому его вес умножается на (1 − Ē), где Ē —
-       * ожидаемый BLER из правила (channel_bler_dl). При штатном режиме
-       * (канал ~ nominal) множитель близок к 1 и поведение почти не меняется. */
-      sched_ctrl->risk_aware_pf = (mac->mac_config && mac->mac_config->risk_aware_pf);
-      sched_ctrl->risk_aware_pf_alpha =
-          (mac->mac_config && mac->mac_config->risk_aware_pf_alpha > 0.0)
-              ? mac->mac_config->risk_aware_pf_alpha : 1.0;
-      if (sched_ctrl->risk_aware_pf) {
-        double e_bler = sched_ctrl->channel_bler_dl;
-        if (e_bler < 0.0) e_bler = 0.0;
-        if (e_bler > 1.0) e_bler = 1.0;
-        /* α = 1 — точно прежняя ветка (бит-в-бит, без вызова pow). */
-        coeff_ue *= (sched_ctrl->risk_aware_pf_alpha == 1.0)
-                        ? (float)(1.0 - e_bler)
-                        : (float)pow(1.0 - e_bler, sched_ctrl->risk_aware_pf_alpha);
+      float coeff_ue;
+      if (ue_pol == NR_UE_SCHED_RR) {
+        /* rr: порядок задаёт круговой курсор — coef выставим после сбора
+         * списка кандидатов (нужно знать их число). */
+        coeff_ue = 0.0f;
+      } else if (ue_pol == NR_UE_SCHED_MAXCI) {
+        /* max-CI: приоритет по мгновенной скорости (tbs), без истории thr */
+        coeff_ue = (float)tbs;
+      } else if (ue_pol == NR_UE_SCHED_DRR) {
+        /* drr: дефицитный счётчик, квант ∝ backlog (байт). D копится за
+         * слоты ожидания и списывается выданным TBS в момент гранта. */
+        int q = (int)(sched_ctrl->num_total_bytes / NR_DRR_QUANTUM_DIV);
+        if (q < 1)
+          q = 1;
+        int def = sched_ctrl->drr_deficit_dl + q;
+        if (def > NR_DRR_DEFICIT_MAX)
+          def = NR_DRR_DEFICIT_MAX;
+        sched_ctrl->drr_deficit_dl = def;
+        coeff_ue = (float)def;
+      } else {
+        /* starvation-aware PF: множитель голода сохраняет метрику tbs/thr, но
+         * не даёт одному UE (первому в списке при равенстве коэффициентов)
+         * монополизировать ресурсы — гарантирует bounded scheduling latency. */
+        const float starve_w = nr_pf_starvation_weight(
+            now_slot,
+            &sched_ctrl->last_dl_sched_slot,
+            cfg_dl ? (float)cfg_dl->pf_starvation_alpha : NR_PF_STARVATION_ALPHA_DEFAULT,
+            cfg_dl ? (float)cfg_dl->pf_starvation_max : NR_PF_STARVATION_MAX_DEFAULT);
+        double thr_den = (double)UE->dl_thr_ue;
+        if (cfg_dl && cfg_dl->joint_fairness)
+          thr_den += cfg_dl->joint_fairness_kappa * (double)UE->ul_thr_ue;
+        if (thr_den < 1.0)
+          thr_den = 1.0;
+        coeff_ue = (float) tbs / (float)thr_den * starve_w;
+        /* Risk-aware PF ((23)): приоритет по ОЖИДАЕМОЙ полезной скорости,
+         * а не номинальной. Абонент с неопределённым/плохим каналом реально
+         * доставит меньше, поэтому его вес умножается на (1 − Ē), где Ē —
+         * ожидаемый BLER из правила (channel_bler_dl). При штатном режиме
+         * (канал ~ nominal) множитель близок к 1 и поведение почти не меняется. */
+        sched_ctrl->risk_aware_pf = (mac->mac_config && mac->mac_config->risk_aware_pf);
+        sched_ctrl->risk_aware_pf_alpha =
+            (mac->mac_config && mac->mac_config->risk_aware_pf_alpha > 0.0)
+                ? mac->mac_config->risk_aware_pf_alpha : 1.0;
+        if (sched_ctrl->risk_aware_pf) {
+          double e_bler = sched_ctrl->channel_bler_dl;
+          if (e_bler < 0.0) e_bler = 0.0;
+          if (e_bler > 1.0) e_bler = 1.0;
+          /* α = 1 — точно прежняя ветка (бит-в-бит, без вызова pow). */
+          coeff_ue *= (sched_ctrl->risk_aware_pf_alpha == 1.0)
+                          ? (float)(1.0 - e_bler)
+                          : (float)pow(1.0 - e_bler, sched_ctrl->risk_aware_pf_alpha);
+        }
       }
       LOG_D(NR_MAC, "[UE %04x][%4d.%2d] b %d, thr_ue %f, tbs %d, coeff_ue %f\n",
             UE->rnti,
@@ -822,6 +854,17 @@ static void pf_dl(nr_mac_gnb_t *mac,
       if (qb >= 0 && qb < num_beams)
         queued_per_beam[qb]++;
     }
+  }
+
+  /* rr: переставить порядок по круговому курсору. Курсор хранится на mac
+   * (ue_rr_cursor_dl) и сдвигается на 1 за слот: при равных прочих условиях
+   * UE обслуживаются по кругу, а не «первый в списке». */
+  if (ue_pol == NR_UE_SCHED_RR && curUE > 0) {
+    const int n = curUE;
+    const int cur = ((mac->ue_rr_cursor_dl % n) + n) % n;
+    for (int i = 0; i < n; i++)
+      UE_sched[i].coef = (float)(n - ((i - cur + n) % n));
+    mac->ue_rr_cursor_dl = (cur + 1) % n;
   }
 
   qsort(UE_sched, sizeofArray(UE_sched), sizeof(UEsched_t), comparator);
@@ -1051,6 +1094,13 @@ static void pf_dl(nr_mac_gnb_t *mac,
       uc->dl_grant_count++;
       uc->dl_useful_bytes += (uint64_t)data_bytes;
       sched_ctrl->last_dl_sched_slot = now_slot;
+      /* drr: списываем выданный TBS из дефицита (D = max(0, D − TBS)).
+       * При pf/rr/maxci счётчик не трогаем. */
+      if (ue_pol == NR_UE_SCHED_DRR) {
+        sched_ctrl->drr_deficit_dl -= (int)TBS;
+        if (sched_ctrl->drr_deficit_dl < 0)
+          sched_ctrl->drr_deficit_dl = 0;
+      }
     }
     /* transmissions: directly allocate */
     n_rb_sched[beam.idx] -= sched_pdsch->rbSize;

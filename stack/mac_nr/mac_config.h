@@ -508,6 +508,19 @@ typedef struct mac_config_s {
     int  cell_hop_policy;
     /// alpha EWMA достигнутой скорости соты R̄_c (как у PF: 0.01 по умолчанию)
     double cell_hop_pf_alpha;
+    /// Внутрисотовый планировщик UE (второй уровень, task A5):
+    /// 0 = "pf" (default, бит-в-бит прежняя формула tbs/thr),
+    /// 1 = "rr", 2 = "maxci", 3 = "drr".
+    /// Действует и на DL (pf_dl в gNB_scheduler_dlsch.c), и на UL (pf_ul в
+    /// gNB_scheduler_ulsch.c) — один ключ на оба направления; выбор СОТЫ на
+    /// data-срез задаётся отдельно ключом cell_hop_policy. См.
+    /// 
+    int    ue_sched_policy;
+    /// Starvation-вес PF: w = 1 + α·gap слотов, потолок w_max = pf_starvation_max.
+    /// Дефолты 0.5 / 7.0 повторяют прежний хардкод (NR_PF_STARVATION_*_DEFAULT
+    /// в nr_mac_gNB.h) => при pf и дефолтах поведение бит-в-бит.
+    double pf_starvation_alpha;
+    double pf_starvation_max;
     int  prach_gate_by_schedule;
     /// Б4: печать метрики обнаружения нового абонента ([discovery] в логе).
     /// 0 = выкл (по умолчанию) — лог не меняется. Метрика имеет смысл при

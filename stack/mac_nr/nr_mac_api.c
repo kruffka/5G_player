@@ -982,6 +982,21 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
                     "alpha=%.3f: сота на data-срез выбирается планировщиком\n",
             mac_cfg->cell_hop_policy, mac_cfg->cell_hop_pf_alpha);
 
+  /* Внутрисотовый планировщик UE (task A5): выбранная политика и
+   * starvation-ключи печатаются РОВНО ОДИН РАЗ при инициализации gNB.
+   * Строка [sched policy] — новая диагностика, её исключают из эталонного
+   * сравнения «бит-в-бит» (см. ). */
+  {
+      static const char *const ue_pol_names[] = {"pf", "rr", "maxci", "drr"};
+      const int pol = (mac_cfg->ue_sched_policy >= NR_UE_SCHED_PF &&
+                       mac_cfg->ue_sched_policy <= NR_UE_SCHED_DRR)
+                          ? mac_cfg->ue_sched_policy : NR_UE_SCHED_PF;
+      LOG_I(NR_MAC, "[sched policy] ue_sched_policy=%s (%d), pf_starvation alpha=%.3f "
+                    "max=%.3f — внутрисотовый выбор UE (DL+UL)\n",
+            ue_pol_names[pol], pol, mac_cfg->pf_starvation_alpha,
+            mac_cfg->pf_starvation_max);
+  }
+
   nr_mac_config_scc(mac, mac_cfg);
   nr_mac_configure_sib1(mac, &info.plmn, info.nr_cellid, *info.tac);
   nr_mac_fill_du_sibs_with_sib19(mac);

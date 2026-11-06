@@ -591,6 +591,12 @@ typedef struct {
   /// монополизирует ресурсы. 0 = грант ещё не выдавался (ленивая инициализация).
   uint64_t last_dl_sched_slot;
   uint64_t last_ul_sched_slot;
+  /// --- Внутрисотовый планировщик UE: drr-счётчики (ue_sched_policy=drr) -----
+  /// Дефицит в байтах: D += max(1, backlog/NR_DRR_QUANTUM_DIV) в каждом слоте,
+  /// где UE допустим к выдаче; после выдачи гранта D = max(0, D − TBS).
+  /// При pf/rr/maxci не читаются и не меняются (поведение прежнее).
+  int drr_deficit_dl;
+  int drr_deficit_ul;
   /// Слот приёма последнего Scheduling Request (0 = нет активного SR).
   /// Нужен для метрики SR→UL-грант: задержка = слот выдачи гранта − слот SR.
   uint64_t sr_rx_slot;
@@ -761,16 +767,24 @@ typedef struct {
  * получает множитель (1 + ALPHA*gap). Сама PF-метрика tbs/thr сохраняется —
  * меняется только приоритет «заждавшихся» UE, что гарантирует ограниченную
  * задержку планирования (bounded scheduling latency) без отказа от PF.
- * Вклад ограничен MAX, чтобы планировщик не выродился в чистый round-robin.
+ * Вклад ограничен w_max, чтобы планировщик не выродился в чистый round-robin.
+ *
+ * Параметры вынесены в mac_config (pf_starvation_alpha / pf_starvation_max,
+ * task A5): прежний хардкод α=0.5 и потолок веса 1+6=7.0 сохранён как дефолт,
+ * поэтому при pf и дефолтных ключах результаты бит-в-бит совпадают с прежними.
  *
  * @param now_slot  текущий абсолютный слот (frame * slots_per_frame + slot)
  * @param last_slot [in,out] слот последнего гранта; 0 = ещё не выдавался —
  *                  ленивая инициализация нейтральным весом.
+ * @param alpha     pf_starvation_alpha (0.5 по умолчанию; 0 = вес выключен)
+ * @param w_max     pf_starvation_max — потолок веса (7.0 по умолчанию)
  * ------------------------------------------------------------------------- */
-#define NR_PF_STARVATION_ALPHA 0.5f
-#define NR_PF_STARVATION_MAX   6.0f
+#define NR_PF_STARVATION_ALPHA_DEFAULT 0.5f
+#define NR_PF_STARVATION_MAX_DEFAULT   7.0f
 static inline float nr_pf_starvation_weight(uint64_t now_slot,
-                                            uint64_t *last_slot)
+                                            uint64_t *last_slot,
+                                            float alpha,
+                                            float w_max)
 {
   if (*last_slot == 0 || now_slot < *last_slot) {
     /* первый грант UE либо переполнение счётчика кадров: сбрасываем окно */
@@ -778,10 +792,28 @@ static inline float nr_pf_starvation_weight(uint64_t now_slot,
     return 1.0f;
   }
   const uint64_t gap = now_slot - *last_slot;
-  const float w = 1.0f + NR_PF_STARVATION_ALPHA * (float)gap;
-  const float w_max = 1.0f + NR_PF_STARVATION_MAX;
+  const float w = 1.0f + alpha * (float)gap;
   return w > w_max ? w_max : w;
 }
+
+/* --- Внутрисотовый планировщик UE (mac_config.ue_sched_policy, task A5) -----
+ * Один ключ на DL и UL (pf_dl / pf_ul): какой UE получает грант внутри
+ * освещённой соты. Выбор СОТЫ на data-срез — отдельный ключ cell_hop_policy.
+ *   0 = "pf"    (default) — прежняя формула tbs / max(thr,1) · w_starve;
+ *   1 = "rr"    — круговой курсор среди допустимых UE (per mac, по направлению);
+ *   2 = "maxci" — coef = tbs (максимальная мгновенная скорость, без истории);
+ *   3 = "drr"   — дефицитные счётчики, квант ∝ backlog (см. NR_DRR_*).
+ * См.  */
+#define NR_UE_SCHED_PF    0
+#define NR_UE_SCHED_RR    1
+#define NR_UE_SCHED_MAXCI 2
+#define NR_UE_SCHED_DRR   3
+/* DRR: квант Q = max(1, backlog/100) байт за слот, D += Q; после гранта
+ * D = max(0, D − TBS); потолок D — чтобы int не переполнился на длинном
+ * прогоне при «вечно» непланируемом UE. */
+#define NR_DRR_QUANTUM_DIV 100
+#define NR_DRR_DEFICIT_MAX 262144
+
 
 typedef struct NR_mac_dir_stats {
   uint64_t lc_bytes[64];
