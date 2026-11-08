@@ -23,6 +23,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "nr_rlc_pdu.h"
 
@@ -41,6 +42,9 @@
  * много никогда не полученных SN; это не только стоимость CPU, но и вопрос к
  * достоверности метрик RLC. Счётчики атомарные: status_size() зовут
  * UE-воркеры из разных потоков. */
+/* Живые AM-сущности (диагностика, см. nr_rlc_entity_am.h). */
+uint64_t nr_rlc_am_alive_count;
+
 static int g_rlc_walk_stats_on = -1;
 static uint64_t g_rlc_walk_calls;
 static uint64_t g_rlc_walk_span;
@@ -1213,7 +1217,7 @@ static nr_rlc_sdu_segment_t *resegment(nr_rlc_sdu_segment_t *sdu,
 
   pdu_header_size = compute_pdu_header_size(entity, sdu);
 
-  next = calloc(1, sizeof(nr_rlc_sdu_segment_t));
+  next = nr_rlc_new_sdu_segment();   /* calloc + учёт памяти (RLC_TX_DEBUG) */
   AssertFatal(next != NULL, "out of memory\n");
   *next = *sdu;
 
@@ -2564,15 +2568,49 @@ static void rlc_am_window_stats_update(nr_rlc_entity_am_t *entity, uint64_t now)
   entity->win_util_last_dist = dist;
 }
 
-/* --- Диагностика TX-очередей (RLC_TX_DUMP=1) ------------------------------
- * Раз в секунду модели печатает размеры списков tx/wait/retransmit и счётчик
- * tx_size. Нужна, чтобы отличать «очередь растёт по проекту» (ограничена
- * tx_maxsize) от утечки (память растёт, а tx_size нет). */
+/* --- Диагностика TX-очередей (RLC_TX_DEBUG=1, старое имя RLC_TX_DUMP=1) ----
+ * Раз в секунду модельного времени печатает по строке на AM-сущность, чтобы
+ * ОТЛИЧИТЬ рост очереди от утечки:
+ *
+ *   in        — принято байт от источника (recv_sdu, принятые SDU);
+ *   ack       — подтверждено (освобождено по ACK) байт SDU;
+ *   backlog   — in − ack: сколько принято и ещё не подтверждено;
+ *   q_sum     — Σ размеров сегментов в списках tx+wait+retransmit, байт;
+ *   g_live_*  — сколько памяти под SDU-буферы/сегменты занято во всём процессе
+ *               (nr_rlc_sdu_mem_get), байт/шт;
+ *   rss       — RSS процесса (МБ, из /proc/self/statm).
+ *
+ * Как читать. Для корректной реализации backlog == q_sum (принятый и
+ * неподтверждённый SDU целиком лежит в одном из трёх списков). Тогда
+ * линейный рост q_sum — это НЕ утечка, а неограниченный backlog: очередь
+ * растёт, потому что источник быстрее радио (full-buffer/CBR без flow control).
+ * Если же g_live_sdu растёт при почти постоянных q_sum/backlog — утекают
+ * буферы SDU (ref_count не доходит до нуля); если растёт RSS при постоянных
+ * и backlog, и g_live_sdu — память вне RLC (пулы MAC/PHY).
+ *
+ * Ничего не печатает без env — поведение и логи по умолчанию не меняются. */
+static double am_proc_rss_mb(void)
+{
+  FILE *f = fopen("/proc/self/statm", "r");
+  if (f == NULL)
+    return -1.0;
+  unsigned long total_pages = 0, resident_pages = 0;
+  const int ok = (fscanf(f, "%lu %lu", &total_pages, &resident_pages) == 2);
+  fclose(f);
+  (void)total_pages;
+  if (!ok)
+    return -1.0;
+  const long ps = sysconf(_SC_PAGESIZE);
+  if (ps <= 0)
+    return -1.0;
+  return (double)resident_pages * (double)ps / (1024.0 * 1024.0);
+}
+
 static void am_tx_dump(nr_rlc_entity_am_t *entity, uint64_t now)
 {
   static int on = -1;
   if (on < 0)
-    on = (getenv("RLC_TX_DUMP") != NULL);
+    on = (getenv("RLC_TX_DEBUG") != NULL) || (getenv("RLC_TX_DUMP") != NULL);
   if (!on || now == 0 || (now % 1000000ull) != 0)
     return;
 
@@ -2596,15 +2634,43 @@ static void am_tx_dump(nr_rlc_entity_am_t *entity, uint64_t now)
       b_rx += (size_t)p->size;
     }
   }
+
+  const uint64_t in_bytes  = entity->common.stats.rxsdu_bytes;
+  const uint64_t ack_bytes = entity->common.stats.txsdu_bytes;
+  /* backlog — ЧИСТЫЙ: принято минус подтверждено минус отброшено по потолку
+   * очереди. Именно он должен совпадать с q_sum (сумма сегментов в списках). */
+  const int64_t  backlog   = (int64_t)in_bytes - (int64_t)ack_bytes
+                             - (int64_t)entity->tx_discarded_bytes;
+  const size_t   q_sum     = b_tx + b_w + b_r;
+  const size_t   n_q       = n_tx + n_w + n_r;
+
+  nr_rlc_sdu_mem_t mem;
+  nr_rlc_sdu_mem_get(&mem);
+
   fprintf(stderr,
           "[RLC tx] e=%p t=%.3f tx_list=%zu(%zuB) wait=%zu(%zuB) "
           "retx=%zu(%zuB) tx_size=%d bstatus.tx=%d rx_next=%d rx_high=%d "
-          "rx_pdus=%zu(%zuB) span=%d\n",
+          "rx_pdus=%zu(%zuB) span=%d "
+          "| in=%llu ack=%llu backlog=%lld q_sum=%zuB q_n=%zu "
+          "g_live_sdu=%lluB(n=%llu) g_live_seg=%llu g_alloc_sdu=%lluB g_alloc_seg=%llu "
+          "rej=%d disc=%llu(%lluB) cap=%d am_alive=%llu rss=%.1fMB\n",
           (void *)entity, (double)now / 1e6, n_tx, b_tx, n_w, b_w, n_r, b_r,
           entity->tx_size, entity->common.bstatus.tx_size, entity->rx_next,
           entity->rx_highest_status, n_rx, b_rx,
           (entity->rx_highest_status - entity->rx_next + entity->sn_modulus) %
-              entity->sn_modulus);
+              entity->sn_modulus,
+          (unsigned long long)in_bytes, (unsigned long long)ack_bytes,
+          (long long)backlog, q_sum, n_q,
+          (unsigned long long)mem.sdu_live_bytes,
+          (unsigned long long)mem.sdu_live_n,
+          (unsigned long long)mem.seg_live,
+          (unsigned long long)mem.sdu_alloc_bytes,
+          (unsigned long long)mem.seg_alloc,
+          entity->sdu_rejected,
+          (unsigned long long)entity->tx_discarded_pkts,
+          (unsigned long long)entity->tx_discarded_bytes,
+          entity->tx_queue_cap_bytes,
+          (unsigned long long)nr_rlc_am_alive_count, am_proc_rss_mb());
 }
 
 void nr_rlc_entity_am_set_time(nr_rlc_entity_t *_entity, uint64_t now)
@@ -2788,6 +2854,8 @@ void nr_rlc_entity_am_reestablishment(nr_rlc_entity_t *_entity)
 void nr_rlc_entity_am_delete(nr_rlc_entity_t *_entity)
 {
   nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
+  if (nr_rlc_am_alive_count > 0)
+    nr_rlc_am_alive_count--;
   clear_entity(entity);
   nr_rlc_free_rx_manager(entity->rx);
   time_average_free(entity->common.txsdu_avg_time_to_tx);
@@ -2798,5 +2866,48 @@ int nr_rlc_entity_am_available_tx_space(nr_rlc_entity_t *_entity)
 {
   nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
   return entity->tx_maxsize - entity->tx_size;
+}
+
+/* --- Снимок SN-состояния (для теста A1 и аудита) -------------------------- */
+bool nr_rlc_am_get_sn_state(const nr_rlc_entity_t *_entity,
+                            nr_rlc_am_sn_state_t *out)
+{
+  if (_entity == NULL || out == NULL || _entity->stats.mode != NR_RLC_AM)
+    return false;
+
+  const nr_rlc_entity_am_t *entity = (const nr_rlc_entity_am_t *)_entity;
+
+  out->tx_next           = entity->tx_next;
+  out->tx_next_ack       = entity->tx_next_ack;
+  out->poll_sn           = entity->poll_sn;
+  out->pdu_without_poll  = entity->pdu_without_poll;
+  out->byte_without_poll = entity->byte_without_poll;
+  out->force_poll        = entity->force_poll;
+
+  out->rx_next                = entity->rx_next;
+  out->rx_highest_status      = entity->rx_highest_status;
+  out->rx_next_status_trigger = entity->rx_next_status_trigger;
+  out->rx_next_highest        = entity->rx_next_highest;
+
+  out->t_poll_retransmit_start = entity->t_poll_retransmit_start;
+  out->t_reassembly_start      = entity->t_reassembly_start;
+  out->t_status_prohibit_start = entity->t_status_prohibit_start;
+
+  out->tx_size = entity->tx_size;
+  out->tx_q_segments   = 0;
+  out->wait_segments   = 0;
+  out->retx_segments   = 0;
+  for (const nr_rlc_sdu_segment_t *s = entity->tx_list; s != NULL; s = s->next)
+    out->tx_q_segments++;
+  for (const nr_rlc_sdu_segment_t *s = entity->wait_list; s != NULL; s = s->next)
+    out->wait_segments++;
+  for (const nr_rlc_sdu_segment_t *s = entity->retransmit_list; s != NULL;
+       s = s->next)
+    out->retx_segments++;
+
+  out->rlf_reported = entity->rlf_reported;
+  out->rlf_events   = entity->common.stats.rlf_events;
+
+  return true;
 }
 

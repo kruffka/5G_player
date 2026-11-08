@@ -162,6 +162,16 @@ typedef struct {
   uint64_t t_log_buffer_full;
   int      sdu_rejected;
 
+  /* --- Потолок TX-очереди (rlc_config.tx_queue_cap_bytes, 0 = выключен) -----
+   * См. комментарий в rlc_config.h. tx_queue_cap_bytes == 0 => поведение
+   * прежнее (queued-очередь ограничена только tx_maxsize).
+   * tx_discarded_* — сколько SDU/байт отброшено «как самой старой» при
+   * достижении потолка (аналог PDCP discard timer). Считается только при
+   * включённом ключе и печатается в диагностике RLC_TX_DEBUG=1. */
+  int      tx_queue_cap_bytes;
+  uint64_t tx_discarded_pkts;
+  uint64_t tx_discarded_bytes;
+
   /* Timers (stores the TTI of activation, 0 means not active) */
   uint64_t t_poll_retransmit_start;
   uint64_t t_reassembly_start;
@@ -226,5 +236,51 @@ void nr_rlc_entity_am_discard_sdu(nr_rlc_entity_t *_entity, int sdu_id);
 void nr_rlc_entity_am_reestablishment(nr_rlc_entity_t *_entity);
 void nr_rlc_entity_am_delete(nr_rlc_entity_t *entity);
 int nr_rlc_entity_am_available_tx_space(nr_rlc_entity_t *entity);
+
+/* --- Снимок SN-состояния AM-сущности (для тестов и аудита A1) --------------
+ * Собирает всё, что должно быть СОГЛАСОВАНО с SN-пространством пира: номер
+ * следующего нового SDU (tx_next), TX_Next_Ack, poll SN, RX-окно
+ * (rx_next/rx_highest_status/rx_next_status_trigger/rx_next_highest), счётчики
+ * poll'ов, таймеры и размеры очередей. Используется тестом
+ * tests/test_rlc.c (re-establishment должен вернуть всё к началу SN-пространства
+ * и очистить очереди) и диагностикой. Поведение не меняет. */
+typedef struct {
+  int tx_next;
+  int tx_next_ack;
+  int poll_sn;
+  int pdu_without_poll;
+  int byte_without_poll;
+  int force_poll;
+  int rx_next;
+  int rx_highest_status;
+  int rx_next_status_trigger;
+  int rx_next_highest;
+  uint64_t t_poll_retransmit_start;
+  uint64_t t_reassembly_start;
+  uint64_t t_status_prohibit_start;
+  int tx_size;      /* учтённые байты SDU в очереди (см. entity->tx_size) */
+  int tx_q_segments;/* число сегментов в списке tx_list */
+  int wait_segments;
+  int retx_segments;
+  bool rlf_reported;
+  uint32_t rlf_events;
+} nr_rlc_am_sn_state_t;
+
+/* Число ЖИВЫХ AM-сущностей в процессе (создано минус удалено). Нужно
+ * диагностике RLC_TX_DEBUG=1: если живых сущностей заметно больше, чем
+ * печатается за секунду, значит часть AM-сущностей больше не тикается
+ * (осиротевшие контексты) и держит свои TX-очереди в памяти. На это число
+ * опирается вывод «backlog vs утечка» в отчёте A2. */
+extern uint64_t nr_rlc_am_alive_count;
+
+/* true — снимок заполнен; false — entity == NULL или режим не AM. */
+bool nr_rlc_am_get_sn_state(const nr_rlc_entity_t *entity,
+                            nr_rlc_am_sn_state_t *out);
+
+/* Включить/сменить потолок TX-очереди AM (байт). cap_bytes <= 0 — потолок
+ * выключен (поведение как до правки). Ограничение действует на СУММУ
+ * неподтверждённых байт SDU (тот же счётчик, что сверяется с tx_maxsize), а
+ * отбрасываются только SDU, которым ещё не назначен SN (TS 38.322 §5.4). */
+void nr_rlc_am_configure_tx_queue_cap(nr_rlc_entity_t *entity, int cap_bytes);
 
 #endif /* _NR_RLC_ENTITY_AM_H_ */

@@ -81,4 +81,27 @@ void nr_rlc_sdu_segment_list_append(nr_rlc_sdu_segment_t **list,
                                     nr_rlc_sdu_segment_t *sdu);
 void nr_rlc_free_sdu_segment_list(nr_rlc_sdu_segment_t *l);
 
+/* Выделить сегмент SDU с учётом статистики памяти (calloc + счётчики).
+ * NULL = нет памяти. Используется и в nr_rlc_new_sdu(), и в resegment()
+ * (nr_rlc_entity_am.c), поэтому учёт остаётся точным при сегментации. */
+nr_rlc_sdu_segment_t *nr_rlc_new_sdu_segment(void);
+
+/* --- Учёт памяти SDU/сегментов (диагностика «утечка vs очередь») ------------
+ * Живые величины — сколько занято СЕЙЧАС (выделено и не освобождено). Нужны,
+ * чтобы отличить рост очереди (данные ждут отправки: живые байты объясняются
+ * суммой размеров сегментов в списках tx/wait/retransmit) от утечки (живые
+ * байты растут, а списки — нет) и сверить прирост с RSS процесса.
+ * Счётчики обновляются всегда (по инкременту на SDU/сегмент) и никуда не
+ * печатаются без RLC_TX_DEBUG=1, т.е. поведение и вывод лога не меняются.
+ * См. am_tx_dump() в nr_rlc_entity_am.c. */
+typedef struct {
+  uint64_t sdu_live_bytes;  /* sizeof(nr_rlc_sdu_t)+size по всем живым SDU */
+  uint64_t sdu_live_n;      /* число живых SDU-буферов */
+  uint64_t seg_live;        /* число живых nr_rlc_sdu_segment_t */
+  uint64_t sdu_alloc_bytes; /* всего выделено байт SDU-буферов за прогон */
+  uint64_t seg_alloc;       /* всего выделено сегментов за прогон */
+} nr_rlc_sdu_mem_t;
+
+void nr_rlc_sdu_mem_get(nr_rlc_sdu_mem_t *out);
+
 #endif /* _NR_RLC_SDU_H_ */

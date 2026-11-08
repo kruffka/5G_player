@@ -155,6 +155,10 @@ nr_rlc_entity_t *new_nr_rlc_entity_am(
 
   ret->rx = nr_rlc_new_rx_manager(1 << (sn_field_length - 1));
 
+  /* Диагностика RLC_TX_DEBUG=1: счётчик живых AM-сущностей (см.
+   * nr_rlc_entity_am.h). На поведение не влияет. */
+  nr_rlc_am_alive_count++;
+
   return (nr_rlc_entity_t *)ret;
 }
 
