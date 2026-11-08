@@ -228,6 +228,11 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     entity->t_poll_retransmit_max  = opt_int(entity_json, "t_poll_retransmit_max", -1);
     entity->t_status_prohibit_min  = opt_int(entity_json, "t_status_prohibit_min", -1);
     entity->t_status_prohibit_max  = opt_int(entity_json, "t_status_prohibit_max", -1);
+    /* Потолок TX-очереди AM (байт): 0/отсутствие ключа = потолка нет, поведение
+     * прежнее. См. rlc_entity_conf_t.tx_queue_cap_bytes в rlc_config.h. */
+    entity->tx_queue_cap_bytes = opt_int(entity_json, "tx_queue_cap_bytes", 0);
+    if (entity->tx_queue_cap_bytes < 0)
+        entity->tx_queue_cap_bytes = 0;
     return entity;
 }
 
