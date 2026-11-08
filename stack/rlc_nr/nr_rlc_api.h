@@ -47,10 +47,22 @@ void nr_rlc_reset_rlf_reported(nr_rlc_t *rlc);
 /* Re-establish всех AM-сущностей инстанса (TX/RX state → SN с 0). Вызывается
  * UE-стороной при RLF, чтобы синхронизироваться с новым инстансом RLC на gNB.
  * ВНИМАНИЕ: освобождает TX-списки — нельзя вызывать, пока MAC держит указатели
- * на SDU (см. nr_rlc_am_reset_rx — безопасный вариант только для RX). */
+ * на SDU (см. nr_rlc_am_reset_rx — безопасный вариант только для RX) и нельзя
+ * вызывать ИЗ обработчика max_retx_reached (он работает внутри обхода
+ * wait_list/retransmit_list). Для RLF-пути используйте
+ * nr_rlc_request_reestablish_all() — она откладывает сброс до безопасной точки. */
 void nr_rlc_reestablish_all(nr_rlc_t *rlc);
 /* Сбросить только RX-состояние всех AM-сущностей (безопасно в работе). */
 void nr_rlc_reset_rx_all(nr_rlc_t *rlc);
+/* Отложенный (безопасный) re-establishment: только взводит флаг, а сам сброс
+ * выполняется в начале следующего RLC-тика (rlc_sdu_arrival_tick), то есть вне
+ * RLC-колбэков и вне выдачи данных в MAC. Это правильная точка для RLF:
+ * обработчик max_retx_reached работает внутри обхода списков RLC, поэтому
+ * немедленный сброс даёт use-after-free. Зачем сбрасывать TX вместе с RX: gNB
+ * создаёт новую AM-сущность с SN 0, поэтому UE обязан начать нумерацию с 0 в
+ * ОБЕ стороны, иначе (а) SN 0 от gNB отбрасывается как out-of-window, (б) UL-SDU
+ * UE не попадают в RX-окно gNB (дефект A1: «расхождение по нулевому SN»). */
+void nr_rlc_request_reestablish_all(nr_rlc_t *rlc);
 
 nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg);
 

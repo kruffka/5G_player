@@ -1369,23 +1369,21 @@ void nr_ue_declare_rlf(nr_mac_ue_t *mac)
     lc->rb_suspended = true;
   }
 
-  /* Re-establish RLC (NR RLC, re-establishment): UE-инстанс RLC персистентный,
-   * а gNB создаёт новый на каждый attach (SN с 0). Без этого UE хранит старый
-   * rx_next, отбрасывает SN 0 нового инстанса gNB как «старый», и gNB
-   * poll-retransmit'ит SN 0 до max_retx → RLF → снова re-attach (замкнутый цикл,
-   * DL падает до нуля). Проверено диагностикой: все RLF имели retransmit_sn=0. */
-  if (mac->rlc_inst) {
-    /* Экспериментально: сброс RX-состояния UE при RLF (синхронизация SN с новым
-     * инстансом gNB). По умолчанию ВЫКЛЮЧЕНО: не закрывает проблему «poll-path
-     * retransmit SN 0» (см.  §9.3), но меняет
-     * поведение после RLF. Включается SIM_UE_RLC_RXRESET=1. */
-    const char *e = getenv("SIM_UE_RLC_RXRESET");
-    if (e && e[0] == '1') {
-      LOG_I(MAC, "UE %d: reset RLC RX state after RLF (SN sync with new gNB entity)\n",
-            mac->id);
-      nr_rlc_reset_rx_all((nr_rlc_t *)mac->rlc_inst);
-    }
-  }
+  /* Re-establish RLC (NR RLC, re-establishment, TS 38.322 §5.1.3): UE-инстанс
+   * RLC персистентный, а gNB создаёт новый на каждый attach (SN с 0). Без
+   * сброса SN UE хранит старый rx_next, отбрасывает SN 0 нового инстанса gNB как
+   * «старый» (растёт rxpdu_ow_pkts), а его собственные UL-SDU не попадают в
+   * RX-окно нового контекста gNB — это и есть дефект A1 «расхождение по нулевому
+   * SN после повторного подключения».
+   *
+   * Сброс выполняется НЕ здесь: nr_ue_declare_rlf() вызывается в том числе из
+   * max_retx_reached(), то есть ИЗ RLC-кода, обходящего wait_list/retransmit_list;
+   * немедленное освобождение списков давало use-after-free (проверено, см.
+   *  §9.3). nr_rlc_request_reestablish_all() только
+   * взводит флаг, а сам сброс SN/окон/таймеров применяется в начале следующего
+   * RLC-тика. */
+  if (mac->rlc_inst)
+    nr_rlc_request_reestablish_all((nr_rlc_t *)mac->rlc_inst);
   mac->crnti = 0;
   mac->msg3_C_RNTI = false;
   mac->state = UE_NOT_SYNC;
@@ -1408,6 +1406,19 @@ void nr_ue_rlc_rlf(int rnti, void *rlc_p)
     return;
   nr_ue_stack_t *stack = (nr_ue_stack_t *)rlc->stack_p;
   if (stack->mac != NULL) {
+    /* disable_rlf: RLF выключен сценарием — UE остаётся в соте и НЕ уходит в
+     * re-attach. Иначе gNB освобождает контекст по «radio link lost»
+     * (nr_mac_process_pending_rlf, origin == UE-MAC), UE получает новый C-RNTI,
+     * и прогон превращается в churn: 1–2 реконнекта в секунду, DL рвётся на
+     * каждом (замер: 27 Remove NR rnti / 43 Activated srb0 за 30 с).
+     * Сброс/перевзвод защёлки нужен и здесь: без него следующий эпизод
+     * max-retx молчал бы до конца прогона. */
+    if (stack->mac->disable_rlf) {
+      LOG_W(MAC, "UE %d: RLC max retx, but disable_rlf -> stay attached "
+                 "(no re-attach)\n", stack->mac->id);
+      nr_rlc_reset_rlf_reported(rlc);
+      return;
+    }
     LOG_W(MAC, "UE %d: RLC max retx -> declaring RLF, re-attaching\n", stack->mac->id);
     nr_ue_declare_rlf(stack->mac);
     /* UE-инстанс RLC персистентный: re-arm защёлку rlf_reported, чтобы
@@ -1432,6 +1443,16 @@ void nr_ue_rlf_watchdog_tick(nr_mac_ue_t *mac)
     return;
   }
   if (--mac->rlf_watchdog_slots == 0) {
+    /* disable_rlf: watchdog — это эвристика «UE молчит дольше N слотов», а при
+     * обходе сот UE штатно не получает DL дольше секунды. Пока RLF выключен
+     * сценарием, сторож перевзводится, а не рвёт соединение (иначе тот же churn,
+     * что и по RLC max retx). */
+    if (mac->disable_rlf) {
+      LOG_W(MAC, "UE %d: RLF watchdog expired, but disable_rlf -> re-arming "
+                 "(no re-attach)\n", mac->id);
+      nr_ue_rlf_watchdog_reset(mac);
+      return;
+    }
     LOG_D(MAC, "UE %d: RLF watchdog expired\n", mac->id);
     nr_ue_declare_rlf(mac);
   }

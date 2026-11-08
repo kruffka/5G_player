@@ -2785,6 +2785,16 @@ static void clear_entity(nr_rlc_entity_am_t *entity)
    * замер в полёте отбрасываем, накопленное EWMA сохраняем (физика канала та
    * же, и таймеры не должны «прыгать» назад к дефолту после RLF). */
   entity->poll_rtt_pending = false;
+  /* Компонента «poll -> STATUS» (acc_poll_status) — тоже замер по старому SN:
+   * незакрытый цикл после сброса SN дал бы заведомо ложное значение, поэтому
+   * отбрасываем его, как и замер RTT. */
+  entity->poll_cyc_pending = false;
+  entity->poll_cyc_tx_us   = 0;
+  entity->poll_cyc_sn      = 0;
+  /* Признак «данные пришли в пустую очередь после простоя» относится к
+   * прежнему состоянию очереди (см. nr_rlc_record_first_sched_delay_us). */
+  entity->common.burst_pending  = false;
+  entity->common.burst_start_us = 0;
   /* Перезапуск интегратора окна после сброса SN (re-establishment). */
   entity->win_util_last_t    = 0;
   entity->win_util_last_dist = 0;
@@ -2807,8 +2817,11 @@ static void clear_entity(nr_rlc_entity_am_t *entity)
 
   entity->retransmit_list = NULL;
 
-  entity->common.bstatus.tx_size   = 0;
-  entity->common.bstatus.retx_size = 0;
+  entity->common.bstatus.tx_size     = 0;
+  entity->common.bstatus.retx_size   = 0;
+  /* Размер STATUS, вычисленный для старого RX-окна, не должен переживать
+   * re-establishment: иначе MAC увидит «статус на N байт» при пустом окне. */
+  entity->common.bstatus.status_size = 0;
 }
 
 /* Сброс ТОЛЬКО приёмного состояния AM-сущности (RX SN-пространство).
@@ -2836,6 +2849,8 @@ static void reset_rx_state(nr_rlc_entity_am_t *entity)
   entity->t_status_prohibit_start = 0;
   nr_rlc_clear_rx_manager(entity->rx);
   entity->rx_size = 0;
+  /* Кэш размера STATUS относился к старому RX-окну. */
+  entity->common.bstatus.status_size = 0;
 }
 
 void nr_rlc_am_reset_rx(nr_rlc_entity_t *_entity)

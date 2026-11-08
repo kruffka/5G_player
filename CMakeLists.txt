@@ -284,3 +284,11 @@ target_link_libraries(test_sdm sim)
 # (stack/mac_nr/NR_MAC_gNB/ul_inflight.h), стек MAC не линкуется.
 add_executable(test_ul_inflight ${APP_DIR}/tests/test_ul_inflight.c)
 add_test(NAME ul_inflight_accounting COMMAND test_ul_inflight)
+
+# Unit-тест RLC AM (уровень API): сброс SN-пространства при re-establishment
+# (дефект A1 «расхождение по нулевому SN после повторного подключения»).
+# Модель не нужна: тест создаёт AM-сущности напрямую и прогоняет обмен SDU/PDU
+# через реальный API (recv_sdu -> generate_pdu -> recv_pdu).
+add_executable(test_rlc_am ${APP_DIR}/tests/test_rlc_am.c)
+target_link_libraries(test_rlc_am nr_rlc UTIL)
+add_test(NAME rlc_am_reestablish COMMAND test_rlc_am)

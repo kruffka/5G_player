@@ -560,6 +560,21 @@ typedef struct nr_rlc_s {
    * 0 = not set (e.g. UE-side instances without RLF handling). */
   int rnti;
 
+  /* --- Отложенный re-establishment (A1: расхождение SN после реконнекта) ----
+   * Инстанс RLC на UE персистентный, а gNB создаёт новый на каждый attach
+   * (SN с 0). Если UE не сбросить SN-пространство, он продолжает нумерацию с
+   * прежних значений: новый SN 0 от gNB отбрасывается как «старый»
+   * (rxpdu_ow_pkts), а SN новых UL-SDU UE не попадают в RX-окно gNB.
+   *
+   * Сбросить состояние прямо из обработчика RLF нельзя: max_retx_reached()
+   * вызывается ИЗ RLC (check_t_poll_retransmit / process_control_pdu), которые
+   * в этот момент обходят wait_list/retransmit_list — освобождение списков даёт
+   * use-after-free (проверено: полный re-establish из nr_ue_declare_rlf()
+   * ронял симулятор). Поэтому RLF-путь только ВЗВОДИТ флаг, а применяется он в
+   * начале RLC-тика (rlc_sdu_arrival_tick), где никакие указатели RLC наружу не
+   * выданы. См. nr_rlc_request_reestablish_all() в nr_rlc_api.h. */
+  volatile int reestablish_pending;
+
 } nr_rlc_t;
 
 #endif /* _NR_RLC_ENTITY_H_ */

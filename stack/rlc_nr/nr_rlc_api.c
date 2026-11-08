@@ -1365,6 +1365,29 @@ void nr_rlc_reestablish_all(nr_rlc_t *rlc)
       rlc->drb[i]->reestablishment(rlc->drb[i]);
 }
 
+/* Отложенный re-establishment: взводим флаг, применяем — в начале RLC-тика
+ * (см. rlc_sdu_arrival_tick). Так сброс SN никогда не выполняется внутри
+ * RLC-колбэка (max_retx_reached приходит из обхода wait_list/retransmit_list) и
+ * не рвёт указатели, которые UL-путь MAC мог получить между тиками. */
+void nr_rlc_request_reestablish_all(nr_rlc_t *rlc)
+{
+  if (!rlc)
+    return;
+  rlc->reestablish_pending = 1;
+}
+
+/* Применить отложенный re-establishment, если он запрошен. Возвращает 1, если
+ * сброс был выполнен (нужно диагностике/тестам). */
+static int rlc_apply_pending_reestablish(nr_rlc_t *rlc)
+{
+  if (rlc == NULL || rlc->reestablish_pending == 0)
+    return 0;
+  rlc->reestablish_pending = 0;
+  LOG_I(RLC, "RLC re-establishment (SN reset to 0) applied at slot boundary\n");
+  nr_rlc_reestablish_all(rlc);
+  return 1;
+}
+
 size_t rlc_tx_tick(void *arg, void *data_out, size_t size_out) {
 
   LOG_D(RLC, "rlc_tx_tick()\n");
@@ -1677,6 +1700,12 @@ static int rlc_traffic_poisson_count(nr_rlc_entity_t *rb, double lambda)
 void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
 {
     if (rlc == NULL) return;
+
+    /* Безопасная точка для отложенного re-establishment (см.
+     * nr_rlc_request_reestablish_all): до наполнения очередей и до выдачи
+     * данных в MAC, вне RLC-колбэков. Ничего не делает, если флаг не взведён,
+     * поэтому на прогонах без реконнекта поведение не меняется. */
+    rlc_apply_pending_reestablish(rlc);
 
     char sdu_buf[2000];   // достаточно для MTU = 1500
 
