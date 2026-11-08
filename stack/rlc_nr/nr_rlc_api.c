@@ -1218,6 +1218,10 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
                                            rlc_cfg->srb[i]->t_poll_retransmit_max,
                                            rlc_cfg->srb[i]->t_status_prohibit_min,
                                            rlc_cfg->srb[i]->t_status_prohibit_max);
+        /* Потолок TX-очереди (0 = выключен, поведение прежнее): см.
+         * rlc_config.h/rlc_entity_conf_t.tx_queue_cap_bytes. */
+        nr_rlc_am_configure_tx_queue_cap(rlc->srb[i],
+                                         rlc_cfg->srb[i]->tx_queue_cap_bytes);
       break;
       case RLC_MODE_UM:
          rlc->srb[i] = new_nr_rlc_entity_um(rlc_cfg->srb[i]->rx_maxsize, rlc_cfg->srb[i]->tx_maxsize,
@@ -1265,6 +1269,9 @@ nr_rlc_t *new_nr_rlc_entity(rlc_config_t *rlc_cfg) {
                                            rlc_cfg->drb[i]->t_poll_retransmit_max,
                                            rlc_cfg->drb[i]->t_status_prohibit_min,
                                            rlc_cfg->drb[i]->t_status_prohibit_max);
+        /* Потолок TX-очереди (0 = выключен, поведение прежнее). */
+        nr_rlc_am_configure_tx_queue_cap(rlc->drb[i],
+                                         rlc_cfg->drb[i]->tx_queue_cap_bytes);
       break;
       case RLC_MODE_UM:
          rlc->drb[i] = new_nr_rlc_entity_um(rlc_cfg->drb[i]->rx_maxsize, rlc_cfg->drb[i]->tx_maxsize,

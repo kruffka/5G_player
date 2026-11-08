@@ -60,6 +60,8 @@ static uint64_t g_rlc_walk_skip_ok;
  * используются в reception_actions()/check_t_reassembly() выше по файлу. */
 static void am_status_trigger_mark(nr_rlc_entity_am_t *entity);
 static void am_reasm_close(nr_rlc_entity_am_t *entity);
+/* Потолок TX-очереди (rlc_config.tx_queue_cap_bytes), см. определение ниже. */
+static void am_trim_tx_queue(nr_rlc_entity_am_t *entity);
 
 static int compute_pdu_header_size(nr_rlc_entity_am_t *entity,
                                    nr_rlc_sdu_segment_t *sdu)
@@ -2363,6 +2365,11 @@ void nr_rlc_entity_am_recv_sdu(nr_rlc_entity_t *_entity,
   /* Время прихода нужно и для средней задержки (avg_time_is_on), и для
    * гистограммы задержки доставки, поэтому фиксируем его всегда. */
   sdu->sdu->time_of_arrival = time_average_now();
+
+  /* Потолок очереди (если задан rlc_config.tx_queue_cap_bytes): отбрасываем
+   * самые старые SDU, пока неподтверждённые байты не вернутся под потолок.
+   * При cap == 0 функция сразу выходит — поведение не меняется. */
+  am_trim_tx_queue(entity);
 }
 
 /*************************************************************************/
@@ -2704,6 +2711,74 @@ void nr_rlc_entity_am_set_time(nr_rlc_entity_t *_entity, uint64_t now)
 /*************************************************************************/
 /* discard/re-establishment/delete                                       */
 /*************************************************************************/
+
+/* Потолок TX-очереди (rlc_config.tx_queue_cap_bytes): отбросить самые старые
+ * SDU, пока сумма неподтверждённых байт не вернётся под потолок.
+ *
+ * Почему именно так, а не «утечка»: замер модели (конфиг N128_a12_b4, 16 UE;
+ * RLC_TX_DEBUG=1) показал, что при источнике ≈185 Мбит/с против ≈111 Мбит/с по
+ * радио суммы байт в списках tx/wait/retransmit совпадают с (принято −
+ * подтверждено), а живые SDU-буферы — с этой же суммой. Значит данные не
+ * теряются в коде, а просто ждут отправки: очередь растёт до tx_maxsize·5 на
+ * каждый RB (в реальном стеке её ограничивает PDCP discard timer).
+ *
+ * Отбрасываются только SDU, которые ещё ЦЕЛИКОМ в tx_list и которым не назначен
+ * SN: как только MAC получил хотя бы байт SDU (SN назначен / сегмент уехал в
+ * wait_list), отбрасывать его нельзя — TS 38.322 §5.4 разрешает discard лишь до
+ * назначения SN. Если в очереди уже нет таких SDU, потолок не помогает до
+ * следующего освобождения окна (это ожидаемо: очередь в полёте не наша).
+ * cap_bytes <= 0 => функция выключена, поведение бит-в-бит прежнее. */
+static void am_trim_tx_queue(nr_rlc_entity_am_t *entity)
+{
+  const int cap = entity->tx_queue_cap_bytes;
+  if (cap <= 0)
+    return;
+  if (entity->tx_size <= cap)
+    return;
+
+  /* Идём от ГОЛОВЫ (самые старые SDU) и отбрасываем первый же, которому ещё не
+   * назначен SN. Записи, которые отбросить нельзя (остаток сегментированного
+   * SDU с назначенным SN, is_first == 0), пропускаем: они не блокируют отброс
+   * более новых SDU, иначе потолок не работал бы вовсе — после сегментации в
+   * голове tx_list почти всегда стоит «хвост» уже переданного SDU. */
+  nr_rlc_sdu_segment_t *prev = NULL;
+  nr_rlc_sdu_segment_t *cur = entity->tx_list;
+  while (cur != NULL && entity->tx_size > cap) {
+    nr_rlc_sdu_segment_t *next = cur->next;
+    if (cur->sdu->sn == -1 && cur->is_first && cur->is_last) {
+      /* отброс разрешён: SN не назначен, MAC не получил ни байта (38.322 §5.4) */
+      if (prev != NULL)
+        prev->next = next;
+      else
+        entity->tx_list = next;
+      if (entity->tx_end == cur)
+        entity->tx_end = prev;
+
+      entity->common.bstatus.tx_size -= compute_pdu_header_size(entity, cur)
+                                        + cur->size;
+      entity->tx_size -= cur->sdu->size;
+
+      entity->tx_discarded_pkts++;
+      entity->tx_discarded_bytes += (uint64_t)cur->sdu->size;
+      /* Те же счётчики, что у SDU, отвергнутых по tx_maxsize: это «потеря на
+       * источнике», её видно в отчёте как drop. */
+      entity->common.stats.txpdu_dd_pkts++;
+      entity->common.stats.txpdu_dd_bytes += cur->sdu->size;
+
+      nr_rlc_free_sdu_segment(cur);
+    } else {
+      prev = cur; /* отбросить нельзя — оставляем и идём дальше */
+    }
+    cur = next;
+  }
+}
+
+void nr_rlc_am_configure_tx_queue_cap(nr_rlc_entity_t *entity, int cap_bytes)
+{
+  if (entity == NULL || entity->stats.mode != NR_RLC_AM)
+    return;
+  ((nr_rlc_entity_am_t *)entity)->tx_queue_cap_bytes = cap_bytes > 0 ? cap_bytes : 0;
+}
 
 void nr_rlc_entity_am_discard_sdu(nr_rlc_entity_t *_entity, int sdu_id)
 {
