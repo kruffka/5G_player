@@ -2733,7 +2733,13 @@ static void am_trim_tx_queue(nr_rlc_entity_am_t *entity)
   const int cap = entity->tx_queue_cap_bytes;
   if (cap <= 0)
     return;
-  if (entity->tx_size <= cap)
+  /* Потолок — на ОЧЕРЕДЬ (bstatus.tx_size = байты сегментов в tx_list), а не на
+   * общий tx_size: tx_size включает уже отданные в MAC и неподтверждённые байты
+   * (wait_list/retransmit_list), отбросить их нельзя (SN назначен), и если
+   * сравнивать потолок с tx_size, источник останавливался бы навсегда, как
+   * только в полёте накопится больше потолка — очередь пустеет, DL голодает
+   * (замер: half/half 0.33 при потолке на tx_size против 0.94 без него). */
+  if (entity->common.bstatus.tx_size <= cap)
     return;
 
   /* Идём от ГОЛОВЫ (самые старые SDU) и отбрасываем первый же, которому ещё не
@@ -2743,7 +2749,7 @@ static void am_trim_tx_queue(nr_rlc_entity_am_t *entity)
    * голове tx_list почти всегда стоит «хвост» уже переданного SDU. */
   nr_rlc_sdu_segment_t *prev = NULL;
   nr_rlc_sdu_segment_t *cur = entity->tx_list;
-  while (cur != NULL && entity->tx_size > cap) {
+  while (cur != NULL && entity->common.bstatus.tx_size > cap) {
     nr_rlc_sdu_segment_t *next = cur->next;
     if (cur->sdu->sn == -1 && cur->is_first && cur->is_last) {
       /* отброс разрешён: SN не назначен, MAC не получил ни байта (38.322 §5.4) */
@@ -2964,7 +2970,9 @@ int nr_rlc_entity_am_available_tx_space(nr_rlc_entity_t *_entity)
    * (пакеты создаются и сразу освобождаются) и разница в счётчиках. При
    * cap == 0 поведение прежнее. */
   if (entity->tx_queue_cap_bytes > 0) {
-    const int cap_space = entity->tx_queue_cap_bytes - entity->tx_size;
+    /* Свободное место считаем по ОЧЕРЕДИ (tx_list), а не по tx_size: см.
+     * комментарий в am_trim_tx_queue(). */
+    const int cap_space = entity->tx_queue_cap_bytes - entity->common.bstatus.tx_size;
     if (cap_space < space)
       space = cap_space;
   }
