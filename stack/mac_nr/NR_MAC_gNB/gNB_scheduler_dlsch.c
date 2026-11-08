@@ -692,6 +692,16 @@ static void pf_dl(nr_mac_gnb_t *mac,
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
     NR_UE_DL_BWP_t *current_BWP = &UE->current_DL_BWP;
 
+    /* Решение этого слота считается заново: не оставляем rbSize от прошлой
+     * выдачи. Раньше rbSize обнулялся только после успешной выдачи PDSCH
+     * (nr_schedule_ue_spec) или при переполнении FAPI, поэтому UE, пропущенный
+     * препроцессором (не тот CC, нет данных/HARQ/ресурсов, гейт луча/соты),
+     * уходил в nr_schedule_ue_spec со старым грантом и bwp_info прошлого слота.
+     * После смены BWP/набора поиска (RRC Reconfiguration) такой грант давал DL
+     * DCI 66 PRB в окне RIV 48 (CORESET#0) — AssertFatal в
+     * PRBalloc_to_locationandbandwidth0 и падение кампании (дефект A5). */
+    sched_ctrl->sched_pdsch.rbSize = 0;
+
     if (sched_ctrl->ul_failure)
       continue;
     if (!nr_beam_hop_active(mac, UE->UE_beam_index, frame, slot, slots_per_frame))
@@ -701,6 +711,14 @@ static void pf_dl(nr_mac_gnb_t *mac,
 
     const NR_mac_dir_stats_t *stats = &UE->mac_stats.dl;
     NR_sched_pdsch_t *sched_pdsch = &sched_ctrl->sched_pdsch;
+    /* Решение этого слота считается заново: не оставляем rbSize от прошлой
+     * выдачи. Раньше rbSize обнулялся только после успешной выдачи PDSCH
+     * (nr_schedule_ue_spec) или при переполнении FAPI, поэтому UE, пропущенный
+     * препроцессором (нет данных/HARQ/ресурсов, чужой CC), уходил в
+     * nr_schedule_ue_spec со старым грантом и bwp_info прошлого слота. После
+     * смены BWP/набора поиска (RRC Reconfiguration) такой грант давал DL DCI
+     * 66 PRB в окне RIV 48 (CORESET#0) — AssertFatal в
+     * PRBalloc_to_locationandbandwidth0 и падение кампании (дефект A5). */
     /* get the PID of a HARQ process awaiting retrnasmission, or -1 otherwise */
     sched_pdsch->dl_harq_pid = sched_ctrl->retrans_dl_harq.head;
 
@@ -1663,6 +1681,30 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
 
     if (sched_pdsch->rbSize <= 0)
       continue;
+
+    /* Инвариант «грант внутри окна RIV» (тот же расчёт, что в
+     * prepare_dci_dl_payload()). Если грант в окно не влезает — устаревший
+     * sched_pdsch после смены BWP/набора поиска или ошибка препроцессора, —
+     * DCI закодировать нельзя: раньше это был AssertFatal и падение всей
+     * кампании (репро: /tmp/cfg_pf_nowatchdog.json, 66 PRB при окне 48 =
+     * CORESET#0). Отменяем грант этого слота до распределения HARQ/CCE/PUCCH:
+     * данные остаются в RLC, метрики не портятся, прогон продолжается. */
+    if (sched_ctrl->search_space && sched_ctrl->search_space->searchSpaceType) {
+      const NR_SearchSpace__searchSpaceType_PR ss_type =
+          sched_ctrl->search_space->searchSpaceType->present;
+      const int riv_bwp = dci_riv_bwp_dl(gNB_mac, UE, sched_pdsch->bwp_info.bwpSize, ss_type);
+      if (sched_pdsch->rbStart + sched_pdsch->rbSize > riv_bwp) {
+        LOG_W(NR_MAC,
+              "%d.%d [DCI BWP guard] DL rnti %04x: грант rbStart %d + rbSize %d "
+              "не влезает в окно RIV %d (bwp_info %d, dci_fmt %d, ss_type %d) — "
+              "грант отменён\n",
+              frame, slot, UE->rnti, sched_pdsch->rbStart, sched_pdsch->rbSize,
+              riv_bwp, sched_pdsch->bwp_info.bwpSize,
+              (int)UE->current_DL_BWP.dci_format, (int)ss_type);
+        sched_pdsch->rbSize = 0;
+        continue;
+      }
+    }
 
     /* Защита от переполнения FAPI TX data request: массив pdu_list[] имеет
      * ровно NFAPI_NR_MAX_TX_REQUEST_PDUS слотов, и каждый запланированный UE

@@ -940,6 +940,45 @@ nfapi_nr_dl_dci_pdu_t *prepare_dci_pdu(nfapi_nr_dl_tti_pdcch_pdu_rel15_t *pdcch_
   return dci_pdu;
 }
 
+/* Полоса, в окне которой кодируется RIV для DL-выдачи (TS 38.214 §5.1.2.2.2:
+ * DCI 1_0 в общем наборе поиска нумерует RB от CORESET#0/initial DL BWP,
+ * иначе — от активной BWP UE). Это единственный источник истины и для
+ * кодирования DCI, и для проверки «грант влезает в окно» в планировщике. */
+int dci_riv_bwp_dl(const nr_mac_gnb_t *gNB_mac,
+                   const NR_UE_info_t *UE,
+                   int pdu_bwp_size,
+                   NR_SearchSpace__searchSpaceType_PR ss_type)
+{
+  int riv_bwp = pdu_bwp_size;
+  if (!UE)
+    return gNB_mac->cset0_bwp_size;
+  const NR_UE_DL_BWP_t *dl_BWP = &UE->current_DL_BWP;
+  if (dl_BWP->dci_format == NR_DL_DCI_FORMAT_1_0 &&
+      ss_type == NR_SearchSpace__searchSpaceType_PR_common) {
+    if (gNB_mac->cset0_bwp_size > 0)
+      riv_bwp = gNB_mac->cset0_bwp_size;
+    else
+      riv_bwp = UE->sc_info.initial_dl_BWPSize;
+  }
+  return riv_bwp;
+}
+
+/* То же для UL: DCI 0_0 в общем наборе поиска кодирует RIV в размере
+ * initial UL BWP (TS 38.214 §6.1.2.2.2). */
+uint16_t dci_riv_bwp_ul(const NR_UE_ServingCell_Info_t *sc_info,
+                        const NR_UE_UL_BWP_t *ul_bwp,
+                        NR_SearchSpace__searchSpaceType_PR ss_type)
+{
+  uint16_t riv_bwp_size = ul_bwp->BWPSize;
+  if (ul_bwp->dci_format == NR_UL_DCI_FORMAT_0_0 &&
+      ss_type == NR_SearchSpace__searchSpaceType_PR_common && ul_bwp->pusch_Config &&
+      ul_bwp->pusch_Config->resourceAllocation ==
+          NR_PUSCH_Config__resourceAllocation_resourceAllocationType1) {
+    riv_bwp_size = sc_info->initial_ul_BWPSize;
+  }
+  return riv_bwp_size;
+}
+
 dci_pdu_rel15_t prepare_dci_dl_payload(const nr_mac_gnb_t *gNB_mac,
                                        const NR_UE_info_t *UE,
                                        nr_rnti_type_t rnti_type,
@@ -950,22 +989,29 @@ dci_pdu_rel15_t prepare_dci_dl_payload(const nr_mac_gnb_t *gNB_mac,
                                        int harq_pid,
                                        int tb_scaling,
                                        bool is_sib1)
-{
-  const NR_UE_DL_BWP_t *dl_BWP = UE ? &UE->current_DL_BWP : NULL;
+{  const NR_UE_DL_BWP_t *dl_BWP = UE ? &UE->current_DL_BWP : NULL;
   dci_pdu_rel15_t dci_payload = {0};
   dci_payload.format_indicator = 1;
   dci_payload.time_domain_assignment.val = sched_pdsch->time_domain_allocation;
   dci_payload.mcs = sched_pdsch->mcs;
   dci_payload.rv = pdsch_pdu->rvIndex[0];
   dci_payload.vrb_to_prb_mapping.val = 0;
-  int riv_bwp = pdsch_pdu->BWPSize;
-  if (!UE)
-    riv_bwp = gNB_mac->cset0_bwp_size;
-  else if (dl_BWP->dci_format == NR_DL_DCI_FORMAT_1_0 && ss_type == NR_SearchSpace__searchSpaceType_PR_common) {
-    if (gNB_mac->cset0_bwp_size > 0)
-      riv_bwp = gNB_mac->cset0_bwp_size;
-    else
-      riv_bwp = UE->sc_info.initial_dl_BWPSize;
+  int riv_bwp = dci_riv_bwp_dl(gNB_mac, UE, pdsch_pdu->BWPSize, ss_type);
+  /* Инвариант: выдача обязана лежать в окне, под которое кодируется RIV.
+   * Если планировщик всё же выдал больше (устаревший грант sched_pdsch после
+   * смены BWP/набора поиска, ошибка препроцессора), раньше это роняло весь
+   * прогон AssertFatal'ом в PRBalloc_to_locationandbandwidth0(). Не роняем
+   * кампанию: кодируем в минимальном окне, вмещающем выдачу, и громко
+   * логируем — такой PDSCH UE, скорее всего, не декодирует, но прогон жив. */
+  if (pdsch_pdu->rbSize + pdsch_pdu->rbStart > riv_bwp) {
+    const int safe_bwp = pdsch_pdu->rbSize + pdsch_pdu->rbStart;
+    LOG_E(NR_MAC,
+          "[DCI BWP guard] DL rnti %04x: rbStart %d + rbSize %d > riv_bwp %d "
+          "(pdu BWP %d, dci_fmt %d, ss_type %d) -> кодируем в окне %d\n",
+          UE ? UE->rnti : 0, pdsch_pdu->rbStart, pdsch_pdu->rbSize, riv_bwp,
+          pdsch_pdu->BWPSize, UE ? (int)dl_BWP->dci_format : -1, (int)ss_type,
+          safe_bwp);
+    riv_bwp = safe_bwp;
   }
   dci_payload.frequency_domain_assignment.val = PRBalloc_to_locationandbandwidth0(pdsch_pdu->rbSize, pdsch_pdu->rbStart, riv_bwp);
   if (rnti_type == TYPE_SI_RNTI_) {
@@ -1010,10 +1056,21 @@ void config_uldci(const NR_UE_ServingCell_Info_t *sc_info,
   nr_dci_format_t dci_format = ul_bwp->dci_format;
 
   // 3GPP TS 38.214 Section 6.1.2.2.2 Uplink resource allocation type 1
-  uint16_t riv_bwp_size = ul_bwp->BWPSize;
-  if (dci_format == NR_UL_DCI_FORMAT_0_0 && ss_type == NR_SearchSpace__searchSpaceType_PR_common && ul_bwp->pusch_Config
-      && ul_bwp->pusch_Config->resourceAllocation == NR_PUSCH_Config__resourceAllocation_resourceAllocationType1) {
-    riv_bwp_size = sc_info->initial_ul_BWPSize;
+  uint16_t riv_bwp_size = dci_riv_bwp_ul(sc_info, ul_bwp, ss_type);
+  /* Тот же инвариант, что и в DL: грант обязан влезать в окно RIV, иначе
+   * PRBalloc_to_locationandbandwidth0() роняет прогон. Не роняем: кодируем
+   * в минимальном окне, вмещающем выдачу, и логируем (см. [DCI BWP guard]). */
+  if (pusch_pdu->rb_size + pusch_pdu->rb_start > riv_bwp_size) {
+    const int safe_bwp = pusch_pdu->rb_size + pusch_pdu->rb_start;
+    LOG_E(NR_MAC,
+          "[DCI BWP guard] UL rnti %04x: rb_start %d + rb_size %d > riv_bwp %d "
+          "(bwp_id %d, bwp_size %d, init_ul %d, dci_fmt %d, ss_type %d) -> "
+          "кодируем в окне %d\n",
+          pusch_pdu->rnti, pusch_pdu->rb_start, pusch_pdu->rb_size,
+          (int)riv_bwp_size, (int)ul_bwp->bwp_id, (int)ul_bwp->BWPSize,
+          (int)sc_info->initial_ul_BWPSize, (int)dci_format, (int)ss_type,
+          safe_bwp);
+    riv_bwp_size = (uint16_t)safe_bwp;
   }
   dci_pdu_rel15->frequency_domain_assignment.val =
       PRBalloc_to_locationandbandwidth0(pusch_pdu->rb_size, pusch_pdu->rb_start, riv_bwp_size);

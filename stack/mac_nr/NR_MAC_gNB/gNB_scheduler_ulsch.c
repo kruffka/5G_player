@@ -3278,6 +3278,29 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot,
     if (sched_pusch->rbSize <= 0)
       continue;
 
+    /* Инвариант «грант внутри окна RIV» — тот же расчёт, что в config_uldci().
+     * Если грант в окно не влезает (устаревший sched_pusch после смены BWP
+     * или перенастройки), UL DCI закодировать нельзя: раньше это давало
+     * AssertFatal в PRBalloc_to_locationandbandwidth0 и падение кампании.
+     * Отменяем грант этого слота до распределения HARQ: данные остаются в
+     * RLC/буфере UE, метрики не портятся. */
+    if (sched_ctrl->search_space && sched_ctrl->search_space->searchSpaceType) {
+      const NR_SearchSpace__searchSpaceType_PR ss_type =
+          sched_ctrl->search_space->searchSpaceType->present;
+      const uint16_t riv_bwp = dci_riv_bwp_ul(&UE->sc_info, current_BWP, ss_type);
+      if (sched_pusch->rbStart + sched_pusch->rbSize > riv_bwp) {
+        LOG_W(NR_MAC,
+              "%d.%d [DCI BWP guard] UL rnti %04x: грант rbStart %d + rbSize %d "
+              "не влезает в окно RIV %d (bwp_size %d, dci_fmt %d, ss_type %d) — "
+              "грант отменён\n",
+              frame, slot, UE->rnti, sched_pusch->rbStart, sched_pusch->rbSize,
+              (int)riv_bwp, (int)current_BWP->BWPSize,
+              (int)current_BWP->dci_format, (int)ss_type);
+        sched_pusch->rbSize = 0;
+        continue;
+      }
+    }
+
     uint16_t rnti = UE->rnti;
     sched_ctrl->SR = false;
     nr_mac_d2_ul_event(UE->uid, 4);   /* D2: UL-грант выдан (данные) */

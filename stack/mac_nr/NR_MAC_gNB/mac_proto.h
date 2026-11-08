@@ -183,6 +183,18 @@ void handle_nr_uci_pusch(nr_mac_gnb_t *mac,
                          slot_t slot,
                          const nfapi_nr_uci_pusch_pdu_t *uci_pusch);
 
+/* Полоса, в окне которой кодируется RIV (DL/UL, TS 38.214 §5.1.2.2.2 и
+ * §6.1.2.2.2). Один источник истины для кодирования DCI и для проверки
+ * «грант влезает в окно» в планировщике (иначе AssertFatal в
+ * PRBalloc_to_locationandbandwidth0). */
+int dci_riv_bwp_dl(const nr_mac_gnb_t *gNB_mac,
+                   const NR_UE_info_t *UE,
+                   int pdu_bwp_size,
+                   NR_SearchSpace__searchSpaceType_PR ss_type);
+uint16_t dci_riv_bwp_ul(const NR_UE_ServingCell_Info_t *sc_info,
+                        const NR_UE_UL_BWP_t *ul_bwp,
+                        NR_SearchSpace__searchSpaceType_PR ss_type);
+
 void config_uldci(const NR_UE_ServingCell_Info_t *sc_info,
                   const nfapi_nr_pusch_pdu_t *pusch_pdu,
                   dci_pdu_rel15_t *dci_pdu_rel15,
