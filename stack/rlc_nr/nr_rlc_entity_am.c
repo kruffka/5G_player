@@ -2955,7 +2955,20 @@ void nr_rlc_entity_am_delete(nr_rlc_entity_t *_entity)
 int nr_rlc_entity_am_available_tx_space(nr_rlc_entity_t *_entity)
 {
   nr_rlc_entity_am_t *entity = (nr_rlc_entity_am_t *)_entity;
-  return entity->tx_maxsize - entity->tx_size;
+  int space = entity->tx_maxsize - entity->tx_size;
+
+  /* Потолок очереди (rlc_config.tx_queue_cap_bytes) отдаём и источнику:
+   * full-buffer генератор (rlc_full_buffer_tick) доливает пакеты, пока здесь
+   * есть место. Без этого он продолжал бы забивать буфер до tx_maxsize, а
+   * потолок работал бы только через отброс уже принятых SDU — лишняя работа
+   * (пакеты создаются и сразу освобождаются) и разница в счётчиках. При
+   * cap == 0 поведение прежнее. */
+  if (entity->tx_queue_cap_bytes > 0) {
+    const int cap_space = entity->tx_queue_cap_bytes - entity->tx_size;
+    if (cap_space < space)
+      space = cap_space;
+  }
+  return space;
 }
 
 /* --- Снимок SN-состояния (для теста A1 и аудита) -------------------------- */
