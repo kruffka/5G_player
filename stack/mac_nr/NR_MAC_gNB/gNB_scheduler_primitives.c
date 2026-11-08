@@ -31,6 +31,8 @@
 
 #include "assertions.h"
 
+#include <execinfo.h>
+
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
 #include "log.h"
@@ -2326,6 +2328,27 @@ NR_UE_info_t *find_ra_UE(NR_UEs_t *UEs, rnti_t rntiP)
 
 void delete_nr_ue_data(NR_UE_info_t *UE, NR_COMMON_channels_t *ccPtr, uid_allocator_t *uia)
 {
+  /* Диагностика (SIM_RLF_DIAG=1, по умолчанию молчит): кто именно освобождает
+   * UE-контекст — выселение по RLF или штатное удаление временного RA-контекста
+   * после Msg3. По одному «Remove NR rnti» в логе их не различить, поэтому
+   * печатаем кадр вызывающего (backtrace_symbols). */
+  {
+    static int diag = -1;
+    static unsigned long c_del;
+    if (diag < 0)
+      diag = (getenv("SIM_RLF_DIAG") != NULL);
+    if (diag) {
+      c_del++;
+      void *bt[6];
+      int nb = backtrace(bt, 6);
+      char **syms = backtrace_symbols(bt, nb);
+      const char *who = (syms && nb > 1) ? syms[1] : "?";
+      LOG_I(NR_MAC, "[RLF-DIAG] delete_ue rnti=%04x caller=%s n=%lu\n",
+            UE->rnti, who, c_del);
+      free(syms);
+    }
+  }
+
   ASN_STRUCT_FREE(asn_DEF_NR_CellGroupConfig, UE->CellGroup);
   ASN_STRUCT_FREE(asn_DEF_NR_SpCellConfig, UE->reconfigSpCellConfig);
   ASN_STRUCT_FREE(asn_DEF_NR_UE_NR_Capability, UE->capability);
@@ -3118,6 +3141,16 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
 {
   rlf_pending_entry_t local[RLF_PENDING_MAX];
   int n;
+
+  /* Диагностика источников RLF (SIM_RLF_DIAG=1, по умолчанию молчит): счётчики
+   * по origin (gNB-RLC vs UE-MAC «radio link lost») и действию (kept/released/
+   * stale). Нужна, чтобы отличить выселение по RLF от штатного удаления
+   * временного RA-контекста: и то, и другое идёт через delete_nr_ue_data. */
+  static int diag = -1;
+  static unsigned long c_rlc, c_ue_mac, c_kept, c_released, c_stale;
+  if (diag < 0)
+    diag = (getenv("SIM_RLF_DIAG") != NULL);
+
   pthread_mutex_lock(&rlf_pending_mutex);
   n = rlf_pending_cnt;
   if (n > 0)
@@ -3143,6 +3176,11 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
         UE != NULL && UE->rlc_inst != NULL && (void *)UE->rlc_inst == origin;
 
     if (!ue_mac_origin && !rlc_origin_ok) {
+      c_stale++;
+      if (diag)
+        LOG_I(NR_MAC, "[RLF-DIAG] rnti=%04x origin=stale action=dropped "
+                      "counters{rlc=%lu ue_mac=%lu kept=%lu released=%lu stale=%lu}\n",
+              rnti, c_rlc, c_ue_mac, c_kept, c_released, c_stale);
       LOG_I(NR_MAC,
             "UE %04x: stale RLF (context already released or RNTI reused), "
             "dropping\n",
@@ -3153,8 +3191,20 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
     /* UE-MAC RLF for a context that is already gone: nothing to release
      * (do not fall back to RA-release of an unrelated freshly attached UE). */
     if (UE == NULL) {
+      c_stale++;
+      if (diag)
+        LOG_I(NR_MAC, "[RLF-DIAG] rnti=%04x origin=no_ctx action=dropped "
+                      "counters{rlc=%lu ue_mac=%lu kept=%lu released=%lu stale=%lu}\n",
+              rnti, c_rlc, c_ue_mac, c_kept, c_released, c_stale);
       LOG_I(NR_MAC, "UE %04x: RLF notify, but UE context not connected, dropping\n", rnti);
       continue;
+    }
+
+    if (diag) {
+      if (ue_mac_origin)
+        c_ue_mac++;
+      else
+        c_rlc++;
     }
 
     /* disable_rlf: при RLF по max RLC retx UE остаётся в connected_ue_list
@@ -3170,8 +3220,8 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
      * connected_ue_list (фантомные UE в статистике, исчерпание
      * MAX_MOBILES_PER_GNB, забитый FAPI TX_req и предупреждения "TX data
      * request full" от уже не существующих UE). */
-    const bool keep =
-        !ue_mac_origin && mac->mac_config && mac->mac_config->disable_rlf;
+    const bool rlf_disabled = (mac->mac_config && mac->mac_config->disable_rlf);
+    const bool keep = rlf_disabled;
 
     if (UE->rlc_inst) {
       if (!keep) {
@@ -3274,6 +3324,16 @@ static void nr_mac_process_pending_rlf(nr_mac_gnb_t *mac)
               rnti, j, c->lcid, c->suspended);
       }
     }
+
+    if (keep)
+      c_kept++;
+    else
+      c_released++;
+    if (diag)
+      LOG_I(NR_MAC, "[RLF-DIAG] rnti=%04x origin=%s action=%s "
+                    "counters{rlc=%lu ue_mac=%lu kept=%lu released=%lu stale=%lu}\n",
+            rnti, ue_mac_origin ? "ue_mac" : "rlc", keep ? "kept" : "released",
+            c_rlc, c_ue_mac, c_kept, c_released, c_stale);
 
     if (keep) {
       LOG_W(NR_MAC, "UE %04x: RLF (max RLC retx) counted, UE kept attached (disable_rlf)\n", rnti);
