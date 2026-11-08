@@ -1311,8 +1311,18 @@ void nr_ue_ul_scheduler(nr_mac_ue_t *mac, nr_uplink_indication_t *ul_info)
   RA_config_t *ra = &mac->ra;
 
   if (mac->state == UE_PERFORMING_RA && ra->ra_state == nrRA_UE_IDLE) {
-    if (mac->current_UL_BWP->rach_ConfigCommon == NULL) {
-      LOG_W(MAC, "mac->current_UL_BWP->rach_ConfigCommon == NULL!\n");
+    /* RACH-конфигурация берётся из активной UL BWP, а если её там нет
+     * (dedicated BWP после RRCSetup / restore в nr_ra_succeeded) — из initial
+     * UL BWP (bwp-Id 0): PRACH всегда передаётся там, где сконфигурированы RO
+     * (TS 38.321 5.1.2/5.15). Раньше гард проверял только активную BWP и при
+     * NULL молча не начинал RA — UE зависал без UL (churn) — а config_preamble_index
+     * в обход гарда падал по NULL. init_RA() сам переключит активные BWP на
+     * initial, поэтому здесь достаточно убедиться, что конфиг существует. */
+    const NR_UE_UL_BWP_t *rach_bwp = mac->current_UL_BWP;
+    if (!rach_bwp || !rach_bwp->rach_ConfigCommon)
+      rach_bwp = get_ul_bwp_structure(mac, 0, false);
+    if (!rach_bwp || !rach_bwp->rach_ConfigCommon) {
+      LOG_W(MAC, "[UE %d] no rach-ConfigCommon in active/initial UL BWP — RA postponed\n", mac->id);
     } else {
       init_RA(mac);
       // perform the Random Access Resource selection procedure (see clause 5.1.2 and .2a)

@@ -300,7 +300,28 @@ static void config_preamble_index(nr_mac_ue_t *mac)
   /* Псевдослучайный, но детерминированный выбор преамбулы: раньше seed брался
    * из rdtsc() (реальное время CPU) — прогоны одного конфига расходились. */
 
-  NR_RACH_ConfigCommon_t *nr_rach_ConfigCommon = mac->current_UL_BWP->rach_ConfigCommon;
+  /* RACH-конфигурация читается из активной UL BWP, а если её там нет
+   * (dedicated BWP после RRCSetup/restore) — из initial UL BWP (bwp-Id 0),
+   * ровно как в init_RA() и в PHY-конфиге PRACH (config_ue.c читает
+   * scc->uplinkConfigCommon->initialUplinkBWP). */
+  NR_UE_UL_BWP_t *rach_bwp = mac->current_UL_BWP;
+  if (!rach_bwp || !rach_bwp->rach_ConfigCommon)
+    rach_bwp = get_ul_bwp_structure(mac, 0, false);
+  NR_RACH_ConfigCommon_t *nr_rach_ConfigCommon =
+      rach_bwp ? rach_bwp->rach_ConfigCommon : NULL;
+  /* Защита от NULL: RA не должен ронять прогон. Если конфигурации нет ни в
+   * активной, ни в initial BWP — это ошибка конфигурирования, а не повод для
+   * SIGSEGV; выбираем безопасный детерминированный минимум и продолжаем. */
+  if (!nr_rach_ConfigCommon) {
+    LOG_E(MAC,
+          "[UE %d] RA: rach-ConfigCommon is NULL in active and initial UL BWP — "
+          "using fallback 1 SSB/RO, 1 preamble\n",
+          mac->id);
+    ra->ssb_ro_config = (ssb_ro_preambles_t){.ssb_per_ro = 1, .preambles_per_ssb = 1};
+    ra->RA_GroupA = true;
+    ra->ra_PreambleIndex = 1;
+    return;
+  }
   int nb_of_preambles = 64;
   bool groupBconfigured = false;
   int preamb_ga = 0;
@@ -319,7 +340,9 @@ static void config_preamble_index(nr_mac_ue_t *mac)
       preamb_ga = nr_rach_ConfigCommon->groupBconfigured->numberOfRA_PreamblesGroupA;
     }
   } else {
-    NR_RACH_ConfigCommonTwoStepRA_r16_t *twostep = &mac->current_UL_BWP->msgA_ConfigCommon_r16->rach_ConfigCommonTwoStepRA_r16;
+    AssertFatal(rach_bwp->msgA_ConfigCommon_r16,
+                "2-step RA without msgA-ConfigCommon in UL BWP (UE %d)\n", mac->id);
+    NR_RACH_ConfigCommonTwoStepRA_r16_t *twostep = &rach_bwp->msgA_ConfigCommon_r16->rach_ConfigCommonTwoStepRA_r16;
     AssertFatal(twostep->groupB_ConfiguredTwoStepRA_r16 == NULL, "GroupB preambles not supported for 2-step RA\n");
     ra->RA_GroupA = true;
     // The field is mandatory present if the 2-step random access type occasions are shared with 4-step random access type,
@@ -651,8 +674,21 @@ void ra_resource_selection(nr_mac_ue_t *mac)
 {
   configure_ra_preamble(mac);
   const NR_UE_UL_BWP_t *current_UL_BWP = mac->current_UL_BWP;
-  const int ul_mu = mac->current_UL_BWP->scs;
-  const int mu = nr_get_prach_or_ul_mu(mac->current_UL_BWP->msgA_ConfigCommon_r16, current_UL_BWP->rach_ConfigCommon, ul_mu);
+  /* init_RA() уже переключил активные BWP на ту, где есть rach-ConfigCommon,
+   * но оставляем fallback на initial UL BWP: без него mu-расчёт разыменовывал
+   * NULL в nr_get_prach_or_ul_mu(). */
+  const NR_RACH_ConfigCommon_t *rach = current_UL_BWP ? current_UL_BWP->rach_ConfigCommon : NULL;
+  if (!rach) {
+    const NR_UE_UL_BWP_t *bwp0 = get_ul_bwp_structure(mac, 0, false);
+    if (bwp0) {
+      current_UL_BWP = bwp0;
+      rach = bwp0->rach_ConfigCommon;
+    }
+  }
+  const int ul_mu = current_UL_BWP ? current_UL_BWP->scs : mac->numerology;
+  const int mu = rach
+                     ? nr_get_prach_or_ul_mu(current_UL_BWP->msgA_ConfigCommon_r16, rach, ul_mu)
+                     : ul_mu;
   configure_prach_occasions(mac, mu);
   ra_preamble_msga_transmission(&mac->ra, mu);
 }
@@ -868,16 +904,35 @@ bool init_RA(nr_mac_ue_t *mac)
   // perform the BWP operation as specified in clause 5.15
   // if PRACH occasions are not configured for the active UL BWP
   if (!current_UL_BWP->rach_ConfigCommon) {
-    // switch the active UL BWP to BWP indicated by initialUplinkBWP
-    current_UL_BWP = get_ul_bwp_structure(mac, 0, false);
-    // if the Serving Cell is an SpCell
-    // switch the active DL BWP to BWP indicated by initialDownlinkBWP
-    mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
+    /* TS 38.321 §5.15: переключаем АКТИВНЫЕ UL/DL BWP на initial (bwp-Id 0).
+     * Раньше переключалась только локальная переменная, а
+     * config_preamble_index()/ra_resource_selection()/nr_Msg3_transmitted()
+     * читают mac->current_UL_BWP->rach_ConfigCommon. В MAC-only стенде после
+     * nr_ra_succeeded() восстановлен dedicated BWP (без rach-ConfigCommon),
+     * поэтому следующий RA разыменовывал NULL (SIGSEGV в
+     * config_preamble_index, nr_ra_procedures.c:308). Переключаем состояние
+     * MAC, а не только локальный указатель; обратно на dedicated BWP его
+     * вернёт restore-код после успешного RA. */
+    NR_UE_UL_BWP_t *init_ul = get_ul_bwp_structure(mac, 0, false);
+    NR_UE_DL_BWP_t *init_dl = get_dl_bwp_structure(mac, 0, false);
+    AssertFatal(init_ul && init_ul->rach_ConfigCommon,
+                "initial UL BWP with rach-ConfigCommon not found for UE %d\n", mac->id);
+    mac->current_UL_BWP = init_ul;
+    if (init_dl)
+      mac->current_DL_BWP = init_dl;
+    current_UL_BWP = init_ul;
+    LOG_I(MAC,
+          "[UE %d] RA: active BWP has no rach-ConfigCommon -> switched to "
+          "initial UL/DL BWP id=0 (TS 38.321 5.15)\n",
+          mac->id);
   } else {
     // if the active DL BWP does not have the same bwp-Id as the active UL BWP
     if (current_UL_BWP->bwp_id != mac->current_DL_BWP->bwp_id) {
-      // switch the active DL BWP to the DL BWP with the same bwp-Id as the active UL BWP
-      // mac->current_DL_BWP = get_dl_bwp_structure(mac, 0, false);
+      /* TS 38.321 §5.15: DL BWP должен совпадать по bwp-Id с UL, иначе RAR не
+       * декодируется. Берём DL BWP с тем же bwp-Id, если он сконфигурирован. */
+      NR_UE_DL_BWP_t *dl_match = get_dl_bwp_structure(mac, current_UL_BWP->bwp_id, false);
+      if (dl_match)
+        mac->current_DL_BWP = dl_match;
     }
   }
 
