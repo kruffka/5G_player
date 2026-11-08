@@ -30,6 +30,7 @@
 
 
 #include "NR_MAC_gNB/mac_proto.h"
+#include "NR_MAC_gNB/ul_inflight.h"
 #include "nr_common.h"
 #include "utils.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
@@ -613,6 +614,17 @@ static void finish_nr_ul_harq(NR_UE_sched_ctrl_t *sched_ctrl, int harq_pid)
   add_tail_nr_list(&sched_ctrl->available_ul_harq, harq_pid);
 }
 
+/* Вернуть в бюджет «выдано, но ещё не принято» (sched_ul_bytes) объём
+ * неудачной UL-передачи. Окно BSR в ul_effective_backlog() считается как
+ * estimated_ul_buffer − sched_ul_bytes, поэтому невозвращённый остаток
+ * монотонно съедает окно: после нескольких процентов ошибок B схлопывается
+ * в 0, и UL деградирует, хотя каждая отдельная ошибка единичная.
+ * Контракт счётчика — stack/mac_nr/NR_MAC_gNB/ul_inflight.h. */
+static void release_ul_inflight(NR_UE_sched_ctrl_t *sched_ctrl, uint32_t bytes)
+{
+  sched_ctrl->sched_ul_bytes = nr_ul_inflight_release(sched_ctrl->sched_ul_bytes, bytes);
+}
+
 static void abort_nr_ul_harq(NR_UE_info_t *UE, int8_t harq_pid)
 {
   NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
@@ -623,9 +635,7 @@ static void abort_nr_ul_harq(NR_UE_info_t *UE, int8_t harq_pid)
 
   /* the transmission failed: the UE won't send the data we expected initially,
    * so retrieve to correctly schedule after next BSR */
-  sched_ctrl->sched_ul_bytes -= harq->sched_pusch.tb_size;
-  if (sched_ctrl->sched_ul_bytes < 0)
-    sched_ctrl->sched_ul_bytes = 0;
+  release_ul_inflight(sched_ctrl, harq->sched_pusch.tb_size);
 }
 
 static void handle_nr_ul_harq(nr_mac_gnb_t *nr_mac,
@@ -634,7 +644,8 @@ static void handle_nr_ul_harq(nr_mac_gnb_t *nr_mac,
                               slot_t slot,
                               rnti_t rnti,
                               int crc_harq_id,
-                              bool crc_status)
+                              bool crc_status,
+                              uint32_t rx_tb_bytes)
 {
   if (ul_harq_disabled(nr_mac)) {
     LOG_D(NR_MAC, "skipping UL feedback handling as HARQ is disabled\n");
@@ -642,8 +653,22 @@ static void handle_nr_ul_harq(nr_mac_gnb_t *nr_mac,
      * (nr_schedule_ulsch), retx-раунд (rounds[1]) никогда не инкрементируется.
      * Чтобы адаптивная MCS по BLER видела реальные потери, считаем ошибки
      * (crc_status == true <=> sduP == NULL, см. nr_rx_sdu). */
-    if (crc_status)
+    if (crc_status) {
       UE->mac_stats.ul.errors++;
+      /* Симметрия со штатной веткой ниже (abort_nr_ul_harq()): неудачная
+       * передача не должна навсегда занимать бюджет in-flight. Иначе при
+       * disable_harq (radio_config.disable_harq) каждая CRC-ошибка оставляет
+       * в sched_ul_bytes полный tb_size, окно BSR схлопывается и UL падает в
+       * разы — регрессия воспроизводится как [UL legacy] inflight ≫ B_bsr при
+       * B_eff=0. Процесс к моменту фидбека уже мог быть переиспользован под
+       * новый грант, поэтому берём размер принятого TB (rx_tb_bytes), а запись
+       * процесса — только как fallback. */
+      uint32_t lost = rx_tb_bytes;
+      if (lost == 0 && crc_harq_id >= 0 && crc_harq_id < NR_MAX_HARQ_PROCESSES &&
+          UE->UE_sched_ctrl.ul_harq_processes[crc_harq_id].sched_pusch.tb_size > 0)
+        lost = (uint32_t)UE->UE_sched_ctrl.ul_harq_processes[crc_harq_id].sched_pusch.tb_size;
+      release_ul_inflight(&UE->UE_sched_ctrl, lost);
+    }
     return;
   }
 
@@ -1003,7 +1028,10 @@ static void _nr_rx_sdu(nr_mac_gnb_t *nr_mac,
         nr_mac_trigger_ul_failure(&UE->UE_sched_ctrl, UE->current_UL_BWP.scs);
       }
     }
-    handle_nr_ul_harq(nr_mac, UE, frameP, slotP, current_rnti, harq_pid, sduP == NULL);
+    /* sdu_lenP — размер принятого TB (= зарезервированный под грант tb_size);
+     * нужен ветке без HARQ-фидбека, чтобы вернуть бюджет in-flight при ошибке. */
+    handle_nr_ul_harq(nr_mac, UE, frameP, slotP, current_rnti, harq_pid,
+                      sduP == NULL, sdu_lenP);
   } else { 
     nr_rx_ra_sdu(nr_mac, frameP, slotP, current_rnti, sduP, sdu_lenP, timing_advance, ul_cqi, rssi);
   }

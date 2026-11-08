@@ -277,3 +277,10 @@ target_link_libraries(test_bler sim)
 
 add_executable(test_sdm ${APP_DIR}/tests/test_sdm.c)
 target_link_libraries(test_sdm sim)
+
+# Unit-тест учёта UL in-flight (дефект A3 «регрессия восходящей линии»):
+# каждый грант обязан вернуться из sched_ul_bytes ровно один раз, в том числе
+# при CRC fail в режиме без HARQ-фидбека. Нужен только заголовок контракта
+# (stack/mac_nr/NR_MAC_gNB/ul_inflight.h), стек MAC не линкуется.
+add_executable(test_ul_inflight ${APP_DIR}/tests/test_ul_inflight.c)
+add_test(NAME ul_inflight_accounting COMMAND test_ul_inflight)
