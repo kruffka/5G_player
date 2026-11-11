@@ -185,7 +185,7 @@ typedef struct {
 
 /* ================= SDM: многолучевая работа (space-division multiplexing) ====
  * Физика межлучевых помех — в ntn_channel.c (nr_sdm_*), здесь — состояние на
- * gNB и публикация метрик. SDM включается ТОЛЬКО если в конфиге задано
+ * gNB и вывод метрик. SDM включается ТОЛЬКО если в конфиге задано
  * beam_config.sdm.mode = 1 И задействовано >= 2 лучей (beam_config.num_beams):
  * при выключенном SDM не выполняется ни одна операция, и SINR/BLER со всеми
  * прежними метриками остаются бит-в-бит такими же (заглушка помех
@@ -457,7 +457,7 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                  * в модели на луч 0 (CC0) и получал его SINR, хотя планировщик
                  * продолжал обслуживать его на CC2. Это обнуляло стоимость
                  * слепой load-aware ассоциации и делало SINR-режим бессмысленным
-                 * (см. , разд. «асимметрия»).
+                 * (см. описание асимметрии).
                  * Правило: при C > 1 кандидаты ограничиваются лучами с
                  * beam_to_cc(b) == UE_CC_id; при одном CC поведение прежнее
                  * (бит-в-бит). */
@@ -583,7 +583,7 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
             nr_sdm_slot_add_ue(&sd->slot, beam, snr_common, snr_common);
         }
 
-        /* --- 3. Проход 2: SINR с помехами + публикация метрик ------------ */
+        /* --- 3. Проход 2: SINR с помехами + вывод метрик ------------ */
         for (int b = 0; b < nb; b++)
             mac->beam_ue_count[b] = (uint8_t)sd->slot.n_ue[b];
         for (int b = nb; b < MAX_NUM_BEAM_PERIODS; b++) {
@@ -668,7 +668,7 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
             }
             if (nrUE->uid >= MAX_MOBILES_PER_GNB)
                 continue;
-            /* Публикация per-UE SDM-метрик (таблица счётчиков gNB). */
+            /* Вывод per-UE SDM-метрик (таблица счётчиков gNB). */
             mac->counters.ue_stats[nrUE->uid].beam_idx        = (uint8_t)serving;
             mac->counters.ue_stats[nrUE->uid].beam_rolloff_db = (float)sd->res_dl[u].rolloff_db;
             mac->counters.ue_stats[nrUE->uid].beam_cn_db      = (float)sd->snr_common_dl[u];
@@ -856,7 +856,7 @@ static double nr_model_ue_elev_deg(nr_model_t *model, int g, int u) {
     return asin(sin_elev) * 180.0 / M_PI;
 }
 
-/* Публикация SINR/BLER UE в gNB: счётчики для таблицы "[UE radio quality + RLC delay]"
+/* Вывод SINR/BLER UE в gNB: счётчики для таблицы "[UE radio quality + RLC delay]"
  * (print_gnb_counters_table) и channel_bler_* планировщика (MCS-адаптация при
  * disable_harq опирается на это значение, см. get_mcs_from_bler).
  *   - dynamic UE (channel_model.is_static == false): SINR/BLER пересчитываются
@@ -957,7 +957,7 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                     mcs_dl_for_bler = 0; /* стартовый MCS планировщика */
                 if (mcs_ul_for_bler < 0)
                     mcs_ul_for_bler = 0;
-                /* Тест рассогласования модели (разд. 7.2): «истинная»
+                /* Тест рассогласования модели: «истинная»
                  * кривая стенда (реальные потери TB) сдвигается на
                  * bler_curve_offset_db дБ, а в планировщик ниже публикуется
                  * НОМИНАЛЬНАЯ оценка — та, которую «знает» правило/таблица MCS.
@@ -1025,7 +1025,7 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                 NR_UE_info_t *nrUE =
                     find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
                 if (nrUE) {
-                    /* Базовая публикация BLER канала — всегда, как раньше.
+                    /* Базовый вывод BLER канала — всегда, как раньше.
                      * Пилот (nr_model_csi_tick, вызывается позже в этом же слоте)
                      * перекрывает значение прогнозом, когда у него есть данные
                      * (UE подключён + доставлен отчёт). Так отказ/пауза пилота
@@ -3284,7 +3284,7 @@ static void nr_model_csi_tick(nr_model_t *model)
 
             /* 3) пилот: отчёт UE (задержка + квантование) и прогноз.
              * Возраст наблюдения τ масштабируется ключом csi_delay_scale
-             * (разд. 7.6): 1.0 — штатный RTT пролёта, 2/4 — проверка
+             * 1.0 — штатный RTT пролёта, 2/4 — проверка
              * на «далёкой» орбите (MEO-подобная задержка) без смены эфемерид,
              * 0.5 — сокращённый возраст («что если отчёт свежее»). Масштаб
              * ДРОБНЫЙ: произведение округляется до слота, минимум 1 слот. */
@@ -3349,7 +3349,7 @@ static void nr_model_csi_tick(nr_model_t *model)
                     double bler_for_sched = 0.0;
                     if (cs->cfg.mcs_rule == 2 || cs->cfg.mcs_rule == 3) {
                         /* 2 = R2′ (точная квадратура), 3 = R2′ табличный
-                         * (табл. 7.7: та же семантика, цена без трансцендентных
+                         * (та же семантика, цена без трансцендентных
                          * функций — сравнение бюджетов на одном стенде). */
                         double mu = 0.0, sigma = 0.0, e_bler = 0.0;
                         mcs_pred = (cs->cfg.mcs_rule == 3)
@@ -3489,7 +3489,7 @@ static void nr_model_csi_tick(nr_model_t *model)
                      * оценки буфера каждый слот уничтожала собственную
                      * бухгалтерию стека (учёт уже принятых данных) и давала
                      * пере-грант (waste 57-77% при неизменном полезном потоке —
-                     * проверено экспериментально). */
+                     * проверено на стенде). */
                     if (est > cs->ul_prev_est_b + 64.0) {
                         cs->bsr_last_b = est;
                         cs->ul_last_bsr_slot = model->tick;
@@ -3568,7 +3568,7 @@ static void nr_model_csi_tick(nr_model_t *model)
                 /* SR-конвейер: SR поднят в MAC UE -> отдан в PHY -> принят gNB ->
                  * обслужен грантом. Нужен, чтобы интерпретировать метрику
                  * SR->grant планировщика (пустая она или нет) и измерить
-                 * «рукопожатие» SR->BSR->грант при пакетном UL (разд. 2.5/5). */
+                 * «рукопожатие» SR->BSR->грант при пакетном UL. */
                 if (nrUE && model->UEs[u] && model->UEs[u]->stack.mac && gNB->stack.mac) {
                     nr_mac_ue_t *ue_mac = model->UEs[u]->stack.mac;
                     uint64_t sr_trig = 0, sr_tx = 0;

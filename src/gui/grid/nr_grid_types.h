@@ -61,7 +61,6 @@ bool set_last_allocation_beam(NRResourceGridData *data, int beam) {
  * SSB идёт на каждый луч, SIB19 возит эфемериды, PRACH-окна расширены под RTT,
  * и «утилизация PRB» без такого разделения вводит в заблуждение: у всех
  * устойчивых планировщиков она упирается в потолок, а различается полезная доля
- * (разд. 2.6, формулы (33)-(35)).
  * Реализация счётчиков — nr_mac_ovh_* в stack/mac_nr/nr_mac_api.c. */
 void nr_mac_ovh_add(int type, int is_dl, uint16_t rnti, int start_rb, int num_rb,
                     int start_sym, int num_sym, int slot);

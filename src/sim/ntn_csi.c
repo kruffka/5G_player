@@ -4,7 +4,7 @@
 #include "ntn_channel.h"
 
 #include <math.h>
-#include <time.h>   /* clock_gettime для замера бюджета правила (табл. 7.7) */
+#include <time.h>   /* clock_gettime для замера бюджета правила */
 #include <stdio.h>
 #include <stdlib.h> /* getenv/atoi: трасса SIM_CSI_TRACE */
 #include <string.h>
@@ -219,7 +219,7 @@ void ntn_csi_reset(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg)
 }
 
 /* Заявленная правилу σ̂ (СКО ошибки прогноза SINR) с масштабом cfg->sigma_scale.
- * 1.0 — нейтрально; 0.5/2.0 — абляция «σ̂ × {0.5, 2}» (разд. 7.2):
+ * 1.0 — нейтрально; 0.5/2.0 — абляция «σ̂ × {0.5, 2}»:
  * правило видит смещённую оценку неопределённости, а фактическая ошибка прогноза
  * (RMSE) измеряется отдельно по истинному SINR и остаётся честной. */
 static inline double csi_sigma_scaled(const ntn_csi_cfg_t *cfg, double var)
@@ -324,7 +324,7 @@ int ntn_csi_risk_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     if (mcs_max > NR_NUM_MCS - 1)
         mcs_max = NR_NUM_MCS - 1;
 
-    /* Бюджет вычислений (табл. 7.7 работы): замеряем стоимость самого решения —
+    /* Бюджет вычислений: замеряем стоимость самого решения —
      * это (а) квадратура ожидаемого BLER и (б) бинарный поиск по MCS. Именно
      * эта величина нужна бортовому gNB, чтобы оценить, тянет ли CPU полный
      * обход по всем UE в слоте. */
@@ -363,8 +363,8 @@ int ntn_csi_risk_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     return best;
 }
 
-/* --- Табличный вариант правила R2′ (табл. 7.7 работы) ----------------------
- * Стоимость точного правила (квадратура + бинарный поиск, §8.2 отчёта) для
+/* --- Табличный вариант правила R2′ ----------------------
+ * Стоимость точного правила (квадратура + бинарный поиск) для
  * бортового gNB недопустима при обходе всех UE каждый слот, поэтому тот же
  * критерий E[BLER(mcs)] ≤ p* применяется через оффлайн-таблицу MCS*(μ, σ) на
  * сетке (шаг μ 0.5 дБ, шаг σ 1/16 дБ, σ ≤ 6 дБ). Таблица строится ТЕМ ЖЕ
@@ -838,8 +838,8 @@ void ntn_csi_print(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
                               ? csi->sum_dec_sigma / (double)csi->n_dec_stats : 0.0;
     const uint32_t age_dec_med = csi_age_dec_p50(csi);
     /* Онлайн-корректор λ (19): печатаем текущее значение и эмпирические
-     * частоты ошибок UL/DL — по ним в работе строится график сходимости к p*
-     * (раздел 7.3). Пустой блок (eta = 0) означает «корректор выключен». */
+     * частоты ошибок UL/DL — по ним строится график сходимости к p*
+     * Пустой блок (eta = 0) означает «корректор выключен». */
     const double ul_err = csi->n_ul_fb ? (double)csi->n_ul_err / (double)csi->n_ul_fb : 0.0;
     const double dl_err = csi->n_dl_fb ? (double)csi->n_dl_err / (double)csi->n_dl_fb : 0.0;
     const double dl_status = csi->n_dl_frac ? csi->sum_dl_frac / (double)csi->n_dl_frac : 0.0;

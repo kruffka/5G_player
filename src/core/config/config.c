@@ -174,7 +174,7 @@ rlc_entity_conf_t* parse_rlc_entity(cJSON *entity_json) {
     }
 
     /* Динамические таймеры RLC AM — опционально, по умолчанию выключено.
-     * alpha (t_SP = alpha*RTT) — параметр исследования: по умолчанию 0.1
+     * alpha (t_SP = alpha*RTT) — параметр модели: по умолчанию 0.1
      * (частый STATUS), допустимый диапазон [0; 1]. */
     cJSON *dyn = cJSON_GetObjectItem(entity_json, "dynamic_timers");
     entity->dynamic_timers = (dyn && cJSON_IsTrue(dyn));
@@ -536,7 +536,7 @@ static void parse_serving_cell_config(cJSON* scc_json, NRconfig_servingCellConfi
     scc->preambleTransMax = req_int(scc_json, "preambleTransMax", "serving_cell");
     scc->powerRampingStep = req_int(scc_json, "powerRampingStep", "serving_cell");
     scc->ra_ResponseWindow = req_int(scc_json, "ra_ResponseWindow", "serving_cell");
-    /* Расширенное окно RAR (Rel-17, работа, разд. 7.6/7.9): 0 = выключено,
+    /* Расширенное окно RAR (Rel-17): 0 = выключено,
      * иначе — длина окна в слотах из набора {240, 320, 640, 960, 1280, 1920,
      * 2560} (значения `ra-ResponseWindow-v1700`). Нужно для MEO/GEO
      * out-of-sample, где штатное окно короче удвоенной односторонней
@@ -795,7 +795,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                                               ? _j->valueint : 0;
     }
     {
-        /* Тесты рассогласования модели (разд. 7.2/7.6). Дефолты — нейтральные. */
+        /* Тесты рассогласования модели. Дефолты — нейтральные. */
         cJSON *_j = cJSON_GetObjectItem(mac_config, "bler_curve_offset_db");
         mac->bler_curve_offset_db = (_j && cJSON_IsNumber(_j)) ? _j->valuedouble : 0.0;
     }
@@ -915,7 +915,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     mac->csi_feedback_mode = 0;
     mac->pred_q_db2_per_slot = 1e-3;   /* 0.001 дБ^2/слот (медленный шум канала) */
     mac->pred_margin_z = 0.0;
-    mac->pred_sigma_scale = 1.0;       /* абляция «σ̂×{0.5,2}» (разд. 7.2): 1 = нейтрально */
+    mac->pred_sigma_scale = 1.0;       /* абляция «σ̂×{0.5,2}»: 1 = нейтрально */
     mac->csi_report_period_slots = 0;
     {
         cJSON *_jm = cJSON_GetObjectItem(mac_config, "pred_mode");
@@ -940,7 +940,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON *_jz = cJSON_GetObjectItem(mac_config, "pred_margin_z");
         if (_jz && cJSON_IsNumber(_jz) && _jz->valuedouble >= 0.0)
             mac->pred_margin_z = _jz->valuedouble;
-        /* Масштаб заявленной σ̂ (абляция «σ̂ × {0.5, 2}», работа, разд. 7.2).
+        /* Масштаб заявленной σ̂ (абляция «σ̂ × {0.5, 2}»).
          * 1.0 (по умолчанию) — нейтрально; ключ должен быть > 0. */
         cJSON *_jss = cJSON_GetObjectItem(mac_config, "pred_sigma_scale");
         if (_jss && cJSON_IsNumber(_jss) && _jss->valuedouble > 0.0)
