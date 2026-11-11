@@ -46,7 +46,7 @@ int get_NTN_Koffset(const NR_ServingCellConfigCommon_t *scc);
  * для сборки RRC-конфига (nr_mac_api.c: alloc_and_set_scc) и FAPI-PRACH-конфига
  * (config.c: config_common, где по умолчанию было жёстко sl640). rw_slots
  * должен быть одним из {240, 320, 640, 960, 1280, 1920, 2560}, иначе AssertFatal.
- * См. работу, разд. 7.6/7.9 (MEO/GEO). */
+ * См. описание MEO/GEO. */
 long nr_rach_v1700_enum_from_slots(int rw_slots);
 
 int get_first_ul_slot(const frame_structure_t *fs, bool mixed);

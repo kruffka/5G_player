@@ -1155,7 +1155,7 @@ static void rlc_apply_traffic_cfg(nr_rlc_entity_t *rb, const rlc_entity_conf_t *
     off_ms = NR_RLC_TRAFFIC_MIN_PHASE_MS;
   rb->traffic_on_mean_ms  = on_ms;
   rb->traffic_off_mean_ms = off_ms;
-  /* Парето-фазы (немарковский источник, работа разд. 7.4а): α > 1 = включено,
+  /* Парето-фазы (немарковский источник, серия 7.4а): α > 1 = включено,
    * иначе экспоненциальные фазы (прежнее поведение). */
   rb->traffic_onoff_pareto_alpha = (cfg->traffic_onoff_pareto_alpha > 1.0)
                                        ? cfg->traffic_onoff_pareto_alpha : 0.0;
@@ -1523,7 +1523,7 @@ static void rlc_traffic_rng_seed(nr_rlc_entity_t *rb, uint32_t seed, uint32_t rb
  * хвост P(X > x) ~ x^{−α}: редкие очень длинные фазы. Источник становится
  * немарковским (память о длине фазы), и корректор θ (30), выведенный из
  * цепи Маркова, работает вне своей модели — это и есть проверка
- * устойчивости (разд. 7.4а). Хвост обрезан на 100·mean, чтобы
+ * устойчивости. Хвост обрезан на 100·mean, чтобы
  * фаза не «съела» весь прогон (при α = 1.5 сохраняется > 99 % массы).
  * Кламп снизу (см. NR_RLC_TRAFFIC_MIN_PHASE_MS) обязателен: вызов делается и
  * из rlc_apply_traffic_cfg (стартовая фаза), и из тика трафика. */
@@ -1819,7 +1819,7 @@ void rlc_sdu_arrival_tick(nr_rlc_t *rlc)
         }
         }
 
-        /* Замер длины очереди для графика в работе. Берём готовые tx_size/
+        /* Замер длины очереди для графика в отчёте. Берём готовые tx_size/
          * retx_size напрямую: buffer_status() ради этого заново обходил всё RX-
          * окно (next_missing), а его status_size здесь не нужен. */
         nr_rlc_entity_buffer_status_t st = rb->bstatus;

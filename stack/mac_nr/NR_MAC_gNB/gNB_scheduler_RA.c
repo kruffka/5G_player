@@ -698,7 +698,7 @@ static NR_UE_info_t *get_existing_ra(nr_mac_gnb_t *nr_mac, uint16_t preamble_ind
 /* Forward declarations */
 int get_response_window(e_NR_RACH_ConfigGeneric__ra_ResponseWindow response_window);
 /* Длина окна RAR в слотах по конфигу RACH (учитывает Rel-16/17-расширения,
- * включаемые ключом scc ra_ResponseWindow_v1700_slots — работа, разд. 7.6/7.9). */
+ * включаемые ключом scc ra_ResponseWindow_v1700_slots). */
 int rach_window_slots_from_cfg(const NR_RACH_ConfigGeneric_t *cg);
 bool msg2_in_response_window(int rach_frame,
                              int rach_slot,
@@ -968,7 +968,7 @@ static void start_ra_contention_resolution_timer(NR_RA_t *ra, const long ra_Cont
    * MEO τ = 2.76 кадра, GEO τ = 11.96 кадра). Из-за дефицита ~τ таймер
    * истекал раньше, чем MAC успевал обработать пришедший ACK: UE снимался из
    * access_ue_list, а сам ACK отбрасывался как «неизвестный RNTI» — MEO и GEO
-   * не подключались вовсе (разд. 7.6/7.9). */
+   * не подключались вовсе. */
   ra->contention_resolution_timer += 4 * ntn_koffset;
   LOG_D(NR_MAC,
         "Starting RA Contention Resolution timer with %d ms + 2 * %d K2 + 4 * %d ntn_koffset (%d slots) duration\n",

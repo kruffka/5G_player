@@ -1119,7 +1119,7 @@ void nr_Msg3_transmitted(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
    * отсчитывается от Msg2 и потому включает ещё проход ACK Msg4 в UL). Без
    * масштабирования таймер истекал раньше прихода Msg4, UE уходило в
    * preambleTransMax, а gNB снимал UE по своему таймеру: MEO (RTT ≈ 53 мс) и
-   * GEO (RTT ≈ 238 мс) не подключались вовсе (разд. 7.6/7.9). */
+   * GEO (RTT ≈ 238 мс) не подключались вовсе. */
   const int NTN_RA_CONTENTION_KOFFSET_HOPS = 3;
   const int RA_contention_resolution_ntn_extra = NTN_RA_CONTENTION_KOFFSET_HOPS * ntn_ue_koffset;
 

@@ -233,8 +233,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc,
   rachCCSetup->prach_RootSequenceIndex.present = NR_RACH_ConfigCommon__prach_RootSequenceIndex_PR_l139;
   rachCCSetup->prach_RootSequenceIndex.choice.l139 = 1;
   rachCCSetup->rach_ConfigGeneric.ra_ResponseWindow = config->ra_ResponseWindow;
-  /* Расширенное окно RAR (Rel-17 `ra-ResponseWindow-v1700`, работа, разд. 7.6,
-   * 7.9 п.5): ключ scc `ra_ResponseWindow_v1700_slots` (слоты) заполняет поле
+  /* Расширенное окно RAR (Rel-17 `ra-ResponseWindow-v1700`): ключ scc `ra_ResponseWindow_v1700_slots` (слоты) заполняет поле
    * ext2, которое UE-сторона уже обрабатывает (nr_get_RA_window_4Step_v17).
    * Нужно для MEO/GEO: при 8000 км RTT ≈ 53 мс (≈427 слотов при μ=3), а
    * штатное окно sl80 + K_offset короче — RAR «не успевает». */
@@ -258,7 +257,7 @@ void alloc_and_set_scc(NR_ServingCellConfigCommon_t *scc,
    * хватало, для MEO/GEO — нет: окно разрешения конкуренции должно покрывать
    * путь Msg3 → Msg4 целиком (см. nr_Msg3_transmitted и
    * start_ra_contention_resolution_timer). Значение задаётся ключом scc
-   * `ra_ContentionResolutionTimer` (0 = sf8 … 7 = sf64) — работа, разд. 7.6/7.9. */
+   * `ra_ContentionResolutionTimer` (0 = sf8 … 7 = sf64). */
   rachCCSetup->ra_ContentionResolutionTimer = config->ra_ContentionResolutionTimer;
   
 
@@ -2868,7 +2867,7 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
    * статистика. Это прямая измеряемая оценка «рукопожатия» «данные -> грант»
    * в NTN: при пустом буфере UE обязан сначала попросить ресурс (SR/BSR), что
    * стоит порядка RTT. Сравнение legacy vs. проактивного минимального гранта
-   * в работе (разд. 2.5/5) опирается именно на этот замер. */
+   * в модели опирается именно на этот замер. */
   /* Задержка доступа UL (D_first) считается и печатается НА СТОРОНЕ UE —
    * в model.c (`[UL access]`): источник UL-трафика живёт в UE-стеке, а
    * gNB-сторонние RLC-сущности своих UL-гистограмм не заполняют. Здесь

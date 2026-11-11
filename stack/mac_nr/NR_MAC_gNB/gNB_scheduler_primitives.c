@@ -605,7 +605,7 @@ void fill_pdcch_vrb_map(nr_mac_gnb_t *mac,
    * символов (REG = 1 PRB x 1 символ). PDCCH не проходит через
    * fill_resourceGridData(), поэтому без этого хука строка «PDCCH» в отчёте
    * [Grid occupancy] была структурно нулевой. См. nr_mac_ovh_add() в
-   * stack/mac_nr/nr_mac_api.c и работу, разд. 2.6. */
+   * stack/mac_nr/nr_mac_api.c. */
   /* PDCCH: 1 CCE = 6 REG = 6 PRB в одном символе. Начало берём из first_cce
    * (CCE нумеруются по частоте в CORESET), длину ограничиваем CORESET. */
   nr_mac_ovh_add(CHANNEL_PDCCH, 1, (uint16_t)rnti,
