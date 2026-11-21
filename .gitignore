@@ -69,3 +69,15 @@ imgui.ini
 .tools/
 .dsh-plugins/
 build-*/
+
+# Исследовательские артефакты, тексты рукописей и замороженные бинари
+# (хранятся вне репозитория, ~/dissertation)
+bin/
+artifacts/
+exp/
+data/
+docs/
+tmp_*/
+.pylibs/
+.mplcache/
+nohup.out

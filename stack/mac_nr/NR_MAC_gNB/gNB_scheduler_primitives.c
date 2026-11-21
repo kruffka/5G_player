@@ -35,6 +35,7 @@
 
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
+#include "NR_MAC_gNB/cell_hop_ul_gate.h"
 #include "log.h"
 #include "nr_common.h"
 #include "stack/rrc_nr/rrc.h"
@@ -1007,7 +1008,7 @@ dci_pdu_rel15_t prepare_dci_dl_payload(const nr_mac_gnb_t *gNB_mac,
     const int safe_bwp = pdsch_pdu->rbSize + pdsch_pdu->rbStart;
     LOG_E(NR_MAC,
           "[DCI BWP guard] DL rnti %04x: rbStart %d + rbSize %d > riv_bwp %d "
-          "(pdu BWP %d, dci_fmt %d, ss_type %d) -> кодируем в окне %d\n",
+          "(pdu BWP %d, dci_fmt %d, ss_type %d) -> encoding in window %d\n",
           UE ? UE->rnti : 0, pdsch_pdu->rbStart, pdsch_pdu->rbSize, riv_bwp,
           pdsch_pdu->BWPSize, UE ? (int)dl_BWP->dci_format : -1, (int)ss_type,
           safe_bwp);
@@ -1065,7 +1066,7 @@ void config_uldci(const NR_UE_ServingCell_Info_t *sc_info,
     LOG_E(NR_MAC,
           "[DCI BWP guard] UL rnti %04x: rb_start %d + rb_size %d > riv_bwp %d "
           "(bwp_id %d, bwp_size %d, init_ul %d, dci_fmt %d, ss_type %d) -> "
-          "кодируем в окне %d\n",
+          "encoding in window %d\n",
           pusch_pdu->rnti, pusch_pdu->rb_start, pusch_pdu->rb_size,
           (int)riv_bwp_size, (int)ul_bwp->bwp_id, (int)ul_bwp->BWPSize,
           (int)sc_info->initial_ul_BWPSize, (int)dci_format, (int)ss_type,
@@ -2231,7 +2232,7 @@ int extract_length(int startSymbolAndLength) {
 void dump_nr_list(NR_UE_info_t **list)
 {
   UE_iterator(list, UE) {
-    LOG_I(NR_MAC, "NR list UEs rntis %04x\n", (*list)->rnti);
+    LOG_D(NR_MAC, "NR list UEs rntis %04x\n", (*list)->rnti);
   }
 }
 
@@ -3973,7 +3974,10 @@ void fapi_beam_index_allocation(NR_ServingCellConfigCommon_t *scc, nr_mac_gnb_t 
 
 static inline int get_beam_index(const NR_beam_info_t *beam_info, int frame, int slot, int slots_per_frame)
 {
-  return ((frame * slots_per_frame + slot) / beam_info->beam_duration) % beam_info->beam_allocation_size;
+  const uint64_t abs_slot = nr_sfn_slot_to_absolute(
+      beam_info->cell_hop_abs_slot, beam_info->cell_hop_clock_valid,
+      frame, slot, slots_per_frame);
+  return (int)((abs_slot / beam_info->beam_duration) % beam_info->beam_allocation_size);
 }
 
 bool nr_beam_hop_active(nr_mac_gnb_t *mac, int beam, int frame, int slot, int slots_per_frame)
@@ -3988,7 +3992,9 @@ bool nr_beam_hop_active(nr_mac_gnb_t *mac, int beam, int frame, int slot, int sl
     return true; /* текущая реализация — один луч на слот */
 
   const int period = (bi->hop_period_slots > 0) ? bi->hop_period_slots : 1;
-  const uint64_t abs_slot = (uint64_t)frame * slots_per_frame + slot;
+  const uint64_t abs_slot = nr_sfn_slot_to_absolute(
+      bi->cell_hop_abs_slot, bi->cell_hop_clock_valid,
+      frame, slot, slots_per_frame);
   const int period_idx = (int)(abs_slot / period);
   const int slot_in_period = (int)(abs_slot % period);
 
@@ -4056,7 +4062,9 @@ bool nr_cell_hop_active(nr_mac_gnb_t *mac, int beam, int cell, int frame, int sl
   if (beam < 0 || beam >= MAX_NUM_BEAM_PERIODS)
     return true;
 
-  const uint64_t abs_slot = (uint64_t)frame * slots_per_frame + slot;
+  const uint64_t abs_slot = nr_sfn_slot_to_absolute(
+      bi->cell_hop_abs_slot, bi->cell_hop_clock_valid,
+      frame, slot, slots_per_frame);
   int s = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
   for (int p = 0; p < bi->cell_hop_n_phases; p++) {
     const int dur = bi->cell_hop_phase_slots[p];
@@ -4070,13 +4078,14 @@ bool nr_cell_hop_active(nr_mac_gnb_t *mac, int beam, int cell, int frame, int sl
       const bool ok = use_rt ? (bi->cell_hop_rt_cell[beam] == cell)
                              : (bi->cell_hop_cells[p][beam] == cell);
       static int dbg = 0;
-      if (!ok && dbg < 5) { dbg++; LOG_I(NR_MAC, "[cell hop] блок: beam=%d cell=%d фаз=%d слот_в_фазе=%d\n", beam, cell, p, s); }
+      if (!ok && dbg < 5) { dbg++; LOG_I(NR_MAC, "[cell hop] blocked: beam=%d cell=%d phase=%d slot_in_phase=%d\n", beam, cell, p, s); }
       return ok;
     }
     s -= dur;
   }
   return true; /* за пределами списка фаз (не должно случаться) */
 }
+
 
 void nr_beam_freq_range(const nr_mac_gnb_t *mac, int beam, int bwp_size, int *start, int *stop)
 {
@@ -4195,7 +4204,7 @@ void beam_selection_procedures(nr_mac_gnb_t *mac, NR_UE_info_t *UE)
    * умолчанию не меняются (бит-в-бит). */
   const char *bs_log = getenv("SIM_BEAM_SWITCH_LOG");
   if (bs_log == NULL || atoi(bs_log) != 0)
-    LOG_I(NR_MAC, "[UE %x] Switching to beam with ID %d (SSB number %d)\n", UE->rnti, new_bf_index, rsrp_report->resource_id[0]);
+    LOG_D(NR_MAC, "[UE %x] Switching to beam with ID %d (SSB number %d)\n", UE->rnti, new_bf_index, rsrp_report->resource_id[0]);
   UE->UE_beam_index = new_bf_index;
   UE->last_beam_rsrp = new_rsrp;
 }
@@ -4464,8 +4473,17 @@ bool nr_mac_get_new_rnti(NR_UEs_t *UEs, rnti_t *rnti)
   /* Детерминированная выдача RNTI (раньше rand() — значение зависело от
    * порядка вызовов в потоках, ломая воспроизводимость прогонов). Идём
    * монотонно по диапазону и берём первый свободный; RNTI — только
-   * идентификатор, на решения планировщика не влияет. */
-  static uint32_t next_rnti = 1;
+   * идентификатор, на решения планировщика не влияет.
+   *
+   * ВАЖНО: TC-/C-RNTI выдаём ВЫШЕ диапазона RA-RNTI/MsgB-RNTI (TS 38.321
+   * 5.1.3): RA-RNTI = 1 + s_id + 14*t_id + 1120*f_id + 8960*ul_carrier_id
+   * (при t_id=0 это 1..14), MsgB-RNTI = RA-RNTI + 17920. При старте с 1
+   * значения C-RNTI (1, 11, 13, ...) численно совпадают с RA-RNTI других UE:
+   * UE в WAIT_RAR принимает чужой DCI за RA-RNTI и декодирует его как
+   * DCI 1_0 RA («pucch_resource_indicator ... out of bounds. Possibly due to
+   * false DCI») — на 10 UE это давало >300k ложных декодирований и churn.
+   * Для μ≤4 максимум MsgB-RNTI ≈ 0x9060, поэтому 0xA000 — безопасный старт. */
+  static uint32_t next_rnti = 0xA000;
   for (uint32_t i = 0; i < 0xffefu; i++) {
     rnti_t cand = (rnti_t)(((next_rnti - 1 + i) % 0xffefu) + 1);
     if (find_nr_UE(UEs, cand) == NULL && find_ra_UE(UEs, cand) == NULL) {

@@ -933,7 +933,7 @@ static uint32_t nr_ue_dl_processing(nr_mac_ue_t *mac, nr_downlink_indication_t *
             // resume RAR response window timer if MSG2 decoding failed
             nr_timer_suspension(&mac->ra.response_window_timer);
           } else {
-            LOG_I(PHY, "[UE %d] RAR-Msg2 decoded\n", mac->id);
+            LOG_D(PHY, "[UE %d] RAR-Msg2 decoded\n", mac->id);
           }
           ret_mask |= (handle_rar(mac, dl_info, i)) << FAPI_NR_RX_PDU_TYPE_RAR;
           break;

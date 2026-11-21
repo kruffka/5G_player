@@ -17,6 +17,36 @@ void nr_ue_app_deinit(nr_ue_t *ue) {
     free(ue);
 }
 
+/* Стартовые BLER DL/UL по channel_model UE. Вынесено из ue_app_init: та же
+ * пара нужна gNB-процессу в split-режиме, чтобы инициализировать
+ * model->ue_dl_bler/ue_ul_bler теми же значениями (DESIGN_zmq_split.md §4).
+ * Без логов — логирует вызывающий.
+ * Приоритет: bler_dl/ul > mcs_dl/ul > default (MCS 0), BLER = f(SINR, MCS);
+ * MCS 0 = стартовый MCS планировщика (dl/ul_min_mcs): до первого назначения
+ * MCS модель считает BLER по самому устойчивому MCS, а не по MCS-независимой
+ * LUT (SINR_50=8 дБ, при откалиброванном ~1 дБ SINR на краю зоны она давала
+ * BLER=0.99 и блокировала подключение). */
+void nr_ue_channel_bler_init(const nr_ue_config_t *ue_cfg, double *out_dl_bler,
+                             double *out_ul_bler) {
+    const nr_channel_model_cfg_t *cm = &ue_cfg->channel_model;
+
+    /* BLER DL: приоритет bler_dl > mcs_dl > default (MCS 0). */
+    if (cm->has_bler_dl) {
+        *out_dl_bler = cm->bler_dl;
+    } else {
+        const int mcs = cm->mcs_dl >= 0 ? cm->mcs_dl : 0;
+        *out_dl_bler = nr_channel_bler_fast_mcs(cm->sinr_dl_db, mcs, true);
+    }
+
+    /* BLER UL: приоритет bler_ul > mcs_ul > default (MCS 0). */
+    if (cm->has_bler_ul) {
+        *out_ul_bler = cm->bler_ul;
+    } else {
+        const int mcs = cm->mcs_ul >= 0 ? cm->mcs_ul : 0;
+        *out_ul_bler = nr_channel_bler_fast_mcs(cm->sinr_ul_db, mcs, true);
+    }
+}
+
 nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
 
     // init l1/l2
@@ -74,31 +104,12 @@ nr_ue_t *nr_ue_app_init(nr_ue_config_t *ue_cfg) {
 
         /* mac2mac TB/slot loss simulation: BLER init (статика/начало для
          * динамики) + сидирование персистентных RNG на UE.
-         * BLER = f(SINR, MCS): приоритет bler_dl > mcs_dl > default(MCS 0).
-         * MCS 0 = стартовый MCS планировщика (dl/ul_min_mcs): до первого
-         * назначения MCS модель считает BLER по самому устойчивому MCS, а не
-         * по MCS-независимой LUT (SINR_50=8 дБ, при откалиброванном ~1 дБ
-         * SINR на краю зоны она давала BLER=0.99 и блокировала подключение). */
+         * BLER = f(SINR, MCS): приоритет bler_dl > mcs_dl > default(MCS 0). */
         {
             nr_channel_model_cfg_t *cm = &ue_cfg->channel_model;
 
-            /* BLER DL: приоритет bler_dl > mcs_dl > default (MCS 0). */
-            double dl_bler;
-            if (cm->has_bler_dl) {
-                dl_bler = cm->bler_dl;
-            } else {
-                const int mcs = cm->mcs_dl >= 0 ? cm->mcs_dl : 0;
-                dl_bler = nr_channel_bler_fast_mcs(cm->sinr_dl_db, mcs, true);
-            }
-
-            /* BLER UL: приоритет bler_ul > mcs_ul > default (MCS 0). */
-            double ul_bler;
-            if (cm->has_bler_ul) {
-                ul_bler = cm->bler_ul;
-            } else {
-                const int mcs = cm->mcs_ul >= 0 ? cm->mcs_ul : 0;
-                ul_bler = nr_channel_bler_fast_mcs(cm->sinr_ul_db, mcs, true);
-            }
+            double dl_bler, ul_bler;
+            nr_ue_channel_bler_init(ue_cfg, &dl_bler, &ul_bler);
 
             ue->stack.mac->dl_bler = dl_bler;
             ue->stack.mac->ul_bler = ul_bler;

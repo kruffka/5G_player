@@ -31,6 +31,7 @@
 
 #include "NR_MAC_gNB/mac_proto.h"
 #include "NR_MAC_gNB/ul_inflight.h"
+#include "NR_MAC_gNB/cell_hop_ul_gate.h"
 #include "nr_common.h"
 #include "utils.h"
 #include "stack/rlc_nr/nr_rlc_api.h"
@@ -420,7 +421,10 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
           if (sched_ctrl->min_grant_verdict_slot != 0 &&
               sched_ctrl->min_grant_target_slot ==
-                  (uint64_t)frameP * nr_macP->frame_structure.numb_slots_frame + slot)
+                  nr_sched_now_abs_slot(
+                      nr_macP->beam_info.cell_hop_abs_slot,
+                      nr_macP->beam_info.cell_hop_clock_valid, frameP, slot,
+                      nr_macP->frame_structure.numb_slots_frame))
             sched_ctrl->min_grant_useful = true;
           sched_ctrl->ul_useful_bytes += mac_len;   /* честный счётчик полезного */
         }
@@ -443,7 +447,10 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
           UE->mac_stats.ul.lc_bytes[lcid] += mac_len;
           if (sched_ctrl->min_grant_verdict_slot != 0 &&
               sched_ctrl->min_grant_target_slot ==
-                  (uint64_t)frameP * nr_macP->frame_structure.numb_slots_frame + slot)
+                  nr_sched_now_abs_slot(
+                      nr_macP->beam_info.cell_hop_abs_slot,
+                      nr_macP->beam_info.cell_hop_clock_valid, frameP, slot,
+                      nr_macP->frame_structure.numb_slots_frame))
             sched_ctrl->min_grant_useful = true;
           sched_ctrl->ul_useful_bytes += mac_len;   /* честный счётчик полезного */
 
@@ -540,7 +547,11 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
           const uint32_t new_buf = estimate_ul_buffer_short_bsr((NR_BSR_SHORT *)ce_ptr);
           sched_ctrl->estimated_ul_buffer = new_buf;
           update_bsr_estimate(sched_ctrl, new_buf,
-                              (uint64_t)frameP * nr_macP->frame_structure.numb_slots_frame + slot,
+                              nr_sched_now_abs_slot(
+                                  nr_macP->beam_info.cell_hop_abs_slot,
+                                  nr_macP->beam_info.cell_hop_clock_valid,
+                                  frameP, slot,
+                                  nr_macP->frame_structure.numb_slots_frame),
                               sched_ctrl->ul_useful_bytes);
         }
         LOG_D(NR_MAC, "SHORT BSR at %4d.%2d, est buf %d\n", frameP, slot, sched_ctrl->estimated_ul_buffer);
@@ -554,7 +565,11 @@ static int nr_process_mac_pdu(const nr_mac_gnb_t *nr_macP,
           const uint32_t new_buf = estimate_ul_buffer_long_bsr((NR_BSR_LONG *)ce_ptr);
           sched_ctrl->estimated_ul_buffer = new_buf;
           update_bsr_estimate(sched_ctrl, new_buf,
-                              (uint64_t)frameP * nr_macP->frame_structure.numb_slots_frame + slot,
+                              nr_sched_now_abs_slot(
+                                  nr_macP->beam_info.cell_hop_abs_slot,
+                                  nr_macP->beam_info.cell_hop_clock_valid,
+                                  frameP, slot,
+                                  nr_macP->frame_structure.numb_slots_frame),
                               sched_ctrl->ul_useful_bytes);
         }
         LOG_D(NR_MAC, "LONG BSR at %4d.%2d, estim buf %d\n", frameP, slot, sched_ctrl->estimated_ul_buffer);
@@ -1705,9 +1720,7 @@ static int ul_effective_backlog(const nr_mac_gnb_t *nr_mac,
                                 uint64_t now_slot)
 {
   const gnb_mac_config_t *cfg = nr_mac->mac_config;
-  /* frame/slot — периодические; при wrap frame абсолютный номер слота
-   * уменьшается. Сбрасываем диагностический watermark, иначе [UL legacy]/
-   * [DAAG] замолкают после первого оборота frame (~10.24 с при μ=3). */
+  /* Reset the diagnostic watermark only when a simulation is restarted. */
   if (now_slot < sched_ctrl->ul_pred_log_slot)
     sched_ctrl->ul_pred_log_slot = 0;
   if (cfg && cfg->ul_full_buffer) {
@@ -1763,7 +1776,7 @@ static int ul_effective_backlog(const nr_mac_gnb_t *nr_mac,
     /* H_rtt: один RTT = 2 * односторонняя задержка; множитель — из конфига. */
     double h_rtt = 0.0;
     if (nr_mac->cellSpecificKoffset_slots > 0) {
-      h_rtt = 2.0 * (double)nr_mac->cellSpecificKoffset_slots;
+      h_rtt = (double)nr_mac->cellSpecificKoffset_slots;  /* RTT (по стандарту) */
       if (cfg->ul_pred_horizon_rtt > 0.0)
         h_rtt *= cfg->ul_pred_horizon_rtt;
     }
@@ -2144,68 +2157,6 @@ static int comparator(const void *p, const void *q) {
   return (fa < fb) - (fa > fb);
 }
 
-/* ---- D2: выполнимость UL-гранта при обходе сот ---------------------------
- * Гейт UL требует, чтобы луч был на соте UE и в текущем слоте (DCI), и в слоте
- * PUSCH (slot + K2). Множество таких пар может быть ПУСТЫМ (например K2=86
- * слотов, а окно освещённости 96 слотов разбито на 1 мс bc + 10 мс данных и
- * смещено так, что ни одна пара не попадает в окно). Тогда UL не выдаётся
- * никогда: UE шлёт SR, PUSCH не планируется, RLC-STATUS в DL не приходит, и DL
- * RLC AM упирается в max_retx => ложный RLF-шторм.
- *
- * Функция считает (и кэширует) для соты: существует ли в периоде расписания
- * хотя бы одна пара (t, t+K2), где оба слота освещены. Кэш — по номеру соты.
- * Включается ключом mac_config.ul_hop_target_fallback (по умолчанию 0: гейт
- * строгий, поведение прежнее бит-в-бит). */
-#define NR_UL_HOP_MAX_CELLS 4096
-static int8_t g_ul_hop_feas[NR_UL_HOP_MAX_CELLS];
-static int    g_ul_hop_feas_done[NR_UL_HOP_MAX_CELLS];
-
-static int ul_hop_cell_illum(const NR_beam_info_t *bi, int cell, int beam,
-                             int slot_in_period)
-{
-  int s = slot_in_period;
-  for (int p = 0; p < bi->cell_hop_n_phases; p++) {
-    if (s < bi->cell_hop_phase_slots[p])
-      return (bi->cell_hop_cells[p][beam] == cell) ? 1 : 0;
-    s -= bi->cell_hop_phase_slots[p];
-  }
-  return 0;
-}
-
-static int ul_hop_pair_feasible(nr_mac_gnb_t *nr_mac, int cell, int beam, int K2)
-{
-  const NR_beam_info_t *bi = &nr_mac->beam_info;
-  if (!bi->cell_hop_enabled || bi->cell_hop_n_phases <= 0 ||
-      bi->cell_hop_period_slots <= 0)
-    return 1;   /* расписания нет — гейт не действует */
-  if (cell < 0 || cell >= NR_UL_HOP_MAX_CELLS || beam < 0)
-    return 1;
-  if (!g_ul_hop_feas_done[cell]) {
-    const int period = bi->cell_hop_period_slots;
-    int feasible = 0;
-    for (int t = 0; t < period && !feasible; t++) {
-      if (!ul_hop_cell_illum(bi, cell, beam, t))
-        continue;
-      int tgt = (t + K2) % period;
-      if (ul_hop_cell_illum(bi, cell, beam, tgt))
-        feasible = 1;
-    }
-    g_ul_hop_feas[cell] = (int8_t)feasible;
-    g_ul_hop_feas_done[cell] = 1;
-    if (!feasible) {
-      LOG_W(NR_MAC,
-            "[D2] UL при обходе НЕВЫПОЛНИМ: сота %d, луч %d, K2=%d слотов "
-            "(%.2f мс), период расписания %d слотов — нет ни одной пары "
-            "(слот DCI, слот PUSCH), где луч на соте. UL выдаваться не будет "
-            "=> DL RLC AM упрётся в max_retx (ложный RLF). Лечится: "
-            "cellSpecificKoffset_r17/период так, чтобы K2 < окно освещённости, "
-            "или ключом ul_hop_target_fallback=1 (модельный fallback).\n",
-            cell, beam, K2, K2 * 0.125, period);
-    }
-  }
-  return g_ul_hop_feas[cell];
-}
-
 static void pf_ul(nr_mac_gnb_t *nr_mac,
                   frame_t frame,
                   int slot,
@@ -2254,45 +2205,65 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       nr_mac_d2_ul_event(UE->uid, 7);   /* D2: beam hop active */
       continue;
     }
-    /* UL под обходом сот требует двух условий сразу:
-     *  1) луч светит в соту СЕЙЧАС — иначе UE не примет UL-DCI (он в DL);
-     *  2) луч будет светить в соту в ЦЕЛЕВОМ слоте передачи PUSCH
-     *     (slot + K2 + Koffset) — иначе передача физически не состоится.
-     * При большом NTN-Koffset эти два слота попадают в разные фазы, и это
-     * фундаментальное ограничение UL при обходе, а не дефект. */
+        /* UL следует за DL-выбором (FDD, единственный режим): UL-луч в слоте s
+     * повторяет DL-выбор из слота s − K (K = cellSpecificKoffset_r17). Цель
+     * PUSCH s = t + k2 + K, поэтому UL-луч в s копирует DL-выбор из t + k2.
+     * Если t + k2 лежит в ТЕКУЩЕЙ DL-фазе, выбор уже сделан (rt-кэш) и пара
+     * DCI→PUSCH выполнима для той же соты, что прошла DL-гейт; если цель
+     * уходит в будущую фазу, выбор ещё неизвестен — грант не выдаём (хвост k2
+     * на границе фазы, ~10 %). DL-гейт обязателен в любом случае: UE должно
+     * принять UL-DCI по нисходящему лучу. */
     if (!nr_cell_hop_active(nr_mac, UE->UE_beam_index, UE->UE_cell_index, frame, slot, slots_per_frame)) {
       nr_mac_d2_ul_event(UE->uid, 0);   /* D2: луч не на соте UE сейчас */
       continue;
     }
-    /* D2 (ключ ul_hop_target_fallback): если в расписании вообще нет пары
-     * (слот DCI, слот PUSCH), требовать «оба слота освещены» бессмысленно —
-     * UL не выдаётся никогда (см. ul_hop_pair_feasible). В этом случае
-     * ослабляем гейт до «луч на соте сейчас» (DCI доставляем), а доставку
-     * PUSCH решает канальная модель. По умолчанию ключ 0 => строгий гейт. */
-    const bool hop_fallback =
-        nr_mac->mac_config && nr_mac->mac_config->ul_hop_target_fallback;
-    if (!nr_cell_hop_active(nr_mac, UE->UE_beam_index, UE->UE_cell_index, sched_frame, sched_slot, slots_per_frame)) {
-      if (!hop_fallback ||
-          ul_hop_pair_feasible(nr_mac, UE->UE_cell_index, UE->UE_beam_index,
-                               (sched_frame * slots_per_frame + sched_slot) -
-                               (frame * slots_per_frame + slot))) {
-        nr_mac_d2_ul_event(UE->uid, 1);   /* D2: луч не на соте UE в слоте PUSCH */
-        continue;
+    const uint64_t now_abs_slot =
+        nr_sched_now_abs_slot(
+          nr_mac->beam_info.cell_hop_abs_slot, nr_mac->beam_info.cell_hop_clock_valid,
+          frame, slot, slots_per_frame);
+    const uint64_t target_abs_slot = nr_sfn_slot_to_absolute(
+      now_abs_slot, nr_mac->beam_info.cell_hop_clock_valid,
+      sched_frame, sched_slot, slots_per_frame);
+    /* s − Koffset = t + k2: вычесть K из целевого слота. */
+    const int koff_ms = nr_mac->mac_config->cellSpecificKoffset_r17;
+    const int k2_slots = (nr_mac->mac_config->pusch_k2_slots > 0)
+                             ? nr_mac->mac_config->pusch_k2_slots : 6;
+    const int koff_slots = (slots_per_frame / 10) * koff_ms + k2_slots;
+    const uint64_t back_slot = (target_abs_slot > (uint64_t)koff_slots)
+                                   ? target_abs_slot - (uint64_t)koff_slots
+                                   : 0;
+    const int s_back = (int)(back_slot % (uint64_t)nr_mac->beam_info.cell_hop_period_slots);
+    int p_back = 0, s0 = s_back;
+    for (; p_back < nr_mac->beam_info.cell_hop_n_phases; p_back++) {
+      if (s0 < nr_mac->beam_info.cell_hop_phase_slots[p_back])
+        break;
+      s0 -= nr_mac->beam_info.cell_hop_phase_slots[p_back];
+    }
+    bool ul_target_ok = false;
+    if (p_back < nr_mac->beam_info.cell_hop_n_phases) {
+      if (nr_mac->mac_config->cell_hop_policy == 0) {
+        /* schedule: выбор = расписание, известен для любой фазы */
+        ul_target_ok = (nr_mac->beam_info.cell_hop_cells[p_back][UE->UE_beam_index] ==
+                        UE->UE_cell_index);
+      } else if (p_back == nr_mac->beam_info.cell_hop_rt_phase) {
+        /* та же фаза, что и сейчас: DL-гейт уже доказал, что сота совпадает */
+        ul_target_ok = true;
       }
     }
+    if (!ul_target_ok) {
+      nr_mac_d2_ul_event(UE->uid, 1);   /* D2: луч не на соте UE в слоте PUSCH */
+      continue;
+    }
+
 
     /* EWMA фактического темпа прихода UL: (принятые полезные байты)/слот.
      * Нужен для age-aware BSR; обновляется на каждом вызове pf_ul, поэтому
      * не зависит от редкого периода BSR. */
     {
-      const uint64_t now_rate = (uint64_t)frame * slots_per_frame + slot;
-      /* frame/slot периодические: после wrap не даём отрицательный dt и не
-       * замораживаем EWMA на целый оборот frame. */
-      if (sched_ctrl->have_ul_rate &&
-          now_rate < sched_ctrl->last_ul_rate_slot) {
-        sched_ctrl->last_ul_rate_slot = now_rate;
-        sched_ctrl->last_ul_rate_bytes = sched_ctrl->ul_useful_bytes;
-      }
+      const uint64_t now_rate =
+          nr_sched_now_abs_slot(
+          nr_mac->beam_info.cell_hop_abs_slot, nr_mac->beam_info.cell_hop_clock_valid,
+          frame, slot, slots_per_frame);
       if (sched_ctrl->have_ul_rate && now_rate > sched_ctrl->last_ul_rate_slot) {
         const double dt = (double)(now_rate - sched_ctrl->last_ul_rate_slot);
         const double delta = (sched_ctrl->ul_useful_bytes >= sched_ctrl->last_ul_rate_bytes)
@@ -2340,7 +2311,10 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
        * временные метки решения (период, дедлайн вердикта) — по физическому
        * слоту; для самого распределения ресурса по-прежнему используется
        * sched_frame/sched_slot. */
-      const uint64_t now_min = (uint64_t)frame * slots_per_frame + slot;
+      const uint64_t now_min =
+          nr_sched_now_abs_slot(
+          nr_mac->beam_info.cell_hop_abs_slot, nr_mac->beam_info.cell_hop_clock_valid,
+          frame, slot, slots_per_frame);
 
       /* (1) Наблюдение активности: пришли полезные UL-байты (данные/BSR). */
       const bool got_useful = sched_ctrl->ul_useful_bytes > sched_ctrl->ul_useful_seen;
@@ -2396,7 +2370,7 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
          * обратной связи RLC (иначе STATUS не получает UL-грант вовремя и
          * таймерные повторы t-PollRetransmit уводят UE в RLF). Прогноз не нужен. */
         const bool status_only = (umc->ul_min_grant_mode == 2) &&
-                                 (UE->mac_stats.dl.current_bytes > 0);
+                                 (sched_ctrl->num_total_bytes > 0);
         bool want = status_only;
         if (!status_only) {
           /* Прогноз активности (28): p_on = pi + (a - pi)*(1-alpha-beta)^tau.
@@ -2447,10 +2421,19 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     NR_sched_pusch_t *sched_pusch = &sched_ctrl->sched_pusch;
     const NR_mac_dir_stats_t *stats = &UE->mac_stats.ul;
 
-    /* Calculate throughput */
+    /* Update the PF service-rate EWMA from accepted UL bytes. The GUI statistics
+     * collector may reset current_bytes between slots.
+     * ВНИМАНИЕ: mac_stats.ul.total_bytes — длина принятого MAC PDU (payload +
+     * CE/паддинг), т.е. доставленные UL байты, а не выданный грант; на DL-PF
+     * это не симметрично (там initial-TX TBS). */
     const float a = 0.01f;
-    const uint32_t b = stats->current_bytes;
-    UE->ul_thr_ue = (1 - a) * UE->ul_thr_ue + a * b;
+    const uint64_t total_ul_bytes = stats->total_bytes;
+    const uint64_t previous_ul_bytes = sched_ctrl->last_ul_pf_bytes;
+    const uint64_t useful_ul_bytes = total_ul_bytes >= previous_ul_bytes
+                       ? total_ul_bytes - previous_ul_bytes
+                       : total_ul_bytes;
+    sched_ctrl->last_ul_pf_bytes = total_ul_bytes;
+    UE->ul_thr_ue = (1 - a) * UE->ul_thr_ue + a * (float)useful_ul_bytes;
 
     int total_rem_ues = 0;
     for (int i = 0; i < num_beams; i++)
@@ -2521,8 +2504,11 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
       continue;
     }
 
-    const int B = ul_effective_backlog(nr_mac, sched_ctrl,
-                                       (uint64_t)frame * slots_per_frame + slot);
+    const int B = ul_effective_backlog(
+        nr_mac, sched_ctrl,
+        nr_sched_now_abs_slot(nr_mac->beam_info.cell_hop_abs_slot,
+                             nr_mac->beam_info.cell_hop_clock_valid, frame, slot,
+                             slots_per_frame));
     /* preprocessor computed sched_frame/sched_slot */
     bool do_sched = nr_UE_is_to_be_scheduled(&nr_mac->frame_structure,
                                              UE,
@@ -2704,14 +2690,18 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
        * заводим вердикт «полезен/пуст» для корректора порога (см. выше). */
       if (proactive_poll) {
         /* Дедлайн вердикта — тоже по физическому слоту (см. теперь now_min). */
-        const uint64_t now_b = (uint64_t)frame * slots_per_frame + slot;
+        const uint64_t now_b =
+            nr_sched_now_abs_slot(
+          nr_mac->beam_info.cell_hop_abs_slot, nr_mac->beam_info.cell_hop_clock_valid,
+          frame, slot, slots_per_frame);
         const uint64_t prd_b = (umc && umc->ul_min_grant_prd > 0)
                                    ? (uint64_t)umc->ul_min_grant_prd : 1;
         sched_ctrl->pro_grants++;
         sched_ctrl->min_grant_useful = false;
         sched_ctrl->min_grant_verdict_slot = now_b + prd_b;
-        sched_ctrl->min_grant_target_slot =
-            (uint64_t)sched_pusch->frame * slots_per_frame + sched_pusch->slot;
+        sched_ctrl->min_grant_target_slot = nr_sfn_slot_to_absolute(
+          now_b, nr_mac->beam_info.cell_hop_clock_valid,
+          sched_pusch->frame, sched_pusch->slot, slots_per_frame);
       }
 
       remainUEs[beam.idx]--;
@@ -2721,7 +2711,10 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     /* Create UE_sched for UEs eligibale for new data transmission*/
     /* Calculate coefficient*/
     const uint32_t tbs = ul_pf_tbs[current_BWP->mcs_table][sched_pusch->mcs];
-    const uint64_t now_slot = (uint64_t)sched_frame * slots_per_frame + sched_slot;
+    const uint64_t now_slot =
+        nr_sched_now_abs_slot(
+          nr_mac->beam_info.cell_hop_abs_slot, nr_mac->beam_info.cell_hop_clock_valid,
+          frame, slot, slots_per_frame);
     const gnb_mac_config_t *cfg_ul = nr_mac->mac_config;
     /* Внутрисотовый планировщик UE (task A5): pf — дефолт и прежняя формула
      * (бит-в-бит); остальные ветки включаются только ue_sched_policy != pf. */
@@ -2925,8 +2918,11 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
 
     /* Calculate the current scheduling bytes (окно BSR может быть снято/ослаблено
      * конфигом ul_full_buffer / ul_bsr_window_scale — см. ul_effective_backlog) */
-    const int B = ul_effective_backlog(nr_mac, sched_ctrl,
-                                       (uint64_t)frame * slots_per_frame + slot);
+    const int B = ul_effective_backlog(
+        nr_mac, sched_ctrl,
+        nr_sched_now_abs_slot(nr_mac->beam_info.cell_hop_abs_slot,
+                             nr_mac->beam_info.cell_hop_clock_valid, frame, slot,
+                             slots_per_frame));
     /* adjust rbSize and MCS according to PHR and BPRE */
 #if 0 // Здесь пока не понятно, зациклен с PH расчетом на rb, что здесь же скедулит, еще FR2 не сделан p_max там хардкод 23
     if(sched_ctrl->pcmax != 0 || sched_ctrl->ph != 0) // verify if the PHR related parameter have been initialized
@@ -2997,7 +2993,10 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     /* starvation-aware PF: отмечаем фактическую выдачу UL-гранта.
      * Если у UE был необработанный SR, закрываем метрику SR→грант. */
     {
-      const uint64_t now_slot = (uint64_t)sched_frame * slots_per_frame + sched_slot;
+      const uint64_t now_slot =
+        nr_sched_now_abs_slot(
+          nr_mac->beam_info.cell_hop_abs_slot, nr_mac->beam_info.cell_hop_clock_valid,
+          frame, slot, slots_per_frame);
       if (sched_ctrl->sr_rx_slot > 0 && now_slot > sched_ctrl->sr_rx_slot) {
         /* Микросекунды (см. DL-ветвь: при μ=3 слот = 125 мкс). */
         const uint32_t d_us = (uint32_t)((now_slot - sched_ctrl->sr_rx_slot) * 10000ull /
@@ -3290,9 +3289,9 @@ void nr_schedule_ulsch(nr_mac_gnb_t *nr_mac, frame_t frame, slot_t slot,
       const uint16_t riv_bwp = dci_riv_bwp_ul(&UE->sc_info, current_BWP, ss_type);
       if (sched_pusch->rbStart + sched_pusch->rbSize > riv_bwp) {
         LOG_W(NR_MAC,
-              "%d.%d [DCI BWP guard] UL rnti %04x: грант rbStart %d + rbSize %d "
-              "не влезает в окно RIV %d (bwp_size %d, dci_fmt %d, ss_type %d) — "
-              "грант отменён\n",
+              "%d.%d [DCI BWP guard] UL rnti %04x: grant rbStart %d + rbSize %d "
+              "does not fit the RIV window %d (bwp_size %d, dci_fmt %d, ss_type %d) - "
+              "grant cancelled\n",
               frame, slot, UE->rnti, sched_pusch->rbStart, sched_pusch->rbSize,
               (int)riv_bwp, (int)current_BWP->BWPSize,
               (int)current_BWP->dci_format, (int)ss_type);

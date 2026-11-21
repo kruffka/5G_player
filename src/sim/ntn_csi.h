@@ -46,7 +46,9 @@ typedef struct {
     double sigma_scale;
     double slot_duration_s;      /* длительность слота, с */
     bool   enabled;              /* считать ли пилот для этой пары (gNB, UE) */
-    /* Замкнутое правило MCS: 0 = полоса BLER (как в коде), 1 = predictive. */
+    /* Замкнутое правило MCS: 0 = полоса BLER (как в коде), 1 = predictive,
+     * 2 = risk (GHQ), 3 = risk_table (2D-таблица MCS*(μ,σ)),
+     * 4 = lut (таблица поправок δ_m(σ,p*), см. ntn_csi_lut_rule_mcs). */
     int    mcs_rule;
     double bler_target;          /* p* для правила, доли (0..1) */
     /* AR(1) отклонения SINR от эфемеридной базы на слот: <1 = возврат к базе
@@ -83,6 +85,13 @@ typedef struct {
     double olla_up_db;
     double olla_down_db;
     double olla_max_db;
+    /* Нижний кламп смещения OLLA (дБ). По умолчанию −olla_max_db
+     * (симметричный, прежнее поведение). Значение 0 запрещает отрицательное
+     * смещение: петля не может поднимать MCS выше расчётного — на краю
+     * дальности, где цель p* недостижима даже на MCS 0, это предотвращает
+     * «разгон» MCS и каскад RLF (см. docs/QUICK_SCREEN_REPORT.md). */
+    double olla_min_db;
+    bool   olla_fb_rlc;
     double olla_quant_db;
     double olla_init_db;
     /* Ограничение скорости изменения ПРИМЕНЯЕМОГО смещения OLLA, дБ/с
@@ -98,12 +107,22 @@ typedef struct {
     /* кольцо отчётов: значение SINR (центр бина CQI) и метка времени (слот) */
     double   ring_db[NTN_CSI_RING];
     uint64_t ring_slot[NTN_CSI_RING];
+    /* Геометрический (эфемеридный) SINR в момент генерации отчёта — база, от
+     * которой считается остаток dev_db при обновлении фильтра (K1). */
+    double   ring_geo_db[NTN_CSI_RING];
     int      ring_wr;           /* индекс следующей записи (кольцо) */
     int      ring_n;            /* сколько отчётов в кольце */
     /* состояние фильтра Калмана (для EPH/EPH_KALMAN) */
     double   x_db;              /* оценка SINR на текущий слот */
     double   p_db2;             /* дисперсия оценки */
     double   drift_db_per_slot; /* детерминированный дрейф (эфемериды) */
+    /* Отклонение SINR от эфемеридной геометрии (дБ): остаток AR(1), т.е.
+     * x_db = sinr_geo(t) + dev_db. Фильтр Калмана работает с остатком (работа
+     * K1): геометрия вычитается аналитически по эфемеридам до фильтра, поэтому
+     * состояние остаётся гауссовым и не «тянет» детерминированный дрейф как
+     * ошибку прогноза. Дрейф траектории (drift_db_per_slot) остаётся только в
+     * решении и трассе, в состояние он больше не добавляется. */
+    double   dev_db;
     double   prev_geo_db;       /* предыдущий геометрический SINR */
     bool     have_prev_geo;
     bool     have_report;       /* был ли хотя бы один доставленный отчёт */
@@ -163,6 +182,9 @@ typedef struct {
     /* --- Конкурент OLLA: смещение и счётчики шагов ------------------------- */
     double   olla_raw_db;       /* «сырое» смещение (обновляется на каждый исход) */
     double   olla_db;           /* применяемое (со скоростным ограничением), дБ */
+    uint64_t olla_obs_slot;
+    uint64_t olla_prev_tx, olla_prev_retx;
+    bool     olla_obs_init;
     uint64_t n_olla_up;         /* шагов «вверх» (исход = ошибка) */
     uint64_t n_olla_dn;         /* шагов «вниз» (исход = успех) */
     /* --- Бюджет вычислений правила: измеряется на вызове
@@ -270,6 +292,12 @@ void ntn_csi_lambda_slew(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, double dt_s);
  * поэтому источник исхода у обоих корректоров одинаков. */
 void ntn_csi_olla_step(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool err);
 
+/* Обновление OLLA по счетам RLC STATUS, n_ok доставленных и n_err
+ * повторно переданных PDU за окно наблюдения. */
+void ntn_csi_olla_counts(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                         int n_ok, int n_err);
+
+
 /* Ограничение скорости изменения ПРИМЕНЯЕМОГО смещения OLLA (симметрично
  * ntn_csi_lambda_slew): «сырое» смещение olla_raw_db → применяемое olla_db со
  * скоростью не выше olla_rate_max_db_s·dt_s. Вызывается раз в слот. */
@@ -296,6 +324,39 @@ int ntn_csi_risk_mcs_table(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
 
 /* Время построения таблицы (мкс), 0 = не строилась. */
 uint64_t ntn_csi_lut_build_us(void);
+
+/* --- Бортовой вариант правила R2′ по таблице поправок δ_m(σ, p*) -----------
+ * Тот же критерий, что у ntn_csi_risk_mcs() (E[BLER(mcs)] ≤ p*), но без
+ * квадратуры: критерий один раз офлайн обращён в таблицу поправок
+ *     δ_m(σ, p*) = μ*(m, σ) − S*(m, p*),   Ē(m; μ*, σ) = p*,
+ * так что неравенство E[BLER] ≤ p* эквивалентно пороговому правилу
+ *     m* = max{ m ≤ mcs_max : S*(m, p*) ≤ μ̂ − δ_m(σ̂) }
+ * (таблицы src/sim/rule_lut.h и rule_lut_data.c, генератор tools/rule_lut.py).
+ * Вход μ̂/σ̂ считается ТОЧНО так же, как в ntn_csi_risk_mcs(): прогноз SINR на
+ * горизонт delay_slots с эфемеридным дрейфом, вычетом помехи гранта и
+ * онлайн-корректора (λ/OLLA); σ — из p_db2 + q·h с масштабом sigma_scale.
+ * δ интерполируется линейно по σ (шаг NTN_RULE_LUT_SIG_STEP); при σ вне
+ * [0, NTN_RULE_LUT_SIG_MAX] аргумент клампится к краю таблицы.
+ *
+ * p_target: таблица построена только для p* ∈ {0.05, 0.10}. Для любого другого
+ * p* функция честно уходит в fallback — вызывает ntn_csi_risk_mcs() (та же
+ * семантика, дороже) и увеличивает счётчик ntn_csi_lut_fallbacks(). Это
+ * диагностика, а не ошибка: важно, что борт никогда не подменяет
+ * критерий молча.
+ *
+ * *e_bler_out = p_target (планшет планировщика «pin»): ожидаемый BLER по
+ * построению равен цели, считать квадратуру ради него не нужно.
+ * Возвращает -1, если данных ещё нет (have_report == false), как и risk_mcs. */
+int ntn_csi_lut_rule_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                         int delay_slots, int mcs_max, double p_target,
+                         double *mu_out, double *sigma_out, double *e_bler_out);
+
+/* Размер таблиц δ в байтах (все p*: NMCS·NSIG·sizeof(uint16_t) +
+ * NMCS·sizeof(double) на каждую цель) — для бюджета борта. */
+uint64_t ntn_csi_lut_size_bytes(void);
+
+/* Сколько раз режим 4 уходил в fallback (p* вне построенных таблиц). */
+uint64_t ntn_csi_lut_fallbacks(void);
 
 void ntn_csi_print(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
                    int gnb_id, int ue_id, double sim_time_s);

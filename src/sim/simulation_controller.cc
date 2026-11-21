@@ -6,6 +6,25 @@
 #include <thread>
 #include <cstdlib>
 
+namespace {
+
+/* В split-режиме ( §1) массив model->gNBs существует
+ * в обоих процессах (calloc), но в role=ue все его элементы NULL. Всё, что
+ * требует живого gNB (инициализация resource grid/NTN-карты, simstats::collect),
+ * должно это учитывать; для role=both/gnb поведение не меняется. */
+bool model_has_gnb(const nr_model_t *model)
+{
+    if (!model || !model->cfg || !model->gNBs)
+        return false;
+    for (int i = 0; i < model->cfg->num_gNBs; i++) {
+        if (model->gNBs[i])
+            return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 bool SimulationController::initialize(const std::string& config_path) {
     std::lock_guard<std::mutex> lock(mutex_);
     
@@ -27,6 +46,9 @@ bool SimulationController::initialize(const std::string& config_path) {
     if (resource_grid && model_->cfg && model_->cfg->gNBs) {
         for (int i = 0; i < model_->cfg->num_gNBs; i++) {
             nr_gNB_config_t *gnb_cfg = &model_->cfg->gNBs[i];
+            /* role=ue: в этом процессе gNB нет — сетку по нему не строим. */
+            if (!model_->gNBs || !model_->gNBs[i] || !gnb_cfg->mac)
+                continue;
             const int num_slots_per_sf = 10;
             const int num_symbols_per_slot = 14;
             const int num_ntn_slots = gnb_cfg->mac->cellSpecificKoffset_r17 << gnb_cfg->mac->numerology;
@@ -42,7 +64,10 @@ bool SimulationController::initialize(const std::string& config_path) {
         if (model_->cfg && model_->cfg->gNBs) {
             for (int i = 0; i < model_->cfg->num_gNBs; i++) {
                 nr_gNB_config_t *gnb_cfg = &model_->cfg->gNBs[i];
-                nr_gnb_t* gnb = model_->gNBs[i];                    
+                /* role=ue: gNB в этом процессе нет — карту по нему не строим. */
+                if (!model_->gNBs || !model_->gNBs[i])
+                    continue;
+                nr_gnb_t* gnb = model_->gNBs[i];
                 orbital_elements_t* orb = &gnb->orbit;
 
                 gnb->altitude_km = gnb_cfg->altitude_km;
@@ -110,7 +135,7 @@ bool SimulationController::initialize(const std::string& config_path) {
     }
 
     // SIB19: эфемериды из орбитальных элементов конфига (не из ntn_ephemeris.position*)
-    if (model_->cfg && model_->cfg->gNBs) {
+    if (model_->cfg && model_->cfg->gNBs && model_->gNBs) {
         for (int i = 0; i < model_->cfg->num_gNBs; i++) {
             nr_gnb_t *gnb = model_->gNBs[i];
             if (gnb) {
@@ -132,9 +157,19 @@ SimulationController::~SimulationController() {
  * frees the shared memory pools, so every worker is guaranteed to have left
  * the pool memory before release. */
 void SimulationController::shutdown() {
+    /* Если shutdown() вызван из тик-потока (exit() из nr_model_tick, например
+     * nr_model_split_fatal), мьютекс уже удерживает этот же поток: повторный
+     * lock() даст EDEADLK. Такой вызов возможен только при завершении
+     * процесса, поэтому мьютекс в этом случае не берём. */
+    const bool from_tick_thread =
+        simulation_thread_.joinable() &&
+        simulation_thread_.get_id() == std::this_thread::get_id();
+
     stop();
 
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::unique_lock<std::mutex> lock(mutex_, std::defer_lock);
+    if (!from_tick_thread)
+        lock.lock();
     if (model_) {
         nr_model_deinit(model_);
         model_ = nullptr;
@@ -168,13 +203,26 @@ void SimulationController::stop() {
     
     running_ = false;
     if (simulation_thread_.joinable()) {
-        simulation_thread_.join();
+        if (simulation_thread_.get_id() == std::this_thread::get_id()) {
+            /* stop() из самого тик-потока: join() себя бросает
+             * std::system_error(EDEADLK) и abort'ит процесс до того, как
+             * напечатается настоящая причина (exit() из nr_model_tick
+             * запускает статические деструкторы в этом же потоке). Процесс
+             * всё равно завершается — отцепляем поток вместо join. */
+            LOG_E(SIM, "stop() called from the simulation thread: detaching\n");
+            simulation_thread_.detach();
+        } else {
+            simulation_thread_.join();
+        }
     }
     // Join the stats thread BEFORE the model may be destroyed in shutdown().
     if (stats_thread_running_) {
         stats_thread_running_ = false;
         if (stats_thread_.joinable()) {
-            stats_thread_.join();
+            if (stats_thread_.get_id() == std::this_thread::get_id())
+                stats_thread_.detach();
+            else
+                stats_thread_.join();
         }
     }
     LOG_I(SIM, "Simulation stopped\n");
@@ -185,7 +233,11 @@ void SimulationController::statsThread() {
     while (stats_thread_running_) {
         uint64_t ticks = ticks_completed_.load();
         if (model_ && ticks != stats_last_tick_.load()) {
-            simstats::collect(model_);
+            /* role=ue: gNB в этом процессе нет — снимок simstats::collect()
+             * (он обходит gNB-MAC и sched_lock'и) пропускаем. */
+            if (model_has_gnb(model_)) {
+                simstats::collect(model_);
+            }
             stats_last_tick_ = ticks;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(
@@ -237,7 +289,8 @@ void SimulationController::setTargetTick(uint64_t target) {
 
 void SimulationController::collectStatsNow() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (model_) {
+    /* role=ue: gNB нет — финальный снимок gNB-счётчиков не снимаем. */
+    if (model_ && model_has_gnb(model_)) {
         simstats::collect(model_);
     }
 }
@@ -263,31 +316,38 @@ void SimulationController::simulationThread() {
 
                 if (ntn_map) {
                     ntn_map->setSimulationTime(sim_time_);
-                    for (int i = 0; i < model_->cfg->num_gNBs; i++) {
-                        nr_gnb_t* gnb = model_->gNBs[i];
-                        if (gnb) {
-                            LOG_D(SIM, "[gNB %d] lla: %.2lf, %2.lf, %2.lf\n", gnb->gNB_id, gnb->latitude, gnb->longitude, gnb->altitude_km);
-                            ntn_map->updateSatellitePosition(
-                                gnb->gNB_id,
-                                gnb->latitude,
-                                gnb->longitude,
-                                gnb->altitude_km
-                            );
-                            // Живая DL RB utilization по лучам для карты H3
-                            if (gnb->stack.mac && ntn_map) {
-                                ntn_map->updateBeamLoads(
+
+                    /* gNB: орбита/позиция/нагрузка лучей. В role=ue массив
+                     * model_->gNBs существует (calloc), но все элементы NULL —
+                     * такой цикл их пропускает, а не разыменовывает. */
+                    if (model_->cfg && model_->cfg->gNBs && model_->gNBs) {
+                        for (int i = 0; i < model_->cfg->num_gNBs; i++) {
+                            nr_gnb_t* gnb = model_->gNBs[i];
+                            if (gnb) {
+                                LOG_D(SIM, "[gNB %d] lla: %.2lf, %2.lf, %2.lf\n", gnb->gNB_id, gnb->latitude, gnb->longitude, gnb->altitude_km);
+                                ntn_map->updateSatellitePosition(
                                     gnb->gNB_id,
-                                    gnb->stack.mac->beam_dl_load,
-                                    gnb->stack.mac->beam_info.beams_per_period);
+                                    gnb->latitude,
+                                    gnb->longitude,
+                                    gnb->altitude_km
+                                );
+                                // Живая DL RB utilization по лучам для карты H3
+                                if (gnb->stack.mac && ntn_map) {
+                                    ntn_map->updateBeamLoads(
+                                        gnb->gNB_id,
+                                        gnb->stack.mac->beam_dl_load,
+                                        gnb->stack.mac->beam_info.beams_per_period);
+                                }
                             }
                         }
                     }
-                }
-                    
+
                     // Обновляем позиции UE и статус подключения на карте.
                     // Координаты UE берём из конфига (UE в симуляции статичны),
                     // а статус — из MAC-стейта (UE_CONNECTED после завершения RA).
-                    if (ntn_map) {
+                    // В role=gnb массив model_->UEs существует (calloc), но все
+                    // элементы NULL — цикл их пропускает.
+                    if (model_->cfg && model_->cfg->UEs && model_->UEs) {
                         for (int i = 0; i < model_->cfg->num_UEs; i++) {
                             nr_ue_t* ue = model_->UEs[i];
                             if (ue) {
@@ -303,7 +363,8 @@ void SimulationController::simulationThread() {
                             }
                         }
                     }
-                                
+                }
+
                 // Пошаговый режим
                 if (step_mode_ || target_tick_ == ticks_completed_) {
                     step_mode_ = false;

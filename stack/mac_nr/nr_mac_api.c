@@ -97,8 +97,8 @@ long nr_rach_v1700_enum_from_slots(int rw_slots)
     case 2560: return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl2560;
     default:
       AssertFatal(false,
-                  "ra_ResponseWindow_v1700_slots=%d: допустимы {240, 320, 640, 960, "
-                  "1280, 1920, 2560} (значения ra-ResponseWindow-v1700)\n",
+                  "ra_ResponseWindow_v1700_slots=%d: allowed {240, 320, 640, 960, "
+                  "1280, 1920, 2560} (ra-ResponseWindow-v1700 values)\n",
                   rw_slots);
   }
   return NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl640;
@@ -968,6 +968,15 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
       for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
           mac->beam_info.cell_hop_cells[p][b] = mac_cfg->cell_hop_cells[p][b];
   }
+  /* Полнодуплексный FDD: отдельный UL-таймлайн (PRACH) копируется отдельно. */
+  mac->beam_info.cell_hop_ul_n_phases = mac_cfg->cell_hop_ul_n_phases;
+  mac->beam_info.cell_hop_ul_period_slots = mac_cfg->cell_hop_ul_period_slots;
+  for (int p = 0; p < mac_cfg->cell_hop_ul_n_phases && p < MAX_CELL_HOP_PHASES; p++) {
+      mac->beam_info.cell_hop_ul_phase_slots[p] = mac_cfg->cell_hop_ul_phase_slots[p];
+      mac->beam_info.cell_hop_ul_phase_type[p] = mac_cfg->cell_hop_ul_phase_type[p];
+      for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
+          mac->beam_info.cell_hop_ul_cells[p][b] = mac_cfg->cell_hop_ul_cells[p][b];
+  }
   /* Runtime beam-time policy (task-10): до первого пересчёта кэш "не посчитан". */
   mac->beam_info.cell_hop_policy = mac_cfg->cell_hop_policy;
   mac->beam_info.cell_hop_rt_phase = -1;
@@ -975,10 +984,12 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
   for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++) {
       mac->beam_info.cell_hop_rt_cell[b] = -1;
       mac->beam_info.cell_hop_rt_metric_x100[b] = 0;
+      for (int i = 0; i < NR_HOP_HIST_MAX; i++)
+          mac->beam_info.cell_hop_dl_hist[b][i] = -1;
   }
   if (mac_cfg->cell_hop_policy != 0)
-      LOG_I(NR_MAC, "[cell-hop] runtime policy=%d (0=schedule,1=rr,2=pf,3=maxci,4=drr), "
-                    "alpha=%.3f: сота на data-срез выбирается планировщиком\n",
+      LOG_I(NR_MAC, "[cell-hop] runtime policy=%d (0=schedule,1=rr,2=pf,3=maxci,4=drr,5=pfue=PF по абонентам), "
+                    "alpha=%.3f: data-slice cell chosen by scheduler\n",
             mac_cfg->cell_hop_policy, mac_cfg->cell_hop_pf_alpha);
 
   /* Внутрисотовый планировщик UE (task A5): выбранная политика и
@@ -991,7 +1002,7 @@ int new_nr_gnb_mac_entity(nr_mac_gnb_t *mac, gnb_mac_config_t *mac_cfg) {
                        mac_cfg->ue_sched_policy <= NR_UE_SCHED_DRR)
                           ? mac_cfg->ue_sched_policy : NR_UE_SCHED_PF;
       LOG_I(NR_MAC, "[sched policy] ue_sched_policy=%s (%d), pf_starvation alpha=%.3f "
-                    "max=%.3f — внутрисотовый выбор UE (DL+UL)\n",
+                    "max=%.3f - intra-cell UE selection (DL+UL)\n",
             ue_pol_names[pol], pol, mac_cfg->pf_starvation_alpha,
             mac_cfg->pf_starvation_max);
   }
@@ -1520,7 +1531,7 @@ int nr_mac_ue_d2_enabled(void)
     g_d2_on = (e && e[0] != '\0' && e[0] != '0') ? 1 : 0;
     if (!g_d2_on)
       return 0;
-    LOG_I(NR_MAC, "[D2-DBG] диагностика TBS-mismatch/RLF включена (SIM_D2_DBG=1)\n");
+    LOG_I(NR_MAC, "[D2-DBG] TBS-mismatch/RLF diagnostics enabled (SIM_D2_DBG=1)\n");
   }
   return g_d2_on;
 }
@@ -1739,6 +1750,10 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
   ul_model_req->nPDUs = 0; // вместо memset пока что так
   ul_model_req->SFN = mac->frame; // rx == tx пока что (не на перед планируем)
   ul_model_req->Slot = mac->slot;
+  /* C-RNTI на момент генерации запроса: в split gNB-процесс не имеет
+   * UE-стеков и учит model->ue_rnti[g][u] из UL-запросов. 0 = C-RNTI ещё
+   * не назначен (до завершения RA). В local/both поле не читается. */
+  ul_model_req->ue_crnti = mac->crnti;
 
   if (!mac->ul_config_request) {
     return;
@@ -1811,6 +1826,11 @@ void mac_ue_tx_tick(nr_mac_ue_t *mac, ul_model_request_t *ul_model_req) {
       uci_ind->num_ucis++;
 
       nfapi_nr_uci_t *uci = uci_ind->uci_list;
+      /* uci_list_pdu[0] — переиспользуемая память пула: без обнуления в ней
+       * остаются bit_len/указатели от предыдущего UCI, и кодек split-режима
+       * (nr_codec_pack_ul) отвергнет запрос как рассогласованный (bit_len без
+       * указателя или наоборот). */
+      memset(uci, 0, sizeof(*uci));
       ++ul_model_req->nPDUs;
       switch (pucch_pdu->format_type) {
           case 0:
@@ -2042,7 +2062,7 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
         ind->preamble_list[0].preamble_pwr = 0xffffffff;
         /* NTN: per-UE one-way задержка (слоты) — модель выставила её в
          * cellSpecificKoffset_slots перед доставкой этого UL. */
-        ind->one_way_slots = gNB->cellSpecificKoffset_slots;
+        ind->one_way_slots = gNB->cellSpecificKoffset_slots / 2;  /* one-way = RTT/2 */
         rach_ind->number_of_pdus++;
         // rach_ind->slot = prach_start_slot;
         NR_UL_indication(gNB, UL_INFO);
@@ -2074,8 +2094,13 @@ void mac_gnb_rx_tick(nr_mac_gnb_t *gNB, ul_model_request_t *ul_req) {
        * mac_ue_tx_tick) выставляем tb_crc_status=1 - штатный CRC-fail путь
        * (см. NR_PHY_INTERFACE/NR_IF_Module.c: при crc->tb_crc_status != 0
        * в rx_sdu передаётся NULL вместо rx->pdu), корректно триггерящий
-       * NACK/ретрансмиссию HARQ на стороне gNB. */
-      const bool tb_lost = (ul_req->ul_rng != NULL) && tb_is_lost(ul_req->ul_rng, ul_req->ul_bler);
+       * NACK/ретрансмиссию HARQ на стороне gNB.
+       * Local/both (ul_rng != NULL): решение по-прежнему здесь, бит-в-бит как
+       * раньше. Split (DESIGN_zmq_split.md §4): RNG/BLER остались на UE,
+       * gNB получает готовый флаг tb_lost в самом PDU. */
+      const bool tb_lost = (ul_req->ul_rng != NULL)
+                               ? tb_is_lost(ul_req->ul_rng, ul_req->ul_bler)
+                               : (ul_req->ul_req_body[pdu].tb_lost != 0);
 
       NR_UE_info_t *UE = find_nr_UE(&gNB->UE_info, rx->rnti);
       if (UE) {
@@ -2344,12 +2369,7 @@ static void print_gnb_am_timer_table(nr_mac_gnb_t *gNB)
     return;
 
   LOG_I(NR_MAC,
-      "\n[AM timer adaptation] cur->tgt(legal) [min..max] в мс; tgt = цель по RTT "
-      "(до квантования к TS 38.331); legal = она же, квантованная и ограниченная "
-      "диапазоном (то, что может быть поставлено); '*' = гистерезис отклонил смену; "
-      "'n/a' = таймер не адаптируется; tgt '-' = пересчёта ещё не было (Tupd=1 с)\n"
-      "колонка dyn: off = адаптация выключена, eph = RTT из эфемерид (модель), "
-      "mea = RTT измерен RLC (poll -> STATUS)\n"
+      "\n[AM timer adaptation] cur->tgt(legal) [min..max] ms; dyn: off/eph/mea, \"*\" = held, \"n/a\" = not adapted\n"
       "+--------+------+-----+--------+----------------------+----------------------+----------------------+--------+\n"
       "| UE     | RB   | dyn | RTT ms | t-Reassembly         | t-PollRetx           | t-StatusProhib       | reconf |\n"
       "+--------+------+-----+--------+----------------------+----------------------+----------------------+--------+\n");
@@ -2492,9 +2512,8 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
   const int    n_harq_max = NR_MAC_HARQ_N_MAX;
 
   LOG_I(NR_MAC,
-      "\n[UE radio quality + RLC delay] (SDU delay за окно %u мс, gist 0..%u мс)\n"
-      "  NTN HARQ: N_HARQ,req(e) = ceil((RTT(e) + T_proc)/T_slot) + K1;  "
-      "n_HARQ(e) = min{1, N_HARQ,max/N_HARQ,req(e)}\n"
+      "\n[UE radio quality + RLC delay] (SDU delay over %u ms window; histogram 0..%u ms)\n"
+      "  N_HARQ,req = ceil((RTT + T_proc)/T_slot) + K1; n_HARQ = min{1, N_HARQ,max/N_HARQ,req}\n"
       "  T_slot = %.4f ms  T_proc = %.2f ms  K1 = %d slots  N_HARQ,max = %d\n"
       "+--------+----------+---------+---------+----------+---------+--------+------------+--------+-----------+-------+------------+------------+--------+--------------+-----------------+----------------+\n"
       "| UE ID  | Elev deg | SINR DL | BLER DL | SINR UL  | BLER UL | RTT ms | N_HARQ,req | n_HARQ | chBLER DL | MCS DL| E[D] us    | D95 us     | clip %% | poll->STATUS |   wait STATUS   |    hole t-RA   |\n"
@@ -2581,8 +2600,7 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     const int n_sdm_beams = gNB->mac_config->beam_num <= MAX_NUM_BEAM_PERIODS
                                 ? gNB->mac_config->beam_num : MAX_NUM_BEAM_PERIODS;
     LOG_I(NR_MAC,
-        "\n[SDM: multi-beam interference] beams=%d (метрики на текущий слот; "
-        "C/I=120 dB и I/N=-120 dB => помех нет)\n"
+        "\n[SDM: multi-beam interference] beams=%d (per-slot; C/I=120 dB, I/N=-120 dB = no interference)\n"
         "+--------+------+---------+---------+---------+---------+-------+------+---------+------+\n"
         "| UE ID  | beam | C/N dB  | C/I dB  | I/N dB  | UL C/I  | N_int | N_UE | A(th)dB |  sw  |\n"
         "+--------+------+---------+---------+---------+---------+-------+------+---------+------+\n",
@@ -2817,7 +2835,7 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     gNB->counters.cc_win_prev_ul_rbs[cc] = gNB->counters.cc_ul_rbs[cc];
   }
   if (num_cc_cfg > 1) {
-    LOG_I(NR_MAC, "\n[Per-CC utilization] окно %u ms; у каждого CC своя несущая (независимая утилизация)\n"
+    LOG_I(NR_MAC, "\n[Per-CC utilization] window %u ms; each CC has its own carrier (independent)\n"
                   "+------+---------+---------+------------+------------+\n"
                   "| CC   | PRB DL  | PRB UL  |  DL util   |  UL util   |\n"
                   "+------+---------+---------+------------+------------+\n",
@@ -2993,14 +3011,8 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
    * заполненная данными (паддинг/недозагрузка). */
   if (jain_n > 0) {
     LOG_I(NR_MAC,
-          "\n[MAC scheduler KPI] per UE: opp_gap (opportunity gap DL), "
-          "SR->grant, DL grant waste, newDL\n"
-          "newDL = дельта dl_useful_bytes за окно / окно — полезные НОВЫЕ данные\n"
-          "(без повторов). Именно по newDL считается Jain справедливости\n"
-          "(tools/perue_report.py): «достигнутая» скорость награждает повторы.\n"
-          "SR->gr: от ПЕРВОГО необслуженного SR до UL-гранта, среднее по числу\n"
-          "обслуженных SR (nof_sr_served); «DL grant waste samples» = число\n"
-          "выданных новых DL-грантов (по ним же считается средняя opp_gap).\n"
+          "\n[MAC scheduler KPI] per UE: opp_gap, SR->grant, DL grant waste, newDL\n"
+          "newDL = dl_useful_bytes delta / window (new data, no retx)\n"
           "+------+---------+---------+---------+---------+---------+---------+"
           "---------+---------+\n"
           "| UE   | opp_gap | opp_gap | opp_gap | SR->gr  | SR->gr  | DL grant|"
@@ -3055,8 +3067,8 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
    * NACK-шторм) от «слишком большого» (истечений мало, но растёт E[D]).
    * Вынесено из [RLC counters] из-за лимита LOG_MSG_MAX = 2048 байт на запись. */
   LOG_I(NR_MAC,
-      "\n[RLC t-Reassembly holes] сумма по всем AM-сущностям подключённых UE; "
-      "окно отчёта 1000 мс; 'win' = за окно, 'cum' = за прогон\n"
+      "\n[RLC t-Reassembly holes] sum over all AM entities of connected UEs; "
+      "1000 ms window; 'win' = per window, 'cum' = per run\n"
       "+----------------------------------+-----------------+\n"
       "| Metric                           | Value           |\n"
       "+----------------------------------+-----------------+\n"
@@ -3086,7 +3098,7 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
    * гистограммы (clip): при clip > 0 E[D] — нижняя оценка. ------------------ */
   LOG_I(NR_MAC,
       "\n[RLC SDU delay] window %u ms; histogram 0..%u ms step %u ms; "
-      "clip = доля замеров за верхней границей гистограммы\n"
+      "clip = share of samples above histogram upper bound\n"
       "+----------------------------------+-----------------+\n"
       "| Metric                           | Value           |\n"
       "+----------------------------------+-----------------+\n"
@@ -3114,7 +3126,7 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
    * значения, и доля замеров за верхней границей гистограммы (clip). --------- */
   LOG_I(NR_MAC,
       "\n[MAC scheduling delay] window %u ms; histogram 0..%u ms step %u ms; "
-      "clip = доля замеров за верхней границей гистограммы\n"
+      "clip = share of samples above histogram upper bound\n"
       "+----------------------------------+-----------------+\n"
       "| Metric                           | Value           |\n"
       "+----------------------------------+-----------------+\n"
@@ -3145,10 +3157,8 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     * порог решения (логит), обновляемый по результатам грантов. */
   {
     LOG_I(NR_MAC,
-        "\n[UL min-grant] проактивный минимальный UL-грант (0 = режим выключен)\n"
-        "issued = фактически выданные гранты; useful/waste — вердикты, waste%%\n"
-        "считается по вердиктам (judged), а не по issued-useful; гранты режима 2\n"
-        "(STATUS-минимум) в вердикты не входят.\n"
+        "\n[UL min-grant] proactive minimum UL grant (0 = off)\n"
+        "issued/useful/waste%% (waste over judged grants)\n"
         "+------+---------+---------+---------+---------+---------+---------+---------+\n"
         "| UE   | issued  | useful  | waste %% | judged  | skip_low| theta   | act N01 |\n"
         "+------+---------+---------+---------+---------+---------+---------+---------+\n");
@@ -3187,15 +3197,15 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
     const double u_grid = cap_ps ? 100.0 * (double)(data_ps + ovh_ps) / (double)cap_ps : 0.0;
     const double u_data = cap_ps ? 100.0 * (double)data_ps / (double)cap_ps : 0.0;
     LOG_I(NR_MAC,
-        "\n[Grid occupancy] окно %u ms; PRB-символы; вместимость = slots x %d PRB x 14\n"
+        "\n[Grid occupancy] window %u ms; PRB-symbols; capacity = slots x %d PRB x 14\n"
         "+----------------------------------+-----------------+\n"
         "| Metric                           | Value           |\n"
         "+----------------------------------+-----------------+\n"
-        "| U_grid (данные+накладные) [%%]    | %15.2f |\n"
-        "| U_DL (DL-сетка) [%%]              | %15.2f |\n"
-        "| U_UL (UL-сетка) [%%]              | %15.2f |\n"
+        "| U_grid (data+overhead) [%%]       | %15.2f |\n"
+        "| U_DL (DL grid) [%%]              | %15.2f |\n"
+        "| U_UL (UL grid) [%%]              | %15.2f |\n"
         "| U_data (PDSCH/PUSCH UE) [%%]      | %15.2f |\n"
-        "| OVH доля занятого [%%]            | %15.2f |\n"
+        "| OVH share of occupied [%%]       | %15.2f |\n"
         "| SSB [%%]                          | %15.2f |\n"
         "| SIB1/SI [%%]                      | %15.2f |\n"
         "| PDCCH [%%]                        | %15.2f |\n"
@@ -3226,11 +3236,14 @@ void print_gnb_counters_table(nr_mac_gnb_t *gNB) {
      * неверный TDD-шаблон). Внутри направления перекрытия не удваиваются
      * (см. nr_mac_ovh_add), так что «молча» невозможного числа в отчёте быть
      * не должно — печатаем явное предупреждение. */
-    if (u_grid > 100.5)
+    /* Для FDD DL и UL занимают разные полосы: суммарная занятость > 100 %
+     * относительно вместимости одного направления — норма, а не признак
+     * перекрытия PRB-символов. Предупреждение имеет смысл только для TDD. */
+    if (gNB->frame_structure.frame_type == TDD && u_grid > 100.5)
       LOG_W(NR_MAC,
-            "[Grid occupancy] U_grid = %.2f %% > 100 %%: DL и UL занимают одни и "
-            "те же PRB-символы (U_DL = %.2f %%, U_UL = %.2f %% при вместимости "
-            "одного направления) — проверьте TDD-шаблон/ключи сброса масок.\n",
+            "[Grid occupancy] U_grid = %.2f %% > 100 %%: DL and UL use the "
+            "same PRB symbols (U_DL = %.2f %%, U_UL = %.2f %% with single-direction "
+            "capacity) - check TDD pattern/mask reset keys.\n",
             u_grid,
             cap_ps ? 100.0 * (double)tot_dl / (double)cap_ps : 0.0,
             cap_ps ? 100.0 * (double)tot_ul / (double)cap_ps : 0.0);

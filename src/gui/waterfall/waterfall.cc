@@ -35,6 +35,22 @@ inline float c16_db(c16_t c) {
     }
     
     void NRWaterfallVisualizer::SetTRxData(c16_t* data, int samples, int prod, int beam, int ant, int offset) {
+        /* GUI может быть не инициализирован (headless / PHY-tick до аллокации
+         * trxdataF). Не пишем в неподготовленные/неверные буферы — иначе segfault. */
+        if (!data || !trxdataF || ofdm_symbol_size <= 0 || symbols_per_tti <= 0)
+            return;
+        if (prod < 0 || prod >= 2) /* AllocateTxData: num_producers = 2 */
+            return;
+        if (beam != 0) /* AllocateTxData: num_beams = 1 */
+            return;
+        if (ant < 0 || ant >= nb_antennas_tx)
+            return;
+        {
+            const long long end = (long long)offset +
+                                  (long long)symbols_per_tti * ofdm_symbol_size;
+            if (offset < 0 || end > (long long)samples_per_frame)
+                return;
+        }
 
 #if 0 // просто копирование
         memcpy(&trxdataF[prod][beam][ant][offset], data, samples * sizeof(c16_t));

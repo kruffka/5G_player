@@ -1,0 +1,115 @@
+{
+  "meta": {
+    "binary_sha": "70611d33ed209b62180210d288573b46168f4dfee8df330c14bad444d828b58e",
+    "target": "p* = 0.10, seed 0"
+  },
+  "configs": {
+    "p10_band_off-2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "cce467183a399d3e38f136325f2e081d2c17bb226bc6977165c3c7b385b818db"
+    },
+    "p10_band_off-1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "f1c950017f78a6202e9669058010c0b06b567094cb1dbdab2a5caab77cabe8bb"
+    },
+    "p10_band_off+1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "ee8a85411362564e90e859cb3ab5fba3662bd719312f61546f3181e1a5c20d8c"
+    },
+    "p10_band_off+2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "c8c342f1cf8f80d4c02217dd9843e2f3354992cf1833d4149b555346a8df3a2f"
+    },
+    "p10_lut_off-2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "090f9c5b0c75a22020dd409e6160841db36cd3809332d9436cabc869fe1e8586"
+    },
+    "p10_lut_off-1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "2053d18b54734345741658dc50ad8bf9373dc09b2a06c5b7a8ef5f1da0bc86f3"
+    },
+    "p10_lut_off+1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "61d99f66cda9c48d616554f0f009ba4329a48330c3f5f305084c4db5eddb69d5"
+    },
+    "p10_lut_off+2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "05d57dba4684aba02dd2bcc17f2d6c59aec817fb498fc748cb35d7c663c02125"
+    }
+  },
+  "pairs": {},
+  "sim_seconds": 210,
+  "frozen": "14.11.2026, рассогласование при цели 10 %"
+}

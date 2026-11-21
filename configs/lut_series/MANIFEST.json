@@ -1,0 +1,681 @@
+{
+  "meta": {
+    "generated": "2026-11-13T20:56:03",
+    "binary": "build/examples/run_sim",
+    "binary_sha": "01405e7d0da46278ca20843693299d784aba56d8fbe6f96d3c54ed57825de5e8",
+    "binary_mtime": "2026-11-13T20:04:43",
+    "git_rev": "406c48de67154dd04586bb6152b92c232fa20880",
+    "git_dirty": "68"
+  },
+  "sim_seconds": 240,
+  "wall_timeout": 1800,
+  "jobs": 3,
+  "configs": {
+    "e1_band": {
+      "group": "E1",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {},
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "what": "Штатная адаптация (rule=band, z=0). Точная копия базы chet_band_z0: якорь сверки с эталонной таблицей 2 (17,13 % повторов), а не новый режим",
+      "sha256": "0d21e135cc672abee6b2aea325de190112f0e7f5e43cf6973b8a138e8383a38c"
+    },
+    "e1_last_cqi": {
+      "group": "E1",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_const_backoff_db": [
+          null,
+          0
+        ],
+        "gNBs[0].mac_config.pred_mode": [
+          "eph_kalman",
+          "hold"
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "what": "Последний CQI: прогноза нет (pred_mode=hold), штатная полоса BLER. Бейзлайн «сколько даёт сам прогноз»",
+      "sha256": "cdfdc0f988033336628db42278657f7dfbcb609103f4140d58407f7b1337f855"
+    },
+    "e1_fixed3": {
+      "group": "E1",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_const_backoff_db": [
+          null,
+          3
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "what": "Прогноз + фиксированный отступ 3 дБ (К3). Бейзлайн «консерватизм вместо усреднения по σ̂»",
+      "sha256": "61446e5f4b9d39da37fb3e9e355ec1913cb53615b2621df786b01e66b6543da7"
+    },
+    "e1_fixed4": {
+      "group": "E1",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_const_backoff_db": [
+          null,
+          4
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "what": "Прогноз + фиксированный отступ 4 дБ. Второй уровень фактора «величина отступа»",
+      "sha256": "8e1d3e3f647aea36c1c74f05600fa96e5a8802d4549d92e4cf1058de8ce36389"
+    },
+    "e1_olla": {
+      "group": "E1",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_const_backoff_db": [
+          null,
+          0
+        ],
+        "gNBs[0].mac_config.pred_mode": [
+          "eph_kalman",
+          "hold"
+        ],
+        "gNBs[0].mac_config.pred_olla_down_db": [
+          null,
+          0.005263157894736844
+        ],
+        "gNBs[0].mac_config.pred_olla_max_db": [
+          null,
+          2.0
+        ],
+        "gNBs[0].mac_config.pred_olla_rate_max_db_s": [
+          null,
+          1.0
+        ],
+        "gNBs[0].mac_config.pred_olla_up_db": [
+          null,
+          0.1
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "what": "Внешняя петля OLLA без прогноза (pred_mode=hold) + настройки pred_olla_* из chet_band_olla_tuned",
+      "sha256": "69266e998879acf13eb97badd21aa19564285194af85691ec1d88cca58763ad1"
+    },
+    "e1_olla_pred": {
+      "group": "E1",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_olla_down_db": [
+          null,
+          0.005263157894736844
+        ],
+        "gNBs[0].mac_config.pred_olla_max_db": [
+          null,
+          2.0
+        ],
+        "gNBs[0].mac_config.pred_olla_rate_max_db_s": [
+          null,
+          1.0
+        ],
+        "gNBs[0].mac_config.pred_olla_up_db": [
+          null,
+          0.1
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "what": "OLLA поверх прогноза (pred_mode=eph_kalman) + те же pred_olla_*. Сильнейший бейзлайн статьи",
+      "sha256": "74eae8666013490a64c5eeac958d48291f4a7b7afa6040f4f00ac33092482788"
+    },
+    "e1_ghq": {
+      "group": "E1",
+      "base": "rule",
+      "base_file": "configs/night/chet_rule_eph_kalman.json",
+      "changes": {},
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "what": "Правило GHQ (rule=risk, p*=0.05, margin z=0). Точная копия базы chet_rule_eph_kalman: и режим Э1, и якорь сверки (3,19 % повторов)",
+      "sha256": "f4eb86da1a04b85783c55fb1bccf80d5f25656d7583cc3d68bfaa0c27a912fe0"
+    },
+    "e1_lut": {
+      "group": "E1",
+      "base": "rule",
+      "base_file": "configs/night/chet_rule_eph_kalman.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_mcs_rule": [
+          "risk",
+          "lut"
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "what": "Бортовое правило LUT по таблице δ_m(σ,p*) при том же p*=0.05 и z=0: относительно GHQ отличается ровно одним ключом — способом решения, а не критерием",
+      "sha256": "7db173933b95bee6066aa587a1526ef3511c673886bfcf4259e054b1db464384"
+    },
+    "e1_olla4": {
+      "group": "E1",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_mode": [
+          "eph_kalman",
+          "hold"
+        ],
+        "gNBs[0].mac_config.pred_olla_down_db": [
+          null,
+          0.005263157894736844
+        ],
+        "gNBs[0].mac_config.pred_olla_max_db": [
+          null,
+          4.0
+        ],
+        "gNBs[0].mac_config.pred_olla_rate_max_db_s": [
+          null,
+          0
+        ],
+        "gNBs[0].mac_config.pred_olla_up_db": [
+          null,
+          0.1
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "what": "OLLA в настройках серии configs/olla_chet (up=0,1, max=4, rate=0, down = up·p*/(1−p*) = 0,005263) без прогноза. Проверка, воспроизводит ли таблица 4 статьи именно эти настройки петли",
+      "sha256": "0c4eaff4274855343b1e8f740fb061eb842f067535a7c73d37db33561b4c736f"
+    },
+    "e1_olla_pred4": {
+      "group": "E1",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_olla_down_db": [
+          null,
+          0.005263157894736844
+        ],
+        "gNBs[0].mac_config.pred_olla_max_db": [
+          null,
+          4.0
+        ],
+        "gNBs[0].mac_config.pred_olla_rate_max_db_s": [
+          null,
+          0
+        ],
+        "gNBs[0].mac_config.pred_olla_up_db": [
+          null,
+          0.1
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "what": "То же (up=0,1 / max=4 / rate=0), но поверх прогноза (pred_mode=eph_kalman): прямой аналог «штатная адаптация с петлёй» из таблицы 4 статьи",
+      "sha256": "962f71cafb6524af45bdab19ce6095837b28dd48d9ca820718168e697c4a4325"
+    },
+    "e1_z035": {
+      "group": "Z",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_margin_z": [
+          0.0,
+          0.35
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "what": "Скалярный запас z·σ̂ при z=0,35 поверх прогноза (band), §4.2 статьи: воспроизводит ли один запас выигрыш интегрального критерия",
+      "sha256": "c34be1746e9669b3852618c41964073cb9aa363a561f205685ec5afc9e83c8a1"
+    },
+    "e1_z05": {
+      "group": "Z",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_margin_z": [
+          0.0,
+          0.5
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "what": "Скалярный запас z=0,5",
+      "sha256": "eca48547d1af9579ac4ef8c640559ef2cca11fad115a1137d1f4746b9248ed38"
+    },
+    "e1_z10": {
+      "group": "Z",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_margin_z": [
+          0.0,
+          1.0
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "what": "Скалярный запас z=1,0",
+      "sha256": "aac2fc278d002ac93750dc76993c7c53bc5425ac00ef838d62c1351167a8b2ec"
+    },
+    "e1_z15": {
+      "group": "Z",
+      "base": "band",
+      "base_file": "configs/night/chet_band_z0.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_margin_z": [
+          0.0,
+          1.5
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "what": "Скалярный запас z=1,5 — верхняя точка серии; ожидание: ≈9–10 % повторов против ≈3 % у GHQ/LUT",
+      "sha256": "0c8235e2a17d7f272766223818c059335c7c8d8876cdbcda3954755c19f1189d"
+    },
+    "e1_ghq_p10": {
+      "group": "P10",
+      "base": "rule",
+      "base_file": "configs/night/chet_rule_eph_kalman.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_bler_target": [
+          0.05,
+          0.1
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "what": "Правило GHQ при целевой вероятности 0,10 (середина полосы штатной адаптации) — для утверждения «при выравнивании цели выигрыш 2,6 раза»",
+      "sha256": "92c76c87a47f154ba4f17780e62cd05a6da21370334e329fcfd421d3e636bc55"
+    },
+    "e1_lut_p10": {
+      "group": "P10",
+      "base": "rule",
+      "base_file": "configs/night/chet_rule_eph_kalman.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_bler_target": [
+          0.05,
+          0.1
+        ],
+        "gNBs[0].mac_config.pred_mcs_rule": [
+          "risk",
+          "lut"
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "what": "Правило LUT при том же p*=0,10 (вторая таблица δ_m(σ,0.10) уже сгенерирована в rule_lut_data.c)",
+      "sha256": "3582bbaf66f5635bbcc9b93082e6956f78284311fc108eec01542bbe984116f8"
+    },
+    "e2_pf_olla_pred": {
+      "group": "E2",
+      "base": "e1_olla_pred",
+      "base_file": "configs/lut_series/e1_olla_pred.json",
+      "changes": {
+        "gNBs[0].mac_config.ue_sched_policy": [
+          null,
+          "pf"
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "what": "Планировщик PF (значение «pf» = штатный дефолт, эквивалентен отсутствию ключа) × OLLA поверх прогноза",
+      "sha256": "4b16ce92284d81ea0df5d5b873bfdc9f4785c69fe65141ea27f3653d11ca08c3"
+    },
+    "e2_rr_olla_pred": {
+      "group": "E2",
+      "base": "e1_olla_pred",
+      "base_file": "configs/lut_series/e1_olla_pred.json",
+      "changes": {
+        "gNBs[0].mac_config.ue_sched_policy": [
+          null,
+          "rr"
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "what": "Планировщик round-robin × OLLA поверх прогноза",
+      "sha256": "6e059748341db36b39fee4362e887b010fac6230e6e07cbf65f599120f2f1ab7"
+    },
+    "e2_maxci_olla_pred": {
+      "group": "E2",
+      "base": "e1_olla_pred",
+      "base_file": "configs/lut_series/e1_olla_pred.json",
+      "changes": {
+        "gNBs[0].mac_config.ue_sched_policy": [
+          null,
+          "maxci"
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "what": "Планировщик max-CQI × OLLA поверх прогноза",
+      "sha256": "704558c31e24708169517c9870bd648e31a7ec2c67695a6b2839baabccc8032a"
+    },
+    "e2_pf_lut": {
+      "group": "E2",
+      "base": "e1_lut",
+      "base_file": "configs/lut_series/e1_lut.json",
+      "changes": {
+        "gNBs[0].mac_config.ue_sched_policy": [
+          null,
+          "pf"
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "what": "Планировщик PF × правило LUT",
+      "sha256": "2fa747acfcf6d3b2ec6ffe2bd594a6bc24f27241b4c8622eb0bc709a2e0f1e04"
+    },
+    "e2_rr_lut": {
+      "group": "E2",
+      "base": "e1_lut",
+      "base_file": "configs/lut_series/e1_lut.json",
+      "changes": {
+        "gNBs[0].mac_config.ue_sched_policy": [
+          null,
+          "rr"
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "what": "Планировщик round-robin × правило LUT",
+      "sha256": "ef33075900b4e30a3069d07552a8ae0bf99ec8091721fefbfcfd8c9fa8ed0335"
+    },
+    "e2_maxci_lut": {
+      "group": "E2",
+      "base": "e1_lut",
+      "base_file": "configs/lut_series/e1_lut.json",
+      "changes": {
+        "gNBs[0].mac_config.ue_sched_policy": [
+          null,
+          "maxci"
+        ]
+      },
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "what": "Планировщик max-CQI × правило LUT",
+      "sha256": "431f8f64450aba6e77ccdf91f6158f814e5a1e497475e6ff00f9bbc86a1778a6"
+    },
+    "e3_lut_10ue": {
+      "group": "E3",
+      "base": "band10",
+      "base_file": "configs/night/chet_band_10ue.json",
+      "changes": {
+        "gNBs[0].mac_config.pred_mcs_rule": [
+          "band",
+          "lut"
+        ]
+      },
+      "seeds": [
+        0,
+        1
+      ],
+      "what": "10 UE: правило LUT (бортовой бюджет при 10 абонентах)",
+      "sha256": "c71897cbb7e97119a2e66cd8c508e66fd606dda59e63eea16edf9f793b032085"
+    },
+    "e3_ghq_10ue": {
+      "group": "E3",
+      "base": "rule10",
+      "base_file": "configs/night/chet_rule_10ue.json",
+      "changes": {},
+      "seeds": [
+        0,
+        1
+      ],
+      "what": "10 UE: правило GHQ. Точная копия chet_rule_10ue: опорная точка стоимости и точности для 10 UE",
+      "sha256": "06d3c1154b311f866235981e0a25ab746e902158dc14bd6e92f07c8773a4fa96"
+    }
+  },
+  "pairs": {
+    "E1": [
+      [
+        "e1_lut",
+        "e1_ghq"
+      ],
+      [
+        "e1_ghq",
+        "e1_band"
+      ],
+      [
+        "e1_ghq",
+        "e1_last_cqi"
+      ],
+      [
+        "e1_ghq",
+        "e1_fixed3"
+      ],
+      [
+        "e1_ghq",
+        "e1_fixed4"
+      ],
+      [
+        "e1_ghq",
+        "e1_olla"
+      ],
+      [
+        "e1_ghq",
+        "e1_olla_pred"
+      ],
+      [
+        "e1_lut",
+        "e1_olla_pred"
+      ],
+      [
+        "e1_olla_pred",
+        "e1_olla"
+      ],
+      [
+        "e1_fixed4",
+        "e1_fixed3"
+      ],
+      [
+        "e1_olla4",
+        "e1_band"
+      ],
+      [
+        "e1_olla_pred4",
+        "e1_band"
+      ],
+      [
+        "e1_olla_pred4",
+        "e1_olla4"
+      ],
+      [
+        "e1_olla_pred4",
+        "e1_olla_pred"
+      ],
+      [
+        "e1_olla4",
+        "e1_olla"
+      ]
+    ],
+    "P10": [
+      [
+        "e1_lut_p10",
+        "e1_ghq_p10"
+      ],
+      [
+        "e1_ghq_p10",
+        "e1_ghq"
+      ],
+      [
+        "e1_lut_p10",
+        "e1_lut"
+      ]
+    ],
+    "Z": [
+      [
+        "e1_ghq",
+        "e1_z035"
+      ],
+      [
+        "e1_ghq",
+        "e1_z05"
+      ],
+      [
+        "e1_ghq",
+        "e1_z10"
+      ],
+      [
+        "e1_ghq",
+        "e1_z15"
+      ],
+      [
+        "e1_z035",
+        "e1_band"
+      ],
+      [
+        "e1_z05",
+        "e1_z035"
+      ],
+      [
+        "e1_z10",
+        "e1_z05"
+      ],
+      [
+        "e1_z15",
+        "e1_z10"
+      ]
+    ],
+    "E2": [
+      [
+        "e2_pf_lut",
+        "e2_pf_olla_pred"
+      ],
+      [
+        "e2_rr_lut",
+        "e2_rr_olla_pred"
+      ],
+      [
+        "e2_maxci_lut",
+        "e2_maxci_olla_pred"
+      ],
+      [
+        "e2_pf_lut",
+        "e2_rr_lut"
+      ],
+      [
+        "e2_pf_lut",
+        "e2_maxci_lut"
+      ]
+    ],
+    "E3": [
+      [
+        "e3_lut_10ue",
+        "e3_ghq_10ue"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,82 @@
+[
+  {
+    "cell_id": 0,
+    "edge": 0,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 1,
+    "edge": 1,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 2,
+    "edge": 0,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 3,
+    "edge": 1,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 4,
+    "edge": 0,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 5,
+    "edge": 1,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 6,
+    "edge": 0,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 7,
+    "edge": 1,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 8,
+    "edge": 0,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 8,
+    "edge": 1,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 9,
+    "edge": 0,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 9,
+    "edge": 1,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 10,
+    "edge": 0,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 10,
+    "edge": 1,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 11,
+    "edge": 0,
+    "rate_pps": 150
+  },
+  {
+    "cell_id": 11,
+    "edge": 1,
+    "rate_pps": 150
+  }
+]

@@ -28,6 +28,7 @@
 
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
+#include "NR_MAC_gNB/cell_hop_ul_gate.h"
 // #include "common/ran_context.h"
 #include "nr_common.h"
 #include "nfapi/oai_integration/vendor_ext.h"
@@ -40,14 +41,15 @@ static void nr_fill_nfapi_pucch(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot,
                                     nrmac->UL_tti_req_ahead_size);
   nfapi_nr_ul_tti_request_t *future_ul_tti_req =
       &nrmac->UL_tti_req_ahead[UE->UE_CC_id][index];
-  if (future_ul_tti_req->SFN != pucch->frame || future_ul_tti_req->Slot != pucch->ul_slot)
-    LOG_W(NR_MAC,
-          "Current %d.%d : future UL_tti_req's frame.slot %4d.%2d does not match PUCCH %4d.%2d\n",
-          frame,slot,
-          future_ul_tti_req->SFN,
-          future_ul_tti_req->Slot,
-          pucch->frame,
-          pucch->ul_slot);
+  if (future_ul_tti_req->SFN != pucch->frame || future_ul_tti_req->Slot != pucch->ul_slot) {
+    /* PUCCH планируется на NTN-Koffset вперёд: запись кольца хранит SFN/Slot,
+     * выставленные при инициализации (одна «оборотов» назад), тогда как
+     * PUSCH-ветки обновляют их при каждом планировании. Маршрутизация идёт по
+     * индексу кольца, поэтому это только бухгалтерия: выравниваем запись, а не
+     * льём LOG_W на каждый PUCCH (на 10 UE это ~400 предупреждений/с). */
+    future_ul_tti_req->SFN = pucch->frame;
+    future_ul_tti_req->Slot = pucch->ul_slot;
+  }
 
   // n_pdus is number of pdus, so, in the array, it is the index of the next free element
   if (future_ul_tti_req->n_pdus >= sizeofArray(future_ul_tti_req->pdus_list) ) {
@@ -856,7 +858,7 @@ static NR_UE_harq_t *find_harq(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, 
   {
     const int ntn_koffset = UE->UE_sched_ctrl.ntn_koffset_slots > 0
                                 ? UE->UE_sched_ctrl.ntn_koffset_slots
-                                : nrmac->cellSpecificKoffset_slots;
+                                : nrmac->cellSpecificKoffset_slots / 2;  /* one-way = RTT/2 */
     const int nsf = nrmac->frame_structure.numb_slots_frame;
     if (ntn_koffset > 0 && nsf > 0) {
       int cur = (int)frame * nsf + (int)slot - ntn_koffset;
@@ -987,9 +989,14 @@ void handle_nr_uci_pucch_0_1(nr_mac_gnb_t *nrmac, frame_t frame, slot_t slot, co
        * среднее получается заниженным в число повторов. Знаменатель среднего —
        * nof_sr_served (счётчик в gNB_scheduler_ulsch.c), а nof_sr_received
        * остаётся числом принятых реакций для диагностики. */
+      /* Метка SR — в том же (монотонном) времени, что и выдача гранта в
+       * pf_ul: сравнение периодического frame/slot с абсолютным слотом после
+       * оборота SFN давало задержку SR в десятки секунд. */
       if (sched_ctrl->sr_rx_slot == 0)
-        sched_ctrl->sr_rx_slot =
-            (uint64_t)frame * nrmac->frame_structure.numb_slots_frame + slot;
+        sched_ctrl->sr_rx_slot = nr_sfn_slot_to_absolute_past(
+            nrmac->beam_info.cell_hop_abs_slot,
+            nrmac->beam_info.cell_hop_clock_valid, frame, slot,
+            nrmac->frame_structure.numb_slots_frame);
       nrmac->counters.ue_stats[UE->uid].nof_sr_received++;
       LOG_D(NR_MAC, "SR UE %04x ul_cqi %d\n", uci_01->rnti, uci_01->ul_cqi);
     }

@@ -184,7 +184,13 @@ int get_rnti_type(const nr_mac_ue_t *mac, const uint16_t rnti)
   const RA_config_t *ra = &mac->ra;
   nr_rnti_type_t rnti_type;
 
-  if (rnti == ra->ra_rnti) {
+  /* RA-RNTI is only meaningful while the RAR window is open (TS 38.321
+   * 5.1.4). Without the state check a DLSCH/Msg4 addressed to another UE
+   * whose TC-/C-RNTI numerically equals our (stale) RA-RNTI is classified as
+   * a RAR PDU: the MAC parser then clears t_crnti and spurious RAR handling
+   * floods the log. In this MAC-to-MAC model all DL PDUs reach every UE, so
+   * the window has to be enforced here, not in the PHY. */
+  if (rnti == ra->ra_rnti && ra->ra_state == nrRA_WAIT_RAR) {
     rnti_type = TYPE_RA_RNTI_;
   } else if (rnti == ra->MsgB_rnti && (ra->ra_state == nrRA_WAIT_MSGB || ra->ra_state == nrRA_WAIT_CONTENTION_RESOLUTION)) {
     rnti_type = TYPE_MSGB_RNTI_;
@@ -4205,6 +4211,13 @@ void nr_ue_process_rar(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int 
   }
 
   RA_config_t *ra = &mac->ra;
+  /* TS 38.321 5.1.4: the RAR is only valid while ra-ResponseWindow runs;
+   * everything that arrives later (a duplicate/aggregated RAR on the same
+   * RA-RNTI, another UE's RAR, or a Msg4 DLSCH whose RNTI numerically equals
+   * our RA-RNTI) must not touch this RA process: re-entering the parser would
+   * clear t_crnti and the Msg4 could no longer be recognised. */
+  if (!nr_timer_is_active(&ra->response_window_timer))
+    return;
   ra->t_crnti = 0;
   uint8_t n_subPDUs  = 0;  // number of RAR payloads
   uint8_t n_subheaders = 0;  // number of MAC RAR subheaders
@@ -4225,7 +4238,7 @@ void nr_ue_process_rar(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int 
     n_subheaders++;
     if (rarh->T == 1) {
       n_subPDUs++;
-      LOG_I(NR_MAC, "[UE %d][RAPROC][RA-RNTI %04x] Got RAPID RAR subPDU\n", mac->id, rnti);
+      LOG_D(NR_MAC, "[UE %d][RAPROC][RA-RNTI %04x] Got RAPID RAR subPDU\n", mac->id, rnti);
     } else {
       int bi_ms = table_7_2_1[((NR_RA_HEADER_BI *)rarh)->BI] * ra->scaling_factor_bi;
       int slots_per_ms = mac->frame_structure.numb_slots_frame / 10;
@@ -4243,7 +4256,7 @@ void nr_ue_process_rar(nr_mac_ue_t *mac, nr_downlink_indication_t *dl_info, int 
       // successful reception of a Random Access Response containing Random Access Preamble identifiers
       // that matches the transmitted PREAMBLE_INDEX.
       nr_timer_stop(&ra->response_window_timer);
-      LOG_D(NR_MAC, "[UE %d][RAPROC][%d.%d] Found RAR with the intended RAPID %d\n", mac->id, frame, slot, rarh->RAPID);
+      LOG_I(NR_MAC, "[UE %d][RAPROC][%d.%d] RAR matched RAPID %d\n", mac->id, frame, slot, rarh->RAPID);
       rar = (NR_MAC_RAR *) (dlsch_buffer + n_subheaders + (n_subPDUs - 1) * sizeof(NR_MAC_RAR));
       handle_rar_reception(mac, rar, frame, slot);
       if (ra->cfra)

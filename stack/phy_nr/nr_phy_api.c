@@ -1068,10 +1068,17 @@ static void rx_func(PHY_VARS_gNB *gNB, int frame_rx, int slot_rx)
     LOG_D(NR_PHY, "%d.%d Starting RX processing\n", frame_rx, slot_rx);
 
     // UE-specific RX processing for subframe n
-    NR_UL_IND_t UL_INFO = {.frame = frame_rx, .slot = slot_rx, .module_id = gNB->Mod_id, .CC_id = gNB->CC_id};
+    /* NR_UL_IND_t ~516 КБ: на стеке воркера -> stack overflow. Держим в куче. */
+    NR_UL_IND_t *UL_INFO = calloc(1, sizeof(*UL_INFO));
+    if (!UL_INFO)
+      return;
+    UL_INFO->frame = frame_rx;
+    UL_INFO->slot = slot_rx;
+    UL_INFO->module_id = gNB->Mod_id;
+    UL_INFO->CC_id = gNB->CC_id;
     // Do PRACH RU processing
-    UL_INFO.rach_ind.pdu_list = UL_INFO.prach_pdu_indication_list;
-    L1_nr_prach_procedures(gNB, frame_rx, slot_rx, &UL_INFO.rach_ind);
+    UL_INFO->rach_ind.pdu_list = UL_INFO->prach_pdu_indication_list;
+    L1_nr_prach_procedures(gNB, frame_rx, slot_rx, &UL_INFO->rach_ind);
 
     //WA: comment rotation in tx/rx
     if (gNB->phase_comp) {
@@ -1095,12 +1102,12 @@ static void rx_func(PHY_VARS_gNB *gNB, int frame_rx, int slot_rx)
     // LOG_MATLAB("/mnt/c/Users/andre/OneDrive/Desktop/rxdataF_gNB.m", "rxdataF", cfg->carrier_config.num_rx_ant.value, RU_RX_SLOT_DEPTH * gNB->frame_parms.symbols_per_slot *  gNB->frame_parms.ofdm_symbol_size, gNB->common_vars.rxdataF[0]);
     // printf("rxdataF gNB\n");
   // }
-    phy_procedures_gNB_uespec_RX(gNB, frame_rx, slot_rx, &UL_INFO);
+    phy_procedures_gNB_uespec_RX(gNB, frame_rx, slot_rx, UL_INFO);
 
     // Call the scheduler
     start_meas(&gNB->ul_indication_stats);
     if (gNB->if_inst && gNB->if_inst->NR_UL_indication) {
-      gNB->if_inst->NR_UL_indication(gNB->mac_p, &UL_INFO);
+      gNB->if_inst->NR_UL_indication(gNB->mac_p, UL_INFO);
     }
     stop_meas(&gNB->ul_indication_stats);
 
@@ -1112,6 +1119,7 @@ static void rx_func(PHY_VARS_gNB *gNB, int frame_rx, int slot_rx)
     res->key = slot_rx;
     LOG_D(NR_PHY, "Signaling completion for %d.%d (mod_slot %d) on L1_rx_out\n", frame_rx, slot_rx, slot_rx % RU_RX_SLOT_DEPTH);
     pushNotifiedFIFO(&gNB->L1_rx_out, res);
+    free(UL_INFO);
   }
 
 }

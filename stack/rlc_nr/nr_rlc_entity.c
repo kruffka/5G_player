@@ -598,7 +598,7 @@ void nr_rlc_am_adapt_timers(nr_rlc_entity_t *_entity, double rtt_ms)
                                             /*round_up=*/true,
                                             entity->timer_quantum_ms, &guard_valid);
     if (guard_valid && guarded > poll) {
-      LOG_D(RLC, "RLC AM t_PollRetransmit guard: %d -> %d ms (нужно >= RTT+ t_SP = %.1f)\n",
+      LOG_D(RLC, "RLC AM t_PollRetransmit guard: %d -> %d ms (need >= RTT+ t_SP = %.1f)\n",
             poll, guarded, poll_min_needed);
       poll = guarded;
       if (entity->dyn_legal_poll < poll)

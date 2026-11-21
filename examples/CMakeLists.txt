@@ -31,6 +31,26 @@ target_link_libraries(test_transport PRIVATE transport)
 add_executable(test_link_hal test_link_hal.c)
 target_link_libraries(test_link_hal PRIVATE transport)
 
+# All three exchange levels (rlc2rlc / mac2mac / phy2phy) via HAL, local + zmq
+add_executable(test_exchange test_exchange.c)
+target_link_libraries(test_exchange PRIVATE transport)
+
+# Compact mac2mac PDU codec (NR_Sched_Rsp_t) round-trip
+add_executable(test_pdu_codec test_pdu_codec.c)
+target_link_libraries(test_pdu_codec PRIVATE sim ${FAPI_LIBS})
+
+# Real mac2mac structs (compact codec) over ZMQ HAL, DL+UL on one machine
+add_executable(test_mac2mac_zmq test_mac2mac_zmq.c)
+target_link_libraries(test_mac2mac_zmq PRIVATE sim ${FAPI_LIBS} transport)
+
+# USRP wrapper smoke (UHD build; open without device -> graceful NULL)
+add_executable(test_usrp test_usrp.c)
+target_link_libraries(test_usrp PRIVATE radio_usrp)
+
+# PSS multi-offset search (coarse+fine) synthetic test
+add_executable(test_pss_search test_pss_search.c)
+target_link_libraries(test_pss_search PRIVATE sim ${FAPI_LIBS})
+
 # TEST PHY
 ##################################################
 add_executable(test_phy test_phy.cc)

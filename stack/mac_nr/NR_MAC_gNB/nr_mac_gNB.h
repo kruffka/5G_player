@@ -584,13 +584,17 @@ typedef struct {
   frame_t last_ul_frame;
   slot_t last_ul_slot;
 
-  /// Starvation-aware PF: абсолютный слот (frame * slots_per_frame + slot)
+  /// Starvation-aware PF: монотонный абсолютный слот модели
   /// последнего фактически выданного DL/UL-гранта. pf_dl/pf_ul используют его
   /// для «веса голода» в коэффициенте PF: UE, давно не обслуживавшийся,
   /// получает повышенный приоритет — bounded scheduling latency, ни один UE не
   /// монополизирует ресурсы. 0 = грант ещё не выдавался (ленивая инициализация).
   uint64_t last_dl_sched_slot;
   uint64_t last_ul_sched_slot;
+  /// Last monotonic DL TBS counter sampled by the UE-level PF service EWMA.
+  uint64_t last_dl_pf_bytes;
+  /// Last monotonic UL useful-byte counter sampled by the UE-level PF EWMA.
+  uint64_t last_ul_pf_bytes;
   /// --- Внутрисотовый планировщик UE: drr-счётчики (ue_sched_policy=drr) -----
   /// Дефицит в байтах: D += max(1, backlog/NR_DRR_QUANTUM_DIV) в каждом слоте,
   /// где UE допустим к выдаче; после выдачи гранта D = max(0, D − TBS).
@@ -621,6 +625,12 @@ typedef struct {
   /// HARQ-статистика (rounds/errors) недоступна и всегда равна нулю.
   double channel_bler_dl;
   double channel_bler_ul;
+
+  /// Свежий 4-битный wideband CQI (0..15), который модель обновляет для ВСЕХ
+  /// подключённых UE из текущего SINR (периодически, независимо от грантов).
+  /// Правила выбора соты берут r_c именно отсюда, а не из MCS последнего
+  /// гранта, которая у давно не обслуживавшихся сот замирает. 0 = нет отчёта.
+  int8_t dl_cqi;
 
   /// --- Прямое управление MCS внешним контроллером (пилотный режим) ------
   /// >= 0: планировщик обязан использовать ровно это значение MCS и НЕ
@@ -773,7 +783,7 @@ typedef struct {
  * task A5): прежний хардкод α=0.5 и потолок веса 1+6=7.0 сохранён как дефолт,
  * поэтому при pf и дефолтных ключах результаты бит-в-бит совпадают с прежними.
  *
- * @param now_slot  текущий абсолютный слот (frame * slots_per_frame + slot)
+ * @param now_slot  текущий монотонный абсолютный слот модели
  * @param last_slot [in,out] слот последнего гранта; 0 = ещё не выдавался —
  *                  ленивая инициализация нейтральным весом.
  * @param alpha     pf_starvation_alpha (0.5 по умолчанию; 0 = вес выключен)
@@ -1002,13 +1012,25 @@ typedef struct {
   int  cell_hop_phase_slots[MAX_CELL_HOP_PHASES];
   int  cell_hop_phase_type[MAX_CELL_HOP_PHASES];   /* 0 = SSB/broadcast, 1 = данные */
   int  cell_hop_cells[MAX_CELL_HOP_PHASES][MAX_NUM_BEAM_PERIODS];
-  /* --- Runtime beam-time policy (task-10, mac_config.cell_hop_policy) ------
-   * Для data-фаз (тип 1) при policy != schedule сота каждого луча выбирается
+  /* Полнодуплексный FDD: отдельный UL-таймлайн (PRACH), тип 2 = prach. */
+  int  cell_hop_ul_n_phases;
+  int  cell_hop_ul_period_slots;
+  int  cell_hop_ul_phase_slots[MAX_CELL_HOP_PHASES];
+  int  cell_hop_ul_phase_type[MAX_CELL_HOP_PHASES];
+  int  cell_hop_ul_cells[MAX_CELL_HOP_PHASES][MAX_NUM_BEAM_PERIODS];
+  uint64_t cell_hop_abs_slot;
+  bool cell_hop_clock_valid;
+  /* --- Runtime DL beam-time policy (mac_config.cell_hop_policy) ------------
+   * Для DL data-фаз (тип 1) при policy != schedule сота каждого луча выбирается
    * на ГРАНИЦЕ ФАЗЫ планировщиком (rr/pf/maxci/drr) и кэшируется здесь.
-   * И наведение луча (src/sim/model.c), и гейт MAC (nr_cell_hop_active) читают
-   * ОДИН И ТОТ ЖЕ кэш — иначе PF выбрал бы соту, а MAC её не увидит.
-   * Обязательные фазы bc/prach (тип 0/2) кэш не используют: они из расписания. */
-  int  cell_hop_policy;                              /* 0=schedule,1=rr,2=pf,3=maxci,4=drr */
+   * DL pointing и DL MAC gate читают общий кэш. UL data-гейт и UL pointing
+   * берут ТОЛЬКО UL schedule (эта DL-политика их не подменяет), но UL-грант
+   * по-прежнему требует DL-освещённости соты UE в слоте DCI — поэтому выбор
+   * DL-соты влияет на UL косвенно, через долю допустимых пар DCI->PUSCH. */
+  /* Кольцевая история фактически обслуживаемой DL-соты по слотам периода
+   * (UL-луч в слоте s повторяет DL-выбор из слота s − K). -1 = соты нет. */
+  int  cell_hop_dl_hist[MAX_NUM_BEAM_PERIODS][NR_HOP_HIST_MAX];
+  int  cell_hop_policy;                              /* 0=schedule,1=rr,2=pf,3=maxci,4=weighted deficit,5=pfue */
   int  cell_hop_rt_phase;                            /* фаза, для которой посчитан кэш (-1) */
   int  cell_hop_rt_cell[MAX_NUM_BEAM_PERIODS];       /* выбранная сота луча b */
   int  cell_hop_rt_metric_x100[MAX_NUM_BEAM_PERIODS];/* метрика выбора (диагностика) */
@@ -1025,7 +1047,8 @@ bool nr_cell_hop_active(nr_mac_gnb_t *mac, int beam, int cell, int frame, int sl
  * SDM/наведения лучей: иначе луч наведётся по кэшу прошлой фазы, а MAC
  * откроет гейт для новой соты. При cell_hop_policy == 0 — no-op (поведение
  * прежнее, бит-в-бит). */
-void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot);
+void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot,
+                                  uint64_t absolute_slot);
 
 /* Возвращает true, если луч beam активен в данном слоте. При beam hopping
  * выключенном — все лучи активны (совместимость с прежним поведением). */

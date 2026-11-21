@@ -91,7 +91,71 @@ typedef struct model_app_s {
     int   pipe_gen;               /* atomic: generation set by the main thread  */
     int   pipe_done;              /* atomic: last generation the UE thread did  */
     int   pipe_last;              /* UE thread: last processed generation       */
+
+    /* HAL обмена gNB<->UE (local/zmq/usrp) на указателях функций; по умолчанию
+     * local — поведение симуляции не меняется. */
+    void *link_hal;               /* nr_link_hal_t*                             */
+
+    /* ------------------------------------------------------------------
+     * Split gNB<->UE через транспорт: gNB-процесс владеет gNBs/channel и
+     * считает канал, UE-процесс владеет UEs. Дефолт role=both/transport=local
+     * (всё в одном процессе, 1:1 как раньше). Контракт и формат SYNC —
+     * 
+     * ------------------------------------------------------------------ */
+    int role;                     /* nr_model_role_t (model.c)                  */
+    int transport;                /* nr_hal_backend_t (link_hal.h)              */
+    int split_timeout_ms;         /* таймаут блокирующего приёма                */
+    uint8_t *link_active;         /* [g*U+u] cell_id совпал (это ch->is_active) */
+    uint8_t *link_delayed;        /* [g*U+u] mac_link.active (NTN delay > 0)    */
+    uint8_t *ue_any_active;       /* [u] = OR_g link_active                     */
+    uint32_t *ue_rnti;            /* [g*U+u] C-RNTI, выученный gNB из UL        */
+    double *ue_dl_bler;           /* [g*U+u] канальный BLER DL (считает gNB)    */
+    double *ue_ul_bler;           /* [g*U+u] канальный BLER UL                  */
+    uint16_t *link_delay;         /* [g*U+u] d на текущем тике (из SYNC)        */
+    double *link_rtt_ms;          /* [g*U+u] RTT(ε) на текущем тике            */
+    uint8_t *wire;                /* общий wire-буфер (DL pack / UL pack/unpack) */
+    uint8_t **dl_wire;            /* UE: per-UE буфер приёма DL                 */
+    NR_Sched_Rsp_t **dl_scratch;  /* UE: per-UE scratch для unpack DL           */
+    void *ul_scratch;             /* gNB: ul_model_request_t для unpack UL      */
+    uint8_t *sync_buf;            /* wire-буфер SYNC (payload, оба конца)       */
+    size_t sync_buf_cap;
+    /* gNB: история d(g,u) по UE-тикам (для выдачи UL в правильный тик без
+     * ложных «пустых» слотов). ul_seen = номер следующего ожидаемого UL
+     * (UE-тик 0,1,2,...), ul_hist_len = max_delay+2. */
+    uint16_t *ul_d_hist;
+    uint32_t *ul_seen;
+    int ul_hist_len;
 } nr_model_t;
+
+/* Роль процесса (SIM_ROLE). */
+enum { NR_MODEL_ROLE_BOTH = 0, NR_MODEL_ROLE_GNB = 1, NR_MODEL_ROLE_UE = 2 };
+
+/* PAYLOAD SYNC (dir=NR_HAL_SYNC): POD, одинаковый layout в обоих процессах.
+ * Заголовок + num_gNB*num_UE записей в порядке g*num_UE+u. */
+#define NR_SPLIT_SYNC_MAGIC   0x4e53594eu /* "NSYN" */
+#define NR_SPLIT_SYNC_VERSION 1u
+/* Wire-буфер split-транспорта: реальный DL-слот ~2.3 КБ, 1 МиБ — с запасом
+ * (при переполнении pack вернёт -1 и прогон остановится с понятной ошибкой). */
+#define NR_SPLIT_WIRE_CAP (1u << 20)
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint64_t tick;
+    uint32_t num_gNB;
+    uint32_t num_UE;
+} nr_split_sync_hdr_t;
+
+typedef struct {
+    uint32_t delay_slots;   /* d(g,u) на этом тике — для stamp UL deliver_tick */
+    uint32_t reserved0;
+    double   rtt_ms;        /* 2*d/c*1000 — для nr_rlc_adapt_am_timers на UE   */
+    double   dl_bler;       /* после nr_model_recompute_channel_bler            */
+    double   ul_bler;
+    uint16_t cc;            /* обслуживающий CC (кэш gNB)                       */
+    uint8_t  flags;         /* bit0=valid; остальное 0                          */
+    uint8_t  reserved1;
+} nr_split_ue_sync_t;
 
 nr_model_t *nr_model_init(const char *cfg_filepath);
 void nr_model_prepare(nr_model_t *model);

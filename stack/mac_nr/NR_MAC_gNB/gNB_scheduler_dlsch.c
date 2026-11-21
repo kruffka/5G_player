@@ -35,6 +35,7 @@
 #include "nr_mac.h"
 #include "NR_MAC_gNB/nr_mac_gNB.h"
 #include "NR_MAC_gNB/mac_proto.h"
+#include "NR_MAC_gNB/cell_hop_ul_gate.h"
 #include "gnb/gnb_api.h"
 /*TAG*/
 #include "NR_TAG-Id.h"
@@ -722,10 +723,18 @@ static void pf_dl(nr_mac_gnb_t *mac,
     /* get the PID of a HARQ process awaiting retrnasmission, or -1 otherwise */
     sched_pdsch->dl_harq_pid = sched_ctrl->retrans_dl_harq.head;
 
-    /* Calculate Throughput */
+    /* Update the PF service-rate EWMA from a scheduler-owned monotonic counter.
+     * The GUI statistics collector may reset current_bytes between slots.
+     * ВНИМАНИЕ: mac_stats.dl.total_bytes инкрементируется только на initial
+     * TX (retx не входят) — это темп выданных новых TBS, не RLC goodput. */
     const float a = 0.01f;
-    const uint32_t b = UE->mac_stats.dl.current_bytes;
-    UE->dl_thr_ue = (1 - a) * UE->dl_thr_ue + a * b;
+    const uint64_t total_dl_bytes = UE->mac_stats.dl.total_bytes;
+    const uint64_t previous_dl_bytes = sched_ctrl->last_dl_pf_bytes;
+    const uint64_t served_dl_bytes = total_dl_bytes >= previous_dl_bytes
+                       ? total_dl_bytes - previous_dl_bytes
+                       : total_dl_bytes;
+    sched_ctrl->last_dl_pf_bytes = total_dl_bytes;
+    UE->dl_thr_ue = (1 - a) * UE->dl_thr_ue + a * (float)served_dl_bytes;
 
     int total_rem_ues = 0;
     for (int i = 0; i < num_beams; i++)
@@ -798,10 +807,16 @@ static void pf_dl(nr_mac_gnb_t *mac,
                                     0 /* tb_scaling */,
                                     sched_pdsch->nrOfLayers) >> 3;
       /* Внутрисотовый планировщик UE (task A5): коэффициент, по которому
-       * qsort выбирает UE внутри освещённой соты. pf — прежняя формула
-       * tbs/max(thr,1)·w_starve (бит-в-бит при дефолтных ключах); остальные
-       * ветки включаются только mac_config.ue_sched_policy != pf. */
-      const uint64_t now_slot = (uint64_t)frame * slots_per_frame + slot;
+       * qsort выбирает UE внутри освещённой соты. pf — формула
+       * tbs/max(thr,1)·w_starve; остальные ветки включаются только
+       * mac_config.ue_sched_policy != pf.
+       * НЕ «бит-в-бит» с прежним кодом: thr теперь считается по дельтам
+       * монотонного счётчика (а не по current_bytes), а now_slot для
+       * starvation-веса — по монотонному слоту, а не по периодическому
+       * frame*slots_per_frame+slot (после оборота SFN веса различаются). */
+      const uint64_t now_slot = nr_sched_now_abs_slot(
+          mac->beam_info.cell_hop_abs_slot, mac->beam_info.cell_hop_clock_valid,
+          frame, slot, slots_per_frame);
       const gnb_mac_config_t *cfg_dl = mac->mac_config;
       float coeff_ue;
       if (ue_pol == NR_UE_SCHED_RR) {
@@ -1089,7 +1104,9 @@ static void pf_dl(nr_mac_gnb_t *mac,
      *  - «потери гранта»: выданный TBS против фактически отправленных данных
      *    (разница — паддинг/недозагрузка). */
     {
-      const uint64_t now_slot = (uint64_t)frame * slots_per_frame + slot;
+      const uint64_t now_slot = nr_sched_now_abs_slot(
+          mac->beam_info.cell_hop_abs_slot, mac->beam_info.cell_hop_clock_valid,
+          frame, slot, slots_per_frame);
       __typeof__(mac->counters.ue_stats[0]) *uc =
           &mac->counters.ue_stats[iterator->UE->uid];
       if (sched_ctrl->last_dl_sched_slot > 0 &&
@@ -1204,7 +1221,7 @@ static void pf_dl(nr_mac_gnb_t *mac,
 }
 
 /* ============================================================================
- * Runtime beam-time policy: выбор СОТЫ на data-срез (task-10)
+ * Runtime DL cell-selection policy
  * ----------------------------------------------------------------------------
  * В cell-hop режиме (beam_hopping_mode == 3) data-фазы расписания задают со-
  * ты лучей из *.sched.json (круговой обход). При mac_config.cell_hop_policy
@@ -1215,33 +1232,40 @@ static void pf_dl(nr_mac_gnb_t *mac,
  * Обязательные фазы bc/prach (тип 0/2) НЕ трогаем — SSB/PRACH-дедлайны сохра-
  * няются; политика влияет только на data-фазы (тип 1).
  *
- * r_c (ожидаемая мгновенная скорость соты) оценивается по MCS последнего
- * гранта каждого UE соты: tbs_per_slot ≈ pf_tbs[mcs_table][mcs]/10 (как в PF-
- * коэффициенте, где tbs считается на 1 RB × 10 слотов). Единицы — байт/слот
- * на 1 RB на UE: это НЕ абсолютная скорость соты (у неё вся полоса). Для
- * argmax общий масштаб сокращается (m_A/m_B = (r_A/r_B)·(R̄_B/R̄_A)), поэтому
- * сравнение сот корректно; абсолютные значения калибровке не подлежат.
- * R̄_c — EWMA доставленных байт соты по data-слотам:
- *   R̄_c ← (1−α)·R̄_c + α·Δ(байт в c за интервал между пересчётами), α=0.01.
+ * r_c (ожидаемая мгновенная скорость СОТЫ) оценивается по MCS последнего
+ * гранта её абонентов: tbs_per_slot ≈ pf_tbs[mcs_table][mcs]/10 (как в PF-
+ * коэффициенте, где tbs считается на 1 RB × 10 слотов), затем усредняется по
+ * числу абонентов соты. При засветке сота получает всю полосу независимо от
+ * числа абонентов, поэтому сумма их скоростей завысила бы соту с двумя
+ * абонентами в n_c раз; усреднение оставляет в r_c разницу качества каналов,
+ * но не числа абонентов. Единицы — байт/слот на 1 RB: это НЕ абсолютная
+ * скорость соты (у неё вся полоса). Для argmax общий масштаб сокращается,
+ * поэтому сравнение сот корректно; абсолютные значения калибровке не подлежат.
+ * r_c используется только правилами 2, 3 и 4; pfue (5) и канонический drr (6)
+ * принимают решение по другим величинам.
+ * R̄_c — EWMA выданного DL TBS соты на слот (не RLC goodput):
+ *   R̄_c ← (1−α)·R̄_c + α·Δ(TBS_c)/Δslots, α=0.01.
  * Формулы выбора:
  *   rr    : следующая допустимая сота по кругу (курсор на луч);
- *   pf    : max r_c / max(R̄_c, ε), ε = 1 байт/слот (как thr_den в pf_dl);
+ *   pf    : max r_c / max(R̄_c, ε), ε = 1e-3 scheduled байт/слот;
  *   maxci : max r_c;
- *   drr   : max дефицит D_c; D_c += квант = T_фазы·r_c на каждом пересчёте,
- *           при выборе D_c −= T_фазы·r_c выбранной соты (weighted DRR: вес —
- *           ожидаемая скорость, а не backlog; при равном MCS эквивалентно).
- *           Сота, не выбранная на этом пересчёте, копит квант и выигрывает
- *           на следующем, поэтому дефицит ограничен (не растёт безгранично).
+ *   drr   : custom rate-weighted deficit heuristic (policy 4); это не
+ *           классический DRR. Квант и оценка обслуживания равны T_фазы·r_c,
+ *           поэтому кредит накапливается пропорционально скорости и медленные
+ *           соты могут голодать.
+ *   cdrr  : канонический DRR (policy 6) — равный квант на соту за фазу, остаток
+ *           дефицита переносится; при полном буфере даёт равную долю фаз.
  * Кэш — на ФАЗУ (не на слот): пересчёт только при смене индекса фазы.
  * Диагностика решений: env SIM_HOP_POLICY_LOG=1 (LOG_I на пересчёт; по умолча-
  * нию молчит => логи/поведение при policy=0 не меняются).
  * ========================================================================== */
 #define NR_HOP_MAX_CELLS 4096
+#define NR_HOP_MAX_UE    64   /* pfue: PF по абонентам (индекс — uid) */
 typedef struct {
-  double   rbar[NR_HOP_MAX_CELLS];      /* EWMA доставленных байт/слот, по сотам */
+  double   rbar[NR_HOP_MAX_CELLS];      /* EWMA scheduled TBS/slot по сотам */
   double   deficit[NR_HOP_MAX_CELLS];   /* drr */
   uint64_t last_bytes[NR_HOP_MAX_CELLS];/* накопленные байты соты на прошлом пересчёте */
-  uint64_t acc[NR_HOP_MAX_CELLS];       /* накопитель доставленных байт (per-slot) */
+  uint64_t acc[NR_HOP_MAX_CELLS];       /* накопитель scheduled TBS */
   /* Рабочие массивы одного пересчёта. Держим в состоянии, а не на стеке:
    * три массива по NR_HOP_MAX_CELLS — это ~69 КБ кадра (2×8 + 1 байт на
    * соту), а функция вызывается каждый слот из главного тика; на потоке с
@@ -1249,34 +1273,84 @@ typedef struct {
   double   backlog_c[NR_HOP_MAX_CELLS];
   double   r_c[NR_HOP_MAX_CELLS];
   uint8_t  used[NR_HOP_MAX_CELLS];
+  /* pfue (policy 5): PF по абонентам. rate_u — оценка скорости UE по его MCS,
+   * rbar_ue — сглаженный scheduled TBS UE, score5_c — сумма r_u/R̄_u по соте. */
+  double   rate_u[NR_HOP_MAX_UE];
+  double   rbar_ue[NR_HOP_MAX_UE];
+  double   score5_c[NR_HOP_MAX_CELLS];
+  int      nue_c[NR_HOP_MAX_CELLS];   /* число абонентов соты для нормировки pfue */
+  uint64_t acc_ue[NR_HOP_MAX_UE];
+  uint64_t last_bytes_ue[NR_HOP_MAX_UE];
+  uint64_t last_sched_bytes_ue[NR_HOP_MAX_UE];
   uint64_t last_slot;                   /* абсолютный слот прошлого пересчёта */
   int      rr_cursor[MAX_NUM_BEAM_PERIODS];
 } nr_hop_policy_state_t;
 static nr_hop_policy_state_t g_hop;
 
-void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
+/* Записать в кольцевую историю, какую соту луч b реально обслуживал в слоте
+ * abs_slot: для data-фаз динамических политик — выбранную (rt-кэш), иначе —
+ * соту расписания. Нужно для UL-наведения: UL-луч в слоте s повторяет
+ * DL-выбор из слота s − K. */
+static void nr_cell_hop_record_dl_hist(nr_mac_gnb_t *mac, uint64_t abs_slot, int p)
+{
+  NR_beam_info_t *bi = &mac->beam_info;
+  if (!bi->cell_hop_enabled || bi->cell_hop_period_slots <= 0)
+    return;
+  const int idx = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
+  if (idx < 0 || idx >= NR_HOP_HIST_MAX)
+    return;
+  const int policy = mac->mac_config ? mac->mac_config->cell_hop_policy : 0;
+  const int ty = bi->cell_hop_phase_type[p];
+  const bool use_rt = (policy != 0 && ty == 1 && bi->cell_hop_rt_phase == p);
+  const int nb = bi->beams_per_period;
+  for (int b = 0; b < nb && b < MAX_NUM_BEAM_PERIODS; b++) {
+    bi->cell_hop_dl_hist[b][idx] = use_rt ? bi->cell_hop_rt_cell[b]
+                                          : bi->cell_hop_cells[p][b];
+  }
+}
+
+void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot,
+                                  uint64_t absolute_slot)
 {
   NR_beam_info_t *bi = &mac->beam_info;
   gnb_mac_config_t *mc = mac->mac_config;
+  bi->cell_hop_abs_slot = absolute_slot;
+  bi->cell_hop_clock_valid = true;
   if (mc == NULL || !bi->cell_hop_enabled || bi->cell_hop_n_phases <= 0 ||
       bi->cell_hop_period_slots <= 0)
     return;
   const int policy = mc->cell_hop_policy;
-  if (policy == 0)
-    return;   /* schedule: кэш не используется, поведение прежнее */
-
-  /* Накопитель доставленных байт по сотам — суммируем per-slot счётчик
-   * mac_stats.dl.current_bytes каждого подключённого UE (дёшево, O(#UE)).
-   * Нужен для EWMA R̄_c: обновляем его только на границе фазы. */
-  UE_iterator(mac->UE_info.connected_ue_list, UEacc) {
-    const int ca = UEacc->UE_cell_index;
-    if (ca >= 0 && ca < NR_HOP_MAX_CELLS)
-      g_hop.acc[ca] += UEacc->mac_stats.dl.current_bytes;
+  if (policy == 0) {
+    /* schedule: кэш не используется, но история нужна follow_dl */
+    int s0 = (int)(absolute_slot % (uint64_t)bi->cell_hop_period_slots);
+    int p0 = 0;
+    for (; p0 < bi->cell_hop_n_phases; p0++) {
+      if (s0 < bi->cell_hop_phase_slots[p0])
+        break;
+      s0 -= bi->cell_hop_phase_slots[p0];
+    }
+    if (p0 < bi->cell_hop_n_phases)
+      nr_cell_hop_record_dl_hist(mac, absolute_slot, p0);
+    return;   /* поведение прежнее */
   }
 
-  const int spf = mac->frame_structure.numb_slots_frame > 0
-                      ? mac->frame_structure.numb_slots_frame : 80;
-  const uint64_t abs_slot = (uint64_t)frame * spf + slot;
+  /* Снимаем дельту монотонного TBS-счётчика: GUI statistics thread сбрасывает
+   * current_bytes, поэтому этот scheduler-owned счётчик не должен от него
+   * зависеть. Это allocated/served TBS, не подтверждённый RLC goodput. */
+  UE_iterator(mac->UE_info.connected_ue_list, UEacc) {
+    const int ca = UEacc->UE_cell_index;
+    if (UEacc->uid >= NR_HOP_MAX_UE)
+      continue;
+    const uint64_t current = UEacc->mac_stats.dl.total_bytes;
+    const uint64_t previous = g_hop.last_sched_bytes_ue[UEacc->uid];
+    const uint64_t delta = current >= previous ? current - previous : current;
+    g_hop.last_sched_bytes_ue[UEacc->uid] = current;
+    if (ca >= 0 && ca < NR_HOP_MAX_CELLS)
+      g_hop.acc[ca] += delta;
+    g_hop.acc_ue[UEacc->uid] += delta;
+  }
+
+  const uint64_t abs_slot = absolute_slot;
   int s = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
   int p = 0;
   for (; p < bi->cell_hop_n_phases; p++) {
@@ -1286,14 +1360,17 @@ void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
   }
   if (p >= bi->cell_hop_n_phases)
     p = bi->cell_hop_n_phases - 1;
-  if (p == bi->cell_hop_rt_phase)
+  if (p == bi->cell_hop_rt_phase) {
+    nr_cell_hop_record_dl_hist(mac, abs_slot, p);
     return;   /* кэш валиден до конца фазы */
+  }
   bi->cell_hop_rt_phase = p;
 
   /* Обязательные фазы (bc/prach) — из расписания, кэш не используется. */
   if (bi->cell_hop_phase_type[p] != 1) {
     for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
       bi->cell_hop_rt_cell[b] = -1;
+    nr_cell_hop_record_dl_hist(mac, abs_slot, p);
     return;
   }
 
@@ -1307,6 +1384,7 @@ void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
   if (n_cells > 0 && n_cells <= NR_HOP_MAX_CELLS) {
     memset(g_hop.backlog_c, 0, sizeof(double) * (size_t)n_cells);
     memset(g_hop.r_c, 0, sizeof(double) * (size_t)n_cells);
+    memset(g_hop.nue_c, 0, sizeof(int) * (size_t)n_cells);
     memset(g_hop.used, 0, (size_t)n_cells);
   }
   UE_iterator(mac->UE_info.connected_ue_list, UE) {
@@ -1314,23 +1392,39 @@ void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
     if (c < 0 || c >= NR_HOP_MAX_CELLS || c >= n_cells)
       continue;
     g_hop.used[c] = 1;
+    g_hop.nue_c[c] += 1;
     g_hop.backlog_c[c] += (double)UE->UE_sched_ctrl.num_total_bytes;
-    /* ожидаемая скорость: TBS последнего гранта по MCS (как pf_tbs/10) */
-    const int mcs = UE->UE_sched_ctrl.dl_bler_stats.mcs;
+    /* Ожидаемая скорость соты — из свежего периодического CQI (4 бита), который
+     * модель обновляет для всех UE независимо от грантов, а не из MCS последнего
+     * гранта, замирающей у давно не обслуживавшихся сот. CQI -> MCS -> TBS. */
+    const int cqi = (int)UE->UE_sched_ctrl.dl_cqi;
     int tbl = UE->current_DL_BWP.mcsTableIdx;
-    int mi = mcs;
-    if (mi < 0 || mi > 28) mi = 0;
-    if (tbl < 0 || tbl > 2) tbl = 0;   /* до настройки BWP таблица ещё мусор */
-    const int tbs10 = (int)pf_tbs[tbl][mi & 31];
+    if (tbl < 0 || tbl > 2) tbl = 0;
+    const int mcs = get_mcs_from_cqi(tbl, tbl, cqi > 0 ? cqi : 1);
+    const int mi = (mcs < 0 || mcs > 28) ? 0 : mcs;
+    const int tbs10 = (int)pf_tbs[tbl][mi];
     g_hop.r_c[c] += (double)(tbs10 > 0 ? tbs10 : 1) / 10.0;
+    if (UE->uid < NR_HOP_MAX_UE)
+      g_hop.rate_u[UE->uid] = (double)(tbs10 > 0 ? tbs10 : 1) / 10.0;
   }
 
-  /* --- 2) EWMA R̄_c по доставленным байтам с прошлого пересчёта ----------- */
-  /* dt — РЕАЛЬНЫЙ интервал между пересчётами в слотах. Накопитель g_hop.acc
-   * начинает считать с нулевого слота, поэтому на первом пересчёте dt =
-   * abs_slot (а не 1): иначе все байты, доставленные до первой границы фазы
-   * (в этих конфигах — за bc-визиты), приписывались бы одному слоту и раздували
-   * R̄_c в abs_slot раз. Так R̄_c с первого пересчёта — честное среднее. */
+  /* --- 1b) нормировка r_c на число абонентов соты ------------------------ */
+  /* Правила уровня соты (pf, maxci, drr с весом) сравнивают СОТЫ по их
+   * скорости. При засветке сота получает всю полосу B независимо от числа
+   * абонентов (они делят её между собой), поэтому сумма их скоростей
+   * завышала бы быструю оценку соты с двумя абонентами ровно в n_c раз: PF
+   * тогда «уравнивал» бы скорость абонента, а не соты, и Jain по абонентам
+   * оказывался завышенным (0,956 вместо ~0,89). Для правил 5 (pfue) и 6
+   * (канонический drr) r_c не используется в решении, нормировка им не нужна. */
+  if (policy == 2 || policy == 3 || policy == 4) {
+    for (int c = 0; c < n_cells && c < NR_HOP_MAX_CELLS; c++)
+      if (g_hop.nue_c[c] > 1)
+        g_hop.r_c[c] /= (double)g_hop.nue_c[c];
+  }
+
+  /* --- 2) EWMA R̄_c по выданному TBS с прошлого пересчёта ----------------- */
+  /* Интервал считается по монотонному simulation tick, не по оборачивающемуся
+   * 10-bit SFN/frame. */
   const double alpha = (mc->cell_hop_pf_alpha > 0.0) ? mc->cell_hop_pf_alpha : 0.01;
   const uint64_t dt_slots =
       (abs_slot > g_hop.last_slot) ? abs_slot - g_hop.last_slot : 0;
@@ -1339,11 +1433,50 @@ void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
       const uint64_t prev = g_hop.last_bytes[c];
       const uint64_t cur = g_hop.acc[c];
       const double dbytes = (cur >= prev) ? (double)(cur - prev) : 0.0;
-      const double rate = dbytes / (double)dt_slots;   /* байт/слот */
+      const double rate = dbytes / (double)dt_slots;   /* scheduled bytes/slot */
       g_hop.rbar[c] = (1.0 - alpha) * g_hop.rbar[c] + alpha * rate;
       g_hop.last_bytes[c] = cur;
     }
+    for (int u = 0; u < NR_HOP_MAX_UE; u++) {
+      const uint64_t prev_u = g_hop.last_bytes_ue[u];
+      const uint64_t cur_u = g_hop.acc_ue[u];
+      const double dbytes_u = (cur_u >= prev_u) ? (double)(cur_u - prev_u) : 0.0;
+      const double rate_u = dbytes_u / (double)dt_slots;
+      g_hop.rbar_ue[u] = (1.0 - alpha) * g_hop.rbar_ue[u] + alpha * rate_u;
+      g_hop.last_bytes_ue[u] = cur_u;
+    }
     g_hop.last_slot = abs_slot;
+  }
+
+  /* --- 2b) pfue: вес соты = сумма r_u / R̄_u по её абонентам --------------- */
+  if (policy == 5) {
+    if (n_cells > 0 && n_cells <= NR_HOP_MAX_CELLS) {
+      memset(g_hop.score5_c, 0, sizeof(double) * (size_t)n_cells);
+      memset(g_hop.nue_c, 0, sizeof(int) * (size_t)n_cells);
+    }
+    const double eps = (mc->cell_hop_pfue_eps > 0.0) ? mc->cell_hop_pfue_eps : 1.0;
+    UE_iterator(mac->UE_info.connected_ue_list, UE5) {
+      const int c5 = UE5->UE_cell_index;
+      if (c5 < 0 || c5 >= NR_HOP_MAX_CELLS || c5 >= n_cells)
+        continue;
+      if (UE5->uid >= NR_HOP_MAX_UE)
+        continue;
+      /* Порог eps (байт/слот) — параметр сценария: при 1,0 «голодный» абонент
+       * на краю (единицы байт/слот) упирается в пол и не поднимается наверх. */
+      double rb = g_hop.rbar_ue[UE5->uid] > eps ? g_hop.rbar_ue[UE5->uid] : eps;
+      if (mc->cell_hop_pfue_k > 0.0) {
+        /* относительный порог: eps_u = k * r_u, отношение ограничено 1/k */
+        const double rel = mc->cell_hop_pfue_k * g_hop.rate_u[UE5->uid];
+        if (rel > rb) rb = rel;
+      }
+      g_hop.score5_c[c5] += g_hop.rate_u[UE5->uid] / rb;
+      g_hop.nue_c[c5] += 1;
+    }
+    if (mc->cell_hop_pfue_norm) {
+      for (int c = 0; c < n_cells && c < NR_HOP_MAX_CELLS; c++)
+        if (g_hop.nue_c[c] > 0)
+          g_hop.score5_c[c] /= (double)g_hop.nue_c[c];
+    }
   }
 
   /* --- 3) выбор соты для каждого луча ----------------------------------- */
@@ -1363,11 +1496,18 @@ void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
         case 1: /* rr: первая допустимая после курсора */
           m = (c > g_hop.rr_cursor[b]) ? (double)(n_cells - c) : (double)(-c);
           break;
-        case 2: /* pf: r_c / max(Rbar_c, eps), eps = 1 байт/слот. До первой
-                 * доставки Rbar_c = 0 => метрика = r_c (maxCI), это стартовое
-                 * правило, а не вырождение: как только сота отдала данные,
-                 * Rbar_c > 0 и PF начинает её придерживать. */
-          m = g_hop.r_c[c] / (g_hop.rbar[c] > 1.0 ? g_hop.rbar[c] : 1.0);
+        case 2: /* PF: score = rate / moving average. С жёстким floor 1.0
+                 * метрика деградирует в max-CI при малом Rbar_c и быстрых
+                 * изменениях качества/загрузки; поэтому оставляем только очень
+                 * маленький epsilon вместо искусственного «минимума в 1 Б/слот».
+                 * Это сохраняет принцип PF и не подавляет новые/недообслуженные
+                 * соты в начале окна. */
+          {
+            const double pf_eps = 1e-3;
+            const double rbar = g_hop.rbar[c];
+            const double pf_exp = (mc->cell_hop_pf_exp > 0.0) ? mc->cell_hop_pf_exp : 1.0;
+            m = g_hop.r_c[c] / pow(rbar > pf_eps ? rbar : pf_eps, pf_exp);
+          }
           break;
         case 3: /* maxci */
           m = g_hop.r_c[c];
@@ -1375,6 +1515,17 @@ void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
         case 4: { /* drr: дефицит + квант = T_фазы·r_c (weighted DRR) */
           const double quantum = phase_slots * g_hop.r_c[c];
           g_hop.deficit[c] += quantum;
+          m = g_hop.deficit[c];
+          break; }
+        case 5: /* pfue: PF по абонентам — соту, где сумма r_u/R̄_u максимальна */
+          m = g_hop.score5_c[c];
+          break;
+        case 6: { /* drr: КАНОНИЧЕСКИЙ Deficit Round Robin — равный квант на
+                   * соту за фазу (единица — фаза), поэтому часть времени соты
+                   * одинакова, а давно не обслуженная сота рано или поздно
+                   * выигрывает. Вариант 4 отличается: там квант пропорционален
+                   * скорости соты, и медленные соты могут голодать. */
+          g_hop.deficit[c] += 1.0;
           m = g_hop.deficit[c];
           break; }
         default:
@@ -1387,10 +1538,14 @@ void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
     bi->cell_hop_rt_metric_x100[b] = (best_m > 1e6) ? 1000000000 : (int)(best_m * 100.0);
     if (policy == 1 && best >= 0)
       g_hop.rr_cursor[b] = best;
-    if (policy == 4) {
+    if (policy == 4 || policy == 6) {
       if (best >= 0) {
-        /* выдали квант: списываем оценку выданного за фазу */
-        const double spent = phase_slots * g_hop.r_c[best];
+        /* выдали квант: списываем стоимость обслуживания.
+         * 4 (drr с весом): стоимость = T_фазы·r_c — кредит пропорционален
+         *   скорости соты (поощряет быстрые соты);
+         * 6 (канонический drr): квант = стоимость = одна фаза, поэтому сота
+         *   получает равную долю фаз (то же, что rr, но через дефицит). */
+        const double spent = (policy == 6) ? 1.0 : phase_slots * g_hop.r_c[best];
         g_hop.deficit[best] -= spent;
       }
       /* Нормировка «дефицита». Списание выданного ровно равно кванту, который
@@ -1427,14 +1582,15 @@ void nr_cell_hop_update_selection(nr_mac_gnb_t *mac, frame_t frame, slot_t slot)
     }
     if (pol_log && best >= 0)
       LOG_I(NR_MAC,
-            "[hop policy] %d.%d фаза=%d луч=%d сота=%d метрика=%.3f "
+            "[hop policy] %d.%d phase=%d beam=%d cell=%d metric=%.3f "
             "(r_c=%.1f Rbar=%.3f backlog=%.0f D=%.0f pol=%d)\n",
             frame, slot, p, b, best, best_m, g_hop.r_c[best], g_hop.rbar[best],
             g_hop.backlog_c[best], g_hop.deficit[best], policy);
   }
   bi->cell_hop_rt_updates++;
+  nr_cell_hop_record_dl_hist(mac, abs_slot, p);
   if (pol_log)
-    LOG_I(NR_MAC, "[hop policy] пересчёт на фазе %d: слот %llu, dt=%llu слотов, "
+    LOG_I(NR_MAC, "[hop policy] recompute at phase %d: slot %llu, dt=%llu slots, "
                   "alpha=%.3f\n", p, (unsigned long long)abs_slot,
           (unsigned long long)dt_slots, alpha);
 }
@@ -1695,9 +1851,9 @@ void nr_schedule_ue_spec(nr_mac_gnb_t *gNB_mac,
       const int riv_bwp = dci_riv_bwp_dl(gNB_mac, UE, sched_pdsch->bwp_info.bwpSize, ss_type);
       if (sched_pdsch->rbStart + sched_pdsch->rbSize > riv_bwp) {
         LOG_W(NR_MAC,
-              "%d.%d [DCI BWP guard] DL rnti %04x: грант rbStart %d + rbSize %d "
-              "не влезает в окно RIV %d (bwp_info %d, dci_fmt %d, ss_type %d) — "
-              "грант отменён\n",
+              "%d.%d [DCI BWP guard] DL rnti %04x: grant rbStart %d + rbSize %d "
+              "does not fit the RIV window %d (bwp_info %d, dci_fmt %d, ss_type %d) - "
+              "grant cancelled\n",
               frame, slot, UE->rnti, sched_pdsch->rbStart, sched_pdsch->rbSize,
               riv_bwp, sched_pdsch->bwp_info.bwpSize,
               (int)UE->current_DL_BWP.dci_format, (int)ss_type);

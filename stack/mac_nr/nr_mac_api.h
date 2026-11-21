@@ -44,6 +44,11 @@ static inline bool tb_is_lost(drop_rng_t *r, double bler) {
 typedef struct ul_request_pdu_s {
   uint16_t PDUType;
   uint32_t PDUSize;
+  /* Решение о потере UL TB (DESIGN_zmq_split.md §4). В local/both его, как и
+   * раньше, принимает gNB в mac_gnb_rx_tick по ul_rng/ul_bler (поле не
+   * читается). В split RNG и BLER живут только на UE, поэтому флаг заполняет
+   * UE перед упаковкой, а gNB читает его из запроса. */
+  uint8_t  tb_lost;
   union {
     nfapi_nr_prach_indication_pdu_t prach_pdu;
     nfapi_nr_rx_data_pdu_t rx_ind;
@@ -68,6 +73,10 @@ typedef struct ul_model_request_s {
   /// Заполняется моделью (nr_model_ul_stamp_cc) из обслуживающего CC UE;
   /// mac_gnb_rx_tick кладёт его в UL_INFO->CC_id и в UL_tti_req_ahead[CC_id].
   uint8_t CC_id;
+  /// C-RNTI UE на момент генерации запроса. Нужен split-режиму: у gNB-процесса
+  /// нет UE-стеков, и он восстанавливает model->ue_rnti[g][u] только из
+  /// UL-запросов (ue_crnti). В местном режиме (both/local) не читается.
+  uint32_t ue_crnti;
   /// List containing PDUs
   ul_request_pdu_t ul_req_body[NRMODEL_NR_MAX_UL_PDUS];
 

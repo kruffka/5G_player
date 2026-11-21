@@ -1,0 +1,119 @@
+{
+  "meta": {
+    "binary_sha": "70611d33ed209b62180210d288573b46168f4dfee8df330c14bad444d828b58e",
+    "base": "configs/baseline_1beam_1ue_1cell.json",
+    "profile": "full"
+  },
+  "configs": {
+    "v2_band": {
+      "group": "E1",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "band"
+        ]
+      },
+      "what": "v2_band",
+      "seeds": [
+        0
+      ],
+      "sha256": "701e332934fe751cf50f9eb3309397e031ee26c0384ade3a76d41889e8880c62"
+    },
+    "v2_olla": {
+      "group": "E1",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "band"
+        ],
+        "pred_olla_up_db": [
+          null,
+          0.1
+        ],
+        "pred_olla_down_db": [
+          null,
+          0.005263157894736844
+        ],
+        "pred_olla_max_db": [
+          null,
+          2.0
+        ],
+        "pred_olla_rate_max_db_s": [
+          null,
+          1.0
+        ],
+        "pred_olla_min_db": [
+          null,
+          0.0
+        ]
+      },
+      "what": "v2_olla",
+      "seeds": [
+        0
+      ],
+      "sha256": "7b646e30ece934a12f12cb5c7c9a06c721c3092e3ad5f09ef45a850b6ebdad7c"
+    },
+    "v2_ghq": {
+      "group": "E1",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "risk"
+        ]
+      },
+      "what": "v2_ghq",
+      "seeds": [
+        0
+      ],
+      "sha256": "e786947d91b08803beb1dedb907608ffba60bdaed2f4ac21da68562fb9881ed0"
+    },
+    "v2_lut": {
+      "group": "E1",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "lut"
+        ]
+      },
+      "what": "v2_lut",
+      "seeds": [
+        0
+      ],
+      "sha256": "b9d501281c50f83090ef5dde7525a77f9f25044dc770070a4bfed08a7c481332"
+    }
+  },
+  "pairs": {
+    "E1": [
+      [
+        "v2_lut",
+        "v2_ghq"
+      ],
+      [
+        "v2_ghq",
+        "v2_band"
+      ],
+      [
+        "v2_ghq",
+        "v2_olla"
+      ]
+    ]
+  },
+  "sim_seconds": 210,
+  "differences": {
+    "UEs": "4 вместо 1, позиции разнесены по пятну соты",
+    "beam_cells": "центр 55.0302/82.9204",
+    "anomaly": "65.302° (baseline), окно 10°→89°",
+    "experiment_keys": {
+      "disable_rlf": false,
+      "csi_feedback_mode": "delayed_quantized",
+      "csi_report_period_slots": 0,
+      "pred_mode": "eph_kalman",
+      "pred_q_db2_per_slot": 0.004166666666666667,
+      "pred_margin_z": 0.0,
+      "pred_bler_target": 0.05,
+      "pred_ar1_rho": 0.0
+    }
+  },
+  "note": "seed 0; повторы и остальные seed — позже",
+  "frozen": "14.11.2026: конфиги зафиксированы; правки — только через tools/gen_baseline_v2.py с перегенерацией манифеста"
+}

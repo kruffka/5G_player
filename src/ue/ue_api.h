@@ -45,6 +45,15 @@ typedef struct nr_channel_model_cfg_s {
     double   mk_sigma_nlos_db;  // СКО AR(1) в NLOS, дБ (0 = как в LOS)
     double   mk_mean_los_ms;    // средняя длительность LOS, мс (дефолт 2000)
     double   mk_mean_nlos_ms;   // средняя длительность NLOS, мс (дефолт 300)
+
+    /* Канал по TR 38.811 (extra_loss_mode == 3): крупномасштабные потери
+     * по §6.6 (LOS-вероятность, застройка, затенение) и профиль NTN-TDL
+     * по §6.9.2. Таблицы — src/sim/ntn_38811_tables.h. */
+    int      ntn_env;           // 0 = dense urban, 1 = urban, 2 = suburban/rural
+    int      ntn_tdl;           // 0..3 = профиль NTN-TDL A..D
+    double   ntn_los_mean_ms;   // средняя длительность LOS, мс
+    double   ntn_nlos_mean_ms;  // средняя длительность NLOS, мс
+    double   ntn_tap_tau_ms;    // время корреляции рэлеевских лучей, мс
 } nr_channel_model_cfg_t;
 
 typedef struct nr_ue_config_s {
@@ -84,6 +93,14 @@ typedef struct nr_ue_s {
     int slot_tx;
     int slots_per_frame;
 } nr_ue_t;
+
+/* Стартовые BLER DL/UL по channel_model UE (та же логика, что раньше была
+ * внутри ue_app_init; без логов). Нужна и UE-процессу, и gNB-процессу
+ * split-режима: gNB инициализирует model->ue_dl_bler/ue_ul_bler теми же
+ * значениями (DESIGN_zmq_split.md §4).
+ * Приоритет: bler_dl/ul > mcs_dl/ul > default (MCS 0). */
+void nr_ue_channel_bler_init(const nr_ue_config_t *ue_cfg, double *out_dl_bler,
+                             double *out_ul_bler);
 
 void nr_ue_app_deinit(nr_ue_t *ue);
 

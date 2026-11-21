@@ -69,6 +69,11 @@ struct UeConsoleRow {
     int           mcs_ul = 0;        // last scheduler UL MCS
     float         thr_dl_mbps = 0.0f;// instantaneous DL throughput (delta-based)
     float         thr_ul_mbps = 0.0f;// instantaneous UL throughput (delta-based)
+    /* Доставленные на UE SDU (RLC RX, сумма по DRB) — для per-UE goodput
+     * и метрики худшего UE. PHY-биты выше для этого не годятся: они не равны
+     * доставленным SDU (заголовки, повторы, сегментация). */
+    std::uint64_t sdu_dl_bytes = 0;
+    std::uint32_t sdu_dl_pkts = 0;
 };
 
 inline std::uint64_t sumRounds(const std::uint64_t r[8], int from, int to) {
@@ -128,13 +133,37 @@ double computeRangeRateMs(double sx_km, double sy_km, double sz_km,
 }
 
 int modelUeIndexForRnti(nr_model_t *model, std::uint32_t rnti, int cell_id) {
-    if (!model || !model->cfg || !model->UEs) return -1;
-    for (int u = 0; u < model->cfg->num_UEs; u++) {
-        const nr_ue_t *ue = model->UEs[u];
-        if (ue && ue->stack.mac && ue->stack.mac->crnti == rnti
-            && model->cfg->UEs[u].cell_id == cell_id) return u;
+    if (!model || !model->cfg) return -1;
+    if (model->UEs) {
+        for (int u = 0; u < model->cfg->num_UEs; u++) {
+            const nr_ue_t *ue = model->UEs[u];
+            if (ue && ue->stack.mac && ue->stack.mac->crnti == rnti
+                && model->cfg->UEs[u].cell_id == cell_id) return u;
+        }
+    }
+    /* split gNB: UE-объектов нет, C-RNTI выучен из UL-запросов (ue_rnti). */
+    if (model->ue_rnti && model->cfg->num_gNBs > 0) {
+        const int U = model->cfg->num_UEs;
+        for (int g = 0; g < model->cfg->num_gNBs; g++)
+            for (int u = 0; u < U; u++)
+                if (model->cfg->UEs[u].cell_id == cell_id &&
+                    model->ue_rnti[(std::size_t)g * (std::size_t)U + (std::size_t)u] == rnti)
+                    return u;
     }
     return -1;
+}
+
+/* split gNB: канальный BLER хранится в model->ue_dl_bler/ue_ul_bler (UE-объекта
+ * нет). Как и local, берём последнюю запись по gNB. */
+static bool split_ch_bler(const nr_model_t *model, int u, float *dl, float *ul) {
+    if (!model || !model->cfg || !model->ue_dl_bler || !model->ue_ul_bler ||
+        u < 0 || u >= model->cfg->num_UEs || model->cfg->num_gNBs <= 0)
+        return false;
+    const std::size_t idx = ((std::size_t)model->cfg->num_gNBs - 1) *
+                                (std::size_t)model->cfg->num_UEs + (std::size_t)u;
+    *dl = (float)model->ue_dl_bler[idx];
+    *ul = (float)model->ue_ul_bler[idx];
+    return true;
 }
 
 void collect_impl(nr_model_t *model) {
@@ -715,6 +744,11 @@ void collect_impl(nr_model_t *model) {
                         // Mirror the console "chBLER" columns into the GUI snapshot.
                         n.ch_bler_dl = row.ch_bler_dl;
                         n.ch_bler_ul = row.ch_bler_ul;
+                    } else if (ch_ue >= 0 && ch_ue < num_ue_ch &&
+                               split_ch_bler(model, ch_ue, &row.ch_bler_dl,
+                                             &row.ch_bler_ul)) {
+                        n.ch_bler_dl = row.ch_bler_dl;
+                        n.ch_bler_ul = row.ch_bler_ul;
                     }
                     row.mcs_dl = sc.dl_bler_stats.mcs > 0 ? sc.dl_bler_stats.mcs
                                                          : (sc.last_mcs_dl > 0 ? sc.last_mcs_dl : 0);
@@ -722,6 +756,18 @@ void collect_impl(nr_model_t *model) {
                                                          : (sc.last_mcs_ul > 0 ? sc.last_mcs_ul : 0);
                     row.thr_dl_mbps = n.dl_thr_mbps;
                     row.thr_ul_mbps = n.ul_thr_mbps;
+                    /* SDU, реально доставленные на UE (RLC RX). */
+                    if (ch_ue >= 0 && ch_ue < num_ue_ch && model->UEs &&
+                        model->UEs[ch_ue] && model->UEs[ch_ue]->stack.rlc) {
+                        nr_rlc_t *rlc = model->UEs[ch_ue]->stack.rlc;
+                        for (int rb = 0; rb < MAX_DRBS_PER_INST; rb++) {
+                            nr_rlc_entity_t *e = rlc->drb[rb];
+                            if (!e)
+                                continue;
+                            row.sdu_dl_bytes += e->stats.rxsdu_bytes;
+                            row.sdu_dl_pkts  += e->stats.rxsdu_pkts;
+                        }
+                    }
                 }
 
                 ntn_n++;
@@ -1136,6 +1182,12 @@ void collect_impl(nr_model_t *model) {
             double bl = u.ul_tx ? (double)u.ul_retx / u.ul_tx : 0.0;
             std::printf(" %6.2f", (u.ul_bits * (1.0 - bl)) / elapsed_s / 1e6);
         }
+        std::printf("\n  SDU DL per UE:");
+        for (int i = 0; i < nrows; i++)
+            std::printf(" %6u", rows[i].sdu_dl_pkts);
+        std::printf("\n  Goodput DL per UE (Mbps):");
+        for (int i = 0; i < nrows; i++)
+            std::printf(" %6.2f", rows[i].sdu_dl_bytes * 8.0 / elapsed_s / 1e6);
         std::printf("\n  DL BLER per UE:");
         for (int i = 0; i < nrows; i++) {
             const UePerf &u = g.ue[i];

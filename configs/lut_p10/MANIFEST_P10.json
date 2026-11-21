@@ -1,0 +1,105 @@
+{
+  "meta": {
+    "binary_sha": "f3fe33c3556e3404033d3e6592ca041d2b69cbb07e4a30aea6e797786488f621",
+    "base": "configs/lut_baseline",
+    "target": "p* = 0.10"
+  },
+  "configs": {
+    "p10_band": {
+      "group": "E1",
+      "changes": {
+        "pred_bler_target": [
+          null,
+          0.1
+        ]
+      },
+      "what": "p10_band",
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "dbe3f0a485b4ff15190c8c293f5626035ab799d580a6daa0574096bfd9af228d"
+    },
+    "p10_olla": {
+      "group": "E1",
+      "changes": {
+        "pred_bler_target": [
+          null,
+          0.1
+        ],
+        "pred_olla_up_db": [
+          null,
+          0.1
+        ],
+        "pred_olla_down_db": [
+          null,
+          0.011111111111111113
+        ],
+        "pred_olla_max_db": [
+          null,
+          2.0
+        ],
+        "pred_olla_min_db": [
+          null,
+          0.0
+        ],
+        "pred_olla_rate_max_db_s": [
+          null,
+          1.0
+        ],
+        "pred_olla_fb": [
+          null,
+          1
+        ]
+      },
+      "what": "p10_olla",
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "ee8b703700d128ad769d8a5029a919300892091a431a20b72cc7652de59fd0c0"
+    },
+    "p10_lut": {
+      "group": "E1",
+      "changes": {
+        "pred_bler_target": [
+          null,
+          0.1
+        ],
+        "pred_mcs_rule": [
+          null,
+          "lut"
+        ]
+      },
+      "what": "p10_lut",
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "sha256": "a3ead4810441fd02b8042fa25cfaa466d207d54944e4f8baf4568615f0bcba14"
+    }
+  },
+  "pairs": {
+    "E1": [
+      [
+        "p10_lut",
+        "p10_band"
+      ],
+      [
+        "p10_lut",
+        "p10_olla"
+      ]
+    ]
+  },
+  "sim_seconds": 210,
+  "frozen": "14.11.2026, единая цель 10 %"
+}

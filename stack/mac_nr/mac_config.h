@@ -396,6 +396,13 @@ typedef struct mac_config_s {
     double pred_olla_down_db;
     /// Кламп смещения, дБ (по умолчанию 4.0): |O| ≤ pred_olla_max_db.
     double pred_olla_max_db;
+    /// Нижний кламп смещения OLLA, дБ. Не задан (-999) = −pred_olla_max_db
+    /// (прежнее симметричное поведение). 0 запрещает отрицательное смещение:
+    /// петля не поднимает MCS выше расчётного (защита от каскада RLF на краю).
+    double pred_olla_min_db;
+    /// Источник обратной связи OLLA. 0 = прежний путь UL CRC, 1 = счетчики
+    /// RLC STATUS по переданным и повторно переданным PDU.
+    int pred_olla_fb;
     /// Квантование ПРИМЕНЯЕМОГО смещения, дБ (0 = выключено): классический
     /// «стакан» OLLA — смещение двигается ступенями, например 0.5 дБ.
     double pred_olla_quant_db;
@@ -492,21 +499,49 @@ typedef struct mac_config_s {
     int  cell_hop_phase_slots[MAX_CELL_HOP_PHASES];
     int  cell_hop_phase_type[MAX_CELL_HOP_PHASES];   /* 0 = SSB/broadcast, 1 = данные */
     int  cell_hop_cells[MAX_CELL_HOP_PHASES][MAX_NUM_BEAM_PERIODS];
+    /// Полнодуплексный FDD: отдельный UL-таймлайн обхода (PRACH). DL-луч
+    /// использует cell_schedule_file, UL-луч — cell_schedule_file_ul; тип 2 = prach.
+    char cell_schedule_file_ul[512];
+    int  cell_hop_ul_n_phases;
+    int  cell_hop_ul_period_slots;
+    int  cell_hop_ul_phase_slots[MAX_CELL_HOP_PHASES];
+    int  cell_hop_ul_phase_type[MAX_CELL_HOP_PHASES];
+    int  cell_hop_ul_cells[MAX_CELL_HOP_PHASES][MAX_NUM_BEAM_PERIODS];
     /// Б3: гейт PRACH по расписанию обхода сот (0 = выкл, по умолчанию).
     /// При 1 UE не передаёт преамбулу, пока луч в текущей фазе расписания не
     /// наведён на ЕЁ соту, и пока после включения UE (UEs[i].on_ms) не было
     /// ни одного broadcast-визита этой соты (модель «приёма SSB»). gNB со
     /// своей стороны не резервирует RO в фазах, где ни один луч ни на что не
     /// наведён. Старые конфиги (ключа нет) воспроизводятся бит-в-бит.
-    /// Runtime beam-time policy (выбор СОТЫ на data-срез, task-10):
+    /// Runtime DL beam-time policy (выбор СОТЫ на DL data-срез):
     /// 0 = "schedule" (default, круговой обход из *.sched.json — бит-в-бит),
-    /// 1 = "rr", 2 = "pf", 3 = "maxci", 4 = "drr".
-    /// Обязательные фазы bc/prach всегда берутся из расписания (дедлайны SSB и
-    /// PRACH не трогаются); политика влияет только на data-фазы.
+    /// 1 = "rr", 2 = "pf", 3 = "maxci", 4 = "drr(w)" — дефицит с квантом,
+    /// пропорциональным скорости соты (поощряет быстрые соты), 5 = "pfue",
+    /// 6 = "cdrr" — канонический DRR: равный квант на соту за фазу.
+    /// UL следует за DL по построению (FDD, согласованный режим): UL-луч в
+    /// слоте s повторяет DL-выбор из слота s − cellSpecificKoffset_r17, и пара
+    /// DCI→PUSCH выполняется всегда, кроме хвоста k2 на границе фазы.
+    /// UL-расписание (cell_schedule_file_ul) осталось только для PRACH.
+    /// UL selection/pointing всегда берутся из независимого UL schedule.
+    /// Обязательные SSB/PRACH фазы не меняются.
     /// См. 
     int  cell_hop_policy;
-    /// alpha EWMA достигнутой скорости соты R̄_c (как у PF: 0.01 по умолчанию)
+    /// alpha EWMA DL scheduled-TBS rate R̄_c (0.01 по умолчанию)
     double cell_hop_pf_alpha;
+    /// Показатель alpha в метрике PF: m = r_c / Rbar_c^alpha.
+    /// 0 = max-CI (максимум суммы), 1 = классический PF, >1 = ближе
+    /// к max-min (максимум справедливости). По умолчанию 1.
+    double cell_hop_pf_exp;
+    /// PF по абонентам (policy 5): порог в знаменателе r_u/R̄_u, байт/слот.
+    /// 1.0 — исходный вариант; меньшее значение поднимает «голодных».
+    double cell_hop_pfue_eps;
+    /// PF по абонентам: 1 = делить вес соты на число её абонентов (снимает
+    /// двойной вес сот с двумя абонентами), 0 = исходное суммирование.
+    int    cell_hop_pfue_norm;
+    /// PF по абонентам: относительный порог eps_u = k * r_u (0 = выключен).
+    /// При k > 0 отношение r_u/R̄_u ограничено сверху 1/k, поэтому приоритет
+    /// «голодного» абонента не перелетает равновесие на высоких скоростях.
+    double cell_hop_pfue_k;
     /// Внутрисотовый планировщик UE (второй уровень, task A5):
     /// 0 = "pf" (default, бит-в-бит прежняя формула tbs/thr),
     /// 1 = "rr", 2 = "maxci", 3 = "drr".
@@ -539,14 +574,6 @@ typedef struct mac_config_s {
     /// D2: UL-гейт по обходу сот при НЕВЫПОЛНИМОМ расписании (0 = выкл).
     /// UL-грант требует, чтобы луч был на соте UE и в слоте DCI, и в слоте
     /// PUSCH (+K2 = minRXTXTIME + cellSpecificKoffset·2^mu). Если в расписании
-    /// нет ни одной пары (например K2=86 слотов при окне 96 слотов, разбитом
-    /// на 1 мс bc + 10 мс данных), то UL не выдаётся ВООБЩЕ: UE шлёт SR, но
-    /// PUSCH не планируется, RLC-STATUS в DL не приходит, и DL RLC AM упирается
-    /// в max_retx => RLF-шторм. Ключ = 1: если пар нет, гейт ослабляется до
-    /// «луч на соте сейчас» (DCI доставляем), о невыполнимости печатается
-    /// предупреждение. Это модельный fallback, а не физика: PUSCH может выйти
-    /// за окно, и решение о доставке принимает канальная модель (UL BLER).
-    int  ul_hop_target_fallback;
     /// SDM (space division multiplexing): межлучевые помехи и выбор луча по RSRP
     nr_sdm_config_t sdm;
     // BWP information
@@ -557,6 +584,11 @@ typedef struct mac_config_s {
     nr_redcap_config_t *redcap;
     bool do_SINR;
     int cellSpecificKoffset_r17;
+    /* Смещение PUSCH k2 в слотах. UL-луч должен повторять DL-выбор через
+     * полную задержку K = k2 + cellSpecificKoffset_r17, иначе на границе
+     * фазы теряется k2 слотов UL (feasibility ~0.91). 0 - авто (6 слотов,
+     * 120 кГц). */
+    int pusch_k2_slots;
     /* Режим задержки NTN-канала (из конфига `ntn_delay_mode`, строка):
      * 0 - "none"    : задержки нет,
      * 1 - "static"  : по наклонной дальности на инициализации, фиксируется,
@@ -600,12 +632,23 @@ typedef struct mac_config_s {
      *   "predictive"/1 — замкнутое правило по прогнозу:
      *        MCS = max{ mcs : S*(mcs, p*) <= Ŝ(t+Δ) - z_{1-eps}·σ̂ },
      *        S*(mcs,p*) = SINR50(mcs) + ln((1-p*)/p*)/slope(mcs)
+     *   "risk"/2       — max{ mcs : E[BLER(mcs)] <= p* }, E[·] — квадратура
+     *                    Гаусса–Эрмита по ошибке прогноза (эталон);
+     *   "risk_table"/3 — та же семантика, 2D-таблица MCS*(μ,σ) (без exp);
+     *   "lut"/4        — таблица поправок δ_m(σ, p*): S*(m,p*) <= μ̂ - δ_m(σ̂)
+     *                    (бортовой вариант, 0 exp; см. src/sim/rule_lut.h).
      *   (logistic-модель BLER стенда, см. src/sim/ntn_channel.h). Реализуется
      *   «мягко»: планировщику выставляется потолок dl_max_mcs/ul_max_mcs и
      *   channel_bler на прогнозном SINR при этом MCS — так внутренняя петля
      *   не дрейфует, а правило задаёт точку. */
     int    pred_mcs_rule;
     double pred_bler_target;   /* p* для замкнутого правила (доли 0..1) */
+    /* Фиксированный отступ SINR (дБ) для бейзлайна «fixed backoff»: вычитается
+     * из прогноза в band-ветке (pred_mcs_rule = 0) перед расчётом channel_bler
+     * для DL и UL. В ветках правил (>= 1) не применяется: там консерватизм
+     * задаёт само правило (δ_m(σ,p*) либо z·σ̂), и внешний отступ исказил бы
+     * сравнение. 0 (по умолчанию) = выключен. */
+    double pred_const_backoff_db;
     /* UL: предсказание бэклога и учёт in-flight для сайзинга гранта
      * (B̂ = B_bsr + λ̂·τ − X(t), τ = задержка отчёта). */
     bool   ul_pred_enable;

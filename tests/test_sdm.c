@@ -221,6 +221,31 @@ int main(void)
                "SINR(UL) по той же формуле, что DL");
     check(u_ul.sinr_db <= u_ul.ci_db, "UL: SINR <= C/I");
 
+    /* Контракт DL/UL-разделения: сдвиг UL-boresight мешающего луча обязан
+     * менять UL-SINR и НЕ обязан менять DL-SINR. Проверяем на уровне
+     * nr_sdm_ue_sinr, а не только матриц: при откате чтения cos_cell_ul на
+     * s->cos_cell[...] UL-значение не изменится и тест упадёт. */
+    nr_sdm_slot_set_activity(&slot, 1, 1.0, 1.0);
+    nr_sdm_sinr_t dl_before = nr_sdm_ue_sinr(&s4, &slot, 0, ct_one, 12.0, false, NULL);
+    nr_sdm_sinr_t ul_before = nr_sdm_ue_sinr(&s4, &slot, 0, ct_one, 12.0, true, NULL);
+    nr_sdm_lla_to_ecef_public(55.0, 84.0, 0.0, s4.cell_ecef_ul_km[1]);
+    nr_sdm_slot_fill_cos_cell(&slot, &s4, sat_zenith);
+    nr_sdm_sinr_t dl_after = nr_sdm_ue_sinr(&s4, &slot, 0, ct_one, 12.0, false, NULL);
+    nr_sdm_sinr_t ul_after = nr_sdm_ue_sinr(&s4, &slot, 0, ct_one, 12.0, true, NULL);
+    check_near(slot.cos_cell[0][1], 1.0, 1e-9,
+               "изменение UL boresight не меняет DL geometry");
+    check(slot.cos_cell_ul[0][1] < slot.cos_cell[0][1] - 1e-5,
+          "UL interference uses its independent boresight geometry");
+    check_near(dl_after.sinr_db, dl_before.sinr_db, 1e-12,
+               "сдвиг UL-луча не меняет DL SINR");
+    check(ul_after.inter_db < ul_before.inter_db - 1e-6,
+          "сдвиг UL-boresight ослабляет UL-помеху (SINR(UL) растёт)");
+    check(ul_after.sinr_db > ul_before.sinr_db + 1e-6,
+          "UL SINR читает UL-геометрию, а не DL cos_cell");
+    check(fabs(nr_sdm_cos_theta_direction(&s4, 1, sat_zenith,
+                                          s4.cell_ecef_ul_km[1], true) - 1.0) < 1e-9,
+          "UL UE rolloff uses the UL boresight");
+
     /* ---- 5. Геометрия: синтетическое кольцо и кламп лучей ---- */
     printf("\n[5] Геометрия лучей\n");
     nr_sdm_beams_t ring;

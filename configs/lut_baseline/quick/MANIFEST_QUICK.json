@@ -1,0 +1,247 @@
+{
+  "meta": {
+    "binary_sha": "70611d33ed209b62180210d288573b46168f4dfee8df330c14bad444d828b58e",
+    "base": "configs/baseline_1beam_1ue_1cell.json",
+    "profile": "quick"
+  },
+  "configs": {
+    "q_band": {
+      "group": "Q1",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "band"
+        ]
+      },
+      "what": "штатная адаптация",
+      "seeds": [
+        0
+      ],
+      "sha256": "701e332934fe751cf50f9eb3309397e031ee26c0384ade3a76d41889e8880c62"
+    },
+    "q_olla": {
+      "group": "Q1",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "band"
+        ],
+        "pred_olla_up_db": [
+          null,
+          0.1
+        ],
+        "pred_olla_down_db": [
+          null,
+          0.005263157894736844
+        ],
+        "pred_olla_max_db": [
+          null,
+          2.0
+        ],
+        "pred_olla_rate_max_db_s": [
+          null,
+          1.0
+        ]
+      },
+      "what": "внешняя петля OLLA",
+      "seeds": [
+        0
+      ],
+      "sha256": "3b99c9de5559cf809d2916651fe1bc1ec0c417a29005dc0fdca27a5c2bdabc2f"
+    },
+    "q_ghq": {
+      "group": "Q1",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "risk"
+        ]
+      },
+      "what": "квадратура GHQ",
+      "seeds": [
+        0
+      ],
+      "sha256": "e786947d91b08803beb1dedb907608ffba60bdaed2f4ac21da68562fb9881ed0"
+    },
+    "q_lut": {
+      "group": "Q1",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "lut"
+        ]
+      },
+      "what": "таблица LUT",
+      "seeds": [
+        0
+      ],
+      "sha256": "b9d501281c50f83090ef5dde7525a77f9f25044dc770070a4bfed08a7c481332"
+    },
+    "q_olla_clamp": {
+      "group": "QO",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "band"
+        ],
+        "pred_olla_up_db": [
+          null,
+          0.1
+        ],
+        "pred_olla_down_db": [
+          null,
+          0.005263157894736844
+        ],
+        "pred_olla_max_db": [
+          null,
+          2.0
+        ],
+        "pred_olla_rate_max_db_s": [
+          null,
+          1.0
+        ],
+        "pred_olla_min_db": [
+          null,
+          0.0
+        ]
+      },
+      "what": "OLLA с нижним клампом 0 дБ",
+      "seeds": [
+        0
+      ],
+      "sha256": "7b646e30ece934a12f12cb5c7c9a06c721c3092e3ad5f09ef45a850b6ebdad7c"
+    },
+    "q_z035": {
+      "group": "QZ",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "band"
+        ],
+        "pred_margin_z": [
+          null,
+          0.35
+        ]
+      },
+      "what": "запас z=0,35",
+      "seeds": [
+        0
+      ],
+      "sha256": "7b9be7ad3fcef9050f1f5c0d1a98c1eaa6a1b2689cc137efdec130688b9cdb99"
+    },
+    "q_z15": {
+      "group": "QZ",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "band"
+        ],
+        "pred_margin_z": [
+          null,
+          1.5
+        ]
+      },
+      "what": "запас z=1,5",
+      "seeds": [
+        0
+      ],
+      "sha256": "cfd335416a52f1eb58517b41d9ca6636f97c2e49c228e6b81b7bf2b3106799c7"
+    },
+    "q_ghq_p10": {
+      "group": "QP",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "risk"
+        ],
+        "pred_bler_target": [
+          null,
+          0.1
+        ]
+      },
+      "what": "квадратура при p*=0,10",
+      "seeds": [
+        0
+      ],
+      "sha256": "3de5b902d00d01239dba898a73138d8661ae2fa61d19ee115c95a1e1d3ae3d16"
+    },
+    "q_lut_p10": {
+      "group": "QP",
+      "changes": {
+        "pred_mcs_rule": [
+          null,
+          "lut"
+        ],
+        "pred_bler_target": [
+          null,
+          0.1
+        ]
+      },
+      "what": "таблица при p*=0,10",
+      "seeds": [
+        0
+      ],
+      "sha256": "25ed60a34d44d3af94f85e4532de87d187e67904c05d22338731bb9e6cf9c11c"
+    }
+  },
+  "pairs": {
+    "Q1": [
+      [
+        "q_lut",
+        "q_ghq"
+      ],
+      [
+        "q_ghq",
+        "q_band"
+      ],
+      [
+        "q_ghq",
+        "q_olla"
+      ]
+    ],
+    "QP": [
+      [
+        "q_lut_p10",
+        "q_ghq_p10"
+      ]
+    ],
+    "QO": [
+      [
+        "q_olla_clamp",
+        "q_band"
+      ],
+      [
+        "q_olla_clamp",
+        "q_olla"
+      ]
+    ],
+    "QZ": [
+      [
+        "q_z035",
+        "q_band"
+      ],
+      [
+        "q_z15",
+        "q_z035"
+      ]
+    ]
+  },
+  "sim_seconds": 150,
+  "differences": {
+    "UEs": "4 вместо 1, позиции разнесены по пятну соты",
+    "beam_cells": "центр 55.0302/82.9204",
+    "anomaly": "65.302° (baseline), окно 10°→89°",
+    "experiment_keys": {
+      "disable_rlf": false,
+      "csi_feedback_mode": "delayed_quantized",
+      "csi_report_period_slots": 0,
+      "pred_mode": "eph_kalman",
+      "pred_q_db2_per_slot": 0.004166666666666667,
+      "pred_margin_z": 0.0,
+      "pred_bler_target": 0.05,
+      "pred_ar1_rho": 0.0
+    }
+  },
+  "note": "seed 0; повторы и остальные seed — позже",
+  "frozen": "14.11.2026: конфиги зафиксированы; правки — только через tools/gen_baseline_v2.py с перегенерацией манифеста"
+}

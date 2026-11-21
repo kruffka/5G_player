@@ -33,6 +33,7 @@
 #include "assertions.h"
 
 #include "NR_MAC_gNB/mac_proto.h"
+#include "NR_MAC_gNB/cell_hop_ul_gate.h"
 
 #include "log.h"
 #include "nr_common.h"
@@ -70,7 +71,10 @@ static void clear_beam_information(NR_beam_info_t *beam_info, int frame, int slo
     return; /* карты закреплены за физическими лучами — период не нужен */
   // initialization done only once
   AssertFatal(beam_info->beam_allocation_size >= 0, "Beam information not initialized\n");
-  int idx_to_clear = (frame * slots_per_frame + slot) / beam_info->beam_duration;
+  const uint64_t abs_slot = nr_sfn_slot_to_absolute(
+      beam_info->cell_hop_abs_slot, beam_info->cell_hop_clock_valid,
+      frame, slot, slots_per_frame);
+  int idx_to_clear = (int)(abs_slot / (uint64_t)beam_info->beam_duration);
   idx_to_clear = (idx_to_clear + beam_info->beam_allocation_size - 1) % beam_info->beam_allocation_size;
   if (slot % beam_info->beam_duration == 0) {
     // resetting previous period allocation

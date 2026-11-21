@@ -170,6 +170,51 @@ static void compensate_freq_offset(c16_t **x, const NR_DL_FRAME_PARMS *fp, const
   }
 }
 
+/* Многочастотный поиск PSS: перебираем n_off сдвигов шагом step_hz, сдвигая
+ * опорный PSS фазовым рампом (эквивалентно сдвигу rxdata). Возвращает лучшую
+ * позицию, nid2 и оценку частотного смещения f_off (Гц). n_off<=1 — обычный
+ * одиночный поиск. */
+static int pss_synchro_multi_offset(const c16_t **rxdata,
+                                    const NR_DL_FRAME_PARMS *fp,
+                                    const c16_t pssTime[NUMBER_PSS_SEQUENCE][fp->ofdm_symbol_size],
+                                    int is, bool fo_flag, int target_Nid_cell,
+                                    int n_off, double step_hz,
+                                    int *nid2, int *f_off, int *pssPeak, int *pssAvg)
+{
+  if (n_off < 1) n_off = 1;
+  const double fs = (double)fp->samples_per_frame * 1000.0; /* 1 ms frame */
+  const double two_pi = 6.283185307179586;
+  int best_pos = -1, best_nid2 = 0, best_peak = -1, best_avg = 0;
+  double best_f = 0.0;
+  for (int k = 0; k < n_off; k++) {
+    const double f = ((double)k - (n_off - 1) / 2.0) * step_hz;
+    __attribute__((aligned(32))) c16_t shifted[NUMBER_PSS_SEQUENCE][fp->ofdm_symbol_size];
+    for (int s = 0; s < NUMBER_PSS_SEQUENCE; s++)
+      for (int i = 0; i < fp->ofdm_symbol_size; i++) {
+        const double ph = -two_pi * f * (double)i / fs;
+        const double c = cos(ph), sn = sin(ph);
+        const double re = pssTime[s][i].r, im = pssTime[s][i].i;
+        shifted[s][i].r = (short)(re * c - im * sn);
+        shifted[s][i].i = (short)(re * sn + im * c);
+      }
+    int nid2_k = 0, foff_k = 0, peak_k = 0, avg_k = 0;
+    const int pos = pss_synchro_nr(rxdata, fp, shifted, is, fo_flag, target_Nid_cell,
+                                   &nid2_k, &foff_k, &peak_k, &avg_k);
+    if (peak_k > best_peak) {
+      best_peak = peak_k;
+      best_pos = pos;
+      best_nid2 = nid2_k;
+      best_avg = avg_k;
+      best_f = f;
+    }
+  }
+  *nid2 = best_nid2;
+  *f_off = (int)best_f;
+  *pssPeak = best_peak;
+  *pssAvg = best_avg;
+  return best_pos;
+}
+
 void nr_scan_ssb(void *arg)
 {
   /*   Initial synchronisation
@@ -205,16 +250,25 @@ void nr_scan_ssb(void *arg)
     ssbInfo->syncRes.frame_id = frame_id;
     int nid2;
     int freq_offset_pss = 0;
-    const int sync_pos = pss_synchro_nr((const c16_t **)rxdata,
-                                        fp,
-                                        pssTime,
-                                        frame_id,
-                                        ssbInfo->foFlag,
-                                        ssbInfo->targetNidCell,
-                                        &nid2,
-                                        &freq_offset_pss,
-                                        &ssbInfo->pssCorrPeakPower,
-                                        &ssbInfo->pssCorrAvgPower);
+    const char *pss_n_env = getenv("PSS_SEARCH_N");
+    const int pss_n_off = pss_n_env ? atoi(pss_n_env) : 1;
+    const char *pss_step_env = getenv("PSS_SEARCH_STEP_HZ");
+    const double pss_step = pss_step_env ? atof(pss_step_env) : 40000.0;
+    const int sync_pos = (pss_n_off > 1)
+        ? pss_synchro_multi_offset((const c16_t **)rxdata, fp, pssTime, frame_id,
+                                   ssbInfo->foFlag, ssbInfo->targetNidCell,
+                                   pss_n_off, pss_step, &nid2, &freq_offset_pss,
+                                   &ssbInfo->pssCorrPeakPower, &ssbInfo->pssCorrAvgPower)
+        : pss_synchro_nr((const c16_t **)rxdata,
+                         fp,
+                         pssTime,
+                         frame_id,
+                         ssbInfo->foFlag,
+                         ssbInfo->targetNidCell,
+                         &nid2,
+                         &freq_offset_pss,
+                         &ssbInfo->pssCorrPeakPower,
+                         &ssbInfo->pssCorrAvgPower);
     if (sync_pos < fp->nb_prefix_samples)
       continue;
 

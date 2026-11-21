@@ -712,7 +712,7 @@ static int nr_get_RA_window_2Step_v17(long msgB_ResponseWindow)
       return 1920;
       break;
     case NR_RACH_ConfigGenericTwoStepRA_r16__ext1__msgB_ResponseWindow_v1700_sl2560:
-      return 2590;
+      return 2560;
     default:
       AssertFatal(false, "illegal msgB_responseWindow value %ld\n", msgB_ResponseWindow);
       break;
@@ -789,7 +789,7 @@ static int nr_get_RA_window_4Step_v17(long ra_ResponseWindow)
     case NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl1920:
       return 1920;
     case NR_RACH_ConfigGeneric__ext2__ra_ResponseWindow_v1700_sl2560:
-      return 2590;
+      return 2560;
     default:
       AssertFatal(false, "illegal msgB_responseWindow value %ld\n", ra_ResponseWindow);
   }

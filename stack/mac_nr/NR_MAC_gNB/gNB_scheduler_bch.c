@@ -797,7 +797,7 @@ static void other_sib_sched_control(nr_mac_gnb_t *gNB_mac,
   if (type0_PDCCH_CSS_config->cset_start_rb < 0 ||
       type0_PDCCH_CSS_config->cset_start_rb + sched_pdsch_otherSI.rbSize > MAX_BWP_SIZE) {
     LOG_E(NR_MAC,
-          "otherSIB CC%d: некорректный type0-CSS (cset_start_rb=%d, rbSize=%d, ssb=%d) — пропуск",
+          "otherSIB CC%d: invalid type0-CSS (cset_start_rb=%d, rbSize=%d, ssb=%d) - skip",
           CC_id,
           type0_PDCCH_CSS_config->cset_start_rb,
           sched_pdsch_otherSI.rbSize,

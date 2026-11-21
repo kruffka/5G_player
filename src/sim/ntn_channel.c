@@ -1,5 +1,6 @@
 // ntn_channel.c
 #include "ntn_channel.h"
+#include "ntn_38811_tables.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -187,7 +188,7 @@ void nr_sinr_cache_set_extra(nr_sinr_cache_t *cache, int mode,
                              double tau_ms, uint32_t seed, double static_db) {
     if (!cache)
         return;
-    cache->ex_mode       = (mode == 2) ? 2 : (mode == 1) ? 1 : 0;
+    cache->ex_mode       = (mode == 3) ? 3 : (mode == 2) ? 2 : (mode == 1) ? 1 : 0;
     cache->ex_static_db  = static_db;
     cache->ex_sigma0_db  = sigma0_db;
     cache->ex_exponent   = exponent;
@@ -203,6 +204,62 @@ void nr_sinr_cache_set_extra(nr_sinr_cache_t *cache, int mode,
     cache->mk_p_nlos_to_los = 0.0;
     cache->mk_ar_db         = 0.0;
     cache->mk_rng           = seed ? (seed ^ 0xA5A5A5A5u) : 0x2545F491u;
+}
+
+
+/* ---- TR 38.811: интерполяция таблиц по углу места ---------------------- */
+static double ntn38811_interp(const double *row, double el_deg)
+{
+    const double *e = ntn38811_elev_deg;
+    if (el_deg <= e[0]) return row[0];
+    if (el_deg >= e[NTN38811_N_ELEV-1]) return row[NTN38811_N_ELEV-1];
+    for (int i = 1; i < NTN38811_N_ELEV; i++) {
+        if (el_deg <= e[i]) {
+            const double f = (el_deg - e[i-1]) / (e[i] - e[i-1]);
+            return row[i-1] + f * (row[i] - row[i-1]);
+        }
+    }
+    return row[NTN38811_N_ELEV-1];
+}
+
+void nr_sinr_cache_set_ntn38811(nr_sinr_cache_t *cache, int env, int tdl,
+                                double mean_los_ms, double mean_nlos_ms,
+                                double tau_sh_ms, double tap_tau_ms,
+                                double slot_s, uint32_t seed)
+{
+    if (!cache) return;
+    if (env < 0) env = 0; if (env > 2) env = 2;
+    if (tdl < 0) tdl = 0; if (tdl >= NTN38811_N_TDL) tdl = NTN38811_N_TDL-1;
+    cache->ntn_env = env;
+    cache->ntn_tdl = tdl;
+    cache->ntn_state = 0;              /* старт в LOS */
+    cache->ntn_p_los_to_nlos = (mean_los_ms > 0.0 && slot_s > 0.0)
+        ? 1.0 - exp(-slot_s / (mean_los_ms / 1000.0)) : 0.0;
+    cache->ntn_p_nlos_to_los = (mean_nlos_ms > 0.0 && slot_s > 0.0)
+        ? 1.0 - exp(-slot_s / (mean_nlos_ms / 1000.0)) : 0.0;
+    cache->ntn_sh_db = 0.0;
+    cache->ntn_tau_sh_s = (tau_sh_ms > 0.0) ? tau_sh_ms / 1000.0 : 0.1;
+    cache->ntn_tap_tau_s = (tap_tau_ms > 0.0) ? tap_tau_ms / 1000.0 : 0.005;
+    cache->ntn_rng = seed ? (seed ^ 0x38811u) : 0x38811u;
+    /* Мощности лучей: дБ -> линейно, нормировка на единичную сумму. */
+    const ntn38811_tdl_profile_t *p = &ntn38811_tdl[tdl];
+    double sum = 0.0;
+    for (int i = 0; i < NTN38811_MAX_TAPS; i++) {
+        cache->ntn_pow[i] = (i < p->n_taps) ? pow(10.0, p->power_db[i] / 10.0) : 0.0;
+        sum += cache->ntn_pow[i];
+        cache->ntn_tap_i[i] = 0.0;
+        cache->ntn_tap_q[i] = 0.0;
+    }
+    if (sum > 0.0)
+        for (int i = 0; i < NTN38811_MAX_TAPS; i++) cache->ntn_pow[i] /= sum;
+    /* Начальные квадратуры — стационарное распределение (E|a|^2 = 1). */
+    for (int i = 0; i < p->n_taps; i++) {
+        if (p->is_los[i]) continue;
+        cache->ntn_tap_i[i] = ntn_rng_gauss(&cache->ntn_rng);
+        cache->ntn_tap_q[i] = ntn_rng_gauss(&cache->ntn_rng);
+    }
+    cache->ntn_clutter_db = 0.0;
+    cache->ntn_sigma_now_db = 0.0;
 }
 
 void nr_sinr_cache_set_markov(nr_sinr_cache_t *cache, double nlos_db,
@@ -236,6 +293,8 @@ double nr_channel_scint_sigma_db(const nr_sinr_cache_t *cache) {
     double sigma0 = cache->ex_sigma0_db;
     if (cache->ex_mode == 2 && cache->mk_state == 1 && cache->mk_sigma_nlos_db > 0.0)
         sigma0 = cache->mk_sigma_nlos_db;
+    if (cache->ex_mode == 3)
+        return cache->ntn_sigma_now_db;
     return sigma0 / pow(sin(DEG2RAD(el)), cache->ex_exponent);
 }
 
@@ -254,6 +313,71 @@ void nr_channel_scint_step(nr_sinr_cache_t *cache, double dt_s) {
         /* Ограничение ±3σ: выбросы не должны «ломать» линк-бюджет демо-сценария. */
         if (cache->ex_db > 3.0 * sigma)  cache->ex_db = 3.0 * sigma;
         if (cache->ex_db < -3.0 * sigma) cache->ex_db = -3.0 * sigma;
+        return;
+    }
+
+    if (cache->ex_mode == 3) {
+        /* TR 38.811: крупномасштабные потери §6.6 + профиль NTN-TDL §6.9.2.
+         * Оптимизация: таблицы статические, интерполяция по углу места
+         * дёшева; в горячем цикле нет аллокаций, только арифметика. */
+        const double el = (cache->elev_deg > NR_CHANNEL_MIN_ELEVATION_DEG)
+                        ? cache->elev_deg : NR_CHANNEL_MIN_ELEVATION_DEG;
+
+        /* 1) состояние LOS/NLOS. Средняя длительность LOS задаётся
+         * конфигурацией, а стационарная доля NLOS берётся из таблицы 6.6.1-1
+         * как 1 - P_LOS(угол места): так занятость состояний следует за
+         * геометрией пролёта, а не остаётся постоянной. */
+        double p_los_tab = ntn38811_interp(ntn38811_los_prob[cache->ntn_env], el);
+        if (p_los_tab < 0.02) p_los_tab = 0.02;
+        if (p_los_tab > 0.999) p_los_tab = 0.999;
+        {
+            const double p_ln = cache->ntn_p_los_to_nlos;
+            double p_nl = p_ln * (p_los_tab / (1.0 - p_los_tab));
+            if (p_nl > 1.0) p_nl = 1.0;
+            const double u = ((double)(ntn_rng_u32(&cache->ntn_rng) >> 8) + 0.5) / 16777216.0;
+            if (cache->ntn_state == 0) {
+                if (u < p_ln) cache->ntn_state = 1;
+            } else if (u < p_nl) {
+                cache->ntn_state = 0;
+            }
+        }
+        /* 2) параметры из таблиц: СКО затенения и потери на застройку */
+        const double sigma = ntn38811_interp(ntn38811_sigma_sf[cache->ntn_env][cache->ntn_state], el);
+        const double clutter = (cache->ntn_state == 1)
+            ? ntn38811_interp(ntn38811_clutter_db[cache->ntn_env][1], el) : 0.0;
+        cache->ntn_sigma_now_db = sigma;
+        cache->ntn_clutter_db = clutter;
+        /* 3) логнормальное затенение AR(1) во времени */
+        {
+            const double rho = exp(-dt_s / cache->ntn_tau_sh_s);
+            const double g = ntn_rng_gauss(&cache->ntn_rng);
+            cache->ntn_sh_db = rho * cache->ntn_sh_db + sigma * sqrt(1.0 - rho * rho) * g;
+            if (cache->ntn_sh_db >  40.0) cache->ntn_sh_db =  40.0;
+            if (cache->ntn_sh_db < -40.0) cache->ntn_sh_db = -40.0;
+        }
+        /* 4) рэлеевские лучи: AR(1) по квадратурам (приближение спектра
+         * Джейкса постоянной времени tap_tau); LOS-луч детерминирован. */
+        {
+            const ntn38811_tdl_profile_t *pf = &ntn38811_tdl[cache->ntn_tdl];
+            const double rho = exp(-dt_s / cache->ntn_tap_tau_s);
+            const double s = sqrt(1.0 - rho * rho);
+            double p = 0.0;
+            for (int i = 0; i < pf->n_taps; i++) {
+                if (pf->is_los[i]) {
+                    p += cache->ntn_pow[i];       /* |1|^2 */
+                } else {
+                    cache->ntn_tap_i[i] = rho * cache->ntn_tap_i[i] + s * ntn_rng_gauss(&cache->ntn_rng);
+                    cache->ntn_tap_q[i] = rho * cache->ntn_tap_q[i] + s * ntn_rng_gauss(&cache->ntn_rng);
+                    p += cache->ntn_pow[i] * (cache->ntn_tap_i[i]*cache->ntn_tap_i[i] +
+                                              cache->ntn_tap_q[i]*cache->ntn_tap_q[i]);
+                }
+            }
+            if (p < 1e-9) p = 1e-9;
+            /* 5) итог: затенение и застройка в дБ, замирания — как -10lg(p) */
+            cache->ex_db = clutter + cache->ntn_sh_db - 10.0 * log10(p);
+            if (cache->ex_db >  60.0) cache->ex_db =  60.0;
+            if (cache->ex_db < -30.0) cache->ex_db = -30.0;
+        }
         return;
     }
 
@@ -417,6 +541,9 @@ void nr_sdm_init(nr_sdm_beams_t *sdm, int mode, int n_beams,
 
     nr_sdm_build_geometry(sdm, n_beams, cell_lat, cell_lon, cell_beam, n_cells,
                           ue_lat, ue_lon, n_ue, fallback_radius_km);
+    memcpy(sdm->cell_ecef_ul_km, sdm->cell_ecef_km, sizeof(sdm->cell_ecef_km));
+    memcpy(sdm->cell_lat_ul, sdm->cell_lat, sizeof(sdm->cell_lat));
+    memcpy(sdm->cell_lon_ul, sdm->cell_lon, sizeof(sdm->cell_lon));
 
     /* SDM включается только для >= 2 лучей: при одном луче поведение обязано
      * остаться бит-в-бит прежним (константа NR_CHANNEL_I_DB внутри sinr_const). */
@@ -441,11 +568,19 @@ double nr_sdm_rolloff_db(const nr_sdm_beams_t *sdm, double cos_theta)
 double nr_sdm_cos_theta(const nr_sdm_beams_t *sdm, int beam,
                         const double sat_ecef_km[3], const double p_ecef_km[3])
 {
+    return nr_sdm_cos_theta_direction(sdm, beam, sat_ecef_km, p_ecef_km, false);
+}
+
+double nr_sdm_cos_theta_direction(const nr_sdm_beams_t *sdm, int beam,
+                                  const double sat_ecef_km[3],
+                                  const double p_ecef_km[3], bool ul)
+{
     if (!sdm || beam < 0 || beam >= sdm->n_beams)
         return 1.0;
-    const double vx = sdm->cell_ecef_km[beam][0] - sat_ecef_km[0];
-    const double vy = sdm->cell_ecef_km[beam][1] - sat_ecef_km[1];
-    const double vz = sdm->cell_ecef_km[beam][2] - sat_ecef_km[2];
+    const double (*centers)[3] = ul ? sdm->cell_ecef_ul_km : sdm->cell_ecef_km;
+    const double vx = centers[beam][0] - sat_ecef_km[0];
+    const double vy = centers[beam][1] - sat_ecef_km[1];
+    const double vz = centers[beam][2] - sat_ecef_km[2];
     const double px = p_ecef_km[0] - sat_ecef_km[0];
     const double py = p_ecef_km[1] - sat_ecef_km[1];
     const double pz = p_ecef_km[2] - sat_ecef_km[2];
@@ -495,16 +630,16 @@ void nr_sdm_slot_add_ue(nr_sdm_slot_t *s, int beam, double cn_dl, double cn_ul)
         s->snr_beam_ul[beam] = cn_ul;
 }
 
-void nr_sdm_slot_fill_cos_cell(nr_sdm_slot_t *s, const nr_sdm_beams_t *sdm,
-                               const double sat_ecef_km[3])
+static void nr_sdm_fill_cos_cell_direction(
+    int n_beams, const double centers[NR_SDM_MAX_BEAMS][3],
+    const double sat_ecef_km[3],
+    double matrix[NR_SDM_MAX_BEAMS][NR_SDM_MAX_BEAMS])
 {
-    if (!s || !sdm)
-        return;
     double v[NR_SDM_MAX_BEAMS][3];
-    for (int b = 0; b < s->n_beams; b++) {
-        v[b][0] = sdm->cell_ecef_km[b][0] - sat_ecef_km[0];
-        v[b][1] = sdm->cell_ecef_km[b][1] - sat_ecef_km[1];
-        v[b][2] = sdm->cell_ecef_km[b][2] - sat_ecef_km[2];
+    for (int b = 0; b < n_beams; b++) {
+        v[b][0] = centers[b][0] - sat_ecef_km[0];
+        v[b][1] = centers[b][1] - sat_ecef_km[1];
+        v[b][2] = centers[b][2] - sat_ecef_km[2];
         const double n = sqrt(v[b][0] * v[b][0] + v[b][1] * v[b][1] + v[b][2] * v[b][2]);
         if (n > 1e-9) {
             v[b][0] /= n;
@@ -512,14 +647,25 @@ void nr_sdm_slot_fill_cos_cell(nr_sdm_slot_t *s, const nr_sdm_beams_t *sdm,
             v[b][2] /= n;
         }
     }
-    for (int b = 0; b < s->n_beams; b++) {
-        for (int b2 = 0; b2 < s->n_beams; b2++) {
+    for (int b = 0; b < n_beams; b++) {
+        for (int b2 = 0; b2 < n_beams; b2++) {
             double c = v[b][0] * v[b2][0] + v[b][1] * v[b2][1] + v[b][2] * v[b2][2];
             if (c > 1.0) c = 1.0;
             if (c < -1.0) c = -1.0;
-            s->cos_cell[b][b2] = c;
+            matrix[b][b2] = c;
         }
     }
+}
+
+void nr_sdm_slot_fill_cos_cell(nr_sdm_slot_t *s, const nr_sdm_beams_t *sdm,
+                               const double sat_ecef_km[3])
+{
+    if (!s || !sdm)
+        return;
+    nr_sdm_fill_cos_cell_direction(s->n_beams, sdm->cell_ecef_km,
+                                   sat_ecef_km, s->cos_cell);
+    nr_sdm_fill_cos_cell_direction(s->n_beams, sdm->cell_ecef_ul_km,
+                                   sat_ecef_km, s->cos_cell_ul);
     s->valid = true;
 }
 
@@ -566,7 +712,7 @@ nr_sdm_sinr_t nr_sdm_ue_sinr(const nr_sdm_beams_t *sdm, const nr_sdm_slot_t *s,
         if (act <= 0.0)
             continue;
         const double cn = ul ? s->snr_beam_ul[b] : s->snr_beam_dl[b];
-        const double cos_b = ul ? s->cos_cell[serving][b] : cos_theta[b];
+        const double cos_b = ul ? s->cos_cell_ul[serving][b] : cos_theta[b];
         const double roll_b = nr_sdm_rolloff_db(sdm, cos_b);
         const double contrib = act * pow(10.0, (cn + roll_b - sdm->iso_extra_db) / 10.0);
         inter_lin += contrib;

@@ -266,11 +266,39 @@ rlc_config_t *parse_rlc_config(cJSON *rlc_config) {
 }
 
 phy_config_t *parse_phy_config(cJSON *phy_config)  {
-    phy_config_t *phy = calloc(1, sizeof(phy_config_t));
-    if (phy == NULL) {
-        return NULL;
-    }
-    return phy;
+  phy_config_t *phy = calloc(1, sizeof(phy_config_t));
+  if (phy == NULL) {
+    return NULL;
+  }
+#define PHY_GET_INT(nm, field, def) do { \
+    cJSON *j_ = cJSON_GetObjectItem(phy_config, nm); \
+    phy->field = (j_ && cJSON_IsNumber(j_)) ? j_->valueint : (def); } while (0)
+#define PHY_GET_U64(nm, field, def) do { \
+    cJSON *j_ = cJSON_GetObjectItem(phy_config, nm); \
+    phy->field = (j_ && cJSON_IsNumber(j_)) ? (uint64_t)j_->valuedouble : (def); } while (0)
+#define PHY_GET_DBL(nm, field, def) do { \
+    cJSON *j_ = cJSON_GetObjectItem(phy_config, nm); \
+    phy->field = (j_ && cJSON_IsNumber(j_)) ? j_->valuedouble : (def); } while (0)
+  PHY_GET_INT("id", id, 0);
+  PHY_GET_U64("downlink_frequency", downlink_frequency, 0);
+  PHY_GET_U64("uplink_frequency", uplink_frequency, 0);
+  PHY_GET_INT("numerology", numerology, 0);
+  PHY_GET_INT("nr_band", nr_band, 0);
+  PHY_GET_INT("tx_total_gain_dB", tx_total_gain_dB, 0);
+  PHY_GET_INT("rx_total_gain_dB", rx_total_gain_dB, 0);
+  PHY_GET_INT("max_ldpc_iterations", max_ldpc_iterations, 0);
+  PHY_GET_INT("UE_scan_carrier", UE_scan_carrier, 0);
+  PHY_GET_INT("UE_fo_compensation", UE_fo_compensation, 0);
+  PHY_GET_DBL("initial_fo", initial_fo, 0.0);
+  PHY_GET_INT("cont_fo_comp", cont_fo_comp, 0);
+  PHY_GET_INT("nb_antennas_rx", nb_antennas_rx, 1);
+  PHY_GET_INT("nb_antennas_tx", nb_antennas_tx, 1);
+  PHY_GET_INT("N_RB_DL", N_RB_DL, 0);
+  PHY_GET_INT("ssb_start_subcarrier", ssb_start_subcarrier, 0);
+#undef PHY_GET_INT
+#undef PHY_GET_U64
+#undef PHY_GET_DBL
+  return phy;
 }
 
 ue_mac_config_t *parse_ue_mac_config(cJSON *mac_config) {
@@ -436,6 +464,7 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
             if (elm && cJSON_IsString(elm) && elm->valuestring) {
                 if (strcmp(elm->valuestring, "lognormal") == 0)    cm->extra_loss_mode = 1;
                 else if (strcmp(elm->valuestring, "markov") == 0)  cm->extra_loss_mode = 2;
+                else if (strcmp(elm->valuestring, "ntn_38_811") == 0) cm->extra_loss_mode = 3;
                 else                                               cm->extra_loss_mode = 0;
             } else if (elm && cJSON_IsNumber(elm)) {
                 cm->extra_loss_mode = (elm->valueint == 2) ? 2 : (elm->valueint != 0) ? 1 : 0;
@@ -445,6 +474,30 @@ static int parse_ues_cfg(nr_model_config_t *config, cJSON *root) {
             cm->mk_sigma_nlos_db = 0.0;
             cm->mk_mean_los_ms   = 2000.0;
             cm->mk_mean_nlos_ms  = 300.0;
+            /* TR 38.811: среда, профиль NTN-TDL и длительности состояний. */
+            cm->ntn_env          = 2;      /* по умолчанию suburban/rural */
+            cm->ntn_tdl          = 0;      /* профиль A */
+            cm->ntn_los_mean_ms  = 2000.0;
+            cm->ntn_nlos_mean_ms = 300.0;
+            cm->ntn_tap_tau_ms   = 5.0;
+            cJSON *nenv = cJSON_GetObjectItem(channel_model, "ntn_env");
+            if (nenv && cJSON_IsString(nenv) && nenv->valuestring) {
+                if (strcmp(nenv->valuestring, "dense_urban") == 0)      cm->ntn_env = 0;
+                else if (strcmp(nenv->valuestring, "urban") == 0)       cm->ntn_env = 1;
+                else if (strcmp(nenv->valuestring, "suburban_rural") == 0) cm->ntn_env = 2;
+            }
+            cJSON *ntdl = cJSON_GetObjectItem(channel_model, "ntn_tdl");
+            if (ntdl && cJSON_IsString(ntdl) && ntdl->valuestring) {
+                const char c = ntdl->valuestring[0];
+                if (c >= 'A' && c <= 'D') cm->ntn_tdl = c - 'A';
+                else if (c >= 'a' && c <= 'd') cm->ntn_tdl = c - 'a';
+            }
+            cJSON *nlm = cJSON_GetObjectItem(channel_model, "ntn_los_mean_ms");
+            if (nlm && cJSON_IsNumber(nlm)) cm->ntn_los_mean_ms = nlm->valuedouble;
+            cJSON *nnm = cJSON_GetObjectItem(channel_model, "ntn_nlos_mean_ms");
+            if (nnm && cJSON_IsNumber(nnm)) cm->ntn_nlos_mean_ms = nnm->valuedouble;
+            cJSON *ntt = cJSON_GetObjectItem(channel_model, "ntn_tap_tau_ms");
+            if (ntt && cJSON_IsNumber(ntt)) cm->ntn_tap_tau_ms = ntt->valuedouble;
             cJSON *mkn = cJSON_GetObjectItem(channel_model, "mk_nlos_db");
             if (mkn && cJSON_IsNumber(mkn)) cm->mk_nlos_db = mkn->valuedouble;
             cJSON *mks = cJSON_GetObjectItem(channel_model, "mk_sigma_nlos_db");
@@ -866,6 +919,15 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON *_jm = cJSON_GetObjectItem(mac_config, "pred_olla_max_db");
         mac->pred_olla_max_db = (_jm && cJSON_IsNumber(_jm) && _jm->valuedouble > 0.0)
                                     ? _jm->valuedouble : 4.0;
+        /* Нижний кламп OLLA: не задан = −max (симметрично, как раньше). */
+        mac->pred_olla_min_db = -999.0;
+        mac->pred_olla_fb = 0;
+        cJSON *_jmins = cJSON_GetObjectItem(mac_config, "pred_olla_min_db");
+        if (_jmins && cJSON_IsNumber(_jmins))
+            mac->pred_olla_min_db = _jmins->valuedouble;
+        cJSON *_jofb = cJSON_GetObjectItem(mac_config, "pred_olla_fb");
+        if (_jofb && cJSON_IsNumber(_jofb))
+            mac->pred_olla_fb = _jofb->valueint != 0;
         cJSON *_jq = cJSON_GetObjectItem(mac_config, "pred_olla_quant_db");
         mac->pred_olla_quant_db = (_jq && cJSON_IsNumber(_jq) && _jq->valuedouble > 0.0)
                                       ? _jq->valuedouble : 0.0;
@@ -894,6 +956,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
     }
     mac->do_SINR = GET_INT("do_SINR");
     mac->cellSpecificKoffset_r17 = GET_INT("cellSpecificKoffset_r17");
+    mac->pusch_k2_slots = GET_INT("pusch_k2_slots");
     {
         /* Режим задержки NTN-канала выбирается строкой:
          * "none"    - задержки нет,
@@ -960,11 +1023,15 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         mac->pred_mcs_rule = 0;
         mac->pred_bler_target = 0.05;
         mac->pred_ar1_rho = 0.0;   /* 0 = авто */
+        /* Фиксированный отступ SINR (дБ) для бейзлайна «fixed backoff»:
+         * применяется только в band-ветке (pred_mcs_rule = 0). 0 = выключен. */
+        mac->pred_const_backoff_db = 0.0;
         cJSON *_jr = cJSON_GetObjectItem(mac_config, "pred_mcs_rule");
         if (_jr && cJSON_IsString(_jr) && _jr->valuestring) {
             if (strcmp(_jr->valuestring, "predictive") == 0)   mac->pred_mcs_rule = 1;
             else if (strcmp(_jr->valuestring, "risk") == 0)    mac->pred_mcs_rule = 2;
             else if (strcmp(_jr->valuestring, "risk_table") == 0) mac->pred_mcs_rule = 3;
+            else if (strcmp(_jr->valuestring, "lut") == 0)     mac->pred_mcs_rule = 4;
             else                                               mac->pred_mcs_rule = 0;
         } else if (_jr && cJSON_IsNumber(_jr)) {
             mac->pred_mcs_rule = _jr->valueint;
@@ -976,6 +1043,16 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON *_ja = cJSON_GetObjectItem(mac_config, "pred_ar1_rho");
         if (_ja && cJSON_IsNumber(_ja) && _ja->valuedouble >= 0.0)
             mac->pred_ar1_rho = _ja->valuedouble;
+        /* Отступ бейзлайна: clamp 0..30 дБ (отрицательный «отступ» поднимал бы
+         * MCS и маскировал ошибку прогноза, > 30 дБ уже вне рабочего диапазона). */
+        cJSON *_jb = cJSON_GetObjectItem(mac_config, "pred_const_backoff_db");
+        if (_jb && cJSON_IsNumber(_jb)) {
+            mac->pred_const_backoff_db = _jb->valuedouble;
+            if (mac->pred_const_backoff_db < 0.0)
+                mac->pred_const_backoff_db = 0.0;
+            if (mac->pred_const_backoff_db > 30.0)
+                mac->pred_const_backoff_db = 30.0;
+        }
         mac->ul_pred_enable = false;
         cJSON *_jup = cJSON_GetObjectItem(mac_config, "ul_pred_enable");
         if (_jup)
@@ -1213,11 +1290,11 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                              * Сообщаем явно, чтобы не мерить обрезанное. */
                             if (cJSON_GetArraySize(ph) > p)
                                 LOG_E(CONFIG,
-                                      "cell sweep: фаз в файле %d > предела %d — "
-                                      "расписание УСЕЧЕНО, период неверен\n",
+                                      "cell sweep: file has %d phases > limit %d, "
+                                      "schedule TRUNCATED, period is wrong\n",
                                       cJSON_GetArraySize(ph), MAX_CELL_HOP_PHASES);
                             if (p > 0)
-                                LOG_I(CONFIG, "cell sweep: %d фаз, период %d слотов (файл %s)\n",
+                                LOG_I(CONFIG, "cell sweep: %d phases, period %d slots (file %s)\n",
                                       p, mac->cell_hop_period_slots, mac->cell_schedule_file);
                         }
                         cJSON_Delete(sroot);
@@ -1226,7 +1303,84 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                 }
                 fclose(sf);
             } else {
-                LOG_E(CONFIG, "cell_schedule_file не найден: %s\n", mac->cell_schedule_file);
+                LOG_E(CONFIG, "cell_schedule_file not found: %s\n", mac->cell_schedule_file);
+            }
+        }
+    }
+
+    /* --- Полнодуплексный FDD: отдельный UL-таймлайн (PRACH) ---------------
+     * Ключ mac_config.cell_schedule_file_ul — путь к JSON того же формата
+     * ({"phases":[...]}), но с фазами типа "prach". DL-луч берёт фазы из
+     * cell_schedule_file, UL-луч — отсюда. Заполняет cell_hop_ul_*. */
+    {
+        cJSON* j_sched = cJSON_GetObjectItem(mac_config, "cell_schedule_file_ul");
+        if (j_sched && cJSON_IsString(j_sched) && j_sched->valuestring[0] != '\0') {
+            snprintf(mac->cell_schedule_file_ul, sizeof(mac->cell_schedule_file_ul),
+                     "%s", j_sched->valuestring);
+            FILE *sf = fopen(mac->cell_schedule_file_ul, "r");
+            if (sf) {
+                fseek(sf, 0, SEEK_END);
+                long slen = ftell(sf);
+                fseek(sf, 0, SEEK_SET);
+                if (slen > 0 && slen < (1 << 22)) {
+                    char *sdata = (char *)malloc((size_t)slen + 1);
+                    if (sdata) {
+                        size_t got = fread(sdata, 1, (size_t)slen, sf);
+                        sdata[got] = '\0';
+                        cJSON *sroot = cJSON_Parse(sdata);
+                        cJSON *ph = sroot ? cJSON_GetObjectItem(sroot, "phases") : NULL;
+                        if (ph && cJSON_IsArray(ph)) {
+                            int p = 0;
+                            cJSON *it = NULL;
+                            cJSON_ArrayForEach(it, ph) {
+                                if (p >= MAX_CELL_HOP_PHASES || !cJSON_IsObject(it))
+                                    break;
+                                cJSON *jsl = cJSON_GetObjectItem(it, "slots");
+                                cJSON *jcl = cJSON_GetObjectItem(it, "cells");
+                                cJSON *jty = cJSON_GetObjectItem(it, "type");
+                                int slots = (jsl && cJSON_IsNumber(jsl)) ? jsl->valueint : 0;
+                                if (slots <= 0)
+                                    continue;
+                                mac->cell_hop_ul_phase_slots[p] = slots;
+                                mac->cell_hop_ul_phase_type[p] = 1;
+                                if (jty != NULL) {
+                                    if (cJSON_IsNumber(jty))
+                                        mac->cell_hop_ul_phase_type[p] =
+                                            (jty->valueint == 2) ? 2 : (jty->valueint ? 1 : 0);
+                                    else if (cJSON_IsString(jty) && jty->valuestring != NULL) {
+                                        const char *ts = jty->valuestring;
+                                        if (strcmp(ts, "prach") == 0)
+                                            mac->cell_hop_ul_phase_type[p] = 2;
+                                    }
+                                }
+                                for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
+                                    mac->cell_hop_ul_cells[p][b] = -1;
+                                if (jcl && cJSON_IsArray(jcl)) {
+                                    int b = 0;
+                                    cJSON *jc = NULL;
+                                    cJSON_ArrayForEach(jc, jcl) {
+                                        if (b >= MAX_NUM_BEAM_PERIODS)
+                                            break;
+                                        mac->cell_hop_ul_cells[p][b] =
+                                            (cJSON_IsNumber(jc)) ? jc->valueint : -1;
+                                        b++;
+                                    }
+                                }
+                                mac->cell_hop_ul_period_slots += slots;
+                                p++;
+                            }
+                            mac->cell_hop_ul_n_phases = p;
+                            if (p > 0)
+                                LOG_I(CONFIG, "cell sweep UL: %d phases, period %d slots (file %s)\n",
+                                      p, mac->cell_hop_ul_period_slots, mac->cell_schedule_file_ul);
+                        }
+                        cJSON_Delete(sroot);
+                        free(sdata);
+                    }
+                }
+                fclose(sf);
+            } else {
+                LOG_E(CONFIG, "cell_schedule_file_ul not found: %s\n", mac->cell_schedule_file_ul);
             }
         }
     }
@@ -1248,9 +1402,11 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                 else if (strcmp(ps, "pf") == 0)     mac->cell_hop_policy = 2;
                 else if (strcmp(ps, "maxci") == 0)  mac->cell_hop_policy = 3;
                 else if (strcmp(ps, "drr") == 0)    mac->cell_hop_policy = 4;
+                else if (strcmp(ps, "pfue") == 0)   mac->cell_hop_policy = 5;
+                else if (strcmp(ps, "cdrr") == 0)   mac->cell_hop_policy = 6;
                 else if (strcmp(ps, "schedule") != 0)
-                    LOG_W(CONFIG, "cell_hop_policy: неизвестное значение '%s' — "
-                                  "используется schedule\n", ps);
+                    LOG_W(CONFIG, "cell_hop_policy: unknown value '%s', "
+                                  "using schedule\n", ps);
             } else if (j_pol && cJSON_IsNumber(j_pol)) {
                 mac->cell_hop_policy = j_pol->valueint;
             }
@@ -1258,6 +1414,19 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             mac->cell_hop_pf_alpha = (j_alpha && cJSON_IsNumber(j_alpha) &&
                                       j_alpha->valuedouble > 0.0)
                                          ? j_alpha->valuedouble : 0.01;
+            cJSON *j_exp = cJSON_GetObjectItem(mac_config, "cell_hop_pf_exp");
+            mac->cell_hop_pf_exp = (j_exp && cJSON_IsNumber(j_exp))
+                                       ? j_exp->valuedouble : 1.0;
+            cJSON *j_eps = cJSON_GetObjectItem(mac_config, "cell_hop_pfue_eps");
+            mac->cell_hop_pfue_eps = (j_eps && cJSON_IsNumber(j_eps) &&
+                                      j_eps->valuedouble > 0.0)
+                                         ? j_eps->valuedouble : 1.0;
+            cJSON *j_norm = cJSON_GetObjectItem(mac_config, "cell_hop_pfue_norm");
+            mac->cell_hop_pfue_norm = (j_norm && cJSON_IsNumber(j_norm))
+                                          ? j_norm->valueint : 0;
+            cJSON *j_k = cJSON_GetObjectItem(mac_config, "cell_hop_pfue_k");
+            mac->cell_hop_pfue_k = (j_k && cJSON_IsNumber(j_k) && j_k->valuedouble > 0.0)
+                                       ? j_k->valuedouble : 0.0;
         }
         /* Внутрисотовый планировщик UE (task A5): "pf" (или ключа нет) = 0 —
          * прежняя формула бит-в-бит. Ключ и starvation-параметры действуют на
@@ -1271,8 +1440,8 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
                 else if (strcmp(ps, "maxci") == 0)  mac->ue_sched_policy = 2;
                 else if (strcmp(ps, "drr") == 0)    mac->ue_sched_policy = 3;
                 else if (strcmp(ps, "pf") != 0)
-                    LOG_W(CONFIG, "ue_sched_policy: неизвестное значение '%s' — "
-                                  "используется pf\n", ps);
+                    LOG_W(CONFIG, "ue_sched_policy: unknown value '%s', "
+                                  "using pf\n", ps);
             } else if (j_upol && cJSON_IsNumber(j_upol)) {
                 mac->ue_sched_policy = j_upol->valueint;
             }
@@ -1304,11 +1473,6 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             mac->ue_harq_reset_on_ra = (j_hres->valueint != 0) ? 1 : 0;
         else if (j_hres && cJSON_IsBool(j_hres))
             mac->ue_harq_reset_on_ra = cJSON_IsTrue(j_hres) ? 1 : 0;
-        cJSON *j_ulfb = cJSON_GetObjectItem(mac_config, "ul_hop_target_fallback");
-        if (j_ulfb && cJSON_IsNumber(j_ulfb))
-            mac->ul_hop_target_fallback = (j_ulfb->valueint != 0) ? 1 : 0;
-        else if (j_ulfb && cJSON_IsBool(j_ulfb))
-            mac->ul_hop_target_fallback = cJSON_IsTrue(j_ulfb) ? 1 : 0;
         cJSON *j_disc = cJSON_GetObjectItem(mac_config, "discovery_report");
         if (j_disc && cJSON_IsNumber(j_disc))
             mac->discovery_report = (j_disc->valueint != 0) ? 1 : 0;
@@ -1820,7 +1984,7 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    traffic_pkt_size_min: %d\n", rlc->srb[s]->traffic_pkt_size_min);
             printf("    traffic_rate_pps: %.2f\n", rlc->srb[s]->traffic_rate_pps);
             printf("    traffic_pareto_alpha: %.2f\n", rlc->srb[s]->traffic_pareto_alpha);
-            printf("    traffic_onoff_pareto_alpha: %.2f (0 = экспоненциальные фазы)\n",
+            printf("    traffic_onoff_pareto_alpha: %.2f (0 = exponential phases)\n",
                    rlc->srb[s]->traffic_onoff_pareto_alpha);
             print_rlc_dynamic_params(rlc->srb[s]);
             printf("\n");
@@ -1846,7 +2010,7 @@ void print_config_rlc(rlc_config_t *rlc) {
             printf("    traffic_pkt_size_min: %d\n", rlc->drb[d]->traffic_pkt_size_min);
             printf("    traffic_rate_pps: %.2f\n", rlc->drb[d]->traffic_rate_pps);
             printf("    traffic_pareto_alpha: %.2f\n", rlc->drb[d]->traffic_pareto_alpha);
-            printf("    traffic_onoff_pareto_alpha: %.2f (0 = экспоненциальные фазы)\n",
+            printf("    traffic_onoff_pareto_alpha: %.2f (0 = exponential phases)\n",
                    rlc->drb[d]->traffic_onoff_pareto_alpha);
             print_rlc_dynamic_params(rlc->drb[d]);
             printf("\n");
@@ -1905,6 +2069,14 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     printf("  bler_curve_offset_db: %.2f  csi_delay_scale: %.2f  pred_sigma_scale: %.2f\n",
            config->bler_curve_offset_db, config->csi_delay_scale,
            config->pred_sigma_scale);
+    /* Бейзлайн «фиксированный отступ»: печатаем всегда — видно, что применилось
+     * (ключ действует только в band-ветке, pred_mcs_rule = 0). */
+    printf("  pred_const_backoff_db: %.2f (band baseline, 0 = off)\n",
+           config->pred_const_backoff_db);
+    printf("  pred_olla: up=%.2f down=%.4f max=%.2f min=%.2f rate=%.2f\n",
+           config->pred_olla_up_db, config->pred_olla_down_db,
+           config->pred_olla_max_db, config->pred_olla_min_db,
+           config->pred_olla_rate_max);
     printf("  pred_lambda_eta: %.3f  pred_lambda_max: %.2f  pred_lambda_fb: %s\n",
            config->pred_lambda_eta, config->pred_lambda_max,
            config->pred_lambda_fb ? "real_crc/harq" : "draw");
@@ -1937,26 +2109,28 @@ void print_config_gnb_mac(gnb_mac_config_t *config) {
     /* Б3/Б4: печатаем только когда включено — иначе лог старых конфигов
      * изменился бы (проверка бит-в-бит по эталону). */
     if (config->prach_gate_by_schedule)
-        printf("  prach_gate_by_schedule: %d (гейт PRACH по расписанию обхода)\n",
+        printf("  prach_gate_by_schedule: %d (PRACH gate by hop schedule)\n",
                config->prach_gate_by_schedule);
     if (config->discovery_report)
-        printf("  discovery_report: %d ([discovery] метрика обнаружения)\n",
+        printf("  discovery_report: %d ([discovery] detection metric)\n",
                config->discovery_report);
     if (config->cell_hop_policy != 0)
-        printf("  cell_hop_policy: %d (%s), pf_alpha=%.3f (runtime выбор соты на data-срез)\n",
+        printf("  cell_hop_policy: %d (%s), pf_alpha=%.3f (runtime DL cell selection)\n",
                config->cell_hop_policy,
                config->cell_hop_policy == 1 ? "rr" : config->cell_hop_policy == 2 ? "pf" :
-               config->cell_hop_policy == 3 ? "maxci" : "drr",
+               config->cell_hop_policy == 3 ? "maxci" :
+               config->cell_hop_policy == 4 ? "drr(w)":
+               config->cell_hop_policy == 5 ? "pfue" : "cdrr",
                config->cell_hop_pf_alpha);
     if (config->prach_delta_ms > 0.0)
-        printf("  prach_delta_ms: %.3f (зазор bc->prach в двухпериодном расписании)\n",
+        printf("  prach_delta_ms: %.3f (bc->prach gap in two-period schedule)\n",
                config->prach_delta_ms);
     /* Внутрисотовый планировщик UE (task A5). Как и cell_hop_policy, печатаем
      * только не-дефолт: иначе лог старых конфигов (pf) изменился бы и проверка
      * бит-в-бит по эталону перестала работать. */
     if (config->ue_sched_policy != 0)
         printf("  ue_sched_policy: %d (%s), pf_starvation alpha=%.3f max=%.3f "
-               "(внутрисотовый выбор UE, DL+UL)\n",
+               "(intra-cell UE selection, DL+UL)\n",
                config->ue_sched_policy,
                config->ue_sched_policy == 1 ? "rr" : config->ue_sched_policy == 2 ? "maxci" : "drr",
                config->pf_starvation_alpha, config->pf_starvation_max);

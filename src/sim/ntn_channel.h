@@ -135,6 +135,22 @@ typedef struct {
     double   mk_p_nlos_to_los;
     double   mk_ar_db;           /* AR(1)-часть отдельно от ступеньки состояния */
     uint32_t mk_rng;             /* ГПСЧ переходов (независим от ex_rng) */
+    /* --- Режим 3: канал по TR 38.811 (крупномасштабные потери §6.6
+     * и профиль NTN-TDL §6.9.2). Таблицы — src/sim/ntn_38811_tables.h. */
+    int      ntn_env;            /* 0 = dense urban, 1 = urban, 2 = suburban/rural */
+    int      ntn_tdl;            /* индекс профиля NTN-TDL (0..3) */
+    int      ntn_state;          /* 0 = LOS, 1 = NLOS */
+    double   ntn_p_los_to_nlos;  /* вероятность перехода за шаг, LOS -> NLOS */
+    double   ntn_p_nlos_to_los;
+    double   ntn_sh_db;          /* текущее логнормальное затенение, дБ */
+    double   ntn_tau_sh_s;       /* время корреляции затенения, с */
+    double   ntn_tap_tau_s;      /* время корреляции рэлеевских лучей, с */
+    double   ntn_tap_i[4];       /* квадратуры рэлеевских лучей (I) */
+    double   ntn_tap_q[4];       /* и (Q) */
+    double   ntn_pow[4];         /* линейные мощности лучей, нормированы на 1 */
+    double   ntn_clutter_db;     /* потери на застройку, дБ (0 в LOS) */
+    double   ntn_sigma_now_db;   /* текущее СКО затенения, дБ */
+    uint32_t ntn_rng;            /* ГПСЧ режима 3 */
     double   ex_static_db;       /* статические потери пары (дБ): разная
                                   * аппаратура/вынос абонента (тест Jain) */
     double   ex_sigma0_db;       /* СКО при зените, дБ */
@@ -172,6 +188,11 @@ void nr_sinr_cache_set_extra(nr_sinr_cache_t *cache, int mode,
  * nr_sinr_cache_set_extra). Средние длительности состояний задаются в мс и
  * переводятся в вероятности перехода за слот p = 1 − exp(−T_slot/T_mean).
  * Вызывать ПОСЛЕ nr_sinr_cache_set_extra(). */
+void nr_sinr_cache_set_ntn38811(nr_sinr_cache_t *cache, int env, int tdl,
+                                double mean_los_ms, double mean_nlos_ms,
+                                double tau_sh_ms, double tap_tau_ms,
+                                double slot_s, uint32_t seed);
+
 void nr_sinr_cache_set_markov(nr_sinr_cache_t *cache, double nlos_db,
                               double sigma_nlos_db, double mean_los_ms,
                               double mean_nlos_ms, double slot_s, uint32_t seed);
@@ -219,9 +240,8 @@ double nr_channel_bler_fast_mcs(double sinr_db, int mcs, bool clamp);
  * Упрощения (осознанные, уровень MAC2MAC):
  *   - внутри одного луча UE разведены по PRB (OFDMA) => внутрилучевых помех нет;
  *   - мощность луча НЕ делится между UE одного луча (нет MU-MIMO/прекодера);
- *   - для UL берётся та же геометрия, что и для DL (как и раньше sinr_ul =
- *     sinr_dl), но помехи считаются по обратной диаграмме: агрегат мешающих UE
- *     луча b' считается расположенным в центре этого луча (cos_cell[serving][b']).
+ *   - DL и UL имеют независимые beam centers/calendars; UL-помехи считаются по
+ *     обратной диаграмме с UL geometry (cos_cell_ul[serving][b']).
  * ============================================================================ */
 
 #define NR_SDM_MAX_BEAMS 8
@@ -246,6 +266,9 @@ typedef struct {
     double cell_ecef_km[NR_SDM_MAX_BEAMS][3]; /* центр луча (ECEF, км) */
     double cell_lat[NR_SDM_MAX_BEAMS];        /* центр луча (для логов) */
     double cell_lon[NR_SDM_MAX_BEAMS];
+    double cell_ecef_ul_km[NR_SDM_MAX_BEAMS][3];
+    double cell_lat_ul[NR_SDM_MAX_BEAMS];
+    double cell_lon_ul[NR_SDM_MAX_BEAMS];
 } nr_sdm_beams_t;
 
 /* Снимок слота для одного gNB: занятость полосы и опорные C/N по лучам. */
@@ -259,6 +282,7 @@ typedef struct {
     double snr_beam_ul[NR_SDM_MAX_BEAMS];
     int    n_ue[NR_SDM_MAX_BEAMS];         /* активных UE на луч в слоте */
     double cos_cell[NR_SDM_MAX_BEAMS][NR_SDM_MAX_BEAMS]; /* cos(b,b') */
+    double cos_cell_ul[NR_SDM_MAX_BEAMS][NR_SDM_MAX_BEAMS];
     int    freq_reuse;                     /* 0=full reuse, 1=orthogonal partition */
 } nr_sdm_slot_t;
 
@@ -297,14 +321,16 @@ double nr_sdm_rolloff_db(const nr_sdm_beams_t *sdm, double cos_theta);
 /* cos угла между направлением (sat -> p) и boresight луча beam (sat -> центр). */
 double nr_sdm_cos_theta(const nr_sdm_beams_t *sdm, int beam,
                         const double sat_ecef_km[3], const double p_ecef_km[3]);
+double nr_sdm_cos_theta_direction(const nr_sdm_beams_t *sdm, int beam,
+                                  const double sat_ecef_km[3],
+                                  const double p_ecef_km[3], bool ul);
 
 void nr_sdm_slot_begin(nr_sdm_slot_t *s, int n_beams);
 void nr_sdm_slot_set_activity(nr_sdm_slot_t *s, int beam, double act_dl, double act_ul);
 /* Учёт UE луча: n_ue[b]++ и snr_beam = максимум C/N (луч «характеризуется»
  * своим лучшим UE — мешающий агрегат луча сверху оценивается по нему). */
 void nr_sdm_slot_add_ue(nr_sdm_slot_t *s, int beam, double cn_dl, double cn_ul);
-/* cos_cell[b][b'] — угол между boresight двух лучей из текущей позиции
- * спутника (нужен для UL-помех: приём «своим» лучом мешающего луча). */
+/* Заполняет отдельные DL/UL матрицы углов между boresight лучей. */
 void nr_sdm_slot_fill_cos_cell(nr_sdm_slot_t *s, const nr_sdm_beams_t *sdm,
                                const double sat_ecef_km[3]);
 

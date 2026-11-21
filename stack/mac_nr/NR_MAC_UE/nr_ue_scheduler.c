@@ -2347,8 +2347,8 @@ bool nr_ue_prach_scheduler(nr_mac_ue_t *mac, frame_t frameP, slot_t slotP)
         if (!gate_ok) {
           mac->prach_gate.ro_skipped++;
           LOG_D(NR_MAC,
-                "[prach gate] UE %d: RO %u.%u пропущено (mode=%d prach_illum=%d "
-                "illum=%d seen_ssb=%d age=%.3f delta=%.3f t=%.3f мс)\n",
+                "[prach gate] UE %d: RO %u.%u skipped (mode=%d prach_illum=%d "
+                "illum=%d seen_ssb=%d age=%.3f delta=%.3f t=%.3f ms)\n",
                 mac->id, frameP, slotP, mac->prach_gate.prach_phase_mode,
                 mac->prach_gate.prach_illum, mac->prach_gate.illum,
                 mac->prach_gate.seen_ssb, mac->prach_gate.ssb_age_ms,

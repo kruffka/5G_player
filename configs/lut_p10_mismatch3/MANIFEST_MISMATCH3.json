@@ -1,0 +1,284 @@
+{
+  "meta": {
+    "binary_sha": "f3fe33c3556e3404033d3e6592ca041d2b69cbb07e4a30aea6e797786488f621",
+    "target": "p* = 0.10, seed 0, offsets -3..+3"
+  },
+  "configs": {
+    "p10_band_off-3": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -3
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "15e28eeb53407caee597f862ac1f5075d3c3fef282fa323f1140654694449347"
+    },
+    "p10_band_off-2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "cce467183a399d3e38f136325f2e081d2c17bb226bc6977165c3c7b385b818db"
+    },
+    "p10_band_off-1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "f1c950017f78a6202e9669058010c0b06b567094cb1dbdab2a5caab77cabe8bb"
+    },
+    "p10_band_off+0": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          0
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "6adccfe0f72b723c12138a7f93a17205f3089b7180aff7e7308d7a4f08303831"
+    },
+    "p10_band_off+1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "ee8a85411362564e90e859cb3ab5fba3662bd719312f61546f3181e1a5c20d8c"
+    },
+    "p10_band_off+2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "c8c342f1cf8f80d4c02217dd9843e2f3354992cf1833d4149b555346a8df3a2f"
+    },
+    "p10_band_off+3": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          3
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "d29bcea502cad1ab3dc80371c401d5948b7d39c214c3b55bf0ff0895ee643127"
+    },
+    "p10_olla_off-3": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -3
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "2e0ccc85cbad552c247a875a5cb33d968ea1b19f7b52008deee98eb12430e61a"
+    },
+    "p10_olla_off-2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "2315f9e3459d8c790abefc0521b591d6db245aff0b87c8ccb445ef3fee0fd361"
+    },
+    "p10_olla_off-1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "b69adf6479492a249f24dfeb1c528d2cc2b65069ee641886841cf633ca3ae703"
+    },
+    "p10_olla_off+0": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          0
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "3c1978acfff635493cb1249b26d44a1cec02237fe6c5a5d5f5cfb8bd29e83e7f"
+    },
+    "p10_olla_off+1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "6e8946489524eeebb00f4296191af32c6e5a99782a333db1ed625660949774f8"
+    },
+    "p10_olla_off+2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "227ee03d2b26aef5ac5c6eb2fa52bb1ac467210e7cd6e302cf4be9cc7a249071"
+    },
+    "p10_olla_off+3": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          3
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "a89e7b763b79fffc4957465754e89a042be40cebfde934dabd2c03fa1e1569f3"
+    },
+    "p10_lut_off-3": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -3
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "db70c41df73c4b68d0aa6b24e28931f843c028c7f9a485269f26580ab1e58ff7"
+    },
+    "p10_lut_off-2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "090f9c5b0c75a22020dd409e6160841db36cd3809332d9436cabc869fe1e8586"
+    },
+    "p10_lut_off-1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          -1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "2053d18b54734345741658dc50ad8bf9373dc09b2a06c5b7a8ef5f1da0bc86f3"
+    },
+    "p10_lut_off+0": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          0
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "fac22f19656d625b6e981953e98a8e415f8b253d9c1f73f1ac31014c5d46266e"
+    },
+    "p10_lut_off+1": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          1
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "61d99f66cda9c48d616554f0f009ba4329a48330c3f5f305084c4db5eddb69d5"
+    },
+    "p10_lut_off+2": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          2
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "05d57dba4684aba02dd2bcc17f2d6c59aec817fb498fc748cb35d7c663c02125"
+    },
+    "p10_lut_off+3": {
+      "group": "M",
+      "changes": {
+        "bler_curve_offset_db": [
+          null,
+          3
+        ]
+      },
+      "seeds": [
+        0
+      ],
+      "sha256": "80d6ee12e94963f35ddffe0760fa22c1a906a35563bb7c4a6a0e40901bfc197b"
+    }
+  },
+  "pairs": {},
+  "sim_seconds": 210,
+  "frozen": "14.11.2026, рассогласование при цели 10 %, три варианта"
+}

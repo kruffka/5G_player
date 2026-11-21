@@ -2,6 +2,7 @@
 // предиктор состояния канала. См. ntn_csi.h.
 #include "ntn_csi.h"
 #include "ntn_channel.h"
+#include "rule_lut.h"   /* таблицы δ_m(σ,p*) для режима mcs_rule = 4 */
 
 #include <math.h>
 #include <time.h>   /* clock_gettime для замера бюджета правила */
@@ -104,10 +105,36 @@ void ntn_csi_olla_step(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool err)
         csi->olla_raw_db -= cfg->olla_down_db;
         csi->n_olla_dn++;
     }
+    /* Верхний кламп — olla_max_db; нижний — olla_min_db (по умолчанию
+     * −olla_max_db, то есть прежнее симметричное поведение). Отдельная
+     * опция: olla_min_db = 0 запрещает поднимать MCS на краю дальности. */
+    const double lo = (cfg->olla_min_db <= cfg->olla_max_db)
+                          ? cfg->olla_min_db : -cfg->olla_max_db;
     if (csi->olla_raw_db > cfg->olla_max_db)
         csi->olla_raw_db = cfg->olla_max_db;
-    if (csi->olla_raw_db < -cfg->olla_max_db)
-        csi->olla_raw_db = -cfg->olla_max_db;
+    if (csi->olla_raw_db < lo)
+        csi->olla_raw_db = lo;
+}
+
+void ntn_csi_olla_counts(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                         int n_ok, int n_err)
+{
+    if (!csi || !cfg || !cfg->olla_enabled)
+        return;
+    if (n_ok < 0) n_ok = 0;
+    if (n_err < 0) n_err = 0;
+    if (n_ok == 0 && n_err == 0)
+        return;
+    csi->olla_raw_db += cfg->olla_up_db * (double)n_err -
+                        cfg->olla_down_db * (double)n_ok;
+    csi->n_olla_up += (uint64_t)n_err;
+    csi->n_olla_dn += (uint64_t)n_ok;
+    const double lo = (cfg->olla_min_db <= cfg->olla_max_db)
+                          ? cfg->olla_min_db : -cfg->olla_max_db;
+    if (csi->olla_raw_db > cfg->olla_max_db)
+        csi->olla_raw_db = cfg->olla_max_db;
+    if (csi->olla_raw_db < lo)
+        csi->olla_raw_db = lo;
 }
 
 void ntn_csi_olla_slew(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, double dt_s)
@@ -154,7 +181,8 @@ void ntn_csi_feedback_ul(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool err)
     if (err)
         csi->n_ul_err++;
     ntn_csi_lambda_step(csi, cfg, err);
-    ntn_csi_olla_step(csi, cfg, err);
+    if (!cfg->olla_fb_rlc)
+        ntn_csi_olla_step(csi, cfg, err);
 }
 
 void ntn_csi_feedback_dl(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg, bool err,
@@ -210,6 +238,14 @@ void ntn_csi_reset(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg)
      * старт сокращает переходный процесс, когда начальная рабочая точка далека
      * от равновесия. λ (градиент) стартует с нуля — как в прогонах Ф5/Ф8. */
     csi->olla_raw_db = (cfg != NULL) ? cfg->olla_init_db : 0.0;
+    if (cfg != NULL) {
+        const double lo = (cfg->olla_min_db <= cfg->olla_max_db)
+                              ? cfg->olla_min_db : -cfg->olla_max_db;
+        if (csi->olla_raw_db > cfg->olla_max_db)
+            csi->olla_raw_db = cfg->olla_max_db;
+        if (csi->olla_raw_db < lo)
+            csi->olla_raw_db = lo;
+    }
     csi->olla_db     = csi->olla_raw_db;
     /* Начальная неопределённость 36 дБ^2 (sigma = 6 дБ): «состояние неизвестно».
      * До первого доставленного отчёта (have_report == false) планировщик
@@ -485,6 +521,128 @@ int ntn_csi_risk_mcs_table(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     return best;
 }
 
+/* --- Бортовое правило по таблице поправок δ_m(σ, p*): mcs_rule = 4 ---------
+ * Критерий E[BLER(m; μ, σ)] ≤ p* эквивалентен пороговому правилу
+ *   S*(m,p*) ≤ μ − δ_m(σ),  δ_m(σ) = μ*(m,σ) − S*(m,p*),
+ * где μ* — корень Ē(m; μ, σ) = p*. Таблица (src/sim/rule_lut.h,
+ * rule_lut_data.c) построена офлайн тем же GHQ, поэтому расхождения с точным
+ * правилом — только от дискретизации по σ (шаг 0.1 дБ, линейная интерполяция)
+ * и квантования δ (0.001 дБ). В рантайме: одно деление на индекс σ, два
+ * умножения на MCS, 29 сравнений, ни одной трансцендентной функции. */
+static uint64_t g_lut_fallbacks;   /* счётчик уходов в точную квадратуру */
+
+uint64_t ntn_csi_lut_size_bytes(void)
+{
+    /* NMCS·NSIG·sizeof(uint16_t) — δ; NMCS·sizeof(double) — пороги S*, на p*. */
+    return (uint64_t)NTN_RULE_LUT_NP *
+           ((uint64_t)NTN_RULE_LUT_NMCS * (uint64_t)NTN_RULE_LUT_NSIG *
+                (uint64_t)sizeof(uint16_t) +
+            (uint64_t)NTN_RULE_LUT_NMCS * (uint64_t)sizeof(double));
+}
+
+uint64_t ntn_csi_lut_fallbacks(void)
+{
+    return g_lut_fallbacks;
+}
+
+int ntn_csi_lut_rule_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                         int delay_slots, int mcs_max, double p_target,
+                         double *mu_out, double *sigma_out, double *e_bler_out)
+{
+    if (mu_out)     *mu_out = 0.0;
+    if (sigma_out)  *sigma_out = 0.0;
+    if (e_bler_out) *e_bler_out = 0.0;
+    if (!csi || !cfg || !csi->have_report)
+        return -1;
+
+    /* Прогноз и σ — ровно те же, что у точного правила (ntn_csi_risk_mcs) и у
+     * табличного варианта mcs_rule=3: таблица подменяет только способ решения
+     * неравенства, поэтому сравнение бюджетов идёт «на одном входе». */
+    const int h = (delay_slots > 0) ? delay_slots : 0;
+    double mu = csi->x_db - csi->interfer_db_grant;   /* I7: помеха гранта */
+    if (cfg->pred_mode >= NTN_PRED_EPH)
+        mu += csi->drift_db_per_slot * (double)h;
+    /* Корректор (λ или OLLA): сдвигаем прогноз так же, как в risk_mcs. */
+    mu -= ntn_csi_offset_db(csi, cfg);
+    double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
+    if (var < 0.0)
+        var = 0.0;
+    const double sigma = csi_sigma_scaled(cfg, var);
+
+    /* Таблица есть только для построенных офлайн p*; попадание проверяем по
+     * собственному p_target таблицы (а не по литералу), чтобы связь
+     * «p* ↔ таблица» не расходилась после перегенерации rule_lut_data.c. */
+    const ntn_rule_lut_t *tb = NULL;
+    for (int j = 0; j < NTN_RULE_LUT_NP; j++) {
+        if (fabs(p_target - ntn_rule_lut_tables[j].p_target) <= 1e-9) {
+            tb = &ntn_rule_lut_tables[j];
+            break;
+        }
+    }
+    if (tb == NULL) {
+        /* p* вне построенных таблиц: не подменяем критерий молча — честный
+         * fallback на точную квадратуру (дороже, семантика та же). */
+        g_lut_fallbacks++;
+        return ntn_csi_risk_mcs(csi, cfg, delay_slots, mcs_max, p_target,
+                                mu_out, sigma_out, e_bler_out);
+    }
+
+    if (mcs_max > NTN_RULE_LUT_NMCS - 1)
+        mcs_max = NTN_RULE_LUT_NMCS - 1;
+    if (mcs_max > NR_NUM_MCS - 1)
+        mcs_max = NR_NUM_MCS - 1;
+
+    /* Бюджет вычислений: замер так же, как в ntn_csi_risk_mcs (наносекунды;
+     * микросекундного разрешения табличному пути не хватает). */
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+
+    /* σ -> позиция в таблице: j0 = floor(σ/шаг), δ линейно между j0 и j0+1.
+     * Дробная часть сразу переводится в дБ (квант δ), чтобы на каждый MCS
+     * осталось одно умножение и одно сложение. */
+    double fj = sigma / NTN_RULE_LUT_SIG_STEP;
+    if (fj < 0.0)
+        fj = 0.0;
+    if (fj > (double)(NTN_RULE_LUT_NSIG - 1))
+        fj = (double)(NTN_RULE_LUT_NSIG - 1);
+    const int j0 = (int)fj;
+    const int j1 = (j0 + 1 < NTN_RULE_LUT_NSIG) ? (j0 + 1) : (NTN_RULE_LUT_NSIG - 1);
+    const double tq = (fj - (double)j0) * NTN_RULE_LUT_DELTA_QUANT;
+    const double *s_star = tb->s_star;
+
+    /* m* = max{ m ≤ mcs_max : S*(m,p*) ≤ μ − δ_m(σ̂) }: перебор по возрастанию,
+     * побеждает последнее подходящее; ни одного — MCS 0 (как и у risk_mcs).
+     * δ_m(σ) интерполируется по σ (столбцы j0/j1 строки m таблицы [m][j]);
+     * δ хранится в квантах NTN_RULE_LUT_DELTA_QUANT, поэтому целая часть
+     * переводится в дБ, а дробная уже в дБ (tq). */
+    int best = 0;
+    for (int m = 0; m <= mcs_max; m++) {
+        const uint16_t *row = tb->delta[m];
+        const double d = NTN_RULE_LUT_DELTA_QUANT * (double)row[j0] +
+                         tq * ((double)row[j1] - (double)row[j0]);
+        if (mu - d >= s_star[m])
+            best = m;
+    }
+
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    int64_t dt_ns = (int64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll +
+                              (t1.tv_nsec - t0.tv_nsec));
+    if (dt_ns < 0)
+        dt_ns = 0; /* защита от ухода монотонных часов */
+    ntn_csi_t *nc = (ntn_csi_t *)csi;
+    nc->n_rule_calls++;
+    nc->n_rule_ns += (uint64_t)dt_ns;
+    if ((uint64_t)dt_ns > nc->n_rule_max_ns)
+        nc->n_rule_max_ns = (uint64_t)dt_ns;
+
+    if (mu_out)     *mu_out = mu;
+    if (sigma_out)  *sigma_out = sigma;
+    /* Планшет планировщика (channel_bler_*): по построению Ē = p*, квадратуру
+     * ради этого значения считать не нужно. */
+    if (e_bler_out) *e_bler_out = p_target;
+    return best;
+}
+
 /* Замкнутое правило выбора MCS под целевой BLER (R2). См. ntn_csi.h.
  * S*(mcs,p*) получается точной инверсией логистической модели стенда:
  *   BLER(S) = 1/(1+exp(slope·(S − SINR50)))  ⇒  BLER(S*) = p*  при
@@ -563,20 +721,22 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
                            ? (sinr_geo_db - csi->prev_geo_db) / (double)dt_slots
                            : 0.0;
 
-    /* 3. Predict: базовая траектория (эфемериды) + возврат отклонения к базе
+    /* 3. Predict: базовая траектория (эфемериды) + возврат ОСТАТКА к нулю
      *    (AR(1) с rho = exp(-T_slot/tau_corr), если задан) + диффузия процесса.
-     *    Раньше состояние считалось случайным блужданием (rho = 1) — это
-     *    недооценивало sigma при сцинтилляции с малым временем корреляции. */
+     *    Состояние — отклонение от геометрии dev_db = x − sinr_geo:
+     *    геометрию gNB знает по эфемеридам аналитически, поэтому из прогноза она
+     *    вычитается ДО фильтра, и остаток остаётся гауссовым. Дрейф траектории
+     *    (drift_db_per_slot) в состояние больше не добавляется — он уже содержится
+     *    в sinr_geo текущего слота, а на горизонте гранта добавляется в решении
+     *    (ntn_csi_sinr_for_mcs / risk / lut / predictive) и в трассе. Раньше
+     *    состояние считалось случайным блужданием по абсолютному SINR (rho = 1) —
+     *    это недооценивало sigma при сцинтилляции с малым временем корреляции. */
     if (cfg->pred_mode >= NTN_PRED_EPH) {
         const double rho = (cfg->ar1_rho > 0.0 && cfg->ar1_rho <= 1.0)
                          ? cfg->ar1_rho : 1.0;
-        double x_next = csi->x_db;
-        if (csi->have_prev_geo) {
-            const double dev = csi->x_db - csi->prev_geo_db; /* отклонение от базы */
-            x_next = sinr_geo_db + rho * dev;
-        }
-        csi->x_db = x_next + csi->drift_db_per_slot * (double)dt_slots;
-        csi->p_db2 += cfg->q_db2_per_slot * (double)dt_slots;
+        csi->dev_db *= rho;
+        csi->x_db    = sinr_geo_db + csi->dev_db;
+        csi->p_db2  += cfg->q_db2_per_slot * (double)dt_slots;
     }
 
     csi->prev_geo_db   = sinr_geo_db;
@@ -606,8 +766,10 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         (slot % (uint64_t)cfg->report_period_slots) == 0) {
         int cqi = 0;
         const double z = ntn_csi_quantize_cqi(sinr_true_db, &cqi);
-        csi->ring_db[csi->ring_wr]   = z;
-        csi->ring_slot[csi->ring_wr] = slot;
+        csi->ring_db[csi->ring_wr]      = z;
+        /* база остатка на момент измерения: нужна для инновации по остатку */
+        csi->ring_geo_db[csi->ring_wr]  = sinr_geo_db;
+        csi->ring_slot[csi->ring_wr]    = slot;
         csi->ring_wr = (csi->ring_wr + 1) % NTN_CSI_RING;
         if (csi->ring_n < NTN_CSI_RING)
             csi->ring_n++;
@@ -627,20 +789,33 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
             /* hold-last: доверяем только отчёту; его дисперсия = квантование. */
             csi->x_db  = z;
             csi->p_db2 = cfg->r_quant_db2;
+            csi->dev_db = csi->x_db - sinr_geo_db;   /* остаток относительно базы */
         } else if (cfg->pred_mode == NTN_PRED_EPH) {
             /* Только эфемеридный дрейф, без фильтра остатка. */
             csi->x_db  = z + csi->drift_db_per_slot * age;
             csi->p_db2 = cfg->r_quant_db2 + cfg->q_db2_per_slot * age;
+            csi->dev_db = csi->x_db - sinr_geo_db;   /* остаток относительно базы */
+        } else if (cfg->pred_mode == NTN_PRED_OFF) {
+            /* Без прогноза: доверяем последнему доставленному отчёту, фильтра
+             * Калмана НЕТ (раньше ветка else ловила и OFF, т.е. Калман работал
+             * даже при pred_mode=off). Дисперсия — квантование + диффузия. */
+            csi->x_db   = z;
+            csi->p_db2  = cfg->r_quant_db2 + cfg->q_db2_per_slot * age;
+            csi->dev_db = csi->x_db - sinr_geo_db;
         } else {
-            /* Калман на остатке. Задержанное измерение обрабатывается
+            /* Калман на ОСТАТКЕ (K1). Задержанное измерение обрабатывается
              * корректно: к дисперсии измерения добавляется неопределённость,
              * накопленная процессом за время «в пути» (для процесса
-             * x_{k+1} = x_k + u + w это эквивалент out-of-sequence update). */
+             * x_{k+1} = x_k + u + w это эквивалент out-of-sequence update).
+             * Инновация берётся по остатку: предсказание отчёта = геометрия
+             * момента измерения + текущий остаток. Так дрейф траектории не
+             * «уезжает» в состояние: геометрия известна по эфемеридам точно. */
             const double r_eff   = cfg->r_quant_db2 + cfg->q_db2_per_slot * age;
             const double p_prior = csi->p_db2 + cfg->q_db2_per_slot * age;
             const double K       = p_prior / (p_prior + r_eff);
-            csi->x_db  += K * (z - csi->x_db);
-            csi->p_db2  = (1.0 - K) * p_prior;
+            csi->dev_db += K * (z - (csi->ring_geo_db[idx] + csi->dev_db));
+            csi->x_db    = sinr_geo_db + csi->dev_db;
+            csi->p_db2   = (1.0 - K) * p_prior;
         }
         csi->have_report = true;
         csi->have_last_report = true;

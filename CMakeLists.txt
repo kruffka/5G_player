@@ -278,12 +278,21 @@ target_link_libraries(test_bler sim)
 add_executable(test_sdm ${APP_DIR}/tests/test_sdm.c)
 target_link_libraries(test_sdm sim)
 
+# Юнит-тест бортового правила MCS по таблице поправок δ_m(σ,p*) (pred_mcs_rule=4):
+# решения и стоимость против точной квадратуры (pred_mcs_rule=2) на сетке
+# (181×30 = 5430 точек) и fallback при p* вне {0.05, 0.10}. См. tests/test_rule_lut.c.
+add_executable(test_rule_lut ${APP_DIR}/tests/test_rule_lut.c)
+target_link_libraries(test_rule_lut sim)
+
 # Unit-тест учёта UL in-flight (дефект A3 «регрессия восходящей линии»):
 # каждый грант обязан вернуться из sched_ul_bytes ровно один раз, в том числе
 # при CRC fail в режиме без HARQ-фидбека. Нужен только заголовок контракта
 # (stack/mac_nr/NR_MAC_gNB/ul_inflight.h), стек MAC не линкуется.
 add_executable(test_ul_inflight ${APP_DIR}/tests/test_ul_inflight.c)
 add_test(NAME ul_inflight_accounting COMMAND test_ul_inflight)
+
+add_executable(test_cell_hop_ul_gate ${APP_DIR}/tests/test_cell_hop_ul_gate.c)
+add_test(NAME cell_hop_ul_gate COMMAND test_cell_hop_ul_gate)
 
 # Unit-тест RLC AM (уровень API): сброс SN-пространства при re-establishment
 # (дефект A1 «расхождение по нулевому SN после повторного подключения»).

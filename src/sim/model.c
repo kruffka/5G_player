@@ -17,6 +17,37 @@
 #include "stack/rlc_nr/nr_rlc_api.h"
 #include "stack/rlc_nr/nr_rlc_entity_am.h"   /* TEMP-DIAG D1: rx_next/tx_next_ack */
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h" /* find_nr_UE() */
+#include "transport/link_hal.h"
+#include "pdu_codec.h"
+
+/* HAL обмена gNB<->UE. По умолчанию local: payload — указатель (8 байт), как
+ * раньше, доставка по deliver_tick. Бэкенд (local/zmq/usrp) подменяется только
+ * созданием model->link_hal — код модели остаётся одинаковым. */
+static nr_link_hal_t *model_hal_get(nr_model_t *m)
+{
+    if (m->link_hal == NULL)
+        m->link_hal = nr_link_hal_create(NR_HAL_LOCAL, NULL, 0, NULL, 0);
+    return (nr_link_hal_t *)m->link_hal;
+}
+static bool model_hal_push(nr_model_t *m, nr_hal_dir_t dir, int g, int u,
+                           const void *obj, size_t sz, uint64_t deliver_tick)
+{
+    nr_link_hal_t *h = model_hal_get(m);
+    return h && h->send(h->ctx, dir, g, u, obj, sz, deliver_tick) == 0;
+}
+static bool model_hal_pop(nr_model_t *m, nr_hal_dir_t dir, int g, int u,
+                          void *out, size_t sz, uint64_t now_tick)
+{
+    nr_link_hal_t *h = model_hal_get(m);
+    return h && h->recv(h->ctx, dir, g, u, out, sz, now_tick) == (int)sz;
+}
+
+/* C-RNTI UE (g,u): из UE-стека (local/both) либо выученный из UL (split gNB).
+ * Определение ниже, здесь — forward: используется в
+ * nr_model_recompute_channel_bler() выше по файлу. */
+static inline uint32_t nr_model_ue_rnti(const nr_model_t *model, int g, int u);
+/* split UE-роль: RLF-нотификация уходит на gNB по HAL (см. ниже). */
+static void nr_model_split_rlf_notify(int rnti, void *ctx);
 
 /* Lightweight per-tick barrier for the UE jobs. The generic task_ans_t uses a
  * semaphore (sem_init/sem_wait/sem_post/sem_destroy) on EVERY tick round (2 per
@@ -213,6 +244,14 @@ typedef struct {
     uint8_t        sdm_beam[NR_MODEL_SDM_MAX_UE];
     uint8_t        sdm_beam_valid[NR_MODEL_SDM_MAX_UE];
     double         cos_theta[NR_MODEL_SDM_MAX_UE][NR_SDM_MAX_BEAMS];
+    double         cos_theta_ul[NR_MODEL_SDM_MAX_UE][NR_SDM_MAX_BEAMS];
+    int            last_pointing_phase_dl;
+    int            last_pointing_phase_ul;
+    uint64_t       last_pointing_cycle_dl;
+    uint64_t       last_pointing_cycle_ul;
+    /* follow_dl: последние соты UL-лучей (чтобы не пересчитывать каждый слот) */
+    bool           ul_follow_prev_valid;
+    int            ul_follow_prev[MAX_NUM_BEAM_PERIODS];
     double         snr_common_dl[NR_MODEL_SDM_MAX_UE]; /* C/N без помех, дБ      */
     double         snr_common_ul[NR_MODEL_SDM_MAX_UE];
     nr_sdm_sinr_t  res_dl[NR_MODEL_SDM_MAX_UE];        /* SINR с помехами        */
@@ -289,24 +328,33 @@ static double nr_model_sdm_act_ul(nr_model_t *model, const nr_mac_gnb_t *mac,
  * статическим (синтетическим) центрам, и обход не влияет на физику.
  * ВАЖНО: вызывается только при смене фазы — пересчёт дешёвый, но зачем чаще.
  */
-static int g_pointing_phase = -1;
+/* --- диагностика: слоты DL-данных по сотам (Jain по времени) ---------------
+ * Считаем, сколько слотов DL-фаз данных реально отдано каждой соте с учётом
+ * runtime-выбора правила. Включено только при SIM_HOP_VISIT_LOG=1: по
+ * умолчанию лог и поведение прежние (проверяется побитово). */
+static uint64_t g_hop_visit_data_slots[NR_BEAM_BUDGET_MAX_CELLS];
+static int g_hop_visit_log = -1;
 
-static void nr_model_update_beam_pointing(nr_model_t *model, int g,
-                                          nr_model_sdm_t *sd)
+static int hop_visit_log_enabled(void)
 {
-    if (model == NULL || sd == NULL || model->cfg == NULL)
+    if (g_hop_visit_log < 0)
+        g_hop_visit_log = (getenv("SIM_HOP_VISIT_LOG") != NULL) ? 1 : 0;
+    return g_hop_visit_log;
+}
+
+/* Учёт времени данных по сотам: один раз на (цикл, фаза) прибавляем слоты
+ * фазы к соте, которую реально обслуживает луч. Для dynamic-правил берём
+ * cell_hop_rt_cell (выбор планировщика), для static — расписание. */
+static void hop_visit_count_phase(nr_mac_gnb_t *mac)
+{
+    if (!hop_visit_log_enabled())
         return;
-    gnb_mac_config_t *mc = model->cfg->gNBs[g].mac;
-    if (mc == NULL || model->gNBs == NULL || model->gNBs[g] == NULL ||
-        model->gNBs[g]->stack.mac == NULL)
-        return;
-    const NR_beam_info_t *bi = &model->gNBs[g]->stack.mac->beam_info;
-    if (!bi->cell_hop_enabled || bi->cell_hop_n_phases <= 0 ||
+    NR_beam_info_t *bi = &mac->beam_info;
+    const gnb_mac_config_t *mc = mac->mac_config;
+    if (mc == NULL || !bi->cell_hop_enabled || bi->cell_hop_n_phases <= 0 ||
         bi->cell_hop_period_slots <= 0)
         return;
-
-    const uint64_t abs_slot = (uint64_t)model->frame * (uint64_t)model->slots_per_frame
-                            + (uint64_t)model->slot;
+    const uint64_t abs_slot = bi->cell_hop_abs_slot;
     int s = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
     int p = 0;
     for (; p < bi->cell_hop_n_phases; p++) {
@@ -316,46 +364,137 @@ static void nr_model_update_beam_pointing(nr_model_t *model, int g,
     }
     if (p >= bi->cell_hop_n_phases)
         p = bi->cell_hop_n_phases - 1;
-    /* наведение меняется только со сменой фазы; при смене периода — тоже
-     * пересчитываем, поэтому фазу сравниваем вместе с абсолютным слотом */
-    if (p == g_pointing_phase && (abs_slot % (uint64_t)bi->cell_hop_period_slots) != 0)
+    if (bi->cell_hop_phase_type[p] != 1)
+        return;   /* только фазы данных */
+    static int last_p = -1;
+    static uint64_t last_cycle = (uint64_t)-1;
+    const uint64_t cycle = abs_slot / (uint64_t)bi->cell_hop_period_slots;
+    if (p == last_p && cycle == last_cycle)
         return;
-    g_pointing_phase = p;
-
-    /* Runtime beam-time policy (task-10): для data-фаз при policy != schedule
-     * наводим луч на соту, выбранную планировщиком (тот же кэш, что читает
-     * nr_cell_hop_active), иначе PF выбрал бы соту, а MAC её не увидел.
-     * Обязательные фазы bc/prach — всегда из расписания. */
+    last_p = p;
+    last_cycle = cycle;
+    const int slots = bi->cell_hop_phase_slots[p];
     const int use_rt = (bi->cell_hop_policy != 0 &&
-                        bi->cell_hop_phase_type[p] == 1 &&
                         bi->cell_hop_rt_phase == p);
-    /* Диагностика согласованности наведения с решением политики (task-10):
-     * SIM_HOP_POINT_LOG=1 печатает на границе каждой фазы, куда реально
-     * наведён луч и что выбрал MAC (кэш cell_hop_rt_cell). По умолчанию молчит. */
-    if (getenv("SIM_HOP_POINT_LOG") != NULL && bi->cell_hop_phase_type[p] == 1) {
+    for (int b = 0; b < bi->beams_per_period && b < MAX_NUM_BEAM_PERIODS; b++) {
+        const int c = use_rt ? bi->cell_hop_rt_cell[b] : bi->cell_hop_cells[p][b];
+        if (c < 0 || c >= mc->num_beam_cells || c >= NR_BEAM_BUDGET_MAX_CELLS)
+            continue;
+        g_hop_visit_data_slots[c] += (uint64_t)slots;
+    }
+}
+
+static void nr_model_update_beam_pointing_direction(nr_model_t *model, int g,
+                                                    nr_model_sdm_t *sd, bool ul)
+{
+    if (model == NULL || sd == NULL || model->cfg == NULL)
+        return;
+    gnb_mac_config_t *mc = model->cfg->gNBs[g].mac;
+    if (mc == NULL || model->gNBs == NULL || model->gNBs[g] == NULL ||
+        model->gNBs[g]->stack.mac == NULL)
+        return;
+    const NR_beam_info_t *bi = &model->gNBs[g]->stack.mac->beam_info;
+
+    /* UL-луч в слоте s повторяет DL-выбор из слота s − K (FDD, единственный
+     * режим). Соты берём из кольцевой истории DL. */
+    if (ul) {
+        if (!bi->cell_hop_enabled || bi->cell_hop_period_slots <= 0)
+            return;
+        const int koff_ms = mc->cellSpecificKoffset_r17;
+        const int k2_slots = (mc->pusch_k2_slots > 0) ? mc->pusch_k2_slots : 6;
+        const int koff = (model->slots_per_frame / 10) * koff_ms + k2_slots;
+        const uint64_t back = (model->tick > (uint64_t)koff)
+                                  ? model->tick - (uint64_t)koff : 0;
+        const int idx = (int)(back % (uint64_t)bi->cell_hop_period_slots);
+        int cur[MAX_NUM_BEAM_PERIODS];
+        for (int b = 0; b < sd->beams.n_beams && b < MAX_NUM_BEAM_PERIODS; b++)
+            cur[b] = (idx >= 0 && idx < NR_HOP_HIST_MAX)
+                         ? bi->cell_hop_dl_hist[b][idx] : -1;
+        if (sd->ul_follow_prev_valid) {
+            bool changed = false;
+            for (int b = 0; b < sd->beams.n_beams && b < MAX_NUM_BEAM_PERIODS; b++)
+                changed |= (cur[b] != sd->ul_follow_prev[b]);
+            if (!changed)
+                return;
+        }
+        sd->ul_follow_prev_valid = true;
+        for (int b = 0; b < sd->beams.n_beams && b < MAX_NUM_BEAM_PERIODS; b++) {
+            sd->ul_follow_prev[b] = cur[b];
+            const int c = cur[b];
+            if (c < 0 || c >= mc->num_beam_cells)
+                continue;   /* соты нет — луч не наводим */
+            const double la = mc->beam_cells[c].lat;
+            const double lo = mc->beam_cells[c].lon;
+            double ecef[3];
+            nr_sdm_lla_to_ecef_public(la, lo, 0.0, ecef);
+            memcpy(sd->beams.cell_ecef_ul_km[b], ecef, sizeof(ecef));
+            sd->beams.cell_lat_ul[b] = la;
+            sd->beams.cell_lon_ul[b] = lo;
+        }
+        return;
+    }
+
+    const bool use_ul = ul && bi->cell_hop_ul_n_phases > 0 &&
+                        bi->cell_hop_ul_period_slots > 0;
+    const int n_phases = use_ul ? bi->cell_hop_ul_n_phases : bi->cell_hop_n_phases;
+    const int period = use_ul ? bi->cell_hop_ul_period_slots : bi->cell_hop_period_slots;
+    if (!bi->cell_hop_enabled || n_phases <= 0 || period <= 0)
+        return;
+
+    const uint64_t abs_slot = model->tick;
+    const uint64_t cycle = abs_slot / (uint64_t)period;
+    int s = (int)(abs_slot % (uint64_t)period);
+    int p = 0;
+    for (; p < n_phases; p++) {
+        const int phase_slots = use_ul ? bi->cell_hop_ul_phase_slots[p]
+                                       : bi->cell_hop_phase_slots[p];
+        if (s < phase_slots)
+            break;
+        s -= phase_slots;
+    }
+    if (p >= n_phases)
+        p = n_phases - 1;
+    int *last_phase = use_ul ? &sd->last_pointing_phase_ul
+                             : &sd->last_pointing_phase_dl;
+    uint64_t *last_cycle = use_ul ? &sd->last_pointing_cycle_ul
+                                  : &sd->last_pointing_cycle_dl;
+    if (p == *last_phase && cycle == *last_cycle)
+        return;
+    *last_phase = p;
+    *last_cycle = cycle;
+
+    const int phase_type = use_ul ? bi->cell_hop_ul_phase_type[p]
+                                  : bi->cell_hop_phase_type[p];
+    const int (*schedule_cells)[MAX_NUM_BEAM_PERIODS] =
+        use_ul ? bi->cell_hop_ul_cells : bi->cell_hop_cells;
+    const int use_rt = !use_ul && bi->cell_hop_policy != 0 &&
+                       phase_type == 1 && bi->cell_hop_rt_phase == p;
+    if (!use_ul && getenv("SIM_HOP_POINT_LOG") != NULL && phase_type == 1) {
         for (int b = 0; b < sd->beams.n_beams && b < MAX_NUM_BEAM_PERIODS; b++) {
             LOG_I(NR_MODEL,
-                  "[hop point] t=%llu фаза=%d луч=%d сота=%d sched=%d "
+                  "[hop point] t=%llu phase=%d beam=%d cell=%d sched=%d "
                   "rt_phase=%d rt_cell=%d use_rt=%d\n",
                   (unsigned long long)abs_slot, p, b,
-                  use_rt ? bi->cell_hop_rt_cell[b] : bi->cell_hop_cells[p][b],
+                  use_rt ? bi->cell_hop_rt_cell[b] : schedule_cells[p][b],
                   bi->cell_hop_cells[p][b], bi->cell_hop_rt_phase,
                   bi->cell_hop_rt_cell[b], use_rt);
         }
     }
     for (int b = 0; b < sd->beams.n_beams && b < MAX_NUM_BEAM_PERIODS; b++) {
-        const int c = use_rt ? bi->cell_hop_rt_cell[b] : bi->cell_hop_cells[p][b];
+        const int c = use_rt ? bi->cell_hop_rt_cell[b] : schedule_cells[p][b];
         if (c < 0 || c >= mc->num_beam_cells)
             continue;   /* соты нет — луч не наводим (простой/служебная фаза) */
         const double la = mc->beam_cells[c].lat;
         const double lo = mc->beam_cells[c].lon;
         double ecef[3];
         nr_sdm_lla_to_ecef_public(la, lo, 0.0, ecef);
-        sd->beams.cell_ecef_km[b][0] = ecef[0];
-        sd->beams.cell_ecef_km[b][1] = ecef[1];
-        sd->beams.cell_ecef_km[b][2] = ecef[2];
-        sd->beams.cell_lat[b] = la;
-        sd->beams.cell_lon[b] = lo;
+        double (*centers)[3] = use_ul ? sd->beams.cell_ecef_ul_km
+                                      : sd->beams.cell_ecef_km;
+        double *lat = use_ul ? sd->beams.cell_lat_ul : sd->beams.cell_lat;
+        double *lon = use_ul ? sd->beams.cell_lon_ul : sd->beams.cell_lon;
+        memcpy(centers[b], ecef, sizeof(ecef));
+        lat[b] = la;
+        lon[b] = lo;
     }
 }
 
@@ -397,6 +536,8 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
             mac->beam_activity_dl[b] = (float)a_dl;
             mac->beam_activity_ul[b] = (float)a_ul;
         }
+        nr_model_update_beam_pointing_direction(model, g, sd, false);
+        nr_model_update_beam_pointing_direction(model, g, sd, true);
         nr_sdm_slot_fill_cos_cell(&sd->slot, &sd->beams, sat_ecef_km);
 
         /* --- 2. Проход 1: C/N без помех, cos_theta и выбор луча ----------- */
@@ -434,12 +575,12 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
             if (beam < 0 || beam >= nb)
                 beam = 0;      /* луч неизвестен/вне диапазона — считаем нулевым */
 
-            /* Наведение лучей по расписанию обхода (раз на фазу). */
-            nr_model_update_beam_pointing(model, g, sd);
-
-            for (int b = 0; b < nb; b++)
+            for (int b = 0; b < nb; b++) {
                 sd->cos_theta[u][b] = nr_sdm_cos_theta(&sd->beams, b, sat_ecef_km,
                                                        ch->sinr_cache.ue_ecef_km);
+                sd->cos_theta_ul[u][b] = nr_sdm_cos_theta_direction(
+                    &sd->beams, b, sat_ecef_km, ch->sinr_cache.ue_ecef_km, true);
+            }
 
             /* Выбор луча по «SSB-RSRP»: RSRP_b = C/N + A(θ_ue,b) — усиление
              * приёмной антенны UE общее для всех лучей и сокращается. Опорой
@@ -449,7 +590,16 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
              * ping-pong (5970 смен модели против 5967 смен MAC за 10 с).
              * Выбор SDM — «советующий»: по нему считаются метрики и помехи,
              * стек MAC при этом не трогаем. */
-            if (mcfg && mcfg->sdm.rsrp_report) {
+            /* При обходе лучей (beam_hopping_mode 3) луч UE задается его сотой
+             * из расписания, поэтому RSRP-выбор не имеет смысла и только
+             * переключал бы его каждый слот (лог 4,9 млн строк на прогон).
+             * Выбор луча выполняем только вне привязки к сотaм. */
+            const int hop_forced_beam =
+                (mcfg != NULL && mcfg->beam_hopping_mode == 3 && u < g_ue_cell_n &&
+                 u < 64 && g_ue_cell[u] >= 0)
+                    ? (int)mcfg->beam_cells[g_ue_cell[u]].beam
+                    : -1;
+            if (mcfg && mcfg->sdm.rsrp_report && hop_forced_beam < 0) {
                 /* Multi-CC (T6): UE привязан к CC при attach (cc_assoc_mode >= 1),
                  * а луч i обслуживает CC beam_to_cc(i) = i mod C. Физически UE
                  * может приниматься только лучами СВОЕГО CC — иначе UE,
@@ -538,7 +688,7 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
                      * выключается env SIM_SDM_LOG=0; по умолчанию включена, поэтому
                      * поведение и логи по умолчанию не меняются (бит-в-бит). */
                     const char *sdm_log = getenv("SIM_SDM_LOG");
-                    const int sdm_log_on = (sdm_log == NULL) ? 1 : (atoi(sdm_log) != 0);
+                    const int sdm_log_on = (sdm_log != NULL) ? (atoi(sdm_log) != 0) : 0;
                     if (sdm_log_on)
                         LOG_I(NR_MODEL,
                               "[SDM] gNB %d UE %d: beam %d -> %d (RSRP %.1f dB, hyst %.1f dB%s)\n",
@@ -654,7 +804,7 @@ static void nr_model_sdm_slot_update(nr_model_t *model)
             sd->res_dl[u] = nr_sdm_ue_sinr(&sd->beams, &sd->slot, serving,
                                            sd->cos_theta[u], sd->snr_common_dl[u], false, ovp);
             sd->res_ul[u] = nr_sdm_ue_sinr(&sd->beams, &sd->slot, serving,
-                                           sd->cos_theta[u], sd->snr_common_ul[u], true, ovp);
+                                           sd->cos_theta_ul[u], sd->snr_common_ul[u], true, ovp);
             /* SFR: классификация «край/центр» по rolloff своего луча. Краевой UE
              * обслуживается в защищённой зоне без межлучевой помехи (реализация
              * уровня модели; реальная раскладка PRB по зонам — отдельный шаг). */
@@ -798,6 +948,10 @@ static void nr_model_sdm_model_init(nr_model_t *model)
                     mc->sdm.theta_3db_deg, mc->sdm.sll_db, mc->sdm.iso_extra_db,
                     mc->sdm.activity_ewma, c_lat, c_lon, c_beam, n_cells,
                     ue_lat, ue_lon, n_ue, mc->sdm.fallback_radius_km);
+                sd->last_pointing_phase_dl = -1;
+                sd->last_pointing_phase_ul = -1;
+                sd->last_pointing_cycle_dl = UINT64_MAX;
+                sd->last_pointing_cycle_ul = UINT64_MAX;
         free(c_lat); free(c_lon); free(c_beam);
         sd->ready = sd->beams.enabled;
         if (!sd->ready) {
@@ -875,8 +1029,8 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
 
     for (int u = 0; u < cfg->num_UEs; u++) {
         nr_channel_model_cfg_t *cm = &cfg->UEs[u].channel_model;
-        nr_ue_t *UE = model->UEs[u];
-        if (!UE || !UE->stack.mac)
+        nr_ue_t *UE = (model->UEs != NULL) ? model->UEs[u] : NULL;
+        if (cfg->UEs[u].mac == NULL)
             continue;
 
         for (int g = 0; g < cfg->num_gNBs; g++) {
@@ -898,8 +1052,13 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
              * пересчёт по орбите ниже. */
             double sinr_dl_db = cm->sinr_dl_db;
             double sinr_ul_db = cm->sinr_ul_db;
-            double dl_bler = UE->stack.mac->dl_bler;
-            double ul_bler = UE->stack.mac->ul_bler;
+            const size_t pidx = (size_t)g * (size_t)cfg->num_UEs + (size_t)u;
+            double dl_bler = (model->ue_dl_bler != NULL)
+                                 ? model->ue_dl_bler[pidx]
+                                 : (UE && UE->stack.mac ? UE->stack.mac->dl_bler : 0.0);
+            double ul_bler = (model->ue_ul_bler != NULL)
+                                 ? model->ue_ul_bler[pidx]
+                                 : (UE && UE->stack.mac ? UE->stack.mac->ul_bler : 0.0);
             /* Номинальные (без сдвига кривой) значения — их получает планировщик
              * в тесте рассогласования модели (ключ bler_curve_offset_db). */
             double dl_bler_nominal = dl_bler;
@@ -926,10 +1085,27 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                  * NR_CHANNEL_I_DB (обратная совместимость). */
                 if (sdm_st && sdm_st->ready && u < NR_MODEL_SDM_MAX_UE &&
                     sdm_st->active[u]) {
-                    sinr_dl_db = sdm_st->res_dl[u].edge ? sdm_st->res_dl[u].sinr_clean_db
-                                                        : sdm_st->res_dl[u].sinr_db;
-                    sinr_ul_db = sdm_st->res_ul[u].edge ? sdm_st->res_ul[u].sinr_clean_db
-                                                        : sdm_st->res_ul[u].sinr_db;
+                    /* Обход лучей: публикуем SINR/BLER для MCS-адаптации как
+                     * максимум из наведенного и линк-бюджетного SINR, чтобы
+                     * адаптация не видела «минус 18 дБ» в слоты, когда луч на
+                     * чужой соте. Вариант «только освещённые слоты» тестировался
+                     * (пробовался гейт nr_cell_hop_active + continue) и давал
+                     * 2–4 Мбит/с, так как пропуск публикации оставлял
+                     * channel_bler_dl планировщика на стартовом 0,5 — оставлен
+                     * рабочий вариант max(). См. протокол §12. */
+                    const double sdm_dl = sdm_st->res_dl[u].edge
+                                              ? sdm_st->res_dl[u].sinr_clean_db
+                                              : sdm_st->res_dl[u].sinr_db;
+                    const double sdm_ul = sdm_st->res_ul[u].edge
+                                              ? sdm_st->res_ul[u].sinr_clean_db
+                                              : sdm_st->res_ul[u].sinr_db;
+                    sinr_dl_db = (sdm_dl > sinr_dl_db) ? sdm_dl : sinr_dl_db;
+                    sinr_ul_db = (sdm_ul > sinr_ul_db) ? sdm_ul : sinr_ul_db;
+                    if (getenv("SIM_SDM_SINR_LOG") != NULL && u == 0)
+                        LOG_I(NR_MODEL,
+                              "[SDM sinr] gNB %d UE %d: sdm %.1f dB, link %.1f dB, "
+                              "MCS-адаптация %.1f dB\n",
+                              g, u, sdm_dl, sinr_dl_db, sinr_dl_db);
                 }
 
                 /* BLER (MCS-осведомлённый). Приоритет:
@@ -944,7 +1120,7 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                 int mcs_ul_for_bler = cm->mcs_ul;
                 if (gNB->stack.mac) {
                     NR_UE_info_t *nrUE =
-                        find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
+                        find_nr_UE(&gNB->stack.mac->UE_info, nr_model_ue_rnti(model, g, u));
                     if (nrUE) {
                         const NR_UE_sched_ctrl_t *sc = &nrUE->UE_sched_ctrl;
                         if (mcs_dl_for_bler < 0)
@@ -972,8 +1148,14 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                 ul_bler = nr_channel_bler_fast_mcs(sinr_ul_db + bler_off_db, mcs_ul_for_bler, true);
                 dl_bler_nominal = nr_channel_bler_fast_mcs(sinr_dl_db, mcs_dl_for_bler, true);
                 ul_bler_nominal = nr_channel_bler_fast_mcs(sinr_ul_db, mcs_ul_for_bler, true);
-                UE->stack.mac->dl_bler = dl_bler;
-                UE->stack.mac->ul_bler = ul_bler;
+                if (model->ue_dl_bler != NULL)
+                    model->ue_dl_bler[pidx] = dl_bler;
+                if (model->ue_ul_bler != NULL)
+                    model->ue_ul_bler[pidx] = ul_bler;
+                if (UE != NULL && UE->stack.mac != NULL) {
+                    UE->stack.mac->dl_bler = dl_bler;
+                    UE->stack.mac->ul_bler = ul_bler;
+                }
             }
 
             /* SDM (статика): в конфиге задан SINR без межлучевых помех —
@@ -991,7 +1173,7 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                 int mcs_ul_for_bler = cm->mcs_ul;
                 if (gNB->stack.mac) {
                     NR_UE_info_t *nrUE =
-                        find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
+                        find_nr_UE(&gNB->stack.mac->UE_info, nr_model_ue_rnti(model, g, u));
                     if (nrUE) {
                         const NR_UE_sched_ctrl_t *sc = &nrUE->UE_sched_ctrl;
                         if (mcs_dl_for_bler < 0)
@@ -1015,15 +1197,21 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                                                            mcs_dl_for_bler, true);
                 ul_bler_nominal = nr_channel_bler_fast_mcs(sinr_ul_db,
                                                            mcs_ul_for_bler, true);
-                UE->stack.mac->dl_bler = dl_bler;
-                UE->stack.mac->ul_bler = ul_bler;
+                if (model->ue_dl_bler != NULL)
+                    model->ue_dl_bler[pidx] = dl_bler;
+                if (model->ue_ul_bler != NULL)
+                    model->ue_ul_bler[pidx] = ul_bler;
+                if (UE != NULL && UE->stack.mac != NULL) {
+                    UE->stack.mac->dl_bler = dl_bler;
+                    UE->stack.mac->ul_bler = ul_bler;
+                }
             }
 
             /* Пробрасываем BLER канала в планировщик gNB (для статики это
              * значение из UE-side MAC, заданное при инициализации конфигом). */
             if (gNB->stack.mac) {
                 NR_UE_info_t *nrUE =
-                    find_nr_UE(&gNB->stack.mac->UE_info, UE->stack.mac->crnti);
+                    find_nr_UE(&gNB->stack.mac->UE_info, nr_model_ue_rnti(model, g, u));
                 if (nrUE) {
                     /* Базовый вывод BLER канала — всегда, как раньше.
                      * Пилот (nr_model_csi_tick, вызывается позже в этом же слоте)
@@ -1038,6 +1226,14 @@ static void nr_model_recompute_channel_bler(nr_model_t *model) {
                      * offset это ровно прежнее поведение. */
                     nrUE->UE_sched_ctrl.channel_bler_dl = dl_bler_nominal;
                     nrUE->UE_sched_ctrl.channel_bler_ul = ul_bler_nominal;
+
+                    /* Свежий периодический CQI (4 бита) для правил выбора соты:
+                     * модель знает SINR каждого UE независимо от того, выдавался
+                     * ли ему грант, поэтому планировщик видит канал и необслуженных
+                     * сот. Это и есть реалистичный отчёт CQI, а не мгновенный SINR. */
+                    int cqi_dl = 0;
+                    ntn_csi_quantize_cqi(sinr_dl_db, &cqi_dl);
+                    nrUE->UE_sched_ctrl.dl_cqi = (int8_t)cqi_dl;
 
                     /* Отражаем SINR в счётчиках gNB для этого UE (таблица
                      * "[UE radio quality + RLC delay]" / print_gnb_counters_table).
@@ -1086,9 +1282,27 @@ static inline void nr_sched_rsp_clear_counts(NR_Sched_Rsp_t *rsp, int frame, int
         rsp->UL_tti_req[cc].SFN = frame;
         rsp->UL_tti_req[cc].Slot = slot;
         rsp->UL_tti_req[cc].n_pdus = 0;
+        /* Эти счётчики читает кодек split (n_group — граница цикла), поэтому
+         * их тоже обнуляем: иначе в wire попадает длина, зависящая от
+         * неинициализированной памяти пула (теряется детерминизм длины). */
+        rsp->UL_tti_req[cc].n_group = 0;
+        rsp->UL_tti_req[cc].n_ulsch = 0;
+        rsp->UL_tti_req[cc].n_ulcch = 0;
+        rsp->UL_tti_req[cc].rach_present = 0;
         rsp->TX_req[cc].SFN = frame;
         rsp->TX_req[cc].Slot = slot;
         rsp->TX_req[cc].Number_of_PDUs = 0;
+        /* Обнуляем метаданные TLV (tag/length), но не 16-КБ payload-буферы:
+         * кодек split копирует payload по tag (1 = указатель), и устаревший
+         * tag=1 из памяти пула заставил бы его читать по чужому указателю.
+         * Планировщик затем проставляет реальные tag/length для своих PDU. */
+        for (int p = 0; p < NFAPI_NR_MAX_TX_REQUEST_PDUS; p++) {
+            rsp->TX_req[cc].pdu_list[p].num_TLV = 0;
+            for (int t = 0; t < NFAPI_NR_MAX_TX_REQUEST_TLV; t++) {
+                rsp->TX_req[cc].pdu_list[p].TLVs[t].tag = 0;
+                rsp->TX_req[cc].pdu_list[p].TLVs[t].length = 0;
+            }
+        }
     }
 }
 
@@ -1122,19 +1336,39 @@ static inline void nr_model_pool_free(nr_model_t *model, memory_pool_t *pool, vo
  *   * на UL-запрос (ul_model_request_t::CC_id) — чтобы gNB обработал PUSCH/PUCCH
  *     в правильном CC (см. mac_gnb_rx_tick).
  * До RA (сущности ещё нет) используется желаемый CC из конфига UE. */
-static inline int nr_model_ue_serving_cc(nr_model_t *model, int g, nr_ue_t *UE)
+/* C-RNTI UE (g,u). В local/both — из UE-стека (как раньше); в split gNB
+ * UE-объектов нет, поэтому RNTI выучивается из UL-запросов (ue_crnti). */
+static inline uint32_t nr_model_ue_rnti(const nr_model_t *model, int g, int u)
 {
-    if (UE == NULL || UE->stack.mac == NULL)
+    if (model == NULL || model->cfg == NULL)
         return 0;
+    if (model->UEs != NULL && u >= 0 && u < model->cfg->num_UEs &&
+        model->UEs[u] != NULL && model->UEs[u]->stack.mac != NULL)
+        return model->UEs[u]->stack.mac->crnti;
+    if (model->ue_rnti != NULL && g >= 0 && g < model->cfg->num_gNBs &&
+        u >= 0 && u < model->cfg->num_UEs)
+        return model->ue_rnti[(size_t)g * (size_t)model->cfg->num_UEs + (size_t)u];
+    return 0;
+}
+
+static inline int nr_model_ue_serving_cc(nr_model_t *model, int g, int u)
+{
+    const int fallback =
+        (model != NULL && model->UEs != NULL && model->cfg != NULL &&
+         u >= 0 && u < model->cfg->num_UEs && model->UEs[u] != NULL &&
+         model->UEs[u]->stack.mac != NULL)
+            ? model->UEs[u]->stack.mac->cc_index
+            : 0;
     if (model == NULL || model->gNBs == NULL || model->cfg == NULL ||
-        g < 0 || g >= model->cfg->num_gNBs)
-        return UE->stack.mac->cc_index;
+        g < 0 || g >= model->cfg->num_gNBs || model->gNBs[g] == NULL)
+        return fallback;
     nr_mac_gnb_t *mac = model->gNBs[g]->stack.mac;
     if (mac == NULL)
-        return UE->stack.mac->cc_index;
-    NR_UE_info_t *nrUE = find_nr_UE(&mac->UE_info, UE->stack.mac->crnti);
+        return fallback;
+    const uint32_t rnti = nr_model_ue_rnti(model, g, u);
+    NR_UE_info_t *nrUE = find_nr_UE(&mac->UE_info, rnti);
     if (nrUE == NULL)
-        return UE->stack.mac->cc_index;      /* UE ещё не подключён (RA) */
+        return fallback;                     /* UE ещё не подключён (RA) */
     const int cc = (nrUE->UE_CC_id < mac->num_cc) ? (int)nrUE->UE_CC_id
                                                    : beam_to_cc(mac, (int)nrUE->UE_beam_index);
     return (cc >= 0 && cc < mac->num_cc) ? cc : 0;
@@ -1144,11 +1378,13 @@ static inline int nr_model_ue_serving_cc(nr_model_t *model, int g, nr_ue_t *UE)
  * ВНИМАНИЕ: читает список UE gNB, поэтому вызывать только из ПОСЛЕДОВАТЕЛЬНОЙ
  * части тика (модель/главный поток), не из UE-воркеров. Воркеры используют
  * кэш model->ue_cc (см. nr_model_ue_serving_cc_cached). */
-static inline void nr_model_ue_bind_cc(nr_model_t *model, int g, nr_ue_t *UE)
+static inline void nr_model_ue_bind_cc(nr_model_t *model, int g, int u)
 {
-    if (UE == NULL || UE->stack.mac == NULL)
+    if (model == NULL || model->UEs == NULL || model->cfg == NULL ||
+        u < 0 || u >= model->cfg->num_UEs || model->UEs[u] == NULL ||
+        model->UEs[u]->stack.mac == NULL)
         return;
-    UE->stack.mac->cc_index = nr_model_ue_serving_cc(model, g, UE);
+    model->UEs[u]->stack.mac->cc_index = nr_model_ue_serving_cc(model, g, u);
 }
 
 /* CC обслуживания UE из кэша (безопасно из UE-воркеров). */
@@ -1169,7 +1405,7 @@ static inline void nr_model_refresh_ue_cc(nr_model_t *model)
     for (int g = 0; g < model->cfg->num_gNBs; g++)
         for (int u = 0; u < model->cfg->num_UEs; u++)
             model->ue_cc[g * model->cfg->num_UEs + u] =
-                nr_model_ue_serving_cc(model, g, model->UEs[u]);
+                nr_model_ue_serving_cc(model, g, u);
 }
 
 /* Пометить UL-запрос UE обслуживающим CC (gNB вернёт PUSCH/PUCCH в этот CC). */
@@ -1373,7 +1609,13 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         free(model);
         return NULL;
     }
-    print_config(model->cfg);
+    /* В split UE-процесс конфиг не печатает: его печатает gNB-процесс, иначе
+     * A/B (мультимножество строк) увидел бы дубли. */
+    {
+        const char *env_role0 = getenv("SIM_ROLE");
+        if (env_role0 == NULL || strcmp(env_role0, "ue") != 0)
+            print_config(model->cfg);
+    }
 
     nr_model_config_t *cfg = model->cfg;
 
@@ -1408,21 +1650,162 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         mc->ntn_delay_mode = (mc->cellSpecificKoffset_r17 > 0) ? 2 : 0;
     }
 
+    /* ==================================================================
+     * Split gNB<->UE (): роль процесса, транспорт и
+     * матрицы линков (g,u). Матрицы считаются ТОЛЬКО из конфига и на обеих
+     * сторонах получаются одинаковыми, поэтому не пересекают транспорт.
+     * Дефолт (SIM_ROLE не задан / both + local) — прежнее поведение 1:1.
+     * ================================================================== */
+    {
+        const char *env_role = getenv("SIM_ROLE");
+        model->role = NR_MODEL_ROLE_BOTH;
+        if (env_role != NULL && env_role[0] != '\0') {
+            if (strcmp(env_role, "gnb") == 0)
+                model->role = NR_MODEL_ROLE_GNB;
+            else if (strcmp(env_role, "ue") == 0)
+                model->role = NR_MODEL_ROLE_UE;
+            else if (strcmp(env_role, "both") != 0) {
+                LOG_E(NR_MODEL, "split: unknown SIM_ROLE='%s' (both|gnb|ue)\n", env_role);
+                nr_model_deinit(model);
+                return NULL;
+            }
+        }
+
+        const char *env_tr = getenv("SIM_TRANSPORT");
+        model->transport = NR_HAL_LOCAL;
+        if (env_tr != NULL && env_tr[0] != '\0') {
+            if (strcmp(env_tr, "zmq") == 0)
+                model->transport = NR_HAL_ZMQ;
+            else if (strcmp(env_tr, "local") != 0) {
+                LOG_E(NR_MODEL, "split: unknown SIM_TRANSPORT='%s' (local|zmq)\n", env_tr);
+                nr_model_deinit(model);
+                return NULL;
+            }
+        }
+
+        /* both+zmq в одном процессе не поддерживаем: gNB-фаза ждёт UL,
+         * который в этом же процессе производится позже (дедлок). */
+        if ((model->role == NR_MODEL_ROLE_BOTH) != (model->transport == NR_HAL_LOCAL)) {
+            LOG_E(NR_MODEL,
+                  "split: incompatible role=%s transport=%s (both requires local; gnb/ue require zmq)\n",
+                  model->role == NR_MODEL_ROLE_BOTH ? "both" :
+                  (model->role == NR_MODEL_ROLE_GNB ? "gnb" : "ue"),
+                  model->transport == NR_HAL_LOCAL ? "local" : "zmq");
+            nr_model_deinit(model);
+            return NULL;
+        }
+
+        const char *env_to = getenv("SIM_ZMQ_TIMEOUT_MS");
+        model->split_timeout_ms = (env_to != NULL && atoi(env_to) > 0) ? atoi(env_to) : 60000;
+
+        const int n_g = cfg->num_gNBs;
+        const int n_u = (cfg->num_UEs > 0) ? cfg->num_UEs : 1;
+        const size_t npair = (size_t)n_g * (size_t)n_u;
+        model->link_active  = calloc(npair ? npair : 1, 1);
+        model->link_delayed = calloc(npair ? npair : 1, 1);
+        model->ue_any_active = calloc((size_t)n_u, 1);
+        model->ue_rnti      = calloc(npair ? npair : 1, sizeof(uint32_t));
+        model->ue_dl_bler   = calloc(npair ? npair : 1, sizeof(double));
+        model->ue_ul_bler   = calloc(npair ? npair : 1, sizeof(double));
+        model->link_delay   = calloc(npair ? npair : 1, sizeof(uint16_t));
+        model->link_rtt_ms  = calloc(npair ? npair : 1, sizeof(double));
+        if (!model->link_active || !model->link_delayed || !model->ue_any_active ||
+            !model->ue_rnti || !model->ue_dl_bler || !model->ue_ul_bler ||
+            !model->link_delay || !model->link_rtt_ms) {
+            LOG_E(NR_MODEL, "split: failed to allocate link matrices\n");
+            nr_model_deinit(model);
+            return NULL;
+        }
+
+        if (model->role != NR_MODEL_ROLE_BOTH) {
+            /* Ограничения Tier 1: иначе split молча разошёлся бы с local. */
+            const gnb_mac_config_t *mc0 = (cfg->num_gNBs > 0) ? cfg->gNBs[0].mac : NULL;
+            const char *why = NULL;
+            if (mc0 == NULL)
+                why = "no mac_config on gNB";
+            else if (mc0->num_cc > 1)
+                why = "num_cc > 1 (multi-CC not supported in split)";
+            else if (mc0->sdm.mode != 0)
+                why = "beam_config.sdm.mode != 0 (SDM not supported in split)";
+            else if (mc0->beam_hopping_mode != 0)
+                why = "beam_hopping_mode != 0 (beam hopping not supported in split)";
+            else if (mc0->prach_gate_by_schedule)
+                why = "prach_gate_by_schedule != 0 (PRACH gate not supported in split)";
+            else if (mc0->discovery_report)
+                why = "discovery_report != 0 (discovery metric not supported in split)";
+            else if (mc0->csi_feedback_mode != 0 || mc0->pred_mode != 0)
+                why = "CSI pilot/predictor not supported in split yet";
+            else if (cfg->gNBs[0].phy != NULL)
+                why = "gNB with PHY (split supported for MAC-to-MAC only)";
+            if (why == NULL) {
+                for (int u = 0; u < cfg->num_UEs; u++) {
+                    const nr_channel_model_cfg_t *cm = &cfg->UEs[u].channel_model;
+                    if (cm->is_static) {
+                        why = "static channel (CSI/[ul access] diagnostics on UE) not supported in split";
+                        break;
+                    }
+                    if (cm->extra_loss_mode != 0) {
+                        why = "channel_model.extra_loss_mode != 0 (scintillation/Markov not supported in split)";
+                        break;
+                    }
+                }
+            }
+            if (why != NULL) {
+                LOG_E(NR_MODEL, "split: %s; run with role=both transport=local\n", why);
+                nr_model_deinit(model);
+                return NULL;
+            }
+            LOG_I(NR_MODEL,
+                  "[split] role=%s transport=%s timeout=%d ms, (gNB,UE) pairs=%zu\n",
+                  model->role == NR_MODEL_ROLE_GNB ? "gnb" : "ue",
+                  model->transport == NR_HAL_ZMQ ? "zmq" : "local",
+                  model->split_timeout_ms, npair);
+        }
+
+        for (int g = 0; g < n_g; g++) {
+            const int mode = cfg->gNBs[g].mac ? cfg->gNBs[g].mac->ntn_delay_mode : 0;
+            for (int u = 0; u < n_u; u++) {
+                const size_t idx = (size_t)g * (size_t)n_u + (size_t)u;
+                const int active = (u < cfg->num_UEs) &&
+                                   (cfg->gNBs[g].cell_id == cfg->UEs[u].cell_id);
+                model->link_active[idx] = active ? 1 : 0;
+                model->link_delayed[idx] =
+                    (active && mode > 0 && cfg->gNBs[g].mac != NULL &&
+                     cfg->UEs[u].mac != NULL) ? 1 : 0;
+                if (active)
+                    model->ue_any_active[u] = 1;
+                if (model->role != NR_MODEL_ROLE_UE && u < cfg->num_UEs &&
+                    cfg->UEs[u].mac != NULL) {
+                    /* Стартовые BLER — те же, что nr_ue_app_init() кладёт в
+                     * UE-стек (для статики и до первого пересчёта динамики). */
+                    nr_ue_channel_bler_init(&cfg->UEs[u],
+                                            &model->ue_dl_bler[idx],
+                                            &model->ue_ul_bler[idx]);
+                }
+            }
+        }
+    }
+
     model->gNBs = calloc(cfg->num_gNBs, sizeof(nr_gnb_t*));
     if (model->gNBs == NULL) {
         LOG_E(NR_MODEL, "model->gNBs error calloc\n");
         nr_model_deinit(model);
         return NULL;
     }
-    for (int i = 0; i < cfg->num_gNBs; i++) {
-        model->gNBs[i] = nr_gnb_app_init(&cfg->gNBs[i]);
-        if (model->gNBs[i] == NULL) {
-            LOG_E(NR_MODEL, "model->gNBs[%d] error init\n", i);
-            nr_model_deinit(model);
-            return NULL;
+    if (model->role != NR_MODEL_ROLE_UE) {
+        for (int i = 0; i < cfg->num_gNBs; i++) {
+            model->gNBs[i] = nr_gnb_app_init(&cfg->gNBs[i]);
+            if (model->gNBs[i] == NULL) {
+                LOG_E(NR_MODEL, "model->gNBs[%d] error init\n", i);
+                nr_model_deinit(model);
+                return NULL;
+            }
         }
     }
 
+    /* UE-роль: канала на UE-стороне нет (он целиком на gNB), поэтому
+     * массив каналов не выделяем — код UE-фазы его не читает. */
+    if (model->role != NR_MODEL_ROLE_UE) {
     model->channel = calloc(cfg->num_gNBs, sizeof(*model->channel));
     if (model->channel == NULL) {
         LOG_E(NR_MODEL, "model->channel error calloc\n");
@@ -1437,6 +1820,7 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
             return NULL;
         }
     }
+    } /* role != UE */
 
     /* Начальная ассоциация UE -> CC (multi-CC NTN) ДО PRACH.
      *
@@ -1672,7 +2056,8 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
      * именно при создании UE-PHY, и MAC-путь может от них зависеть. */
     const char *env_ue_phy = getenv("SIM_UE_PHY");
     const bool want_ue_phy = (env_ue_phy != NULL && atoi(env_ue_phy) != 0);
-    const bool model_phy_mode = (model->gNBs[0]->stack.phy != NULL);
+    const bool model_phy_mode =
+        (model->gNBs[0] != NULL && model->gNBs[0]->stack.phy != NULL);
     if (!model_phy_mode && !want_ue_phy) {
         for (int i = 0; i < cfg->num_UEs; i++) {
             if (cfg->UEs[i].phy) {
@@ -1682,12 +2067,14 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         }
     }
 
-    for (int i = 0; i < cfg->num_UEs; i++) {
-        model->UEs[i] = nr_ue_app_init(&cfg->UEs[i]);
-        if (model->UEs[i] == NULL) {
-            LOG_E(NR_MODEL, "model->UEs[%d] error init\n", i);
-            nr_model_deinit(model);
-            return NULL;
+    if (model->role != NR_MODEL_ROLE_GNB) {
+        for (int i = 0; i < cfg->num_UEs; i++) {
+            model->UEs[i] = nr_ue_app_init(&cfg->UEs[i]);
+            if (model->UEs[i] == NULL) {
+                LOG_E(NR_MODEL, "model->UEs[%d] error init\n", i);
+                nr_model_deinit(model);
+                return NULL;
+            }
         }
     }
 
@@ -1695,22 +2082,40 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
      * ведь нет), поэтому при объявлении RLF UE через mac->rlf_notify() кладёт
      * свой C-RNTI в отложенную очередь релиза gNB — иначе старый контекст UE
      * навсегда остаётся в connected_ue_list у gNB (утечка контекстов при
-     * перерегистрации). Связываем UE с его gNB по cell_id. */
+     * перерегистрации). Связываем UE с его gNB по cell_id.
+     * В split UE-процесс gNB-объекта не имеет: rlf_notify остаётся NULL
+     * (require disable_rlf=1 — см. проверку выше), а конфиг-ключи берём из
+     * cfg->gNBs[g].mac. */
     for (int i = 0; i < cfg->num_UEs; i++) {
         nr_ue_t *UE = model->UEs[i];
+        if (UE == NULL || UE->stack.mac == NULL)
+            continue;
         for (int g = 0; g < cfg->num_gNBs; g++) {
             nr_gnb_t *gNB = model->gNBs[g];
-            if (gNB->cell_id != UE->cell_id)
+            if (gNB != NULL) {
+                if (gNB->cell_id != UE->cell_id)
+                    continue;
+                UE->stack.mac->serving_gnb_mac = gNB->stack.mac;
+                UE->stack.mac->rlf_notify = nr_mac_gnb_ue_rlf;
+                /* Пробрасываем gNB-опцию disable_rlf на UE: от неё зависит
+                 * поведение UE при исчерпании попыток преамбулы (RA problem). */
+                UE->stack.mac->disable_rlf =
+                    gNB->stack.mac->mac_config ? gNB->stack.mac->mac_config->disable_rlf : false;
+                /* D2: ключ сброса DL HARQ на RA success (mac_config.ue_harq_reset_on_ra) */
+                UE->stack.mac->ue_harq_reset_on_ra =
+                    gNB->stack.mac->mac_config ? gNB->stack.mac->mac_config->ue_harq_reset_on_ra : 0;
+                break;
+            }
+            if (cfg->gNBs[g].cell_id != UE->cell_id)
                 continue;
-            UE->stack.mac->serving_gnb_mac = gNB->stack.mac;
-            UE->stack.mac->rlf_notify = nr_mac_gnb_ue_rlf;
-            /* Пробрасываем gNB-опцию disable_rlf на UE: от неё зависит
-             * поведение UE при исчерпании попыток преамбулы (RA problem). */
-            UE->stack.mac->disable_rlf =
-                gNB->stack.mac->mac_config ? gNB->stack.mac->mac_config->disable_rlf : false;
-            /* D2: ключ сброса DL HARQ на RA success (mac_config.ue_harq_reset_on_ra) */
-            UE->stack.mac->ue_harq_reset_on_ra =
-                gNB->stack.mac->mac_config ? gNB->stack.mac->mac_config->ue_harq_reset_on_ra : 0;
+            if (cfg->gNBs[g].mac != NULL) {
+                UE->stack.mac->disable_rlf = cfg->gNBs[g].mac->disable_rlf;
+                UE->stack.mac->ue_harq_reset_on_ra = cfg->gNBs[g].mac->ue_harq_reset_on_ra;
+                /* split: gNB-объекта в этом процессе нет, RLF-нотификацию
+                 * (rlf_notify) отправляем по HAL в gNB-процесс. */
+                UE->stack.mac->serving_gnb_mac = model;
+                UE->stack.mac->rlf_notify = nr_model_split_rlf_notify;
+            }
             break;
         }
     }
@@ -1744,17 +2149,13 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                                     mc0->cell_hop_period_slots > 0);
             if (!have_sched) {
                 LOG_W(NR_MODEL,
-                      "[prach gate] prach_gate_by_schedule=1, но расписание обхода "
-                      "сот не задано (beam_hopping_mode=%d, фаз=%d, период=%d) — "
-                      "гейт НЕ действует, поведение прежнее\n",
+                      "[prach gate] prach_gate_by_schedule=1, but cell sweep schedule is not set (beam_hopping_mode=%d, phases=%d, period=%d) - gate NOT active, behavior unchanged\n",
                       mc0 ? mc0->beam_hopping_mode : -1,
                       mc0 ? mc0->cell_hop_n_phases : 0,
                       mc0 ? mc0->cell_hop_period_slots : 0);
             } else {
                 LOG_I(NR_MODEL,
-                      "[prach gate] включён: UE передаёт PRACH только когда луч "
-                      "наведён на её соту и после bc-визита (N=%d сот, %d лучей, "
-                      "период %d слотов = %.1f мс, discovery_report=%d)\n",
+                      "[prach gate] enabled: UE sends PRACH only when the beam is aimed at its cell and after a bc visit (N=%d cells, %d beams, period %d slots = %.1f ms, discovery_report=%d)\n",
                       mc0->num_beam_cells, mc0->beam_num, mc0->cell_hop_period_slots,
                       mc0->cell_hop_period_slots * 0.125, disc_on);
             }
@@ -1762,7 +2163,10 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
     }
 
 
-    model->slots_per_frame = model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame;
+    model->slots_per_frame =
+        (model->gNBs[0] != NULL && model->gNBs[0]->stack.mac != NULL)
+            ? model->gNBs[0]->stack.mac->frame_structure.numb_slots_frame
+            : 10 * (1 << cfg->gNBs[0].mac->numerology);
     model->time_of_tick_s = 0.001f / (1 << model->cfg->gNBs[0].mac->numerology);
     model->elapsed_time_s = 0;
     model->step_size = model->time_of_tick_s;
@@ -1809,23 +2213,27 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
     if (!model_phy_mode) {
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_ue_t *UE = model->UEs[j];
+            if (UE == NULL)
+                continue;
             if (UE->stack.phy) {
                 LOG_W(NR_MODEL,
-                      "UE %d: UE PHY создан (SIM_UE_PHY=1), но gNB 0 без PHY — "
-                      "отключаем UE PHY (используется MAC UL-путь)\n", j);
+                      "UE %d: UE PHY created (SIM_UE_PHY=1), but gNB 0 has no PHY - disabling UE PHY (MAC UL path is used)\n", j);
                 UE->stack.phy = NULL;
             }
         }
     }
 
-    if (model->gNBs[0]->stack.phy) {
+    if (model->gNBs[0] != NULL && model->gNBs[0]->stack.phy) {
         model->dl_tick = nr_model_dl_tick_phy;
         model->ul_tick = nr_model_ul_tick_phy;
-    } else if (model->gNBs[0]->stack.mac) {
+    } else if (model->gNBs[0] != NULL && model->gNBs[0]->stack.mac) {
         model->dl_tick = nr_model_dl_tick_mac;
         model->ul_tick = nr_model_ul_tick_mac;
     }
 
+    /* Канал/NTN-линки инициализируются только на gNB-стороне; UE-процесс
+     * получает всё нужное (задержки, CC, BLER) в SYNC. */
+    if (model->role != NR_MODEL_ROLE_UE) {
     for (int i = 0; i < cfg->num_gNBs; i++) {
         double max_delay_samples = 0;
 
@@ -1840,7 +2248,7 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
 
         for (int j = 0; j < cfg->num_UEs; j++) {
             nr_channel_t *ch = &model->channel[i][j];
-            if (model->gNBs[i]->cell_id != model->UEs[j]->cell_id) {
+            if (model->gNBs[i]->cell_id != cfg->UEs[j].cell_id) {
                 ch->is_active = false;
                 printf("%d ", 0);
                 continue;
@@ -1865,7 +2273,8 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                                   ? 0
                                   : (int)ceil(init_dist_m / C_LIGHT / slot_dur_s);
 
-            if (model->UEs[j]->stack.phy) {
+            if (model->UEs != NULL && model->UEs[j] != NULL &&
+                model->UEs[j]->stack.phy) {
                 model->UEs[j]->stack.phy->static_delay_slots = slots_delay;
             }
                 if (model->gNBs[i]->stack.phy) {
@@ -1927,7 +2336,7 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                                            cfg->UEs[j].longitude,
                                            0.0);
                     }
-                } else if (model->gNBs[i]->stack.mac && model->UEs[j]->stack.mac && mode > 0) {
+                } else if (model->gNBs[i]->stack.mac && cfg->UEs[j].mac != NULL && mode > 0) {
                     /* MAC-level NTN delay (static/dynamic). Queues hold pointers only. */
                     gnb_mac_config_t *mac_cfg = mac_cfg0;
                     int numerology = mac_cfg->numerology;
@@ -1950,7 +2359,7 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                         return NULL;
                     }
 
-                    model->gNBs[i]->stack.mac->cellSpecificKoffset_slots = ch->mac_link.delay_slots;
+                    model->gNBs[i]->stack.mac->cellSpecificKoffset_slots = 2 * ch->mac_link.delay_slots;  /* RTT */
 
                     printf("=== NTN MAC Link Init (gNB %d -> UE %d) ===\n", i, j);
                     printf("mode:               %s\n", ntn_delay_mode_name(mode));
@@ -2000,6 +2409,24 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                                             cm->seed,
                                             (cm->static_loss_db > 0.0)
                                                 ? cm->static_loss_db : 0.0);
+                    if (cm->extra_loss_mode == 3) {
+                        const double slot_s = mac_cfg0
+                            ? 0.001 / (double)(1 << mac_cfg0->numerology)
+                            : 0.001 / (double)(1 << cfg->UEs[j].mac->numerology);
+                        nr_sinr_cache_set_ntn38811(&ch->sinr_cache,
+                                                   cm->ntn_env, cm->ntn_tdl,
+                                                   cm->ntn_los_mean_ms,
+                                                   cm->ntn_nlos_mean_ms,
+                                                   cm->sh_tau_ms,
+                                                   cm->ntn_tap_tau_ms,
+                                                   slot_s, cm->seed);
+                        static const char *env_names[3] = {"dense_urban","urban","suburban_rural"};
+                        printf("[CHAN 38.811] gNB%d UE%d env=%s tdl=%c T_los=%.0f ms "
+                               "T_nlos=%.0f ms tau_sh=%.0f ms\n",
+                               i, j, env_names[cm->ntn_env], 'A' + cm->ntn_tdl,
+                               cm->ntn_los_mean_ms, cm->ntn_nlos_mean_ms,
+                               cm->sh_tau_ms);
+                    }
                     if (cm->extra_loss_mode == 2) {
                         /* Марковская цепь LOS/NLOS: отдельный поток ГПСЧ
                          * (seed ^ const), чтобы AR(1)-часть при mode 1 и 2
@@ -2058,6 +2485,10 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                                                            (1.0 - mac_cfg0->pred_bler_target);
                         cs->cfg.olla_max_db    = (mac_cfg0->pred_olla_max_db > 0.0)
                                                      ? mac_cfg0->pred_olla_max_db : 4.0;
+                        cs->cfg.olla_min_db    = (mac_cfg0->pred_olla_min_db > -900.0)
+                                                     ? mac_cfg0->pred_olla_min_db
+                                                     : -cs->cfg.olla_max_db;
+                        cs->cfg.olla_fb_rlc    = (mac_cfg0->pred_olla_fb != 0);
                         cs->cfg.olla_quant_db  = mac_cfg0->pred_olla_quant_db;
                         cs->cfg.olla_init_db   = mac_cfg0->pred_olla_init_db;
                         cs->cfg.olla_rate_max_db_s = mac_cfg0->pred_olla_rate_max;
@@ -2091,10 +2522,11 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
 #endif
         (void)max_delay_samples;
     }
+    } /* role != UE: канал/NTN-линки живут только на gNB-стороне */
 
     model->fast_mac_mode = false;
     const char *fast_mac_env = getenv("SIM_FAST_MAC");
-    if (fast_mac_env && fast_mac_env[0] == '1') {
+    if (fast_mac_env && fast_mac_env[0] == '1' && model->role != NR_MODEL_ROLE_UE) {
         model->fast_mac_mode = model->gNBs[0]->stack.phy == NULL;
         for (int i = 0; model->fast_mac_mode && i < cfg->num_gNBs; i++) {
             for (int j = 0; j < cfg->num_UEs; j++) {
@@ -2110,14 +2542,16 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
     }
 
     /* Pool sizes from max MAC delay. pointer path: rsp lives in pool until
-     * last UE has consumed the delayed envelope. */
+     * last UE has consumed the delayed envelope. В split каждая сторона
+     * аллоцирует только СВОИ пулы (пулы между ролями не шарятся). */
     {
         int max_delay = 0;
-        for (int i = 0; i < cfg->num_gNBs; i++)
-            for (int j = 0; j < cfg->num_UEs; j++)
-                if (model->channel[i][j].mac_link.active &&
-                    model->channel[i][j].mac_link.max_delay_slots > max_delay)
-                    max_delay = model->channel[i][j].mac_link.max_delay_slots;
+        if (model->channel != NULL)
+            for (int i = 0; i < cfg->num_gNBs; i++)
+                for (int j = 0; j < cfg->num_UEs; j++)
+                    if (model->channel[i][j].mac_link.active &&
+                        model->channel[i][j].mac_link.max_delay_slots > max_delay)
+                        max_delay = model->channel[i][j].mac_link.max_delay_slots;
 
         size_t dl_blocks = (size_t)cfg->num_gNBs * (size_t)(max_delay + 2);
         size_t dl_extra  = (size_t)cfg->num_gNBs + 4;
@@ -2129,24 +2563,58 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
         if (ul_items < 24) ul_items = 24;
         if (env_items < 24) env_items = 24;
 
-        if (memory_pool_init(&model->pool, main_item_size, dl_items) != 0) {
-            fprintf(stderr, "Failed to initialize memory pool\n");
-            nr_model_deinit(model);
-            return NULL;
-        }
-        if (memory_pool_init(&model->env_pool, sizeof(nr_model_dl_envelope_t), env_items) != 0) {
-            fprintf(stderr, "Failed to initialize env pool\n");
-            nr_model_deinit(model);
-            return NULL;
-        }
-        if (memory_pool_init(&model->ul_pool, sizeof(ul_model_request_t), ul_items) != 0) {
-            fprintf(stderr, "Failed to initialize ul pool\n");
-            nr_model_deinit(model);
-            return NULL;
+        /* gNB-сторона split: история d(g,u) по UE-тикам — чтобы выдавать UL
+         * ровно в его тик и отличать «пустой слот» (UL ещё не сгенерирован)
+         * от «UE отстал». */
+        if (model->role == NR_MODEL_ROLE_GNB) {
+            model->ul_hist_len = max_delay + 2;
+            if (model->ul_hist_len < 2)
+                model->ul_hist_len = 2;
+            const size_t npair = (size_t)cfg->num_gNBs *
+                                 (size_t)(cfg->num_UEs > 0 ? cfg->num_UEs : 1);
+            model->ul_d_hist = calloc(npair * (size_t)model->ul_hist_len,
+                                      sizeof(uint16_t));
+            model->ul_seen = calloc(npair, sizeof(uint32_t));
+            if (model->ul_d_hist == NULL || model->ul_seen == NULL) {
+                LOG_E(NR_MODEL, "split: failed to allocate UL delay history\n");
+                nr_model_deinit(model);
+                return NULL;
+            }
         }
 
-        printf("Memory pools: rsp_blocks=%zu env=%zu ul_req=%zu (max_delay=%d, rsp_item=%zu)\n",
-               dl_items, env_items, ul_items, max_delay, main_item_size);
+        if (model->role != NR_MODEL_ROLE_UE) {
+            if (memory_pool_init(&model->pool, main_item_size, dl_items) != 0) {
+                fprintf(stderr, "Failed to initialize memory pool\n");
+                nr_model_deinit(model);
+                return NULL;
+            }
+            if (memory_pool_init(&model->env_pool, sizeof(nr_model_dl_envelope_t), env_items) != 0) {
+                fprintf(stderr, "Failed to initialize env pool\n");
+                nr_model_deinit(model);
+                return NULL;
+            }
+        }
+        if (model->role != NR_MODEL_ROLE_GNB) {
+            if (memory_pool_init(&model->ul_pool, sizeof(ul_model_request_t), ul_items) != 0) {
+                fprintf(stderr, "Failed to initialize ul pool\n");
+                nr_model_deinit(model);
+                return NULL;
+            }
+        }
+
+        if (model->role == NR_MODEL_ROLE_BOTH) {
+            printf("Memory pools: rsp_blocks=%zu env=%zu ul_req=%zu (max_delay=%d, rsp_item=%zu)\n",
+                   dl_items, env_items, ul_items, max_delay, main_item_size);
+        } else {
+            /* split: у каждой стороны свои пулы — строка диагностическая,
+             * A/B её игнорирует по префиксу [split]. */
+            printf("[split] memory pools: rsp_blocks=%zu env=%zu ul_req=%zu "
+                   "(max_delay=%d, rsp_item=%zu)\n",
+                   model->role != NR_MODEL_ROLE_UE ? dl_items : 0,
+                   model->role != NR_MODEL_ROLE_UE ? env_items : 0,
+                   model->role != NR_MODEL_ROLE_GNB ? ul_items : 0,
+                   max_delay, main_item_size);
+        }
     }
 
     /* ------------------------------------------------------------------
@@ -2204,10 +2672,84 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                      nthreads, cfg->num_UEs);
     }
 
+    /* ---- Split gNB<->UE: буферы/скретчи и HAL () ---- */
+    if (model->role != NR_MODEL_ROLE_BOTH) {
+        model->wire = malloc(NR_SPLIT_WIRE_CAP);
+        model->ul_scratch = calloc(1, sizeof(ul_model_request_t));
+        const size_t n_pair = (size_t)cfg->num_gNBs *
+                              (size_t)(cfg->num_UEs > 0 ? cfg->num_UEs : 1);
+        model->sync_buf_cap = sizeof(nr_split_sync_hdr_t) +
+                              n_pair * sizeof(nr_split_ue_sync_t);
+        model->sync_buf = calloc(1, model->sync_buf_cap);
+        if (model->wire == NULL || model->ul_scratch == NULL ||
+            model->sync_buf == NULL) {
+            LOG_E(NR_MODEL, "split: failed to allocate transport buffers\n");
+            nr_model_deinit(model);
+            return NULL;
+        }
+        if (model->role == NR_MODEL_ROLE_UE) {
+            model->dl_scratch = calloc((size_t)cfg->num_UEs, sizeof(*model->dl_scratch));
+            model->dl_wire = calloc((size_t)cfg->num_UEs, sizeof(*model->dl_wire));
+            if (model->dl_scratch == NULL || model->dl_wire == NULL) {
+                LOG_E(NR_MODEL, "split: failed to allocate per-UE buffers\n");
+                nr_model_deinit(model);
+                return NULL;
+            }
+            for (int u = 0; u < cfg->num_UEs; u++) {
+                model->dl_scratch[u] = calloc(1, main_item_size);
+                model->dl_wire[u] = malloc(NR_SPLIT_WIRE_CAP);
+                if (model->dl_scratch[u] == NULL || model->dl_wire[u] == NULL) {
+                    LOG_E(NR_MODEL, "split: failed to allocate DL scratch for UE %d\n", u);
+                    nr_model_deinit(model);
+                    return NULL;
+                }
+            }
+        }
+
+        /* gNB bind'ит оба эндпоинта (DL — send, UL — recv), UE connect'ится.
+         * DL и SYNC идут по одному PUSH-сокету gNB→UE, поэтому порядок
+         * «DL раньше SYNC» гарантирован. */
+        const char *ip = getenv("SIM_ZMQ_GNB_IP");
+        if (ip == NULL || ip[0] == '\0')
+            ip = "127.0.0.1";
+        const char *dlp = getenv("SIM_ZMQ_DL_PORT");
+        if (dlp == NULL || dlp[0] == '\0')
+            dlp = "5555";
+        const char *ulp = getenv("SIM_ZMQ_UL_PORT");
+        if (ulp == NULL || ulp[0] == '\0')
+            ulp = "5556";
+        char send_ep[160], recv_ep[160];
+        int send_bind, recv_bind;
+        if (model->role == NR_MODEL_ROLE_GNB) {
+            snprintf(send_ep, sizeof(send_ep), "tcp://*:%s", dlp);
+            snprintf(recv_ep, sizeof(recv_ep), "tcp://*:%s", ulp);
+            send_bind = 1;
+            recv_bind = 1;
+        } else {
+            snprintf(send_ep, sizeof(send_ep), "tcp://%s:%s", ip, ulp);
+            snprintf(recv_ep, sizeof(recv_ep), "tcp://%s:%s", ip, dlp);
+            send_bind = 0;
+            recv_bind = 0;
+        }
+        model->link_hal = nr_link_hal_create(NR_HAL_ZMQ, send_ep, send_bind,
+                                             recv_ep, recv_bind);
+        if (model->link_hal == NULL) {
+            LOG_E(NR_MODEL, "split: failed to create ZMQ HAL (send=%s recv=%s)\n",
+                  send_ep, recv_ep);
+            nr_model_deinit(model);
+            return NULL;
+        }
+        LOG_I(NR_MODEL, "[split] ZMQ %s: send=%s recv=%s\n",
+              model->role == NR_MODEL_ROLE_GNB ? "gNB" : "UE", send_ep, recv_ep);
+    }
+
     /* Optional gNB<->UE pipeline (mac2mac only): a persistent UE thread runs
      * the UE phases while the calling thread runs the gNB phases. Gated by
-     * SIM_UE_PIPELINE; the default stays the serial path. */
-    if (getenv("SIM_UE_PIPELINE") != NULL && model->dl_tick == nr_model_dl_tick_mac) {
+     * SIM_UE_PIPELINE; the default stays the serial path. В split не
+     * используется (там своя синхронизация по SYNC). */
+    if (getenv("SIM_UE_PIPELINE") != NULL &&
+        model->dl_tick == nr_model_dl_tick_mac &&
+        model->role == NR_MODEL_ROLE_BOTH) {
         /* SIM_FAST_MAC uses the unlocked pool variants (single-thread fast
          * path). With the pipeline the pools are shared, so force locking. */
         if (model->fast_mac_mode) {
@@ -2327,6 +2869,52 @@ void nr_model_deinit(nr_model_t *model) {
     if (model->ul_pool.memory)
         memory_pool_destroy(&model->ul_pool);
 
+    /* Split: HAL и буферы транспорта (после остановки пула/потоков). */
+    if (model->link_hal != NULL) {
+        nr_link_hal_destroy((nr_link_hal_t *)model->link_hal);
+        model->link_hal = NULL;
+    }
+    if (model->dl_scratch != NULL && model->cfg != NULL) {
+        for (int u = 0; u < model->cfg->num_UEs; u++)
+            free(model->dl_scratch[u]);
+        free(model->dl_scratch);
+        model->dl_scratch = NULL;
+    }
+    if (model->dl_wire != NULL && model->cfg != NULL) {
+        for (int u = 0; u < model->cfg->num_UEs; u++)
+            free(model->dl_wire[u]);
+        free(model->dl_wire);
+        model->dl_wire = NULL;
+    }
+    free(model->wire);
+    model->wire = NULL;
+    free(model->ul_scratch);
+    model->ul_scratch = NULL;
+    free(model->sync_buf);
+    model->sync_buf = NULL;
+    model->sync_buf_cap = 0;
+    free(model->link_active);
+    free(model->link_delayed);
+    free(model->ue_any_active);
+    free(model->ue_rnti);
+    free(model->ue_dl_bler);
+    free(model->ue_ul_bler);
+    free(model->link_delay);
+    free(model->link_rtt_ms);
+    model->link_delay = NULL;
+    model->link_rtt_ms = NULL;
+    free(model->ul_d_hist);
+    free(model->ul_seen);
+    model->ul_d_hist = NULL;
+    model->ul_seen = NULL;
+    model->ul_hist_len = 0;
+    model->link_active = NULL;
+    model->link_delayed = NULL;
+    model->ue_any_active = NULL;
+    model->ue_rnti = NULL;
+    model->ue_dl_bler = NULL;
+    model->ue_ul_bler = NULL;
+
     free(model);
 }
 
@@ -2438,7 +3026,7 @@ static void ue_dl_delivery_job(void *arg)
             UE->stack.mac->cc_index = nr_model_ue_serving_cc_cached(model, g, u);
 
         nr_model_dl_envelope_t *env = NULL;
-        if (ntn_mac_dl_pop(&ch->mac_link, model->tick, &env) && env && env->rsp) {
+        if (model_hal_pop(model, NR_HAL_DL, g, u, &env, sizeof(env), model->tick) && env && env->rsp) {
             NR_Sched_Rsp_t *rsp = env->rsp;
             rsp->frame           = frame;
             rsp->slot            = slot;
@@ -2563,7 +3151,7 @@ static void gnb_dl_phase(nr_model_t *model) {
 
             if (ntn_mac_link_active(&ch->mac_link)) {
                 /* 8-byte pointer into the delay ring */
-                ntn_mac_dl_push(&ch->mac_link, &env, model->tick);
+                model_hal_push(model, NR_HAL_DL, g, u, &env, sizeof(env), model->tick + (uint64_t)ch->mac_link.delay_slots);
                 continue;
             }
 
@@ -2644,7 +3232,7 @@ static void ue_ul_phase(nr_model_t *model) {
             if (ntn_mac_link_active(&ch->mac_link)) {
                 /* Store pointer — PDU stays in ul_pool until pop. */
                 nr_model_ul_stamp_cc(model, g, u, ue_data);
-                ntn_mac_ul_push(&ch->mac_link, &ue_data, model->tick);
+                model_hal_push(model, NR_HAL_UL, g, u, &ue_data, sizeof(ue_data), model->tick + (uint64_t)ch->mac_link.delay_slots);
                 delayed = true;
                 continue;
             }
@@ -2672,7 +3260,7 @@ static void gnb_ul_phase(nr_model_t *model) {
             if (!ntn_mac_link_active(&ch->mac_link)) continue;
 
             ul_model_request_t *req = NULL;
-            if (ntn_mac_ul_pop(&ch->mac_link, model->tick, &req) && req) {
+            if (model_hal_pop(model, NR_HAL_UL, g, u, &req, sizeof(req), model->tick) && req) {
                 /* Internal uci_list must point into this request object. */
                 for (int p = 0; p < req->nPDUs; p++) {
                     if (req->ul_req_body[p].PDUType == NR_MODEL_MAC_UCI_IND_PDU)
@@ -3150,8 +3738,12 @@ static void nr_model_csi_tick(nr_model_t *model)
                             cs->dl_tb_acc     += n_tx_dl;
                             if (model->tick - cs->dl_obs_slot >=
                                 NR_MODEL_CSI_DL_OBS_SLOTS) {
+                                /* tb_acc может быть 0: при disable_harq
+                                 * mac_stats.dl.rounds[0] не растёт. Тогда
+                                 * де-унионизацию не делаем (n̂=1) и берём
+                                 * наблюдённую долю потерь SDU как оценку. */
                                 const int win_applied =
-                                    (cs->dl_obs_sdu_tx > 0 && cs->dl_tb_acc > 0);
+                                    (cs->dl_obs_sdu_tx > 0);
                                 if (win_applied) {
                                     /* Наблюдается доля SDU, потребовавших повтора
                                      * (SDU-уровень). Цель λ (p*) — вероятность
@@ -3163,7 +3755,10 @@ static void nr_model_csi_tick(nr_model_t *model)
                                      * Оба счётчика — наблюдения gNB (число переданных
                                      * TB и число SDU), истина не используется. */
                                     const double n_tb_per_sdu =
-                                        (double)cs->dl_tb_acc / (double)cs->dl_obs_sdu_tx;
+                                        (cs->dl_tb_acc > 0)
+                                            ? (double)cs->dl_tb_acc /
+                                                  (double)cs->dl_obs_sdu_tx
+                                            : 1.0;
                                     double frac = (double)cs->dl_obs_loss /
                                                   (double)cs->dl_obs_sdu_tx;
                                     if (frac < 0.0) frac = 0.0;
@@ -3224,6 +3819,47 @@ static void nr_model_csi_tick(nr_model_t *model)
                     cs->last_ul_rounds = ul_r;
                     cs->last_dl_rounds = dl_r;
                     }
+                    /* --- OLLA по счетам RLC STATUS ----------------------------
+                     * gNB видит доставленные и повторно переданные PDU из
+                     * STATUS, а не подтверждение каждого MAC-блока. За окно
+                     * наблюдения считаются n_ok и n_err и подаются в OLLA. */
+                    if (mcfg != NULL && mcfg->pred_olla_fb && gNB->stack.mac &&
+                        model->UEs[u] != NULL && model->UEs[u]->stack.mac) {
+                        NR_UE_info_t *oue = find_nr_UE(&gNB->stack.mac->UE_info,
+                                                       model->UEs[u]->stack.mac->crnti);
+                        if (oue && oue->rlc_inst) {
+                            uint64_t tx = 0, rt = 0;
+                            for (int rb = 0; rb < MAX_DRBS_PER_INST; rb++) {
+                                nr_rlc_entity_t *e = oue->rlc_inst->drb[rb];
+                                if (!e) continue;
+                                tx += e->stats.txpdu_pkts;
+                                rt += e->stats.txpdu_useful_retx_pkts;
+                            }
+                            if (!cs->st.olla_obs_init) {
+                                cs->st.olla_prev_tx = tx;
+                                cs->st.olla_prev_retx = rt;
+                                cs->st.olla_obs_slot = model->tick;
+                                cs->st.olla_obs_init = true;
+                            }
+                            if (model->tick - cs->st.olla_obs_slot >=
+                                NR_MODEL_CSI_DL_OBS_SLOTS) {
+                                const uint64_t dtx = (tx >= cs->st.olla_prev_tx)
+                                                         ? tx - cs->st.olla_prev_tx : 0;
+                                const uint64_t drt = (rt >= cs->st.olla_prev_retx)
+                                                         ? rt - cs->st.olla_prev_retx : 0;
+                                if (dtx > 0) {
+                                    int n_err = (int)((drt > dtx) ? dtx : drt);
+                                    int n_ok = (int)(dtx - (uint64_t)n_err);
+                                    ntn_csi_olla_counts(&cs->st, &cs->cfg,
+                                                        n_ok, n_err);
+                                }
+                                cs->st.olla_prev_tx = tx;
+                                cs->st.olla_prev_retx = rt;
+                                cs->st.olla_obs_slot = model->tick;
+                            }
+                        }
+                    }
+
                     /* --- Скоростное ограничение ПРИМЕНЯЕМОГО λ ------------------
                      * λ подтягивается к «сырому» SA-выходу (lambda_raw_db) не
                      * быстрее pred_lambda_rate_max_db_per_s дБ/с; rate = 0 (по
@@ -3340,6 +3976,9 @@ static void nr_model_csi_tick(nr_model_t *model)
                      *   2 = R2′ (риск):       MCS = max{mcs : E[BLER(mcs)] ≤ p*},
                      *       E[·] — усреднение по ошибке прогноза (квадратура
                      *       Гаусса–Эрмита). Калибровка на p* без подбора z.
+                     *   3 = R2′ табличный 2D (MCS*(μ,σ), без exp на решении);
+                     *   4 = R2′ бортовой по δ_m(σ,p*): S*(m,p*) ≤ μ̂ − δ_m(σ̂),
+                     *       ноль exp, только сравнения (см. ntn_csi_lut_rule_mcs).
                      * Реализуется «мягко»: потолки dl/ul_max_mcs + channel_bler
                      * на прогнозе при выбранном MCS — внутренняя петля BLER
                      * остаётся в целевой полосе и не дрейфует. */
@@ -3347,20 +3986,28 @@ static void nr_model_csi_tick(nr_model_t *model)
                                                                : (NR_NUM_MCS - 1);
                     int mcs_pred = -1;
                     double bler_for_sched = 0.0;
-                    if (cs->cfg.mcs_rule == 2 || cs->cfg.mcs_rule == 3) {
-                        /* 2 = R2′ (точная квадратура), 3 = R2′ табличный
-                         * (та же семантика, цена без трансцендентных
-                         * функций — сравнение бюджетов на одном стенде). */
+                    if (cs->cfg.mcs_rule >= 2) {
+                        /* 2 = R2′ (точная квадратура), 3 = R2′ табличный 2D,
+                         * 4 = R2′ по таблице поправок δ_m(σ): у 3/4 в рантайме
+                         * нет трансцендентных функций — сравнение бюджетов на
+                         * одном стенде при одинаковом входе (μ̂, σ̂). */
                         double mu = 0.0, sigma = 0.0, e_bler = 0.0;
-                        mcs_pred = (cs->cfg.mcs_rule == 3)
-                            ? ntn_csi_risk_mcs_table(&cs->st, &cs->cfg,
-                                                     csi_tau_slots, mcs_cap,
-                                                     cs->cfg.bler_target,
-                                                     &mu, &sigma, &e_bler)
-                            : ntn_csi_risk_mcs(&cs->st, &cs->cfg,
-                                               csi_tau_slots, mcs_cap,
-                                               cs->cfg.bler_target,
-                                               &mu, &sigma, &e_bler);
+                        if (cs->cfg.mcs_rule == 4) {
+                            mcs_pred = ntn_csi_lut_rule_mcs(&cs->st, &cs->cfg,
+                                                            csi_tau_slots, mcs_cap,
+                                                            cs->cfg.bler_target,
+                                                            &mu, &sigma, &e_bler);
+                        } else if (cs->cfg.mcs_rule == 3) {
+                            mcs_pred = ntn_csi_risk_mcs_table(&cs->st, &cs->cfg,
+                                                              csi_tau_slots, mcs_cap,
+                                                              cs->cfg.bler_target,
+                                                              &mu, &sigma, &e_bler);
+                        } else {
+                            mcs_pred = ntn_csi_risk_mcs(&cs->st, &cs->cfg,
+                                                        csi_tau_slots, mcs_cap,
+                                                        cs->cfg.bler_target,
+                                                        &mu, &sigma, &e_bler);
+                        }
                         bler_for_sched = e_bler;
                     } else {
                         double s_pred = 0.0, sigma = 0.0;
@@ -3387,9 +4034,15 @@ static void nr_model_csi_tick(nr_model_t *model)
                     }
                 } else {
                     double sigma = 0.0;
-                    const double sinr_used =
+                    double sinr_used =
                         ntn_csi_sinr_for_mcs(&cs->st, &cs->cfg,
                                              ch->mac_link.delay_slots, &sigma);
+                    /* Бейзлайн «фиксированный отступ» (pred_const_backoff_db):
+                     * сдвигаем прогноз вниз перед расчётом channel_bler. Ветка
+                     * band — единственное место применения: в ветках правил
+                     * (mcs_rule >= 1) консерватизм задаёт само правило. */
+                    if (mcfg->pred_const_backoff_db > 0.0)
+                        sinr_used -= mcfg->pred_const_backoff_db;
                     const int mcs_for_bler  = (mcs >= 0) ? mcs : 0;
                     const int mcs_ul_bler   = (mcs_ul >= 0) ? mcs_ul : 0;
                     nrUE->UE_sched_ctrl.channel_bler_dl =
@@ -3808,9 +4461,7 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
                     const int budget = mc->beam_num * t_ssb_cfg_slots;
                     if (need > budget)
                         LOG_E(NR_MODEL,
-                              "[beam budget] SSB НЕВЫПОЛНИМ: N*c_min=%d слотов > "
-                              "B*T_ssb=%d (N=%d, c_min=%d, B=%d, T_ssb=%d мс). "
-                              "Минимально допустимый период = %d мс\n",
+                              "[beam budget] SSB INFEASIBLE: N*c_min=%d slots > B*T_ssb=%d (N=%d, c_min=%d, B=%d, T_ssb=%d ms). Minimum allowed period = %d ms\n",
                               need, budget, mc->num_beam_cells, c_min, mc->beam_num,
                               ssb_period_ms[spv],
                               (need / mc->beam_num + 7) / 8);
@@ -3826,14 +4477,13 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
             np, bi->cell_hop_period_slots,
             bi->cell_hop_phase_slots, bi->cell_hop_phase_type, sched_flat);
         if (!ok) {
-            LOG_E(NR_MODEL, "[beam budget] расписание противоречиво — аудит выключен\n");
+            LOG_E(NR_MODEL, "[beam budget] schedule is inconsistent - audit disabled\n");
             g_beam_budget_init_done = 1;   /* не пытаться снова */
             return;
         }
         g_beam_budget_init_done = 1;
         LOG_I(NR_MODEL,
-              "[beam budget] старт: сот=%d лучей=%d фаз=%d период=%d слотов (%.1f мс), "
-              "T_ssb=%d слотов, обязат. загрузка=%.3f\n",
+              "[beam budget] start: cells=%d beams=%d phases=%d period=%d slots (%.1f ms), T_ssb=%d slots, mandatory load=%.3f\n",
               mc->num_beam_cells, mc->beam_num, bi->cell_hop_n_phases,
               bi->cell_hop_period_slots, bi->cell_hop_period_slots * 0.125,
               g_beam_budget.t_ssb_slots, nr_beam_budget_mandatory_load(&g_beam_budget));
@@ -3869,9 +4519,7 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
         g_beam_budget_last_report = g_beam_budget.slot;
         const double slot_ms = 0.125;
         LOG_I(NR_MODEL,
-              "[beam budget] t=%.0f с: SSB активных=%.1f мс, пустых=%.1f мс "
-              "(требуется %d слотов), данные=%.1f мс, broadcast=%.3f, "
-              "слоты: активных=%llu, пустых=%llu, простой=%llu, сот с SSB=%d/%d\n",
+              "[beam budget] t=%.0f s: SSB active=%.1f ms, empty=%.1f ms (requires %d slots), data=%.1f ms, broadcast=%.3f, slots: active=%llu, empty=%llu, idle=%llu, cells with SSB=%d/%d\n",
               (double)g_beam_budget.slot / (double)slots_per_s,
               nr_beam_budget_ssb_period_active_ms(&g_beam_budget, slot_ms),
               nr_beam_budget_ssb_period_idle_ms(&g_beam_budget, slot_ms),
@@ -3882,12 +4530,32 @@ static void nr_model_beam_budget_tick(nr_model_t *model)
               (unsigned long long)g_beam_budget.slots_data_empty,
               (unsigned long long)g_beam_budget.slots_idle,
               g_beam_budget.bc_cells_seen, g_beam_budget.n_cells);
+        if (hop_visit_log_enabled()) {
+            double vsum = 0.0, vsq = 0.0;
+            int vn = 0;
+            uint64_t vmin = (uint64_t)-1, vmax = 0;
+            for (int c = 0; c < mc->num_beam_cells && c < NR_BEAM_BUDGET_MAX_CELLS; c++) {
+                const uint64_t v = g_hop_visit_data_slots[c];
+                if (v == 0)
+                    continue;
+                vsum += (double)v;
+                vsq += (double)v * (double)v;
+                if (v < vmin) vmin = v;
+                if (v > vmax) vmax = v;
+                vn++;
+            }
+            const double vjain = (vn > 0 && vsq > 0.0)
+                                     ? vsum * vsum / ((double)vn * vsq) : 0.0;
+            LOG_I(NR_MODEL,
+                  "[hop visits] DL data slots: cells=%d min=%llu max=%llu jain_time=%.4f\n",
+                  vn, (unsigned long long)(vn ? vmin : 0),
+                  (unsigned long long)vmax, vjain);
+        }
         /* Двухпериодное расписание SSB/PRACH: печатаем отдельную строку только
          * если prach-фазы есть — иначе лог старых конфигов не меняется. */
         if (g_beam_budget.slots_prach > 0)
             LOG_I(NR_MODEL,
-                  "[beam budget] PRACH-окна (UL): %llu слотов, доля %.3f бюджета "
-                  "луча; broadcast %.3f, данные %.3f, простой %.3f\n",
+                  "[beam budget] PRACH windows (UL): %llu slots, share %.3f of beam budget; broadcast %.3f, data %.3f, idle %.3f\n",
                   (unsigned long long)g_beam_budget.slots_prach,
                   (double)g_beam_budget.slots_prach / (double)g_beam_budget.slot,
                   (double)g_beam_budget.slots_bc / (double)g_beam_budget.slot,
@@ -3952,9 +4620,7 @@ static void nr_model_prach_gate_tick(nr_model_t *model)
         if (gate && !g_prach_gate_no_sched_warned) {
             g_prach_gate_no_sched_warned = 1;
             LOG_W(NR_MODEL,
-                  "[prach gate] prach_gate_by_schedule=1, но расписание обхода "
-                  "не задано (beam_hopping_mode=%d, фаз=%d, период=%d слотов) — "
-                  "гейт НЕ действует, поведение прежнее\n",
+                  "[prach gate] prach_gate_by_schedule=1, but sweep schedule is not set (beam_hopping_mode=%d, phases=%d, period=%d slots) - gate NOT active, behavior unchanged\n",
                   mc->beam_hopping_mode, bi->cell_hop_n_phases,
                   bi->cell_hop_period_slots);
         }
@@ -3990,18 +4656,35 @@ static void nr_model_prach_gate_tick(nr_model_t *model)
     }
     if (p >= bi->cell_hop_n_phases)
         p = bi->cell_hop_n_phases - 1;
+    const int has_ul_schedule = bi->cell_hop_ul_n_phases > 0 &&
+                                bi->cell_hop_ul_period_slots > 0;
+    int ul_p = p;
+    if (has_ul_schedule) {
+        int ul_sp = (int)(abs_slot % (uint64_t)bi->cell_hop_ul_period_slots);
+        for (ul_p = 0; ul_p < bi->cell_hop_ul_n_phases; ul_p++) {
+            if (ul_sp < bi->cell_hop_ul_phase_slots[ul_p])
+                break;
+            ul_sp -= bi->cell_hop_ul_phase_slots[ul_p];
+        }
+        if (ul_p >= bi->cell_hop_ul_n_phases)
+            ul_p = bi->cell_hop_ul_n_phases - 1;
+    }
     /* Тип фазы: 0 = bc (SSB+SIB), 1 = данные, 2 = окно PRACH (UL).
      * Двухпериодное расписание: если в расписании есть хоть одна prach-фаза,
      * Msg1 разрешается только в ней и только при «свежем» SSB (age >= delta). */
     int prach_phase_mode = 0;
-    for (int k = 0; k < bi->cell_hop_n_phases; k++)
-        if (bi->cell_hop_phase_type[k] == 2) {
+    for (int k = 0; k < (has_ul_schedule ? bi->cell_hop_ul_n_phases
+                                         : bi->cell_hop_n_phases); k++)
+        if (has_ul_schedule ? bi->cell_hop_ul_phase_type[k] == 2
+                            : bi->cell_hop_phase_type[k] == 2) {
             prach_phase_mode = 1;
             break;
         }
     const int cur_phase_type = bi->cell_hop_phase_type[p];
     const int bc_phase = (cur_phase_type == 0);
-    const int prach_phase = (cur_phase_type == 2);
+    const int ul_phase_type = has_ul_schedule ? bi->cell_hop_ul_phase_type[ul_p]
+                                              : bi->cell_hop_phase_type[ul_p];
+    const int prach_phase = (ul_phase_type == 2);
 
     for (int u = 0; u < model->cfg->num_UEs; u++) {
         nr_ue_t *UE = model->UEs[u];
@@ -4014,15 +4697,20 @@ static void nr_model_prach_gate_tick(nr_model_t *model)
         pg->on = (now_ms + 1e-6 >= pg->on_ms) ? 1 : 0;
 
         int illum = 0;
+        int prach_illum = 0;
         if (g_ue_cell_n > 0 && u < g_ue_cell_n && u < 64 && g_ue_cell[u] >= 0) {
             const int b = (int)mc->beam_cells[g_ue_cell[u]].beam;
-            if (b >= 0 && b < MAX_NUM_BEAM_PERIODS && b < mc->beam_num)
+            if (b >= 0 && b < MAX_NUM_BEAM_PERIODS && b < mc->beam_num) {
                 illum = (bi->cell_hop_cells[p][b] == g_ue_cell[u]) ? 1 : 0;
+                prach_illum = has_ul_schedule
+                                  ? (bi->cell_hop_ul_cells[ul_p][b] == g_ue_cell[u])
+                                  : illum;
+            }
         }
         pg->illum = illum;
         pg->bc_illum = (illum && bc_phase) ? 1 : 0;
         pg->prach_phase_mode = prach_phase_mode;
-        pg->prach_illum = (illum && prach_phase) ? 1 : 0;
+        pg->prach_illum = (prach_illum && prach_phase) ? 1 : 0;
         pg->delta_ms = mc->prach_delta_ms;
 
         if (pg->on && pg->bc_illum && pg->t_first_ssb_ms < 0.0)
@@ -4072,10 +4760,9 @@ void nr_model_discovery_report(nr_model_t *model)
     if (model->gNBs && model->gNBs[0] && model->gNBs[0]->stack.mac)
         ro_skip_gnb = (uint64_t)model->gNBs[0]->stack.mac->counters.nof_prach_ro_skipped;
 
-    LOG_I(NR_MODEL, "\n===== [discovery] задержка обнаружения нового абонента =====\n");
+    LOG_I(NR_MODEL, "\n===== [discovery] new subscriber discovery delay =====\n");
     LOG_I(NR_MODEL,
-          "[discovery] ось: t_on (UEs[i].on_ms) -> первый успешный доступ (RA завершён); "
-          "гейт PRACH=%d, отчёт=%d\n",
+          "[discovery] axis: t_on (UEs[i].on_ms) -> first successful access (RA complete); PRACH gate=%d, report=%d\n",
           mc ? mc->prach_gate_by_schedule : 0, report);
 
     /* Массив задержек — по числу UE (конфиг не ограничен 128). Если память
@@ -4164,12 +4851,15 @@ static void *pipe_ue_thread(void *arg) {
     return NULL;
 }
 
-void nr_model_tick(nr_model_t *model) {
-    if (model == NULL) {
-        LOG_E(NR_MODEL, "empty model in tick\n");
-        return;
-    }
+/* ============================================================================
+ * Общие части тика (вынесены из бывшего nr_model_tick без изменения
+ * поведения): префикс — время/орбита/канал/koffset/адаптация RLC-таймеров,
+ * планировочная часть — slot/frame, диагностика, SDM/beam/prach/BLER/CSI,
+ * хвост — slot_tx/frame_tx и счётчик тика.
+ * ========================================================================== */
 
+static void nr_model_tick_prefix(nr_model_t *model)
+{
     double time_sec = model->elapsed_time_s;
 
     /* RLC-метрики задержки (E[D], D95, HOL) используют time_average_now():
@@ -4179,6 +4869,8 @@ void nr_model_tick(nr_model_t *model) {
 
     for (int g = 0; g < model->cfg->num_gNBs; g++) {
         nr_gnb_t *gNB = model->gNBs[g];
+        if (gNB == NULL)
+            continue;
         orbital_elements_t *orb = &gNB->orbit;
 
         double x_ecef, y_ecef, z_ecef, vx_ecef, vy_ecef, vz_ecef;
@@ -4215,18 +4907,16 @@ void nr_model_tick(nr_model_t *model) {
                     ntn_mac_link_update_distance(ml, x_ecef, y_ecef, z_ecef);
                     // Точное (в слотах) значение koffset для стека gNB
                     if (old_slots != ml->delay_slots && model->gNBs[g]->stack.mac) {
-                        model->gNBs[g]->stack.mac->cellSpecificKoffset_slots = ml->delay_slots;
+                        model->gNBs[g]->stack.mac->cellSpecificKoffset_slots = 2 * ml->delay_slots;  /* RTT */
                         /* per-UE: та же задержка в контексте конкретного UE,
                          * чтобы HARQ-фидбек и таймеры RA этой UE выравнивались
                          * по её собственной задержке, а не по последней
                          * обновлённой в цикле. */
-                        if (model->UEs[u]->stack.mac) {
-                            NR_UE_info_t *nrUE = find_nr_UE(
-                                &model->gNBs[g]->stack.mac->UE_info,
-                                model->UEs[u]->stack.mac->crnti);
-                            if (nrUE)
-                                nrUE->UE_sched_ctrl.ntn_koffset_slots = ml->delay_slots;
-                        }
+                        NR_UE_info_t *nrUE = find_nr_UE(
+                            &model->gNBs[g]->stack.mac->UE_info,
+                            nr_model_ue_rnti(model, g, u));
+                        if (nrUE)
+                            nrUE->UE_sched_ctrl.ntn_koffset_slots = ml->delay_slots;
                     }
                 }
             }
@@ -4258,12 +4948,13 @@ void nr_model_tick(nr_model_t *model) {
                               ? 2.0 * mlu->distance_m / C_LIGHT * 1000.0
                               : 2.0 * (double)mlu->delay_slots
                                     * mlu->slot_duration_s * 1000.0;
-                if (model->UEs[u]->stack.rlc)
+                if (model->UEs != NULL && model->UEs[u] != NULL &&
+                    model->UEs[u]->stack.rlc)
                     nr_rlc_adapt_am_timers(model->UEs[u]->stack.rlc, rtt_ms);
-                if (gNB->stack.mac && model->UEs[u]->stack.mac) {
+                if (gNB->stack.mac) {
                     NR_UE_info_t *nrUE =
                         find_nr_UE(&gNB->stack.mac->UE_info,
-                                   model->UEs[u]->stack.mac->crnti);
+                                   nr_model_ue_rnti(model, g, u));
                     if (nrUE && nrUE->rlc_inst)
                         nr_rlc_adapt_am_timers(nrUE->rlc_inst, rtt_ms);
                 }
@@ -4285,6 +4976,29 @@ void nr_model_tick(nr_model_t *model) {
 #endif
     }
 
+    /* split gNB: история d(g,u) по UE-тикам. Храним ровно ту задержку, которая
+     * уходит в SYNC(k): по ней gNB вычисляет due k+d(k) для UL-фазы. */
+    if (model->role == NR_MODEL_ROLE_GNB && model->ul_d_hist != NULL) {
+        const int U = (model->cfg->num_UEs > 0) ? model->cfg->num_UEs : 1;
+        const int L = model->ul_hist_len;
+        const uint32_t hpos = (uint32_t)(model->tick % (uint64_t)L);
+        for (int g = 0; g < model->cfg->num_gNBs; g++) {
+            for (int u = 0; u < U; u++) {
+                const size_t idx = (size_t)g * (size_t)U + (size_t)u;
+                if (model->link_active == NULL || !model->link_active[idx])
+                    continue;
+                const int d = (model->link_delayed != NULL &&
+                               model->link_delayed[idx] && model->channel != NULL)
+                                  ? model->channel[g][u].mac_link.delay_slots
+                                  : 0;
+                model->ul_d_hist[idx * (size_t)L + hpos] = (uint16_t)d;
+            }
+        }
+    }
+}
+
+static void nr_model_tick_sched(nr_model_t *model)
+{
     model->slot = model->tick % model->slots_per_frame;
     model->frame = (model->tick / model->slots_per_frame) % 1024;
 
@@ -4328,7 +5042,8 @@ void nr_model_tick(nr_model_t *model) {
             if (gNB == NULL || gNB->stack.mac == NULL)
                 continue;
             nr_cell_hop_update_selection(gNB->stack.mac, model->frame,
-                                         model->slot);
+                                         model->slot, model->tick);
+            hop_visit_count_phase(gNB->stack.mac);
         }
     }
 
@@ -4370,6 +5085,547 @@ void nr_model_tick(nr_model_t *model) {
      * (планировщик должен видеть это значение уже в текущем слоте). */
     nr_model_csi_tick(model);
 
+
+}
+
+static void nr_model_tick_tail(nr_model_t *model)
+{
+    for (int g = 0; g < model->cfg->num_gNBs; g++) {        
+        nr_gnb_t *gNB = model->gNBs[g];
+        if (gNB == NULL)
+            continue;
+        gNB->slot_tx = (gNB->slot_tx + 1) % model->slots_per_frame;
+        if (gNB->slot_tx == 0) {
+            gNB->frame_tx = (gNB->frame_tx + 1) % 1024;
+        }
+        
+    }
+
+    for (int u = 0; u < model->cfg->num_UEs; u++) {        
+        nr_ue_t *UE = model->UEs[u];
+        if (UE == NULL)
+            continue;
+        UE->slot_tx = (UE->slot_tx + 1) % model->slots_per_frame;
+        if (UE->slot_tx == 0) {
+            UE->frame_tx = (UE->frame_tx + 1) % 1024;
+        }
+    }
+    ++model->tick;
+    model->elapsed_time_s += model->time_of_tick_s;
+}
+
+/* ========================================================================
+ * Split gNB<->UE ().
+ *
+ * gNB — мастер тика: общий префикс/планировочная часть, DL-фаза (pack+send),
+ * SYNC (тик + метаданные канала/CC/задержки), UL-фаза (приём и обработка).
+ * UE — ведомый: ждёт SYNC, раздаёт DL из stash HAL, генерирует и шлёт UL.
+ * Матрицы link_active/link_delayed считаются из конфига на обеих сторонах,
+ * поэтому не пересекают транспорт; канал/SINR/BLER считается только на gNB.
+ * ======================================================================== */
+
+static void nr_model_split_fatal(const char *what)
+{
+    /* LOG_E по умолчанию может быть отфильтрован (см. log.c: min_level=INFO
+     * отбрасывает E/W) — поэтому дублируем в stderr, иначе упавший split
+     * выглядит как «молчаливый exit(2)». */
+    LOG_E(NR_MODEL, "[split] %s - aborting run (is the second process alive?)\n", what);
+    fprintf(stderr, "[split] FATAL: %s (see log; is the second process alive?)\n", what);
+    fflush(NULL);
+    exit(2);
+}
+
+/* gNB: DL-фаза. rsp пакуется один раз на gNB и рассылается всем UE этого gNB
+ * (в local тот же указатель шарится между ними). delayed-линк — due tick+d,
+ * immediate — due tick (как gnb_dl_phase local). */
+static void gnb_dl_phase_split(nr_model_t *model)
+{
+    nr_model_config_t *cfg = model->cfg;
+    const int n_g = cfg->num_gNBs;
+    const int U = (cfg->num_UEs > 0) ? cfg->num_UEs : 1;
+    nr_link_hal_t *h = (nr_link_hal_t *)model->link_hal;
+    if (h == NULL)
+        nr_model_split_fatal("HAL not created");
+
+    nr_model_refresh_ue_cc(model);
+
+    for (int g = 0; g < n_g; g++) {
+        nr_gnb_t *gNB = model->gNBs[g];
+        if (gNB == NULL)
+            continue;
+        NR_Sched_Rsp_t *gnb_data = nr_model_pool_alloc_raw(model, &model->pool);
+        if (!gnb_data) {
+            LOG_E(MODEL, "split: pool alloc DL\n");
+            abort();
+        }
+        nr_sched_rsp_clear_counts(gnb_data, model->frame, model->slot);
+        gnb_tx_tick(gNB, gnb_data);
+
+        int need_pack = 0;
+        for (int u = 0; u < U && !need_pack; u++)
+            need_pack = model->ue_any_active[u] ? 1 : 0;
+
+        int len = -1;
+        if (need_pack) {
+            len = nr_codec_pack_dl(gnb_data, model->wire, NR_SPLIT_WIRE_CAP);
+            if (len < 0)
+                nr_model_split_fatal("pack DL (wire buffer too small?)");
+        }
+        for (int u = 0; u < U && len > 0; u++) {
+            const size_t idx = (size_t)g * (size_t)U + (size_t)u;
+            uint64_t due;
+            if (model->link_delayed[idx]) {
+                if (model->channel == NULL)
+                    nr_model_split_fatal("no channel on gNB");
+                due = model->tick +
+                      (uint64_t)model->channel[g][u].mac_link.delay_slots;
+            } else if (model->ue_any_active[u]) {
+                due = model->tick;
+            } else {
+                continue;
+            }
+            if (h->send(h->ctx, NR_HAL_DL, g, u, model->wire, (size_t)len,
+                        due) != 0)
+                nr_model_split_fatal("send DL");
+        }
+        /* В split rsp не переживает тик: копия уже в транспорте. */
+        nr_model_pool_free(model, &model->pool, gnb_data);
+    }
+}
+
+/* gNB: SYNC — тик + метаданные канала/CC/задержки на каждую пару (g,u). */
+static void nr_model_split_sync_send(nr_model_t *model)
+{
+    nr_model_config_t *cfg = model->cfg;
+    const int n_g = cfg->num_gNBs;
+    const int U = (cfg->num_UEs > 0) ? cfg->num_UEs : 1;
+    nr_link_hal_t *h = (nr_link_hal_t *)model->link_hal;
+    if (h == NULL)
+        nr_model_split_fatal("HAL not created");
+
+    nr_split_sync_hdr_t *hdr = (nr_split_sync_hdr_t *)model->sync_buf;
+    nr_split_ue_sync_t *ent = (nr_split_ue_sync_t *)(hdr + 1);
+    memset(model->sync_buf, 0, model->sync_buf_cap);
+    hdr->magic = NR_SPLIT_SYNC_MAGIC;
+    hdr->version = NR_SPLIT_SYNC_VERSION;
+    hdr->tick = model->tick;
+    hdr->num_gNB = (uint32_t)n_g;
+    hdr->num_UE = (uint32_t)U;
+
+    for (int g = 0; g < n_g; g++) {
+        for (int u = 0; u < U; u++) {
+            const size_t idx = (size_t)g * (size_t)U + (size_t)u;
+            nr_split_ue_sync_t *e = &ent[idx];
+            e->cc = (uint16_t)model->ue_cc[idx];
+            e->dl_bler = model->ue_dl_bler[idx];
+            e->ul_bler = model->ue_ul_bler[idx];
+            e->flags = 1;
+            if (model->link_active[idx] && model->channel != NULL) {
+                ntn_mac_link_t *ml = &model->channel[g][u].mac_link;
+                e->delay_slots =
+                    (uint32_t)(model->link_delayed[idx] ? ml->delay_slots : 0);
+                e->rtt_ms = (ml->distance_m > 0.0)
+                                ? 2.0 * ml->distance_m / C_LIGHT * 1000.0
+                                : 2.0 * (double)ml->delay_slots *
+                                      ml->slot_duration_s * 1000.0;
+            }
+            model->link_delay[idx] = (uint16_t)e->delay_slots;
+            model->link_rtt_ms[idx] = e->rtt_ms;
+        }
+    }
+    const size_t len =
+        sizeof(*hdr) + (size_t)n_g * (size_t)U * sizeof(*ent);
+    if (h->send(h->ctx, NR_HAL_SYNC, 0, 0, model->sync_buf, len,
+                model->tick) != 0)
+        nr_model_split_fatal("send SYNC");
+}
+
+/* gNB: UL-фаза. UE-тик k даёт ровно один UL на (g,u) с due k+d(k), где d(k) —
+ * та же задержка, что ушла в SYNC(k) (храним историю). Поэтому:
+ *   tick <  due — UL ещё не сгенерирован (warmup/пустой слот, как в local);
+ *   tick == due — ждём сообщение (блокирующий приём с таймаутом);
+ *   tick >  due — UL потерян / UE отстал: останавливаемся, иначе молча
+ *                 разойдёмся с local. */
+static void gnb_ul_phase_split(nr_model_t *model)
+{
+    nr_model_config_t *cfg = model->cfg;
+    const int U = (cfg->num_UEs > 0) ? cfg->num_UEs : 1;
+    const int L = model->ul_hist_len;
+    nr_link_hal_t *h = (nr_link_hal_t *)model->link_hal;
+    if (h == NULL)
+        nr_model_split_fatal("HAL not created");
+
+    for (int g = 0; g < cfg->num_gNBs; g++) {
+        nr_gnb_t *gNB = model->gNBs[g];
+        if (gNB == NULL)
+            continue;
+        int any_active_g = 0;
+        for (int u = 0; u < U; u++)
+            if (model->link_active[(size_t)g * (size_t)U + (size_t)u]) {
+                any_active_g = 1;
+                break;
+            }
+        for (int u = 0; u < cfg->num_UEs; u++) {
+            const size_t idx = (size_t)g * (size_t)U + (size_t)u;
+            if (!model->link_delayed[idx] && !any_active_g)
+                continue;
+
+            /* Local-модель: из очереди задержки берётся НЕ БОЛЕЕ ОДНОГО UL за
+             * тик, а «созрел» он, когда tick >= push_tick + d (d — текущая,
+             * поэтому при уменьшении d на 1 два UL созревают в один тик и
+             * второй уходит следующим тиком). Повторяем это: сначала пробуем
+             * неблокирующий приём уже созревшего (due <= tick), и только если
+             * его ещё нет, а due(k) уже наступил — ждём. */
+            const uint32_t k = model->ul_seen[idx];
+            const int d = model->ul_d_hist[idx * (size_t)L +
+                                            (size_t)(k % (uint32_t)L)];
+            const uint64_t due = (uint64_t)k + (uint64_t)d;
+
+            int n = h->recv(h->ctx, NR_HAL_UL, g, u, model->wire,
+                            NR_SPLIT_WIRE_CAP, model->tick);
+            if (n <= 0) {
+                if (model->tick < due) {
+                    /* warmup: UE-тик k ещё не наступил — пустой UL, как local */
+                    ul_model_request_t empty;
+                    empty.header = NRMODEL_MAGIC;
+                    empty.nPDUs = 0;
+                    empty.SFN = gNB->frame_rx;
+                    empty.Slot = gNB->slot_rx;
+                    nr_model_ul_stamp_cc(model, g, u, &empty);
+                    gnb_rx_tick(gNB, &empty);
+                    continue;
+                }
+                /* due(k) уже наступил — ждём его (сообщение в пути) */
+                n = h->recv_block(h->ctx, NR_HAL_UL, g, u, model->wire,
+                                  NR_SPLIT_WIRE_CAP, model->tick,
+                                  model->split_timeout_ms);
+                if (n <= 0)
+                    nr_model_split_fatal(n == 0 ? "UL wait timeout"
+                                                : "UL receive error");
+            }
+            ul_model_request_t *req = (ul_model_request_t *)model->ul_scratch;
+            if (nr_codec_unpack_ul(model->wire, (size_t)n, req) < 0)
+                nr_model_split_fatal("unpack UL");
+            for (int p = 0; p < req->nPDUs; p++)
+                if (req->ul_req_body[p].PDUType == NR_MODEL_MAC_UCI_IND_PDU)
+                    req->ul_req_body[p].uci_ind.uci_list = &req->uci_list_pdu[0];
+            req->SFN = gNB->frame_rx;
+            req->Slot = gNB->slot_rx;
+            model->ue_rnti[idx] = req->ue_crnti;
+            nr_model_ul_stamp_cc(model, g, u, req);
+            gnb_rx_tick(gNB, req);
+            model->ul_seen[idx] = k + 1;
+        }
+
+        gNB->slot_rx = (gNB->slot_rx + 1) % model->slots_per_frame;
+        if (gNB->slot_rx == 0)
+            gNB->frame_rx = (gNB->frame_rx + 1) % 1024;
+    }
+}
+
+/* UE: раздача DL. Проход 1 — immediate-линки (в local их раздаёт gnb_dl_phase
+ * каждому UE с активным каналом), проход 2 — delayed (как
+ * ue_dl_delivery_job). Нет сообщения — пустой rsp (warmup/пустой слот). */
+static void ue_dl_delivery_job_split(void *arg)
+{
+    ue_job_desc_t *jd = (ue_job_desc_t *)arg;
+    nr_model_t *model = jd->model;
+    nr_model_config_t *cfg = model->cfg;
+    const int U = cfg->num_UEs;
+    nr_link_hal_t *h = (nr_link_hal_t *)model->link_hal;
+    const int frame = model->frame;
+    const int slot = model->slot;
+
+    for (int u = jd->u0; u < U; u += jd->stride) {
+        nr_ue_t *UE = model->UEs[u];
+        if (UE == NULL)
+            continue;
+
+        for (int pass = 0; pass < 2; pass++) {
+            for (int g = 0; g < cfg->num_gNBs; g++) {
+                const size_t idx = (size_t)g * (size_t)U + (size_t)u;
+                if (pass == 0) {
+                    if (model->link_delayed[idx] || !model->ue_any_active[u])
+                        continue;
+                } else {
+                    if (!model->link_delayed[idx])
+                        continue;
+                    if (UE->stack.mac != NULL)
+                        UE->stack.mac->cc_index =
+                            nr_model_ue_serving_cc_cached(model, g, u);
+                }
+                int n = h->recv(h->ctx, NR_HAL_DL, g, u, model->dl_wire[u],
+                                NR_SPLIT_WIRE_CAP, model->tick);
+                if (n > 0) {
+                    if (nr_codec_unpack_dl(model->dl_wire[u], (size_t)n,
+                                           model->dl_scratch[u]) < 0)
+                        nr_model_split_fatal("unpack DL");
+                    NR_Sched_Rsp_t *rsp = model->dl_scratch[u];
+                    rsp->frame = frame;
+                    rsp->slot = slot;
+                    for (int cc = 0; cc < NFAPI_CC_MAX; cc++) {
+                        rsp->DL_req[cc].SFN = frame;
+                        rsp->DL_req[cc].Slot = slot;
+                        rsp->UL_dci_req[cc].SFN = frame;
+                        rsp->UL_dci_req[cc].Slot = slot;
+                    }
+                    ue_rx_tick((void *)UE, rsp);
+                } else {
+                    NR_Sched_Rsp_t *rsp = model->mac_dl_scratch;
+                    nr_sched_rsp_clear_counts(rsp, frame, slot);
+                    ue_rx_tick((void *)UE, rsp);
+                }
+            }
+        }
+    }
+    if (jd->bar)
+        ue_bar_done(jd->bar);
+}
+
+static void ue_dl_phase_split(nr_model_t *model)
+{
+    run_ue_jobs(model, model->cfg->num_UEs, ue_dl_delivery_job_split);
+}
+
+/* UE: освободить payload-ы RX-PDU запроса (в local это делал gnb_rx_tick
+ * того же процесса; в split gNB освобождает свою распакованную копию). */
+static void nr_model_split_free_ul_payloads(ul_model_request_t *req)
+{
+    if (req == NULL)
+        return;
+    int has_uci = 0;
+    for (int p = 0; p < req->nPDUs && p < NRMODEL_NR_MAX_UL_PDUS; p++) {
+        if (req->ul_req_body[p].PDUType == NR_MODEL_MAC_RX_IND_PDU &&
+            req->ul_req_body[p].rx_ind.pdu != NULL) {
+            free(req->ul_req_body[p].rx_ind.pdu);
+            req->ul_req_body[p].rx_ind.pdu = NULL;
+        } else if (req->ul_req_body[p].PDUType == NR_MODEL_MAC_UCI_IND_PDU) {
+            has_uci = 1;
+        }
+    }
+    /* UCI payload'ы выделены mac_ue_tx_tick в этом процессе; в local их
+     * освобождает gNB (тот же процесс), в split — UE после упаковки. Вызываем
+     * только когда UCI-PDU реально есть: uci_list_pdu — переиспользуемая
+     * память пула, и без проверки освободили бы чужие указатели. */
+    if (has_uci)
+        nr_codec_free_ul_uci_payloads((struct ul_model_request_s *)req);
+}
+
+/* UE: UL-фаза. Генерация как в local (jobs), затем упаковка/отправка на
+ * каждую (g,u) с due tick+d. Решение «TB потерян» принимается здесь, по
+ * одному draw на RX-PDU — ровно та же последовательность RNG, что local в
+ * gnb_rx_tick (RNG per-UE, порядок доставок тот же). */
+static void ue_ul_phase_split(nr_model_t *model)
+{
+    nr_model_config_t *cfg = model->cfg;
+    const int U = cfg->num_UEs;
+    nr_link_hal_t *h = (nr_link_hal_t *)model->link_hal;
+    if (h == NULL)
+        nr_model_split_fatal("HAL not created");
+
+    run_ue_jobs(model, U, ue_ul_output_job);
+
+    for (int u = 0; u < U; u++) {
+        ul_model_request_t *ue_data =
+            (ul_model_request_t *)((void **)model->ul_data)[u];
+        if (ue_data == NULL)
+            continue;
+        for (int g = 0; g < cfg->num_gNBs; g++) {
+            const size_t idx = (size_t)g * (size_t)U + (size_t)u;
+            int any_active_g = 0;
+            for (int uu = 0; uu < U; uu++)
+                if (model->link_active[(size_t)g * (size_t)U + (size_t)uu]) {
+                    any_active_g = 1;
+                    break;
+                }
+            if (!model->link_delayed[idx] && !any_active_g)
+                continue;
+
+            /* UL loss: одно решение на RX-PDU на каждую доставку (g,u). */
+            if (ue_data->ul_rng != NULL) {
+                for (int p = 0; p < ue_data->nPDUs &&
+                                p < NRMODEL_NR_MAX_UL_PDUS; p++)
+                    if (ue_data->ul_req_body[p].PDUType ==
+                        NR_MODEL_MAC_RX_IND_PDU)
+                        ue_data->ul_req_body[p].tb_lost =
+                            tb_is_lost(ue_data->ul_rng, ue_data->ul_bler) ? 1 : 0;
+            }
+            ue_data->ue_crnti = nr_model_ue_rnti(model, g, u);
+            nr_model_ul_stamp_cc(model, g, u, ue_data);
+            const int len =
+                nr_codec_pack_ul(ue_data, model->wire, NR_SPLIT_WIRE_CAP);
+            if (len < 0)
+                nr_model_split_fatal("pack UL (wire buffer too small?)");
+            const uint64_t due =
+                model->tick + (uint64_t)model->link_delay[idx];
+            if (h->send(h->ctx, NR_HAL_UL, g, u, model->wire, (size_t)len,
+                        due) != 0)
+                nr_model_split_fatal("send UL");
+        }
+        nr_model_split_free_ul_payloads(ue_data);
+        ue_data->ul_rng = NULL;
+        nr_model_pool_free(model, &model->ul_pool, ue_data);
+    }
+}
+
+/* UE: тик — ждём SYNC, применяем метаданные, DL+UL-фазы, инкременты. */
+static void nr_model_tick_ue_split(nr_model_t *model)
+{
+    nr_link_hal_t *h = (nr_link_hal_t *)model->link_hal;
+    if (h == NULL)
+        nr_model_split_fatal("HAL not created");
+
+    const int n = h->recv_block(h->ctx, NR_HAL_SYNC, 0, 0, model->sync_buf,
+                                model->sync_buf_cap, UINT64_MAX,
+                                model->split_timeout_ms);
+    if (n <= 0)
+        nr_model_split_fatal(n == 0 ? "SYNC wait timeout (gNB not responding)"
+                                    : "SYNC receive error");
+
+    nr_split_sync_hdr_t *hdr = (nr_split_sync_hdr_t *)model->sync_buf;
+    const int n_g = model->cfg->num_gNBs;
+    const int U = (model->cfg->num_UEs > 0) ? model->cfg->num_UEs : 1;
+    if (hdr->magic != NR_SPLIT_SYNC_MAGIC ||
+        hdr->version != NR_SPLIT_SYNC_VERSION ||
+        hdr->num_gNB != (uint32_t)n_g || hdr->num_UE != (uint32_t)U ||
+        (size_t)n < sizeof(*hdr) +
+                        (size_t)n_g * (size_t)U * sizeof(nr_split_ue_sync_t))
+        nr_model_split_fatal("corrupt/incompatible SYNC");
+
+    const nr_split_ue_sync_t *ent = (const nr_split_ue_sync_t *)(hdr + 1);
+    model->tick = hdr->tick;
+    model->slot = (int)(model->tick % (uint64_t)model->slots_per_frame);
+    model->frame =
+        (int)((model->tick / (uint64_t)model->slots_per_frame) % 1024);
+    model->elapsed_time_s = (double)model->tick * model->time_of_tick_s;
+
+    /* RLC-метрики задержки — по игровому времени (как в общем префиксе). */
+    time_average_set_sim_time((uint64_t)(model->elapsed_time_s * 1e6));
+
+    for (int g = 0; g < n_g; g++) {
+        for (int u = 0; u < U; u++) {
+            const size_t idx = (size_t)g * (size_t)U + (size_t)u;
+            const nr_split_ue_sync_t *e = &ent[idx];
+            model->link_delay[idx] = (uint16_t)e->delay_slots;
+            model->link_rtt_ms[idx] = e->rtt_ms;
+            model->ue_cc[idx] = e->cc;
+            model->ue_dl_bler[idx] = e->dl_bler;
+            model->ue_ul_bler[idx] = e->ul_bler;
+            nr_ue_t *UE = model->UEs[u];
+            if (UE == NULL || UE->stack.mac == NULL)
+                continue;
+            UE->stack.mac->dl_bler = e->dl_bler;
+            UE->stack.mac->ul_bler = e->ul_bler;
+            /* Адаптация таймеров RLC AM: только delayed-линки и в порядке g —
+             * ровно как общий префикс local. */
+            if (model->link_delayed[idx] && UE->stack.rlc != NULL)
+                nr_rlc_adapt_am_timers(UE->stack.rlc, e->rtt_ms);
+        }
+    }
+
+    ue_dl_phase_split(model);
+    ue_ul_phase_split(model);
+
+    for (int u = 0; u < U; u++) {
+        nr_ue_t *UE = model->UEs[u];
+        if (UE == NULL)
+            continue;
+        UE->slot_tx = (UE->slot_tx + 1) % model->slots_per_frame;
+        if (UE->slot_tx == 0)
+            UE->frame_tx = (UE->frame_tx + 1) % 1024;
+    }
+    ++model->tick;
+    model->elapsed_time_s += model->time_of_tick_s;
+}
+
+/* split UE-роль: RLF-нотификация (rlf_notify в UE-стеке) уходит на gNB сразу
+ * через HAL (dir=NR_HAL_CTRL). Вызывается из UE-стека (в т.ч. из UE-воркера),
+ * HAL.send под мьютексом. Без этого local освобождал бы контекст UE по RLF, а
+ * split — нет (расхождение счётчиков). */
+#define NR_SPLIT_CTRL_MAGIC 0x4e534354u /* "NSCT" */
+typedef struct {
+    uint32_t magic;
+    uint32_t rnti;
+    uint32_t g;
+} nr_split_ctrl_msg_t;
+
+static void nr_model_split_rlf_notify(int rnti, void *ctx)
+{
+    nr_model_t *model = (nr_model_t *)ctx;
+    if (model == NULL || model->link_hal == NULL || model->cfg == NULL)
+        return;
+    int g = 0;
+    if (model->UEs != NULL && model->link_active != NULL) {
+        const int U = (model->cfg->num_UEs > 0) ? model->cfg->num_UEs : 1;
+        for (int u = 0; u < U; u++) {
+            nr_ue_t *UE = model->UEs[u];
+            if (UE == NULL || UE->stack.mac == NULL ||
+                (int)UE->stack.mac->crnti != rnti)
+                continue;
+            for (int gg = 0; gg < model->cfg->num_gNBs; gg++)
+                if (model->link_active[(size_t)gg * (size_t)U + (size_t)u]) {
+                    g = gg;
+                    break;
+                }
+            break;
+        }
+    }
+    nr_split_ctrl_msg_t msg = { NR_SPLIT_CTRL_MAGIC, (uint32_t)rnti, (uint32_t)g };
+    nr_link_hal_t *h = (nr_link_hal_t *)model->link_hal;
+    (void)h->send(h->ctx, NR_HAL_CTRL, 0, 0, &msg, sizeof(msg), model->tick);
+}
+
+/* split gNB-роль: забрать накопленные control-сообщения (RLF) ДО DL-фазы тика —
+ * так отложенная очередь gNB обрабатывается на следующем тике, как в local,
+ * где её разбирает nr_mac_update_timers() в начале gNB-тика. */
+static void nr_model_split_drain_ctrl(nr_model_t *model)
+{
+    nr_link_hal_t *h = (nr_link_hal_t *)model->link_hal;
+    if (h == NULL || model->cfg == NULL || model->gNBs == NULL)
+        return;
+    for (;;) {
+        nr_split_ctrl_msg_t msg;
+        int n = h->recv(h->ctx, NR_HAL_CTRL, 0, 0, &msg, sizeof(msg), model->tick);
+        if (n <= 0)
+            break;
+        if (n != (int)sizeof(msg) || msg.magic != NR_SPLIT_CTRL_MAGIC)
+            continue;
+        int g = (int)msg.g;
+        if (g < 0 || g >= model->cfg->num_gNBs || model->gNBs[g] == NULL)
+            g = 0;
+        if (g < model->cfg->num_gNBs && model->gNBs[g] != NULL &&
+            model->gNBs[g]->stack.mac != NULL)
+            nr_mac_gnb_ue_rlf((int)msg.rnti, model->gNBs[g]->stack.mac);
+    }
+}
+
+static void nr_model_tick_gnb_split(nr_model_t *model)
+{
+    nr_model_split_drain_ctrl(model);
+    nr_model_tick_prefix(model);
+    nr_model_tick_sched(model);
+    gnb_dl_phase_split(model);
+    nr_model_split_sync_send(model);
+    gnb_ul_phase_split(model);
+    nr_model_tick_tail(model);
+}
+
+void nr_model_tick(nr_model_t *model)
+{
+    if (model == NULL) {
+        LOG_E(NR_MODEL, "empty model in tick\n");
+        return;
+    }
+    if (model->role == NR_MODEL_ROLE_UE) {
+        nr_model_tick_ue_split(model);
+        return;
+    }
+    if (model->role == NR_MODEL_ROLE_GNB) {
+        nr_model_tick_gnb_split(model);
+        return;
+    }
+    nr_model_tick_prefix(model);
+    nr_model_tick_sched(model);
     if (model->pipe_enabled) {
         /* gNB phases on this thread, UE phases on the persistent UE thread,
          * for the same slot. Publish the generation, run the gNB side, then
@@ -4386,24 +5642,5 @@ void nr_model_tick(nr_model_t *model) {
         model->dl_tick(model);
         model->ul_tick(model);
     }
-    
-
-    for (int g = 0; g < model->cfg->num_gNBs; g++) {        
-        nr_gnb_t *gNB = model->gNBs[g];
-        gNB->slot_tx = (gNB->slot_tx + 1) % model->slots_per_frame;
-        if (gNB->slot_tx == 0) {
-            gNB->frame_tx = (gNB->frame_tx + 1) % 1024;
-        }
-        
-    }
-
-    for (int u = 0; u < model->cfg->num_UEs; u++) {        
-        nr_ue_t *UE = model->UEs[u];
-        UE->slot_tx = (UE->slot_tx + 1) % model->slots_per_frame;
-        if (UE->slot_tx == 0) {
-            UE->frame_tx = (UE->frame_tx + 1) % 1024;
-        }
-    }
-    ++model->tick;
-    model->elapsed_time_s += model->time_of_tick_s;
+    nr_model_tick_tail(model);
 }

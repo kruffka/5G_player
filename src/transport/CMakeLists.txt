@@ -5,7 +5,8 @@
 find_path(ZMQ_INCLUDE_DIR zmq.h HINTS ${APP_DIR}/third-party/zmq)
 find_file(ZMQ_LIBRARY libzmq.so.5 PATHS /usr/lib/x86_64-linux-gnu /usr/lib /usr/local/lib)
 
-add_library(transport STATIC transport.c link_hal.c)
+add_library(transport STATIC transport.c link_hal.c exchange.c)
+target_link_libraries(transport PUBLIC radio_usrp)
 
 if (ZMQ_INCLUDE_DIR AND ZMQ_LIBRARY)
     target_include_directories(transport PUBLIC ${ZMQ_INCLUDE_DIR})

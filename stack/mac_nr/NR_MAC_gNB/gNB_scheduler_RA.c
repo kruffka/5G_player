@@ -328,16 +328,37 @@ static void fill_vrb(const frame_t frame,
 {
   const int index = ul_buffer_index(frame, slot, slots_frame, vrb_size);
   uint16_t *vrb_map_UL = &cc->vrb_map_UL[beam_idx][index * MAX_BWP_SIZE];
+  int n_overlap = 0;
+  uint16_t overlap_mask = 0;
   for (int i = 0; i < nb_rb; ++i) {
     /* Ресурс уже занят другим каналом (например, PUCCH подключённого UE
      * при планировании с учётом NTN koffset): не считаем это фатальной
      * ошибкой - помечаем только свободные символы и продолжаем. */
     if (vrb_map_UL[rb_start + i] & SL_to_bitmap(start_symb, num_symb)) {
-      LOG_W(NR_MAC, "PRACH collision: frame.slot %d.%d rb %d symb %d:%d existing bitmap 0x%04x\n",
+      LOG_D(NR_MAC, "PRACH collision: frame.slot %d.%d rb %d symb %d:%d existing bitmap 0x%04x\n",
             frame, slot, rb_start + i, start_symb, num_symb, vrb_map_UL[rb_start + i]);
+      n_overlap++;
+      overlap_mask |= vrb_map_UL[rb_start + i];
       continue;
     }
     vrb_map_UL[rb_start + i] |= SL_to_bitmap(start_symb, num_symb);
+  }
+  /* Раньше сообщение печаталось на КАЖДЫЙ RB каждого RO (на 270-с прогоне это
+   * ~3.2 млн строк и 380 МБ лога). Достаточно одной сводки на слот: сколько
+   * RB пересеклось и суммарный битмап. */
+  if (n_overlap > 0) {
+    const uint64_t abs_slot = (uint64_t)frame * (uint64_t)slots_frame + (uint64_t)slot;
+    static uint64_t last_report_slot = UINT64_MAX;
+    static uint64_t total_overlap = 0;
+    total_overlap += (uint64_t)n_overlap;
+    if (last_report_slot == UINT64_MAX || abs_slot - last_report_slot >= 100ull * (uint64_t)slots_frame) {
+      last_report_slot = abs_slot;
+      LOG_W(NR_MAC,
+            "PRACH RO overlaps existing UL allocations: %d of %d RB in slot %d.%d "
+            "(symb %d:%d, bitmap 0x%04x), total RB overlaps %llu (per-RB detail at LOG_D)\n",
+            n_overlap, nb_rb, frame, slot, start_symb, num_symb, overlap_mask,
+            (unsigned long long)total_overlap);
+    }
   }
 }
 
@@ -381,39 +402,45 @@ void schedule_nr_prach(nr_mac_gnb_t *mac, int CC_id, frame_t frameP, slot_t slot
        * «пустых» фазах и считаем их, чтобы разница была видна в счётчиках.
        * Ключ по умолчанию 0 => ветка не выполняется, поведение прежнее. */
       if (mac->mac_config && mac->mac_config->prach_gate_by_schedule &&
-          mac->beam_info.cell_hop_enabled && mac->beam_info.cell_hop_n_phases > 0 &&
-          mac->beam_info.cell_hop_period_slots > 0) {
+          mac->beam_info.cell_hop_enabled) {
         const NR_beam_info_t *bi = &mac->beam_info;
-        const uint64_t abs_slot = (uint64_t)frameP * (uint64_t)slots_frame + (uint64_t)slotP;
-        int sp = (int)(abs_slot % (uint64_t)bi->cell_hop_period_slots);
-        int any_cell = 0;
-        int cur_type = 1;
-        int prach_mode = 0;
-        for (int k = 0; k < bi->cell_hop_n_phases; k++)
-          if (bi->cell_hop_phase_type[k] == 2)
-            prach_mode = 1;
-        for (int p = 0; p < bi->cell_hop_n_phases; p++) {
-          if (sp < bi->cell_hop_phase_slots[p]) {
-            cur_type = bi->cell_hop_phase_type[p];
-            for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++)
-              if (bi->cell_hop_cells[p][b] >= 0)
-                any_cell = 1;
-            break;
+        /* Полнодуплексный FDD: PRACH гейтится отдельным UL-таймлайном. */
+        const int use_ul = (bi->cell_hop_ul_n_phases > 0 && bi->cell_hop_ul_period_slots > 0);
+        const int n_phases = use_ul ? bi->cell_hop_ul_n_phases : bi->cell_hop_n_phases;
+        const int period   = use_ul ? bi->cell_hop_ul_period_slots : bi->cell_hop_period_slots;
+        if (n_phases > 0 && period > 0) {
+          const uint64_t abs_slot = (uint64_t)frameP * (uint64_t)slots_frame + (uint64_t)slotP;
+          int sp = (int)(abs_slot % (uint64_t)period);
+          int any_cell = 0;
+          int cur_type = 1;
+          int prach_mode = 0;
+          for (int k = 0; k < n_phases; k++) {
+            const int t = use_ul ? bi->cell_hop_ul_phase_type[k] : bi->cell_hop_phase_type[k];
+            if (t == 2) prach_mode = 1;
           }
-          sp -= bi->cell_hop_phase_slots[p];
-        }
-        /* Двухпериодное расписание (есть фазы типа 2 = prach): RO резервируем
-         * ТОЛЬКО в prach-фазах, где луч наведён на соту — иначе UL-окна нет.
-         * Старое расписание (без prach-фаз): прежнее условие «хоть одна сота
-         * освещена» — поведение не меняется. */
-        const int gate_ok = prach_mode ? (cur_type == 2 && any_cell) : any_cell;
-        if (!gate_ok) {
-          mac->counters.nof_prach_ro_skipped++;
-          LOG_D(NR_MAC,
-                "[prach gate] %d.%d: RO не запланировано (тип фазы %d, "
-                "prach-режим %d, освещённых сот %d)\n",
-                frameP, slotP, cur_type, prach_mode, any_cell);
-          return;
+          for (int p = 0; p < n_phases; p++) {
+            const int slots = use_ul ? bi->cell_hop_ul_phase_slots[p] : bi->cell_hop_phase_slots[p];
+            if (sp < slots) {
+              cur_type = use_ul ? bi->cell_hop_ul_phase_type[p] : bi->cell_hop_phase_type[p];
+              for (int b = 0; b < MAX_NUM_BEAM_PERIODS; b++) {
+                const int c = use_ul ? bi->cell_hop_ul_cells[p][b] : bi->cell_hop_cells[p][b];
+                if (c >= 0) any_cell = 1;
+              }
+              break;
+            }
+            sp -= slots;
+          }
+          /* prach-фаза (тип 2) и хотя бы одна сота наведена. Старое расписание
+           * без prach-фаз — прежнее условие «хоть одна сота освещена». */
+          const int gate_ok = prach_mode ? (cur_type == 2 && any_cell) : any_cell;
+          if (!gate_ok) {
+            mac->counters.nof_prach_ro_skipped++;
+            LOG_D(NR_MAC,
+                  "[prach gate] %d.%d: RO not scheduled (phase type %d, "
+                  "prach mode %d, illuminated cells %d)\n",
+                  frameP, slotP, cur_type, prach_mode, any_cell);
+            return;
+          }
         }
       }
       uint16_t format0 = cc->prach_info.format & 0xff; // first column of format from table
@@ -842,7 +869,7 @@ void nr_initiate_ra_proc(nr_mac_gnb_t *nr_mac,
     const int ntn_koffset = nr_mac->cellSpecificKoffset_slots;
     const int nsf = nr_mac->frame_structure.numb_slots_frame;
     if (ntn_koffset > 0 && nsf > 0) {
-      int cur = (int)frame * nsf + (int)slot - ntn_koffset;
+      int cur = (int)frame * nsf + (int)slot - (ntn_koffset / 2);  /* one-way = RTT/2 */
       const int total = 1024 * nsf;
       while (cur < 0)
         cur += total;
