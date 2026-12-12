@@ -1469,7 +1469,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
          * невыполнимом расписании обхода. Оба по умолчанию 0. */
         /* Двухпериодное расписание SSB/PRACH: зазор между bc-визитом соты и её
          * UL-визитом (приём SSB + обработка + выбор RO). Пишется генератором
-         * tools/gen_h3_beam_cells.py (--delta-ms). 0 = проверка возраста SSB в
+         * внешний генератор (--delta-ms). 0 = проверка возраста SSB в
          * гейте не применяется (совместимость). */
         cJSON *j_pdelta = cJSON_GetObjectItem(mac_config, "prach_delta_ms");
         if (j_pdelta && cJSON_IsNumber(j_pdelta))
