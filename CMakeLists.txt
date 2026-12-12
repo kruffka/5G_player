@@ -279,7 +279,7 @@ add_executable(test_sdm ${APP_DIR}/tests/test_sdm.c)
 target_link_libraries(test_sdm sim)
 
 # Юнит-тест бортового правила MCS по таблице поправок δ_m(σ,p*) (pred_mcs_rule=4):
-# решения и стоимость против точной квадратуры (pred_mcs_rule=2) на сетке
+# решения и стоимость против точной квадратуры (pred_mcs_rule=2) на сетке сценариев
 # (181×30 = 5430 точек) и fallback при p* вне {0.05, 0.10}. См. tests/test_rule_lut.c.
 add_executable(test_rule_lut ${APP_DIR}/tests/test_rule_lut.c)
 target_link_libraries(test_rule_lut sim)

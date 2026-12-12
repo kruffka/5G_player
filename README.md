@@ -73,6 +73,29 @@ LOCAL_LOG=build/zmq_split/local_60s.log \
 `build/zmq_split/`, а при заданном `LOCAL_LOG` сначала выполняет обычный
 local-прогон и в конце сравнивает его с union(gnb, ue) через `tools/ab_compare.py`.
 
+## Воспроизведение: адаптивные таймеры RLC AM в LEO NTN
+
+Сценарии адаптивных таймеров RLC AM лежат в трёх каталогах по режимам нагрузки:
+`configs/rlc_scenarios_ntn` (CBR), `configs/rlc_scenarios_ntn_poisson`
+(пуассоновский), `configs/rlc_scenarios_ntn_ulff` (насыщенный восходящий канал).
+Расчётные варианты — файлы `*_q3gpp.json` (таймеры на сетке TS 38.331);
+`MANIFEST.json` в каждом каталоге связывает номер сценария, файл и значения таймеров.
+
+1. Собрать: `cmake -S . -B build -DENABLE_GUI=OFF && cmake --build build -j"$(nproc)"`.
+2. Прогнать все сценарии одного режима:
+   ```bash
+   for f in configs/rlc_scenarios_ntn/*_q3gpp.json; do
+     ./build/examples/run_sim "$f" > "logs/$(basename "$f" .json).log"
+   done
+   ```
+3. Взять из логов итоговые таблицы `[RLC counters]` (повторы, STATUS PDU,
+   ложные срабатывания t-PollRetransmit), `[UE radio quality + RLC delay]`
+   (M(D), D95 по углу места) и `[AM timer adaptation]` (RTT, целевые
+   и применённые значения таймеров).
+
+Начальные числа генераторов (`seed`) заданы в конфигах, поэтому повторный прогон
+даёт тот же лог.
+
 ## Конфигурация
 
 JSON-конфиг описывает массивы `gNBs` и `UEs`. У gNB — орбитальные элементы
@@ -99,7 +122,6 @@ src/       модель канала, орбитальная геометрия,
 stack/     PHY/MAC/RLC/RRC из OpenAirInterface5G с NTN-доработками
 nfapi/     open-nFAPI и интеграция с симулятором
 configs/   сценарии прогонов (JSON)
-tools/     сборка, кампании и анализ логов
 tests/     модульные тесты стенда
 examples/  run_sim и примеры использования стека
 ```
