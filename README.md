@@ -66,12 +66,12 @@ cmake --build build -j"$(nproc)"
 
 ```bash
 LOCAL_LOG=build/zmq_split/local_60s.log \
-  tools/run_split.sh configs/leo600_1ue_1gnb_pass_timers_q3gpp.json 60 300
+  run_split.sh configs/leo600_1ue_1gnb_pass_timers_q3gpp.json 60 300
 ```
 
 `run_split.sh` поднимает два процесса `run_sim --role gnb|ue`, складывает логи в
 `build/zmq_split/`, а при заданном `LOCAL_LOG` сначала выполняет обычный
-local-прогон и в конце сравнивает его с union(gnb, ue) через `tools/ab_compare.py`.
+local-прогон и в конце сравнивает его с union(gnb, ue).
 
 ## Воспроизведение: адаптивные таймеры RLC AM в LEO NTN
 
@@ -103,17 +103,6 @@ JSON-конфиг описывает массивы `gNBs` и `UEs`. У gNB — 
 у UE — координаты, `mac_config`, `rlc_config` и `channel_model` (SINR, MCS, `seed`).
 Ключи адаптации: `adaptive_mcs_dl/ul`, `disable_harq`, `rlf_watchdog_slots`,
 `traffic_mode`, `max_retx_threshold`, `rtt_source`. Готовые сценарии — в `configs/`.
-
-## Инструменты анализа
-
-| скрипт | назначение |
-|---|---|
-| `tools/analyze_harq_bler_runs.py` | NTN HARQ и BLER по логам `run_sim` |
-| `tools/analyze_rlc_runs.py` | сравнение сценариев RLC AM по `[RLC counters]` |
-| `tools/check_rlc_timer_ranges.py` | проверка диапазонов адаптивных таймеров без прогонов |
-| `tools/compare_sim_logs.py` | доказательство неизменности прогона по счётчикам |
-| `tools/extract_pass_timers.py` | `RTT(ε)` и таймеры из лога → CSV и рисунки |
-| `tools/ab_compare.py` | A/B: local-прогон против split (gnb + ue) |
 
 ## Структура репозитория
 
