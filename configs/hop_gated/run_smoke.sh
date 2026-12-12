@@ -4,7 +4,7 @@
 # ВАЖНО: кампания hop_camp2 идёт ЗАМОРОЖЕННЫМ бинарником
 # logs/hop_camp2/bin/run_sim_<sha>, поэтому пересборка build/ ей не мешает.
 # Этот скрипт НЕ трогает logs/hop_camp2/, data/hop_campaign_v2.csv и
-# tools/hop_{campaign,report,plot}.py — только читает проверенный базовый
+# {campaign,report,plot}.py — только читает проверенный базовый
 # конфиг logs/hop_smoke/cfg/s0.json.
 #
 # Детерминизм: SIM_UE_THREADS=1 (как в эталоне logs/hop_smoke/s0.log),

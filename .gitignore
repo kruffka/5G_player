@@ -56,7 +56,7 @@ dkms.conf
 
 build/
 
-# Логи прогонов run_sim и кэш python-скриптов tools/
+# Логи прогонов run_sim и кэш python
 logs/
 __pycache__/
 *.pyc

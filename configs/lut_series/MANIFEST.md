@@ -1,6 +1,6 @@
 # MANIFEST кампании «LUT / GHQ / бейзлайны» (Э1–Э3)
 
-Сгенерировано `tools/gen_lut_campaign.py`. Рабочий документ, не часть рукописи; числа кампании — в `docs/RESULTS_SCHED_CAMPAIGN.md`.
+Сгенерировано внешним скриптом. Рабочий документ кампании; числа — во внешнем рабочем каталоге.
 
 ## Условия прогона
 
@@ -13,7 +13,7 @@
 | wall timeout | 1800 с |
 | параллелизм | `JOBS=3`, `SIM_STATS_THREAD=0`, `SIM_UE_THREADS=1` |
 | обоснование потоков | на финальной сборке 1 UE-поток быстрее в 2,4 раза (12,06 с против 29,25 с на 20 с сим. времени) при том же детерминизме: парные прогоны совпали побитово после маскирования полей стоимости и на 1, и на 4 потоках — см. `logs/lut_series/det/` и `det_t1/` |
-| раннер | `tools/night_run.sh` → `logs/lut_series/` |
+| раннер | `night_run.sh` → `logs/lut_series/` |
 
 ## Файлы: база, изменённые ключи, назначение
 
@@ -28,17 +28,17 @@
 | `e1_fixed3.json` | `configs/night/chet_band_z0.json` | `pred_const_backoff_db` = 3 (было —) | 0,1,2,3,4 | Прогноз + фиксированный отступ 3 дБ (К3). Бейзлайн «консерватизм вместо усреднения по σ̂» |
 | `e1_fixed4.json` | `configs/night/chet_band_z0.json` | `pred_const_backoff_db` = 4 (было —) | 0,1,2,3,4 | Прогноз + фиксированный отступ 4 дБ. Второй уровень фактора «величина отступа» |
 | `e1_olla.json` | `configs/night/chet_band_z0.json` | `pred_const_backoff_db` = 0 (было —); `pred_mode` = "hold" (было "eph_kalman"); `pred_olla_down_db` = 0.00526316 (было —); `pred_olla_max_db` = 2 (было —); `pred_olla_rate_max_db_s` = 1 (было —); `pred_olla_up_db` = 0.1 (было —) | 0,1,2,3,4 | Внешняя петля OLLA без прогноза (pred_mode=hold) + настройки pred_olla_* из chet_band_olla_tuned |
-| `e1_olla_pred.json` | `configs/night/chet_band_z0.json` | `pred_olla_down_db` = 0.00526316 (было —); `pred_olla_max_db` = 2 (было —); `pred_olla_rate_max_db_s` = 1 (было —); `pred_olla_up_db` = 0.1 (было —) | 0,1,2,3,4 | OLLA поверх прогноза (pred_mode=eph_kalman) + те же pred_olla_*. Сильнейший бейзлайн статьи |
+| `e1_olla_pred.json` | `configs/night/chet_band_z0.json` | `pred_olla_down_db` = 0.00526316 (было —); `pred_olla_max_db` = 2 (было —); `pred_olla_rate_max_db_s` = 1 (было —); `pred_olla_up_db` = 0.1 (было —) | 0,1,2,3,4 | OLLA поверх прогноза (pred_mode=eph_kalman) + те же pred_olla_*. Сильнейший бейзлайн |
 | `e1_ghq.json` | `configs/night/chet_rule_eph_kalman.json` | — (точная копия базы) | 0,1,2,3,4,5,6,7,8,9 | Правило GHQ (rule=risk, p*=0.05, margin z=0). Точная копия базы chet_rule_eph_kalman: и режим Э1, и якорь сверки (3,19 % повторов) |
 | `e1_lut.json` | `configs/night/chet_rule_eph_kalman.json` | `pred_mcs_rule` = "lut" (было "risk") | 0,1,2,3,4,5,6,7,8,9 | Бортовое правило LUT по таблице δ_m(σ,p*) при том же p*=0.05 и z=0: относительно GHQ отличается ровно одним ключом — способом решения, а не критерием |
-| `e1_olla4.json` | `configs/night/chet_band_z0.json` | `pred_mode` = "hold" (было "eph_kalman"); `pred_olla_down_db` = 0.00526316 (было —); `pred_olla_max_db` = 4 (было —); `pred_olla_rate_max_db_s` = 0 (было —); `pred_olla_up_db` = 0.1 (было —) | 0,1,2,3,4 | OLLA в настройках серии configs/olla_chet (up=0,1, max=4, rate=0, down = up·p*/(1−p*) = 0,005263) без прогноза. Проверка, воспроизводит ли таблица 4 статьи именно эти настройки петли |
-| `e1_olla_pred4.json` | `configs/night/chet_band_z0.json` | `pred_olla_down_db` = 0.00526316 (было —); `pred_olla_max_db` = 4 (было —); `pred_olla_rate_max_db_s` = 0 (было —); `pred_olla_up_db` = 0.1 (было —) | 0,1,2,3,4 | То же (up=0,1 / max=4 / rate=0), но поверх прогноза (pred_mode=eph_kalman): прямой аналог «штатная адаптация с петлёй» из таблицы 4 статьи |
+| `e1_olla4.json` | `configs/night/chet_band_z0.json` | `pred_mode` = "hold" (было "eph_kalman"); `pred_olla_down_db` = 0.00526316 (было —); `pred_olla_max_db` = 4 (было —); `pred_olla_rate_max_db_s` = 0 (было —); `pred_olla_up_db` = 0.1 (было —) | 0,1,2,3,4 | OLLA в настройках серии configs/olla_chet (up=0,1, max=4, rate=0, down = up·p*/(1−p*) = 0,005263) без прогноза. Проверка, воспроизводит ли таблица 4 именно эти настройки петли |
+| `e1_olla_pred4.json` | `configs/night/chet_band_z0.json` | `pred_olla_down_db` = 0.00526316 (было —); `pred_olla_max_db` = 4 (было —); `pred_olla_rate_max_db_s` = 0 (было —); `pred_olla_up_db` = 0.1 (было —) | 0,1,2,3,4 | То же (up=0,1 / max=4 / rate=0), но поверх прогноза (pred_mode=eph_kalman): прямой аналог «штатная адаптация с петлёй» из таблицы 4 |
 
 ### Группа Z
 
 | Файл | База | Изменено относительно базы | Seeds | Назначение |
 |---|---|---|---|---|
-| `e1_z035.json` | `configs/night/chet_band_z0.json` | `pred_margin_z` = 0.35 (было 0) | 0,1,2,3 | Скалярный запас z·σ̂ при z=0,35 поверх прогноза (band), §4.2 статьи: воспроизводит ли один запас выигрыш интегрального критерия |
+| `e1_z035.json` | `configs/night/chet_band_z0.json` | `pred_margin_z` = 0.35 (было 0) | 0,1,2,3 | Скалярный запас z·σ̂ при z=0,35 поверх прогноза (band): воспроизводит ли один запас выигрыш интегрального критерия |
 | `e1_z05.json` | `configs/night/chet_band_z0.json` | `pred_margin_z` = 0.5 (было 0) | 0,1,2,3 | Скалярный запас z=0,5 |
 | `e1_z10.json` | `configs/night/chet_band_z0.json` | `pred_margin_z` = 1 (было 0) | 0,1,2,3 | Скалярный запас z=1,0 |
 | `e1_z15.json` | `configs/night/chet_band_z0.json` | `pred_margin_z` = 1.5 (было 0) | 0,1,2,3 | Скалярный запас z=1,5 — верхняя точка серии; ожидание: ≈9–10 % повторов против ≈3 % у GHQ/LUT |
@@ -72,29 +72,29 @@
 
 ```bash
 # 0) манифест с настоящим sha256 собранного бинарника
-python3 tools/gen_lut_campaign.py --check
+python3 gen_lut_campaign.py --check
 
 # 1) детерминизм: два параллельных 240-с прогона e1_lut, маскируя поля стоимости
 for r in a b; do SIM_STATS_THREAD=0 SIM_UE_THREADS=1 ./build/examples/run_sim configs/lut_series/e1_lut.json 240 1800 > logs/lut_series/det_t1/det1_$r.log 2>&1 & done; wait
 
 # 2) Э1: 8 режимов × seeds 0..4 (4 UE, 240 с, JOBS=3, 1 поток)
 CFG_DIR=configs/lut_series OUT=logs/lut_series JOBS=3 SIM_SECONDS=240 WALL_TIMEOUT=1800 SIM_UE_THREADS=1 \
-  CFGS="e1_band e1_ghq e1_lut e1_last_cqi e1_fixed3 e1_fixed4 e1_olla e1_olla_pred" SEEDS="0 1 2 3 4" tools/night_run.sh
+  CFGS="e1_band e1_ghq e1_lut e1_last_cqi e1_fixed3 e1_fixed4 e1_olla e1_olla_pred" SEEDS="0 1 2 3 4" night_run.sh
 
 # 3) z-серия: 4 уровня запаса × seeds 0..3
 CFG_DIR=configs/lut_series OUT=logs/lut_series JOBS=3 SIM_SECONDS=240 WALL_TIMEOUT=1800 SIM_UE_THREADS=1 \
-  CFGS="e1_z035 e1_z05 e1_z10 e1_z15" SEEDS="0 1 2 3" tools/night_run.sh
+  CFGS="e1_z035 e1_z05 e1_z10 e1_z15" SEEDS="0 1 2 3" night_run.sh
 
 # 4) Э2: 6 конфигов × seeds 0..2
 CFG_DIR=configs/lut_series OUT=logs/lut_series JOBS=3 SIM_SECONDS=240 WALL_TIMEOUT=1800 SIM_UE_THREADS=1 \
-  CFGS="e2_pf_olla_pred e2_rr_olla_pred e2_maxci_olla_pred e2_pf_lut e2_rr_lut e2_maxci_lut" SEEDS="0 1 2" tools/night_run.sh
+  CFGS="e2_pf_olla_pred e2_rr_olla_pred e2_maxci_olla_pred e2_pf_lut e2_rr_lut e2_maxci_lut" SEEDS="0 1 2" night_run.sh
 
 # 5) Э3: 10 UE × seeds 0,1 (если прогон > 8 мин — по 1 seed)
 CFG_DIR=configs/lut_series OUT=logs/lut_series JOBS=3 SIM_SECONDS=240 WALL_TIMEOUT=3600 SIM_UE_THREADS=1 \
-  CFGS="e3_lut_10ue e3_ghq_10ue" SEEDS="0 1" tools/night_run.sh
+  CFGS="e3_lut_10ue e3_ghq_10ue" SEEDS="0 1" night_run.sh
 
 # 6) сводка
-python3 tools/lut_report.py --logdir logs/lut_series \
+python3 lut_report.py --logdir logs/lut_series \
   --manifest configs/lut_series/MANIFEST.json \
   --csv-prefix data/sched_campaign \
   --md-out data/sched_campaign_tables.md
@@ -157,6 +157,6 @@ python3 tools/lut_report.py --logdir logs/lut_series \
 
 3. `ue_sched_policy` = "pf" эквивалентен отсутствию ключа (`config.c`: дефолт 0 = pf), но записан явно, чтобы дисциплина планировщика читалась из файла.
 
-4. `pred_const_backoff_db` и `pred_mcs_rule` = "lut" требуют новой сборки (task-1). На старом бинарнике ключи игнорируются и режим молча вырождается в штатный — поэтому `tools/lut_report.py` проверяет по логу, что правило действительно вызывалось (`rule=` счётчик больше нуля), а `e1_fixed3/4` не совпали побитово с `e1_band`.
+4. `pred_const_backoff_db` и `pred_mcs_rule` = "lut" требуют новой сборки (task-1). На старом бинарнике ключи игнорируются и режим молча вырождается в штатный — поэтому `lut_report.py` проверяет по логу, что правило действительно вызывалось (`rule=` счётчик больше нуля), а `e1_fixed3/4` не совпали побитово с `e1_band`.
 
 
