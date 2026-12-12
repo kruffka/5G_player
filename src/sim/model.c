@@ -2464,6 +2464,7 @@ nr_model_t *nr_model_init(const char *cfg_filepath) {
                         cs->cfg.enabled             = (mac_cfg0->csi_feedback_mode != 0);
                         cs->cfg.mcs_rule            = mac_cfg0->pred_mcs_rule;
                         cs->cfg.bler_target         = mac_cfg0->pred_bler_target;
+                        cs->cfg.pred_lstm_tau_slots = mac_cfg0->pred_lstm_tau_slots;
                         /* Онлайн-корректор порога λ ((19)): включается
                          * ключом pred_lambda_eta > 0. */
                         cs->cfg.lambda_enabled      = (mac_cfg0->pred_lambda_eta > 0.0);
@@ -4002,6 +4003,11 @@ static void nr_model_csi_tick(nr_model_t *model)
                                                               csi_tau_slots, mcs_cap,
                                                               cs->cfg.bler_target,
                                                               &mu, &sigma, &e_bler);
+                        } else if (cs->cfg.mcs_rule == 5) {
+                            mcs_pred = ntn_csi_goodput_mcs(&cs->st, &cs->cfg,
+                                                           csi_tau_slots, mcs_cap,
+                                                           cs->cfg.bler_target,
+                                                           &mu, &sigma, &e_bler);
                         } else {
                             mcs_pred = ntn_csi_risk_mcs(&cs->st, &cs->cfg,
                                                         csi_tau_slots, mcs_cap,

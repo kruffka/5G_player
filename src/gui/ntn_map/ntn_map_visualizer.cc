@@ -6,6 +6,7 @@
 #include <fstream>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <random>
 #include <chrono>
 
@@ -22,8 +23,13 @@ NTN_MapVisualizer::~NTN_MapVisualizer() {
 void NTN_MapVisualizer::initialize(const std::vector<Satellite_gNB>& gnbs, const std::vector<UserEquipment>& ues) {
     std::lock_guard<std::mutex> lock(data_mutex_);
     
-    const char* paths[] = {"../assets/earth_day.jpg", "../assets/earth_night.jpg", "../assets/earth.jpg"};
+    const char* paths[] = {"../assets/earth_day.jpg", "../assets/earth_night.jpg", "../assets/earth.jpg",
+                           "assets/earth_day.jpg", "assets/earth_night.jpg", "assets/earth.jpg"};
+    if (const char *env_tex = getenv("SIM_EARTH_TEX")) {
+        if (loadEarthTexture(env_tex)) printf("[NTN] Map: %s (env)\n", env_tex);
+    }
     for (const char* p : paths) {
+        if (texture_loaded_) break;
         if (loadEarthTexture(p)) { printf("[NTN] Map: %s\n", p); break; }
     }
     if (!texture_loaded_) createProceduralTexture();
@@ -37,6 +43,32 @@ void NTN_MapVisualizer::initialize(const std::vector<Satellite_gNB>& gnbs, const
         s.total_ue_count = 0;
     }
     
+    /* Снимки для отчётов: стартовый зум планеты и режим карты из env. */
+    if (const char *z = getenv("SIM_GLOBE_ZOOM")) {
+        double v = atof(z);
+        if (v > 0.0) globe_zoom_ = v;
+    }
+    if (getenv("SIM_HIDE_UI")) hide_ui_ = true;
+
+    /* Снимки для отчётов: режим карты, стартовый зум и центр плоской карты. */
+    if (const char *m = getenv("SIM_MAP_MODE")) {
+        if (strcmp(m, "flat") == 0 || strcmp(m, "flat2d") == 0)
+            map_mode_ = MapMode::FLAT_2D;
+        else if (strcmp(m, "globe") == 0 || strcmp(m, "globe3d") == 0)
+            map_mode_ = MapMode::GLOBE_3D;
+    }
+    if (const char *z = getenv("SIM_MAP_ZOOM")) {
+        double v = atof(z);
+        if (v > 0.0) zoom_level_ = v;
+    }
+    if (const char *c = getenv("SIM_MAP_CENTER")) {
+        double lat = 0.0, lon = 0.0;
+        if (sscanf(c, "%lf,%lf", &lat, &lon) == 2) {
+            map_center_lat_ = lat;
+            map_center_lon_ = lon;
+            map_center_pending_ = true;
+        }
+    }
     target_zoom_ = zoom_level_;
     target_pan_ = pan_offset_;
     target_globe_zoom_ = globe_zoom_;

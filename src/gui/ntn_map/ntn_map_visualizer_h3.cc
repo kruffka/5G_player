@@ -75,6 +75,7 @@ static void assignBeamCellsToSatellite(Satellite_gNB& sat, double sim_time, int 
     sat.served_h3_cells.clear();
     sat.h3_beam_indices.assign(sat.h3_cells.size(), -1);
     sat.h3_lit.assign(sat.h3_cells.size(), 0);
+    sat.h3_lit_ul.assign(sat.h3_cells.size(), 0);
     if (sat.h3_service_times.size() != sat.h3_cells.size())
         sat.h3_service_times.assign(sat.h3_cells.size(), -1.0);
 
@@ -134,19 +135,33 @@ static void assignBeamCellsToSatellite(Satellite_gNB& sat, double sim_time, int 
             }
         }
 
-        // Освещаемая сейчас сота на каждый луч.
-        for (int b = 0; b < sat.num_beams; b++) {
-            std::vector<int> idxs;
-            for (size_t ci = 0; ci < sat.beam_cells.size(); ci++)
-                if (sat.beam_cells[ci].beam == b)
-                    idxs.push_back((int)ci);
-            if (idxs.empty())
-                continue;
-            const int pick = (int)(period % (long)idxs.size());
-            const int best = ci2cell[idxs[pick]];
-            if (best >= 0)
-                sat.h3_lit[best] = 1;
-        }
+        // FDD: DL-луч и UL-луч освещают соты по СВОИМ расписаниям обхода.
+        // Индекс соты в фазе — позиция в beam_cells (ci2cell уже построен).
+        auto lit_from_schedule = [&](const std::vector<Satellite_gNB::BeamPhase>& sched,
+                                     int period_slots, std::vector<uint8_t>& lit) {
+            lit.assign(ncells, 0);
+            if (sched.empty() || period_slots <= 0 || sat.slot_duration_s <= 0.0)
+                return;
+            const long abs_slot = (long)(sim_time / sat.slot_duration_s);
+            int s = (int)(abs_slot % (long)period_slots);
+            int p = 0;
+            while (p < (int)sched.size() && s >= sched[p].slots) {
+                s -= sched[p].slots;
+                p++;
+            }
+            if (p >= (int)sched.size())
+                p = (int)sched.size() - 1;
+            for (int b = 0; b < sat.num_beams && b < 8; b++) {
+                const int c = sched[p].cells[b];
+                if (c < 0 || c >= (int)ci2cell.size())
+                    continue;
+                const int best = ci2cell[c];
+                if (best >= 0 && best < (int)lit.size())
+                    lit[best] = (uint8_t)(b + 1);  /* beam+1: кто светит */
+            }
+        };
+        lit_from_schedule(sat.dl_schedule, sat.dl_period_slots, sat.h3_lit);
+        lit_from_schedule(sat.ul_schedule, sat.ul_period_slots, sat.h3_lit_ul);
         return;
     }
 
@@ -183,7 +198,7 @@ static void assignBeamCellsToSatellite(Satellite_gNB& sat, double sim_time, int 
 
         if (best >= 0) {
             sat.h3_beam_indices[best] = b;
-            sat.h3_lit[best] = 1;
+            sat.h3_lit[best] = (uint8_t)(b + 1);  /* beam+1 */
             sat.served_h3_cells.push_back(sat.h3_cells[best]);
         }
     }
@@ -314,6 +329,9 @@ void NTN_MapVisualizer::updateH3Grid() {
             info.beam_idx = beam_idx;
             info.is_served = beam_idx >= 0;
             info.is_active = (i < sat.h3_lit.size()) && (sat.h3_lit[i] != 0);
+            info.is_active_ul = (i < sat.h3_lit_ul.size()) && (sat.h3_lit_ul[i] != 0);
+            info.dl_beam_idx = info.is_active ? (int)sat.h3_lit[i] - 1 : -1;
+            info.ul_beam_idx = info.is_active_ul ? (int)sat.h3_lit_ul[i] - 1 : -1;
             info.service_time_s = (i < sat.h3_service_times.size()) ? sat.h3_service_times[i] : -1.0;
             // Загрузка показывается только в соте, где есть UE (по гео-координатам),
             // независимо от того, какой луч её временно обслуживает.
@@ -341,22 +359,6 @@ void NTN_MapVisualizer::updateH3Grid() {
     need_h3_update_ = false;
 }
 
-/* Цвет луча по индексу (0..N-1); -1 — тусклый (не обслуживается). */
-static ImU32 beamColor(int beam) {
-    static const ImU32 cols[] = {
-        IM_COL32(255,  90,  90, 190),  /* 0 — красный   */
-        IM_COL32( 90, 210, 120, 190),  /* 1 — зелёный   */
-        IM_COL32( 90, 150, 255, 190),  /* 2 — синий     */
-        IM_COL32(255, 205,  70, 190),  /* 3 — жёлтый    */
-        IM_COL32(200, 110, 255, 190),  /* 4 — фиолет.   */
-        IM_COL32( 70, 220, 220, 190),  /* 5 — циан      */
-        IM_COL32(255, 150,  70, 190),  /* 6 — оранжевый */
-        IM_COL32(190, 190, 190, 190),  /* 7 — серый     */
-    };
-    if (beam < 0) return IM_COL32(40, 40, 60, 60);
-    return cols[beam % 8];
-}
-
 ImU32 NTN_MapVisualizer::getH3CellColor(float load) const {
     int r = (int)(100 + 155 * load);
     int g = (int)(200 - 150 * load);
@@ -379,8 +381,12 @@ void NTN_MapVisualizer::drawH3CellOnMap(const H3CellInfo& cell, bool is_served) 
     
     if (is_served) {
         // Обслуживаемая ячейка - цвет по лучу (индекс), иначе по нагрузке
-        fill_color = (cell.beam_idx >= 0) ? beamColor(cell.beam_idx)
-                                          : getH3CellColor(cell.load);
+        fill_color = (cell.dl_beam_idx >= 0) ? beamColor(cell.dl_beam_idx)
+                                             : getH3CellColor(cell.load);
+        border_color = IM_COL32(255, 255, 255, 200);
+    } else if (cell.is_active_ul) {
+        // UL-луч (FDD) освещает соту сейчас — отдельный оранжевый цвет
+        fill_color = IM_COL32(255, 150, 60, 190);
         border_color = IM_COL32(255, 255, 255, 200);
     } else if (cell.is_served) {
         // В расписании, но не освещена сейчас — приглушённый контур луча
@@ -398,14 +404,21 @@ void NTN_MapVisualizer::drawH3CellOnMap(const H3CellInfo& cell, bool is_served) 
                     is_served ? 1.5f : 0.5f);
     
     // Для обслуживаемых ячеек показываем индекс луча (или нагрузку)
-    if (is_served && zoom_level_ > 0.5f) {
+    if ((is_served || cell.is_active_ul) && zoom_level_ > 0.5f) {
         ImVec2 center = geoToScreen2D(cell.center_lat, cell.center_lon);
-        char buf[16];
-        if (cell.beam_idx >= 0)
-            snprintf(buf, sizeof(buf), "B%d DL+UL", cell.beam_idx);
-        else
-            snprintf(buf, sizeof(buf), "%.0f%%", cell.load * 100);
-        dl->AddText(ImVec2(center.x - 8, center.y - 6), IM_COL32(255, 255, 255, 230), buf);
+        char buf[24];
+        float ty = center.y - 6.0f;
+        if (is_served) {
+            const int b = (cell.dl_beam_idx >= 0) ? cell.dl_beam_idx : cell.beam_idx;
+            snprintf(buf, sizeof(buf), "B%d DL", b);
+            dl->AddText(ImVec2(center.x - 8, ty), IM_COL32(255, 255, 255, 235), buf);
+            ty += 11.0f;
+        }
+        if (cell.is_active_ul) {
+            const int b = (cell.ul_beam_idx >= 0) ? cell.ul_beam_idx : cell.beam_idx;
+            snprintf(buf, sizeof(buf), "B%d UL", b);
+            dl->AddText(ImVec2(center.x - 8, ty), IM_COL32(255, 215, 150, 240), buf);
+        }
     }
 }
 
@@ -428,8 +441,12 @@ void NTN_MapVisualizer::drawH3CellOnGlobe(const H3CellInfo& cell, bool is_served
     ImU32 border_color;
     
     if (is_served) {
-        fill_color = (cell.beam_idx >= 0) ? beamColor(cell.beam_idx)
-                                          : getH3CellColor(cell.load);
+        fill_color = (cell.dl_beam_idx >= 0) ? beamColor(cell.dl_beam_idx)
+                                             : getH3CellColor(cell.load);
+        border_color = IM_COL32(255, 255, 255, 200);
+    } else if (cell.is_active_ul) {
+        // UL-луч (FDD) освещает соту сейчас — отдельный оранжевый цвет
+        fill_color = IM_COL32(255, 150, 60, 190);
         border_color = IM_COL32(255, 255, 255, 200);
     } else if (cell.is_served) {
         fill_color = IM_COL32(60, 70, 90, 40);
@@ -445,14 +462,21 @@ void NTN_MapVisualizer::drawH3CellOnGlobe(const H3CellInfo& cell, bool is_served
                     is_served ? 1.5f : 0.5f);
     
     // Для обслуживаемых ячеек показываем индекс луча (или нагрузку)
-    if (is_served && globe_zoom_ > 0.5f) {
+    if ((is_served || cell.is_active_ul) && globe_zoom_ > 0.5f) {
         ImVec2 center = geoToScreen3D(cell.center_lat, cell.center_lon);
-        char buf[16];
-        if (cell.beam_idx >= 0)
-            snprintf(buf, sizeof(buf), "B%d DL+UL", cell.beam_idx);
-        else
-            snprintf(buf, sizeof(buf), "%.0f%%", cell.load * 100);
-        dl->AddText(ImVec2(center.x - 8, center.y - 6), IM_COL32(255, 255, 255, 230), buf);
+        char buf[24];
+        float ty = center.y - 6.0f;
+        if (is_served) {
+            const int b = (cell.dl_beam_idx >= 0) ? cell.dl_beam_idx : cell.beam_idx;
+            snprintf(buf, sizeof(buf), "B%d DL", b);
+            dl->AddText(ImVec2(center.x - 8, ty), IM_COL32(255, 255, 255, 235), buf);
+            ty += 11.0f;
+        }
+        if (cell.is_active_ul) {
+            const int b = (cell.ul_beam_idx >= 0) ? cell.ul_beam_idx : cell.beam_idx;
+            snprintf(buf, sizeof(buf), "B%d UL", b);
+            dl->AddText(ImVec2(center.x - 8, ty), IM_COL32(255, 215, 150, 240), buf);
+        }
     }
 }
 
@@ -663,7 +687,7 @@ void NTN_MapVisualizer::drawH3Grid() {
     for (const auto& cell : h3_cells_) {
         // Обслуживаемые соты из расписания показываем всегда; освещаемые
         // прямо сейчас — отдельным ярким стилем (см. drawH3Cell*).
-        if (!cell.is_served && !cell.is_active) continue;
+        if (!cell.is_served && !cell.is_active && !cell.is_active_ul) continue;
         bool is_served = cell.is_active;
         
         // Проверяем наведение мыши (только если окно активно)
@@ -693,8 +717,8 @@ void NTN_MapVisualizer::drawH3Grid() {
         drawH3Tooltip();
     }
 
-    // --- Легенда лучей: цвет = индекс луча (совпадает с цветом сот) ---
-    {
+    // --- Легенда лучей (FDD: DL и UL раздельные) ---
+    if (!hide_ui_) {
         int nb = 4;
         if (!satellites_.empty() && satellites_[0].num_beams > 1)
             nb = satellites_[0].num_beams;
@@ -702,19 +726,23 @@ void NTN_MapVisualizer::drawH3Grid() {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 wp = ImGui::GetWindowPos();
         ImVec2 ws = ImGui::GetWindowSize();
-        const float bw = 150.0f, bh = (float)(nb * 16 + 12 + 15);
+        const float bw = 170.0f, bh = (float)(nb * 16 + 12 + 34);
         ImVec2 p0(wp.x + 10, wp.y + ws.y - bh - 10);
         dl->AddRectFilled(p0, ImVec2(p0.x + bw, p0.y + bh),
                           IM_COL32(0, 0, 0, 120), 4.0f);
         for (int b = 0; b < nb; b++) {
             ImVec2 r0(p0.x + 6, p0.y + 6 + b * 16);
             dl->AddRectFilled(r0, ImVec2(r0.x + 12, r0.y + 12), beamColor(b), 2.0f);
-            char buf[16];
-            snprintf(buf, sizeof(buf), "BEAM %d", b);
+            char buf[24];
+            snprintf(buf, sizeof(buf), "DL BEAM %d", b);
             dl->AddText(ImVec2(r0.x + 18, r0.y), IM_COL32(220, 230, 245, 230), buf);
         }
-        dl->AddText(ImVec2(p0.x + 6, p0.y + 6 + nb * 16),
-                    IM_COL32(200, 210, 225, 200), "DL+UL shared (TDD)");
+        // UL-луч — отдельный оранжевый ряд (FDD, собственный таймлайн)
+        ImVec2 rU(p0.x + 6, p0.y + 6 + nb * 16);
+        dl->AddRectFilled(rU, ImVec2(rU.x + 12, rU.y + 12), IM_COL32(255, 150, 60, 220), 2.0f);
+        dl->AddText(ImVec2(rU.x + 18, rU.y), IM_COL32(220, 230, 245, 230), "UL BEAM (FDD)");
+        dl->AddText(ImVec2(p0.x + 6, p0.y + 6 + nb * 16 + 16),
+                    IM_COL32(200, 210, 225, 200), "FDD: DL/UL separate sweeps");
     }
 }
 void NTN_MapVisualizer::drawH3Cell(const H3CellInfo& cell, bool is_served) {

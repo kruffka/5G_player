@@ -986,6 +986,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             if (strcmp(_jm->valuestring, "hold") == 0)              mac->pred_mode = 1;
             else if (strcmp(_jm->valuestring, "eph") == 0)          mac->pred_mode = 2;
             else if (strcmp(_jm->valuestring, "eph_kalman") == 0)   mac->pred_mode = 3;
+            else if (strcmp(_jm->valuestring, "lstm") == 0)         mac->pred_mode = 4;
             else                                                    mac->pred_mode = 0;
         } else if (_jm && cJSON_IsNumber(_jm)) {
             mac->pred_mode = _jm->valueint;
@@ -1023,6 +1024,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         mac->pred_mcs_rule = 0;
         mac->pred_bler_target = 0.05;
         mac->pred_ar1_rho = 0.0;   /* 0 = авто */
+        mac->pred_lstm_tau_slots = 0.0;  /* 0 = авто (средний delay_slots) */
         /* Фиксированный отступ SINR (дБ) для бейзлайна «fixed backoff»:
          * применяется только в band-ветке (pred_mcs_rule = 0). 0 = выключен. */
         mac->pred_const_backoff_db = 0.0;
@@ -1032,6 +1034,7 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
             else if (strcmp(_jr->valuestring, "risk") == 0)    mac->pred_mcs_rule = 2;
             else if (strcmp(_jr->valuestring, "risk_table") == 0) mac->pred_mcs_rule = 3;
             else if (strcmp(_jr->valuestring, "lut") == 0)     mac->pred_mcs_rule = 4;
+            else if (strcmp(_jr->valuestring, "goodput") == 0) mac->pred_mcs_rule = 5;
             else                                               mac->pred_mcs_rule = 0;
         } else if (_jr && cJSON_IsNumber(_jr)) {
             mac->pred_mcs_rule = _jr->valueint;
@@ -1043,6 +1046,9 @@ gnb_mac_config_t *parse_gnb_mac_config(cJSON *mac_config) {
         cJSON *_ja = cJSON_GetObjectItem(mac_config, "pred_ar1_rho");
         if (_ja && cJSON_IsNumber(_ja) && _ja->valuedouble >= 0.0)
             mac->pred_ar1_rho = _ja->valuedouble;
+        cJSON *_jlt = cJSON_GetObjectItem(mac_config, "pred_lstm_tau_slots");
+        if (_jlt && cJSON_IsNumber(_jlt) && _jlt->valuedouble >= 0.0)
+            mac->pred_lstm_tau_slots = _jlt->valuedouble;
         /* Отступ бейзлайна: clamp 0..30 дБ (отрицательный «отступ» поднимал бы
          * MCS и маскировал ошибку прогноза, > 30 дБ уже вне рабочего диапазона). */
         cJSON *_jb = cJSON_GetObjectItem(mac_config, "pred_const_backoff_db");

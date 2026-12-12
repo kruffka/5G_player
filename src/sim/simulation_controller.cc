@@ -99,6 +99,26 @@ bool SimulationController::initialize(const std::string& config_path) {
                     sat.beam_duration_slots = gnb_cfg->mac->beam_duration;
                     if (sat.beam_duration_slots <= 0 && sat.num_beams > 1)
                         sat.beam_duration_slots = 20; // fallback как в MAC
+
+                    // FDD: раздельные расписания обхода DL (cell_schedule_file)
+                    // и UL (cell_schedule_file_ul). Индексы сот в фазах — это
+                    // позиции в beam_cells.
+                    sat.dl_period_slots = gnb_cfg->mac->cell_hop_period_slots;
+                    for (int p = 0; p < gnb_cfg->mac->cell_hop_n_phases; p++) {
+                        Satellite_gNB::BeamPhase ph;
+                        ph.slots = gnb_cfg->mac->cell_hop_phase_slots[p];
+                        for (int b = 0; b < sat.num_beams && b < 8; b++)
+                            ph.cells[b] = gnb_cfg->mac->cell_hop_cells[p][b];
+                        sat.dl_schedule.push_back(ph);
+                    }
+                    sat.ul_period_slots = gnb_cfg->mac->cell_hop_ul_period_slots;
+                    for (int p = 0; p < gnb_cfg->mac->cell_hop_ul_n_phases; p++) {
+                        Satellite_gNB::BeamPhase ph;
+                        ph.slots = gnb_cfg->mac->cell_hop_ul_phase_slots[p];
+                        for (int b = 0; b < sat.num_beams && b < 8; b++)
+                            ph.cells[b] = gnb_cfg->mac->cell_hop_ul_cells[p][b];
+                        sat.ul_schedule.push_back(ph);
+                    }
                 }
                 sat.slot_duration_s = time_of_tick_s_;
                 // Полная копия орбиты для отрисовки трека (ECI->ECEF->LLA)

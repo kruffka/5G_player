@@ -66,11 +66,21 @@ struct Satellite_gNB {
     std::vector<double> h3_loads;            // Нагрузка на каждую ячейку
     std::vector<int> h3_beam_indices;        // Для каждой ячейки h3_cells - какой луч (0..num_beams-1) её обслуживает, -1 если не обслуживается
     std::vector<double> h3_service_times;    // Для каждой ячейки — время обслуживания (сек), -1 если всегда
-    std::vector<uint8_t> h3_lit;             // 1 = соту ПРЯМО СЕЙЧАС освещает луч (иначе 0)
+    std::vector<uint8_t> h3_lit;             // 1 = соту ПРЯМО СЕЙЧАС освещает DL-луч (иначе 0)
+    std::vector<uint8_t> h3_lit_ul;          // 1 = соту ПРЯМО СЕЙЧАС освещает UL-луч (FDD, отдельный таймлайн)
 
     // Обслуживаемые соты из конфига: {lat, lon, beam, time_s}
     struct BeamCellCfg { double lat; double lon; int beam; double time_s; };
     std::vector<BeamCellCfg> beam_cells;
+
+    // FDD: раздельные расписания обхода DL и UL (из cell_schedule_file / _ul).
+    // Фаза p длится slots[p] слотов, луч b обслуживает beam_cells[cells[p][b]]
+    // (индекс соты в beam_cells, -1 = никого). Период = сумма slots.
+    struct BeamPhase { int slots = 0; int cells[8] = {-1,-1,-1,-1,-1,-1,-1,-1}; };
+    std::vector<BeamPhase> dl_schedule;      // DL (SSB + данные)
+    std::vector<BeamPhase> ul_schedule;      // UL (PRACH + данные)
+    int dl_period_slots = 0;                 // период DL-расписания, слотов
+    int ul_period_slots = 0;                 // период UL-расписания, слотов
 
     // Тайминги вращения лучей (из MAC-конфига)
     int beam_duration_slots = 0;             // длительность луча в слотах (0 = не задано)
@@ -97,17 +107,21 @@ struct H3CellInfo {
     double center_lon;
     std::vector<std::pair<double, double>> vertices;
     int resolution;
-    bool is_active;                     // освещена лучом прямо сейчас
+    bool is_active;                     // освещена DL-лучом прямо сейчас
+    bool is_active_ul;                  // освещена UL-лучом прямо сейчас (FDD)
     bool is_served;                     // входит в расписание обслуживания (пул сот)
     float load;
     int satellite_id;
-    int beam_idx;                        // Какой луч обслуживает соту (-1 = не обслуживается)
+    int beam_idx;                        // Статическое закрепление соты за лучом (-1 = нет)
+    int dl_beam_idx;                     // Луч, реально освещающий соту в DL сейчас
+    int ul_beam_idx;                     // Луч, реально освещающий соту в UL сейчас (FDD)
     double service_time_s;               // Время обслуживания соты (сек), -1 = всегда
     std::vector<int> ue_ids;
     CellBoundary boundary;
     
     H3CellInfo() : index(0), center_lat(0), center_lon(0), resolution(4),
-                   is_active(false), is_served(false), load(0.0f), satellite_id(-1), beam_idx(-1),
+                   is_active(false), is_active_ul(false), is_served(false), load(0.0f),
+                   satellite_id(-1), beam_idx(-1), dl_beam_idx(-1), ul_beam_idx(-1),
                    service_time_s(-1.0) {}
 };
 
@@ -207,11 +221,20 @@ private:
     bool is_paused_ = false;
     
     MapMode map_mode_ = MapMode::GLOBE_3D;
+    // Чистая карта для слайдов/гифки: без панелей, HUD, легенды и кнопок
+    // (SIM_HIDE_UI=1).
+    bool hide_ui_ = false;
     
     double zoom_level_ = 1.0;
     ImVec2 pan_offset_ = ImVec2(0, 0);
     double target_zoom_ = 1.0;
     ImVec2 target_pan_ = ImVec2(0, 0);
+
+    // Оффлайн-снимки (GIF/отчёт): стартовый центр плоской карты из
+    // SIM_MAP_CENTER="lat,lon"; применяется в render(), когда окно уже живо.
+    double map_center_lat_ = 0.0;
+    double map_center_lon_ = 0.0;
+    bool map_center_pending_ = false;
     
     double globe_rotation_x_ = NOVOSIBIRSK_LON;
     double globe_rotation_y_ = NOVOSIBIRSK_LAT;
@@ -317,4 +340,20 @@ namespace Colors {
         int b = (int)(100 - 80 * load);
         return IM_COL32(r, g, b, 200);
     }
+}
+
+/* Цвет луча по индексу (0..N-1); -1 — тусклый (не обслуживается). */
+inline ImU32 beamColor(int beam) {
+    static const ImU32 cols[] = {
+        IM_COL32(255,  90,  90, 190),  /* 0 — красный   */
+        IM_COL32( 90, 210, 120, 190),  /* 1 — зелёный   */
+        IM_COL32( 90, 150, 255, 190),  /* 2 — синий     */
+        IM_COL32(255, 205,  70, 190),  /* 3 — жёлтый    */
+        IM_COL32(200, 110, 255, 190),  /* 4 — фиолет.   */
+        IM_COL32( 70, 220, 220, 190),  /* 5 — циан      */
+        IM_COL32(255, 150,  70, 190),  /* 6 — оранжевый */
+        IM_COL32(190, 190, 190, 190),  /* 7 — серый     */
+    };
+    if (beam < 0) return IM_COL32(40, 40, 60, 60);
+    return cols[beam % 8];
 }

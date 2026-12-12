@@ -323,6 +323,23 @@ void renderControls() {
 
 void main_gui_loop(char *config_file_path) {
     ImGuiIO& io = ImGui::GetIO();
+
+    // Презентационный режим: только карта, без вкладок, статус-бара и панелей.
+    static const bool hide_ui = (getenv("SIM_HIDE_UI") != nullptr);
+    if (hide_ui) {
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::SetNextWindowSize(io.DisplaySize);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::Begin("Map Presentation", nullptr,
+                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
+                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+        NTN_MapVisualizer::getInstance().DrawNTNMap();
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+        return;
+    }
     
     // Получаем размер всего окна viewport
     ImVec2 viewport_size = io.DisplaySize;
@@ -495,6 +512,47 @@ int main_gui(char *config_file_path) {
         glClear(GL_COLOR_BUFFER_BIT);
         glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+        /* Снимки кадров GUI в PPM (без внешних зависимостей).
+         * SIM_SHOT_DIR — каталог, SIM_SHOT_EVERY — каждый N-й кадр,
+         * SIM_SHOT_MAX — сколько кадров сохранить,
+         * SIM_SHOT_START — сколько первых кадров пропустить (прогрев). */
+        {
+            static int shot_frame = 0;
+            static int shot_every = 0, shot_max = 0, shot_start = 0;
+            const char *shot_dir = getenv("SIM_SHOT_DIR");
+            if (shot_dir && !shot_every) {
+                const char *e = getenv("SIM_SHOT_EVERY");
+                const char *m = getenv("SIM_SHOT_MAX");
+                const char *s = getenv("SIM_SHOT_START");
+                shot_every = e ? atoi(e) : 5;
+                shot_max = m ? atoi(m) : 60;
+                shot_start = s ? atoi(s) : 0;
+                if (shot_every < 1) shot_every = 5;
+                if (shot_start < 0) shot_start = 0;
+            }
+            if (shot_dir && shot_frame >= shot_start &&
+                (shot_frame - shot_start) % shot_every == 0 &&
+                (shot_frame - shot_start) / shot_every < shot_max) {
+                const int idx = (shot_frame - shot_start) / shot_every;
+                unsigned char *px = (unsigned char *)malloc((size_t)3 * display_w * display_h);
+                if (px) {
+                    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                    glReadPixels(0, 0, display_w, display_h, GL_RGB, GL_UNSIGNED_BYTE, px);
+                    char path[512];
+                    snprintf(path, sizeof path, "%s/f%04d.ppm", shot_dir, idx);
+                    FILE *f = fopen(path, "wb");
+                    if (f) {
+                        fprintf(f, "P6\n%d %d\n255\n", display_w, display_h);
+                        for (int y = display_h - 1; y >= 0; --y)
+                            fwrite(px + (size_t)3 * display_w * y, 1, (size_t)3 * display_w, f);
+                        fclose(f);
+                    }
+                    free(px);
+                }
+            }
+            shot_frame++;
+        }
         glfwSwapBuffers(window);
     }
     

@@ -1102,6 +1102,17 @@ void NTN_MapVisualizer::drawModeSwitch() {
 void NTN_MapVisualizer::render() {
     std::lock_guard<std::mutex> lock(data_mutex_);
     
+    // Оффлайн-снимки: один раз выставляем pan под SIM_MAP_CENTER, когда
+    // размер окна уже известен (equirectangular-проекция geoToScreen2D).
+    if (map_center_pending_) {
+        ImVec2 ws = ImGui::GetWindowSize();
+        if (ws.x > 1.0f && ws.y > 1.0f && zoom_level_ > 0.0) {
+            pan_offset_.x = -(float)((map_center_lon_ / 180.0) * ws.x * 0.5 * zoom_level_);
+            pan_offset_.y =  (float)((map_center_lat_ /  90.0) * ws.y * 0.5 * zoom_level_);
+            target_pan_ = pan_offset_;
+            map_center_pending_ = false;
+        }
+    }
     float target = (map_mode_ == MapMode::GLOBE_3D) ? 1.0f : 0.0f;
     mode_transition_ += (target - mode_transition_) * 0.1f;
     
@@ -1150,19 +1161,21 @@ void NTN_MapVisualizer::render() {
     
     drawSatellites();
     drawUEs();
-    drawHUD();
-    drawModeSwitch();
-    drawControls();
+    if (!hide_ui_) {
+        drawHUD();
+        drawModeSwitch();
+        drawControls();
+    }
     
     if (map_mode_ == MapMode::FLAT_2D) handleScrollZoom();
     else handleGlobeRotation();
 }
 
 // ============================================================
-// Анимация луча по H3-сотам: подсвечивает соту, которую обслуживает
-// текущий активный луч. Лучи MAC вращаются каждые beam_duration_slots,
-// визуально активный луч "скачет" по сотам num_beams раз за период:
-// в начале под-периода — яркая вспышка, к концу — затухание.
+// Анимация луча по H3-сотам: подсвечивает соты, освещаемые прямо сейчас
+// (sat.h3_lit — по одной соте на каждый из num_beams лучей, см.
+// assignBeamCellsToSatellite). Все num_beams лучей активны одновременно,
+// каждый в своей соте; вспышка в начале периода, к концу — затухание.
 // ============================================================
 void NTN_MapVisualizer::DrawBeamAnimation() {
     if (!show_h3_grid_) return;
@@ -1176,13 +1189,12 @@ void NTN_MapVisualizer::DrawBeamAnimation() {
         double period_len_s = 0.25;  // fallback
         if (sat.beam_duration_slots > 0 && sat.slot_duration_s > 0.0)
             period_len_s = sat.beam_duration_slots * sat.slot_duration_s;
-        const double sub_period = period_len_s / sat.num_beams;
-        if (sub_period <= 0.0) continue;
+        if (period_len_s <= 0.0) continue;
 
-        // Какой луч активен сейчас и фаза внутри его под-периода [0..1)
-        const int active_beam =
-            (int)(std::fmod(sim_time_, period_len_s) / sub_period) % sat.num_beams;
-        const float phase = (float)(std::fmod(sim_time_, sub_period) / sub_period);
+        // Освещаемые сейчас соты задаёт assignBeamCellsToSatellite по расписаниям
+        // обхода: sat.h3_lit — DL-луч (4 соты), sat.h3_lit_ul — UL-луч (4 соты).
+        // FDD: DL и UL раздельные, рисуем оба таймлайна.
+        const float phase = (float)(std::fmod(sim_time_, period_len_s) / period_len_s);
         const float fade = 1.0f - phase;              // вспышка -> затухание
 
         // Экранная позиция спутника (начало "луча")
@@ -1195,54 +1207,66 @@ void NTN_MapVisualizer::DrawBeamAnimation() {
             sat_pos = geoToScreen2D(sat.latitude, sat.longitude);
         }
 
-        for (size_t ci = 0; ci < sat.h3_cells.size(); ci++) {
-            if (sat.h3_beam_indices[ci] != active_beam) continue;
+        // Отрисовка освещаемых сот одного таймлайна (DL или UL) с заданным цветом.
+        auto draw_lit = [&](const std::vector<uint8_t>& lit, ImU32 (*color_of)(int)) {
+            for (size_t ci = 0; ci < sat.h3_cells.size(); ci++) {
+                if (ci >= lit.size() || !lit[ci]) continue;
 
-            // Находим H3CellInfo этой соты (вершины + центр)
-            const H3CellInfo* cell = nullptr;
-            for (const auto& info : h3_cells_) {
-                if (info.satellite_id == sat.id && info.index == sat.h3_cells[ci]) {
-                    cell = &info;
-                    break;
+                // Находим H3CellInfo этой соты (вершины + центр)
+                const H3CellInfo* cell = nullptr;
+                for (const auto& info : h3_cells_) {
+                    if (info.satellite_id == sat.id && info.index == sat.h3_cells[ci]) {
+                        cell = &info;
+                        break;
+                    }
+                }
+                if (!cell) continue;
+
+                // Проекция вершин соты на экран
+                std::vector<ImVec2> verts;
+                bool visible = true;
+                for (const auto& v : cell->vertices) {
+                    if (map_mode_ == MapMode::GLOBE_3D) {
+                        if (!isOnVisibleSide(v.first, v.second)) { visible = false; break; }
+                        verts.push_back(geoToScreen3D(v.first, v.second));
+                    } else {
+                        verts.push_back(geoToScreen2D(v.first, v.second));
+                    }
+                }
+                if (!visible || verts.size() < 3) continue;
+
+                // Цвет луча: DL — по индексу луча (beamColor), UL — единый оранжевый.
+                const ImU32 c = color_of((int)lit[ci] - 1);
+                const int r = (int)(c & 0xFF);
+                const int g = (int)((c >> 8) & 0xFF);
+                const int b = (int)((c >> 16) & 0xFF);
+
+                // Пульсирующие цвета: яркость ~ fade (вспышка -> затухание)
+                const int alpha_line = (int)(90 + 165 * fade);
+                const int alpha_fill = (int)(50 * fade);
+                const ImU32 col_fill = IM_COL32(r, g, b, alpha_fill);
+                const ImU32 col_line = IM_COL32(r, g, b, alpha_line);
+                const float thickness = 1.5f + 3.5f * fade;
+
+                dl->AddConvexPolyFilled(verts.data(), (int)verts.size(), col_fill);
+                dl->AddPolyline(verts.data(), (int)verts.size(), col_line,
+                                ImDrawFlags_Closed, thickness);
+
+                // "Луч" от спутника к центру соты
+                if (sat_visible) {
+                    ImVec2 center;
+                    if (map_mode_ == MapMode::GLOBE_3D)
+                        center = geoToScreen3D(cell->center_lat, cell->center_lon);
+                    else
+                        center = geoToScreen2D(cell->center_lat, cell->center_lon);
+                    dl->AddLine(sat_pos, center, IM_COL32(r, g, b, (int)(70 * fade)),
+                                1.0f + 1.5f * fade);
                 }
             }
-            if (!cell) continue;
+        };
 
-            // Проекция вершин соты на экран
-            std::vector<ImVec2> verts;
-            bool visible = true;
-            for (const auto& v : cell->vertices) {
-                if (map_mode_ == MapMode::GLOBE_3D) {
-                    if (!isOnVisibleSide(v.first, v.second)) { visible = false; break; }
-                    verts.push_back(geoToScreen3D(v.first, v.second));
-                } else {
-                    verts.push_back(geoToScreen2D(v.first, v.second));
-                }
-            }
-            if (!visible || verts.size() < 3) continue;
-
-            // Пульсирующие цвета: зелёный луч, яркость ~ fade
-            const int alpha_line = (int)(90 + 165 * fade);
-            const int alpha_fill = (int)(50 * fade);
-            const ImU32 col_fill  = IM_COL32(80, 255, 140, alpha_fill);
-            const ImU32 col_line  = IM_COL32(80, 255, 140, alpha_line);
-            const float thickness = 1.5f + 3.5f * fade;
-
-            dl->AddConvexPolyFilled(verts.data(), (int)verts.size(), col_fill);
-            dl->AddPolyline(verts.data(), (int)verts.size(), col_line,
-                            ImDrawFlags_Closed, thickness);
-
-            // "Луч" от спутника к центру соты
-            if (sat_visible) {
-                ImVec2 center;
-                if (map_mode_ == MapMode::GLOBE_3D)
-                    center = geoToScreen3D(cell->center_lat, cell->center_lon);
-                else
-                    center = geoToScreen2D(cell->center_lat, cell->center_lon);
-                dl->AddLine(sat_pos, center,
-                            IM_COL32(120, 255, 160, (int)(70 * fade)),
-                            1.0f + 1.5f * fade);
-            }
-        }
+        // FDD: DL-луч — в цвет своего луча, UL-луч — единый оранжевый.
+        draw_lit(sat.h3_lit, beamColor);
+        draw_lit(sat.h3_lit_ul, [](int) { return IM_COL32(255, 150, 60, 255); });
     }
 }

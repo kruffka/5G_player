@@ -3,6 +3,7 @@
 #include "ntn_csi.h"
 #include "ntn_channel.h"
 #include "rule_lut.h"   /* таблицы δ_m(σ,p*) для режима mcs_rule = 4 */
+#include "ntn_lstm.h"  /* обучаемый предиктор (pred_mode = lstm) */
 
 #include <math.h>
 #include <time.h>   /* clock_gettime для замера бюджета правила */
@@ -14,6 +15,7 @@ static void ntn_csi_trace_row(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
                               uint64_t slot, double sinr_geo_db,
                               double sinr_true_db, int delay_slots,
                               int mcs_used);
+static int csi_trace_every(const ntn_csi_cfg_t *cfg);
 
 /* --- Квантование SINR -> 4-битный wideband CQI -----------------------------
  * Простая и проверяемая модель: равномерная сетка с шагом NTN_CSI_CQI_STEP_DB
@@ -264,6 +266,37 @@ static inline double csi_sigma_scaled(const ntn_csi_cfg_t *cfg, double var)
     return sqrt(var) * s;
 }
 
+/* Вход замкнутого правила (μ, σ̂) «на одном входе» для всех вариантов.
+ * Обучаемый предиктор (NTN_PRED_LSTM) отдаёт кэш сети, остальные режимы —
+ * Калман/эфемеридный дрейф. Корректор (λ/OLLA) в этот вход НЕ входит:
+ * вызывающий применяет его сам, как и раньше. */
+static void csi_rule_input(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                           int h, double *mu_out, double *sigma_out)
+{
+    if (cfg->pred_mode == NTN_PRED_LSTM) {
+        if (!csi->lstm_have) {
+            *mu_out = csi->sinr_geo_now_db - csi->interfer_db_grant;
+            *sigma_out = 0.0;
+            return;
+        }
+        *mu_out = csi->sinr_geo_now_db + (double)csi->lstm_mu
+                  - csi->interfer_db_grant;
+        double s = (double)csi->lstm_sigma;
+        if (cfg->sigma_scale > 0.0)
+            s *= cfg->sigma_scale;
+        *sigma_out = s;
+        return;
+    }
+    double mu = csi->x_db - csi->interfer_db_grant;
+    if (cfg->pred_mode >= NTN_PRED_EPH)
+        mu += csi->drift_db_per_slot * (double)h;
+    double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
+    if (var < 0.0)
+        var = 0.0;
+    *mu_out = mu;
+    *sigma_out = csi_sigma_scaled(cfg, var);
+}
+
 double ntn_csi_sinr_for_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
                             int delay_slots, double *sigma_out)
 {
@@ -271,6 +304,27 @@ double ntn_csi_sinr_for_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         *sigma_out = 0.0;
     if (!csi || !cfg || !cfg->enabled || !csi->have_report)
         return csi ? csi->x_db : 0.0;
+
+    /* Обучаемый предиктор: кэшированный (μ̂, σ̂) сети. μ̂ — остаток над базой
+     * geo_now; абсолютный прогноз = geo_now + μ̂. До заполнения окна K сэмплов —
+     * откат на чистую геометрию. */
+    if (cfg->pred_mode == NTN_PRED_LSTM) {
+        if (!csi->lstm_have) {
+            if (sigma_out)
+                *sigma_out = 0.0;
+            return csi->sinr_geo_now_db - csi->interfer_db_grant
+                   - ntn_csi_offset_db(csi, cfg);
+        }
+        double base = csi->sinr_geo_now_db + (double)csi->lstm_mu
+                      - csi->interfer_db_grant;
+        base -= ntn_csi_offset_db(csi, cfg);
+        double sigma = (double)csi->lstm_sigma;
+        if (cfg->sigma_scale > 0.0)
+            sigma *= cfg->sigma_scale;
+        if (sigma_out)
+            *sigma_out = sigma;
+        return base - cfg->margin_z * sigma;
+    }
 
     const int h = (delay_slots > 0) ? delay_slots : 0;
     double base = csi->x_db - csi->interfer_db_grant;   /* I7: помеха гранта */
@@ -344,17 +398,12 @@ int ntn_csi_risk_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         return -1;
 
     const int h = (delay_slots > 0) ? delay_slots : 0;
-    double mu = csi->x_db - csi->interfer_db_grant;   /* I7: помеха гранта */
-    if (cfg->pred_mode >= NTN_PRED_EPH)
-        mu += csi->drift_db_per_slot * (double)h;
+    double mu, sigma;
+    csi_rule_input(csi, cfg, h, &mu, &sigma);
     /* Корректор (λ или OLLA): сдвигаем прогноз (положительное значение =
      * осторожнее), чтобы долгосрочная частота ошибок сходилась к цели p* при
      * неизвестной истинной кривой BLER. */
     mu -= ntn_csi_offset_db(csi, cfg);
-    double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
-    if (var < 0.0)
-        var = 0.0;
-    const double sigma = csi_sigma_scaled(cfg, var);
 
     const double p = (p_target > 0.0 && p_target < 1.0) ? p_target : 0.05;
     if (mcs_max > NR_NUM_MCS - 1)
@@ -473,14 +522,9 @@ int ntn_csi_risk_mcs_table(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     /* Прогноз и σ — ровно те же, что у точного правила: таблица подменяет
      * только способ решения неравенства E[BLER(mcs)] ≤ p*. */
     const int h = (delay_slots > 0) ? delay_slots : 0;
-    double mu = csi->x_db - csi->interfer_db_grant;   /* I7: помеха гранта */
-    if (cfg->pred_mode >= NTN_PRED_EPH)
-        mu += csi->drift_db_per_slot * (double)h;
+    double mu, sigma;
+    csi_rule_input(csi, cfg, h, &mu, &sigma);
     mu -= ntn_csi_offset_db(csi, cfg);
-    double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
-    if (var < 0.0)
-        var = 0.0;
-    const double sigma = csi_sigma_scaled(cfg, var);
     const double p = (p_target > 0.0 && p_target < 1.0) ? p_target : 0.05;
 
     /* Построение — вне замеряемого участка (ленивое, один раз на p*). */
@@ -559,15 +603,10 @@ int ntn_csi_lut_rule_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
      * табличного варианта mcs_rule=3: таблица подменяет только способ решения
      * неравенства, поэтому сравнение бюджетов идёт «на одном входе». */
     const int h = (delay_slots > 0) ? delay_slots : 0;
-    double mu = csi->x_db - csi->interfer_db_grant;   /* I7: помеха гранта */
-    if (cfg->pred_mode >= NTN_PRED_EPH)
-        mu += csi->drift_db_per_slot * (double)h;
+    double mu, sigma;
+    csi_rule_input(csi, cfg, h, &mu, &sigma);
     /* Корректор (λ или OLLA): сдвигаем прогноз так же, как в risk_mcs. */
     mu -= ntn_csi_offset_db(csi, cfg);
-    double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
-    if (var < 0.0)
-        var = 0.0;
-    const double sigma = csi_sigma_scaled(cfg, var);
 
     /* Таблица есть только для построенных офлайн p*; попадание проверяем по
      * собственному p_target таблицы (а не по литералу), чтобы связь
@@ -653,6 +692,48 @@ int ntn_csi_lut_rule_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
  * ntn_csi_sinr_for_mcs() и ntn_csi_risk_mcs(): гарантия p* не должна зависеть
  * от выбранного правила (раньше R2 игнорировал λ, и при включённом корректоре
  * два правила давали систематически разные MCS на одном и том же канале). */
+int ntn_csi_goodput_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                        int delay_slots, int mcs_max, double p_target,
+                        double *mu_out, double *sigma_out, double *e_bler_out)
+{
+    if (mu_out)     *mu_out = 0.0;
+    if (sigma_out)  *sigma_out = 0.0;
+    if (e_bler_out) *e_bler_out = 0.0;
+    if (!csi || !cfg || !csi->have_report)
+        return -1;
+
+    const int h = (delay_slots > 0) ? delay_slots : 0;
+    double mu, sigma;
+    csi_rule_input(csi, cfg, h, &mu, &sigma);
+    mu -= ntn_csi_offset_db(csi, cfg);
+
+    if (mcs_max > NR_NUM_MCS - 1)
+        mcs_max = NR_NUM_MCS - 1;
+    const double p_cap = (p_target > 0.0 && p_target < 1.0) ? p_target : 0.05;
+    const double p_max = 3.0 * p_cap;   /* потолок: не выше 3·p* */
+
+    int best = 0;
+    double best_gp = -1.0, best_eb = 1.0;
+    for (int m = 0; m <= mcs_max; m++) {
+        const double eb = ntn_csi_expected_bler(m, mu, sigma);
+        if (eb > p_max)
+            break;   /* E[BLER] монотонна по m: дальше только хуже */
+        const double se = (double)NR_CHANNEL_MCS_QM(m)
+                        * (double)NR_CHANNEL_MCS_RATE(m) / 1024.0;
+        const double gp = (1.0 - eb) * se;
+        if (gp > best_gp) {
+            best_gp = gp;
+            best = m;
+            best_eb = eb;
+        }
+    }
+
+    if (mu_out)     *mu_out = mu;
+    if (sigma_out)  *sigma_out = sigma;
+    if (e_bler_out) *e_bler_out = best_eb;
+    return best;
+}
+
 int ntn_csi_predictive_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
                            int delay_slots, int mcs_max,
                            double *sinr_used_out, double *sigma_out)
@@ -665,13 +746,8 @@ int ntn_csi_predictive_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         return -1;
 
     const int h = (delay_slots > 0) ? delay_slots : 0;
-    double sinr_hat = csi->x_db - csi->interfer_db_grant;  /* I7: помеха гранта */
-    if (cfg->pred_mode >= NTN_PRED_EPH)
-        sinr_hat += csi->drift_db_per_slot * (double)h;
-    double var = csi->p_db2 + cfg->q_db2_per_slot * (double)h;
-    if (var < 0.0)
-        var = 0.0;
-    const double sigma = csi_sigma_scaled(cfg, var);
+    double sinr_hat, sigma;
+    csi_rule_input(csi, cfg, h, &sinr_hat, &sigma);
     const double s_eff = sinr_hat - cfg->margin_z * sigma -
                          (cfg->lambda_enabled ? csi->lambda_db : 0.0);
 
@@ -705,6 +781,8 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         return;
     if (dt_slots < 1)
         dt_slots = 1;
+
+    csi->sinr_geo_now_db = sinr_geo_db;
 
     /* 1. Качество прогноза: сравниваем предсказание, сделанное слотом ранее,
      *    с истинным SINR текущего слота (RMSE и смещение). */
@@ -824,6 +902,46 @@ void ntn_csi_tick(ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
         csi->trace_last_rx_slot = s;
         csi->sum_age += age;
         csi->n_age++;
+    }
+
+    /* 4.5. Обучаемый предиктор (LSTM): сэмплы снимаются с шагом трассы, окно —
+     * последние K сэмплов. Прогноз пересчитывается на каждом сэмпле и кэшируется
+     * до следующего (между сэмплами вход не меняется). */
+    if (cfg->pred_mode == NTN_PRED_LSTM &&
+        (slot % (uint64_t)csi_trace_every(cfg)) == 0 && csi->have_last_report) {
+        int k;
+        if (csi->lstm_n == NTN_CSI_LSTM_K) {
+            /* сдвиг влево на один сэмпл (старейший выбывает) */
+            memmove(csi->lstm_cqi, csi->lstm_cqi + 1,
+                    (NTN_CSI_LSTM_K - 1) * sizeof(float));
+            memmove(csi->lstm_age, csi->lstm_age + 1,
+                    (NTN_CSI_LSTM_K - 1) * sizeof(float));
+            memmove(csi->lstm_geo, csi->lstm_geo + 1,
+                    (NTN_CSI_LSTM_K - 1) * sizeof(float));
+            k = NTN_CSI_LSTM_K - 1;
+        } else {
+            k = csi->lstm_n;
+            csi->lstm_n++;
+        }
+        csi->lstm_cqi[k] = (float)csi->trace_last_rx_db;
+        csi->lstm_age[k] = (float)(slot - csi->trace_last_rx_slot);
+        csi->lstm_geo[k] = (float)sinr_geo_db;
+        csi->lstm_sample_slot = slot;
+
+        if (csi->lstm_n >= NTN_CSI_LSTM_K) {
+            float x[NTN_CSI_LSTM_K * 3];
+            const double g0 = sinr_geo_db;
+            const double tau = (cfg->pred_lstm_tau_slots > 0.0)
+                             ? cfg->pred_lstm_tau_slots
+                             : (double)((delay_slots > 0) ? delay_slots : 1);
+            for (int t = 0; t < NTN_CSI_LSTM_K; t++) {
+                x[3 * t + 0] = csi->lstm_cqi[t] - (float)g0;
+                x[3 * t + 1] = csi->lstm_age[t] / (float)tau;
+                x[3 * t + 2] = csi->lstm_geo[t] - (float)g0;
+            }
+            ntn_lstm_predict(x, &csi->lstm_mu, &csi->lstm_sigma);
+            csi->lstm_have = true;
+        }
     }
 
     /* 5. Метрики: то, что планировщик получит на этом слоте + факт по MCS. */
@@ -994,6 +1112,7 @@ void ntn_csi_print(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
     const char *pm = (cfg->pred_mode == NTN_PRED_HOLD)       ? "hold"
                    : (cfg->pred_mode == NTN_PRED_EPH)        ? "eph"
                    : (cfg->pred_mode == NTN_PRED_EPH_KALMAN) ? "eph_kalman"
+                   : (cfg->pred_mode == NTN_PRED_LSTM)       ? "lstm"
                                                              : "off";
     const double rmse   = csi->n_pred ? sqrt(csi->sse / (double)csi->n_pred) : 0.0;
     const double bias   = csi->n_pred ? csi->bias / (double)csi->n_pred : 0.0;

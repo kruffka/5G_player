@@ -22,13 +22,15 @@
 #define NTN_CSI_AGE_HIST   4096   /* гистограмма возраста CSI на решении, слотов */
 #define NTN_CSI_CQI_MIN_DB  (-6.0)
 #define NTN_CSI_CQI_STEP_DB (2.0) /* шаг 4-битного wideband CQI, дБ */
+#define NTN_CSI_LSTM_K      32   /* окно обучаемого предиктора (== NTN_LSTM_K) */
 
 /* Режим предиктора (числа совпадают с gnb_mac_config_t::pred_mode). */
 enum {
     NTN_PRED_OFF        = 0, /* прежнее поведение: мгновенный BLER модели */
     NTN_PRED_HOLD       = 1, /* по последнему полученному отчёту (hold-last) */
     NTN_PRED_EPH        = 2, /* + детерминированный дрейф SINR из эфемерид */
-    NTN_PRED_EPH_KALMAN = 3  /* + фильтр Калмана на остатке */
+    NTN_PRED_EPH_KALMAN = 3, /* + фильтр Калмана на остатке */
+    NTN_PRED_LSTM       = 4  /* обучаемый предиктор (LSTM, ntn_lstm.c) */
 };
 
 /* Конфигурация пилота (заполняется из mac_config gNB один раз). */
@@ -54,6 +56,10 @@ typedef struct {
     /* AR(1) отклонения SINR от эфемеридной базы на слот: <1 = возврат к базе
      * (сцинтилляция с временем корреляции tau), 1.0 = случайное блуждание. */
     double ar1_rho;
+    /* Нормировка возраста в признаке LSTM age_rx/tau (слотов). 0 = авто
+     * (средний горизонт delay_slots). Должен совпадать с tau, которым
+     * train_lstm.py нормировал обучающие окна. */
+    double pred_lstm_tau_slots;
     /* --- Онлайн-корректор порога λ ((19а)/(19б)) -------------------
      * λ_t — поправка к прогнозу в дБ (положительная = осторожнее), которая
      * сходится так, чтобы ДОЛГОСРОЧНАЯ частота ошибок равнялась цели p*.
@@ -126,6 +132,20 @@ typedef struct {
     double   prev_geo_db;       /* предыдущий геометрический SINR */
     bool     have_prev_geo;
     bool     have_report;       /* был ли хотя бы один доставленный отчёт */
+    /* --- Обучаемый предиктор (LSTM, pred_mode == NTN_PRED_LSTM) ------------
+     * Кольцо последних K сэмплов трассы: cqi_rx (центр бина доставленного
+     * отчёта), age_rx (его возраст, слотов), geo (геометрия в момент сэмпла).
+     * Сэмплы снимаются с шагом трассы (SIM_CSI_TRACE_EVERY). Признаки окна
+     * строятся относительно текущей геометрии, как в train_lstm.py. */
+    float    lstm_cqi[NTN_CSI_LSTM_K];
+    float    lstm_age[NTN_CSI_LSTM_K];
+    float    lstm_geo[NTN_CSI_LSTM_K];
+    int      lstm_n;            /* сколько сэмплов записано (<= K) */
+    uint64_t lstm_sample_slot;  /* слот последнего сэмпла */
+    float    lstm_mu;           /* кэшированный остаток mu (дБ) */
+    float    lstm_sigma;        /* кэшированный sigma (дБ) */
+    bool     lstm_have;         /* кэш валиден */
+    double   sinr_geo_now_db;   /* текущая геометрия (обновляется каждый tick) */
     /* I7: межлучевая помеха на момент гранта (дБ), которую правило вычитает из
      * прогноза чистого канала. Выставляет model.c каждый слот; 0 = выключено. */
     double   interfer_db_grant;
@@ -391,5 +411,18 @@ int ntn_csi_risk_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
 
 /* Ожидаемый BLER заданного MCS при SINR ~ N(mu, sigma^2). */
 double ntn_csi_expected_bler(int mcs, double mu_db, double sigma_db);
+
+/* Правило «по полезной скорости» (goodput): вместо жёсткого порога
+ * E[BLER(m)] ≤ p* выбирается m, максимизирующий ожидаемую полезную
+ * спектральную эффективность
+ *     m* = argmax_m (1 − E[BLER(m)]) · SE(m),  SE(m) = Qm(m)·R(m)/1024,
+ * при потолке E[BLER(m)] ≤ 3·p* (не даём правилу «сорваться» в заведомо
+ * плохую точку). Это классический критерий максимума полезной скорости:
+ * он сам переходит на следующий MCS, когда прирост скорости перевешивает
+ * потери от ошибок, и потому не «застревает» на безопасной стороне
+ * целочисленной сетки MCS. */
+int ntn_csi_goodput_mcs(const ntn_csi_t *csi, const ntn_csi_cfg_t *cfg,
+                        int delay_slots, int mcs_max, double p_target,
+                        double *mu_out, double *sigma_out, double *e_bler_out);
 
 #endif // NTN_CSI_H

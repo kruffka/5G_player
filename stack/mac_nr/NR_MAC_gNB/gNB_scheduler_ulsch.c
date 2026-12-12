@@ -2229,30 +2229,40 @@ static void pf_ul(nr_mac_gnb_t *nr_mac,
     const int k2_slots = (nr_mac->mac_config->pusch_k2_slots > 0)
                              ? nr_mac->mac_config->pusch_k2_slots : 6;
     const int koff_slots = (slots_per_frame / 10) * koff_ms + k2_slots;
-    const uint64_t back_slot = (target_abs_slot > (uint64_t)koff_slots)
-                                   ? target_abs_slot - (uint64_t)koff_slots
-                                   : 0;
-    const int s_back = (int)(back_slot % (uint64_t)nr_mac->beam_info.cell_hop_period_slots);
-    int p_back = 0, s0 = s_back;
-    for (; p_back < nr_mac->beam_info.cell_hop_n_phases; p_back++) {
-      if (s0 < nr_mac->beam_info.cell_hop_phase_slots[p_back])
-        break;
-      s0 -= nr_mac->beam_info.cell_hop_phase_slots[p_back];
-    }
-    bool ul_target_ok = false;
-    if (p_back < nr_mac->beam_info.cell_hop_n_phases) {
-      if (nr_mac->mac_config->cell_hop_policy == 0) {
-        /* schedule: выбор = расписание, известен для любой фазы */
-        ul_target_ok = (nr_mac->beam_info.cell_hop_cells[p_back][UE->UE_beam_index] ==
-                        UE->UE_cell_index);
-      } else if (p_back == nr_mac->beam_info.cell_hop_rt_phase) {
-        /* та же фаза, что и сейчас: DL-гейт уже доказал, что сота совпадает */
-        ul_target_ok = true;
+    if (nr_mac->beam_info.cell_hop_enabled) {
+      const uint64_t back_slot = (target_abs_slot > (uint64_t)koff_slots)
+                                     ? target_abs_slot - (uint64_t)koff_slots
+                                     : 0;
+      if (nr_mac->beam_info.cell_hop_period_slots <= 0) {
+        /* Обход сот ВКЛЮЧЁН, но период не задан: без периода гейт согласования
+         * неприменим и деление на ноль недопустимо. */
+        LOG_E(NR_MAC, "[UL-GATE] period<=0 enabled=%d n_phases=%d mc_period=%d\n",
+              nr_mac->beam_info.cell_hop_enabled, nr_mac->beam_info.cell_hop_n_phases,
+              nr_mac->mac_config ? nr_mac->mac_config->cell_hop_period_slots : -1);
+        continue;
       }
-    }
-    if (!ul_target_ok) {
-      nr_mac_d2_ul_event(UE->uid, 1);   /* D2: луч не на соте UE в слоте PUSCH */
-      continue;
+      const int s_back = (int)(back_slot % (uint64_t)nr_mac->beam_info.cell_hop_period_slots);
+      int p_back = 0, s0 = s_back;
+      for (; p_back < nr_mac->beam_info.cell_hop_n_phases; p_back++) {
+        if (s0 < nr_mac->beam_info.cell_hop_phase_slots[p_back])
+          break;
+        s0 -= nr_mac->beam_info.cell_hop_phase_slots[p_back];
+      }
+      bool ul_target_ok = false;
+      if (p_back < nr_mac->beam_info.cell_hop_n_phases) {
+        if (nr_mac->mac_config->cell_hop_policy == 0) {
+          /* schedule: выбор = расписание, известен для любой фазы */
+          ul_target_ok = (nr_mac->beam_info.cell_hop_cells[p_back][UE->UE_beam_index] ==
+                          UE->UE_cell_index);
+        } else if (p_back == nr_mac->beam_info.cell_hop_rt_phase) {
+          /* та же фаза, что и сейчас: DL-гейт уже доказал, что сота совпадает */
+          ul_target_ok = true;
+        }
+      }
+      if (!ul_target_ok) {
+        nr_mac_d2_ul_event(UE->uid, 1);   /* D2: луч не на соте UE в слоте PUSCH */
+        continue;
+      }
     }
 
 

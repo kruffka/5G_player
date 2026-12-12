@@ -656,6 +656,9 @@ typedef struct mac_config_s {
      * 0 = авто: exp(-T_slot/tau_corr) из channel_model.sh_tau_ms при включённых
      * добавочных потерях, иначе 1.0 (случайное блуждание). */
     double pred_ar1_rho;
+    /* Нормировка возраста в признаке LSTM age_rx/tau (слотов). 0 = авто
+     * (средний delay_slots). Должен совпадать с tau обучения (train_lstm.py). */
+    double pred_lstm_tau_slots;
     /* Сохранять накопленную per-UE статистику (counters.ue_stats[uid]) через
      * RLF / повторный attach. По умолчанию (false) слот ue_stats[uid] сбрасывается
      * при освобождении UE - иначе uid переиспользуется (линейный распределитель
