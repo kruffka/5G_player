@@ -349,8 +349,6 @@ public-domain sources.
 
 ## Citation
 
-If you use OpenAirInterface in a publication, the usual references are:
-
 - F. Kaltenberger et al. OpenAirInterface: Democratizing innovation in the 5G
   Era. Computer Networks, 176 (2020) 107284.
   [doi:10.1016/j.comnet.2020.107284](https://doi.org/10.1016/j.comnet.2020.107284)
