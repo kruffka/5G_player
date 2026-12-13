@@ -7,7 +7,9 @@
 #include "stack/mac_nr/nr_mac_gnb_entity.h"
 #include "stack/mac_nr/NR_MAC_gNB/nr_radio_config.h"
 #include "stack/mac_nr/NR_MAC_gNB/mac_proto.h"
+#if ENABLE_GUI
 #include "resource_grid_if.h"
+#endif
 #include "SCHED_NR/fapi_nr_l1.h"    
 #include "NR_DL-CCCH-Message.h"
 #include "ue/ue_api.h"

@@ -1,7 +1,9 @@
 #include "simulation_controller.h"
+#ifdef ENABLE_GUI
 #include "grid/resource_grid.h"
 #include "ntn_map/ntn_map_visualizer.h"
-#include "stats/statistics_types.h"
+#endif
+#include "gui/stats/statistics_types.h"
 #include "log.h"
 #include <thread>
 #include <cstdlib>
@@ -42,6 +44,7 @@ bool SimulationController::initialize(const std::string& config_path) {
 
     time_of_tick_s_ = model_->time_of_tick_s;
 
+#ifdef ENABLE_GUI
     NRResourceGrid* resource_grid = &NRResourceGrid::getInstance();
     if (resource_grid && model_->cfg && model_->cfg->gNBs) {
         for (int i = 0; i < model_->cfg->num_gNBs; i++) {
@@ -153,6 +156,7 @@ bool SimulationController::initialize(const std::string& config_path) {
         // Покрытие луча по размеру ≈ H3 res 4 (res 3 заметно крупнее луча).
         ntn_map->setH3Resolution(4);
     }
+#endif
 
     // SIB19: эфемериды из орбитальных элементов конфига (не из ntn_ephemeris.position*)
     if (model_->cfg && model_->cfg->gNBs && model_->gNBs) {
@@ -317,7 +321,9 @@ void SimulationController::collectStatsNow() {
 
 void SimulationController::simulationThread() {
     LOG_I(SIM, "Simulation thread started\n");
+#ifdef ENABLE_GUI
     NTN_MapVisualizer* ntn_map = &NTN_MapVisualizer::getInstance();
+#endif
     
     const double SLOT_DURATION = time_of_tick_s_;
     
@@ -334,6 +340,7 @@ void SimulationController::simulationThread() {
                 // a dedicated thread (statsThread) so the tick path stays
                 // free of the per-UE/per-RB snapshot walk.
 
+#ifdef ENABLE_GUI
                 if (ntn_map) {
                     ntn_map->setSimulationTime(sim_time_);
 
@@ -384,6 +391,7 @@ void SimulationController::simulationThread() {
                         }
                     }
                 }
+#endif
 
                 // Пошаговый режим
                 if (step_mode_ || target_tick_ == ticks_completed_) {
