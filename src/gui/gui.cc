@@ -1,4 +1,5 @@
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include <GLFW/glfw3.h>
@@ -357,6 +358,12 @@ void main_gui_loop(char *config_file_path) {
     
 
         if (ImGui::BeginTabBar("MainTabBar")) {
+            /* Оффлайн-снимки: выбрать вкладку по имени (SIM_GUI_TAB=...). */
+            if (const char *want = getenv("SIM_GUI_TAB")) {
+                ImGuiTabBar *tb = ImGui::GetCurrentTabBar();
+                if (tb && tb->SelectedTabId != ImGui::GetID(want))
+                    tb->NextSelectedTabId = ImGui::GetID(want);
+            }
             ImVec2 window_pos = ImGui::GetCursorPos();
             ImGui::SetNextWindowPos(window_pos);
             ImGui::SetNextWindowSize(ImGui::GetContentRegionAvail());
@@ -516,25 +523,43 @@ int main_gui(char *config_file_path) {
         /* Снимки кадров GUI в PPM (без внешних зависимостей).
          * SIM_SHOT_DIR — каталог, SIM_SHOT_EVERY — каждый N-й кадр,
          * SIM_SHOT_MAX — сколько кадров сохранить,
-         * SIM_SHOT_START — сколько первых кадров пропустить (прогрев). */
+         * SIM_SHOT_START — сколько первых кадров пропустить (прогрев),
+         * SIM_SHOT_AT_SIM_S — сохранить один кадр при достижении этого
+         * модельного времени (секунды; приоритетнее EVERY/START). */
         {
             static int shot_frame = 0;
             static int shot_every = 0, shot_max = 0, shot_start = 0;
+            static float shot_at_sim = -1.0f;
+            static bool shot_at_done = false;
             const char *shot_dir = getenv("SIM_SHOT_DIR");
             if (shot_dir && !shot_every) {
                 const char *e = getenv("SIM_SHOT_EVERY");
                 const char *m = getenv("SIM_SHOT_MAX");
                 const char *s = getenv("SIM_SHOT_START");
+                const char *at = getenv("SIM_SHOT_AT_SIM_S");
                 shot_every = e ? atoi(e) : 5;
                 shot_max = m ? atoi(m) : 60;
                 shot_start = s ? atoi(s) : 0;
+                shot_at_sim = at ? (float)atof(at) : -1.0f;
                 if (shot_every < 1) shot_every = 5;
                 if (shot_start < 0) shot_start = 0;
             }
-            if (shot_dir && shot_frame >= shot_start &&
-                (shot_frame - shot_start) % shot_every == 0 &&
-                (shot_frame - shot_start) / shot_every < shot_max) {
-                const int idx = (shot_frame - shot_start) / shot_every;
+            bool do_shot = false;
+            int idx = 0;
+            if (shot_dir && shot_at_sim > 0.0f) {
+                if (!shot_at_done &&
+                    SimulationController::getInstance().getSimulationTime() >=
+                        (double)shot_at_sim) {
+                    do_shot = true;
+                    shot_at_done = true;
+                }
+            } else if (shot_dir && shot_frame >= shot_start &&
+                       (shot_frame - shot_start) % shot_every == 0 &&
+                       (shot_frame - shot_start) / shot_every < shot_max) {
+                idx = (shot_frame - shot_start) / shot_every;
+                do_shot = true;
+            }
+            if (do_shot) {
                 unsigned char *px = (unsigned char *)malloc((size_t)3 * display_w * display_h);
                 if (px) {
                     glPixelStorei(GL_PACK_ALIGNMENT, 1);

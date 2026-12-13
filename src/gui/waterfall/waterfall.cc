@@ -4,6 +4,8 @@
 #include <GLFW/glfw3.h>
 #include <vector>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <algorithm>
 #include <cmath>
@@ -144,6 +146,17 @@ inline float c16_db(c16_t c) {
     }
     
     void NRWaterfallVisualizer::DrawWaterfall() {
+        /* Оффлайн-снимки: зум и режим отображения из env (как SIM_SHOT_*). */
+        static bool wf_env_init = false;
+        if (!wf_env_init) {
+            wf_env_init = true;
+            if (const char *z = getenv("SIM_WATERFALL_ZOOM")) {
+                float v = atof(z);
+                if (v > 0.0f) zoom_level = v;
+            }
+            if (const char *m = getenv("SIM_WATERFALL_MODE"))
+                show_phase = (strcmp(m, "phase") == 0);
+        }
         ImGui::BeginChild("SplitTabContent", ImVec2(0, 0), true);
     
         static float splitter_height = 0.1f; // Относительная высота (0.0-1.0)

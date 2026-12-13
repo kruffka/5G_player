@@ -241,6 +241,7 @@ private:
     double globe_zoom_ = 1.0;
     double target_globe_rot_x_ = globe_rotation_x_;
     double target_globe_rot_y_ = globe_rotation_y_;
+    double globe_spin_deg_s_ = 0.0;   /* авто-вращение глобуса, deg/s (SIM_GLOBE_SPIN) */
     double target_globe_zoom_ = 1.0;
     double target_max_zoom_ = 1000.0;
     

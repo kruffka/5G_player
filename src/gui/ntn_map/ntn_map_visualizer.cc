@@ -57,6 +57,9 @@ void NTN_MapVisualizer::initialize(const std::vector<Satellite_gNB>& gnbs, const
         else if (strcmp(m, "globe") == 0 || strcmp(m, "globe3d") == 0)
             map_mode_ = MapMode::GLOBE_3D;
     }
+    if (const char *spin = getenv("SIM_GLOBE_SPIN")) {
+        globe_spin_deg_s_ = atof(spin);
+    }
     if (const char *z = getenv("SIM_MAP_ZOOM")) {
         double v = atof(z);
         if (v > 0.0) zoom_level_ = v;

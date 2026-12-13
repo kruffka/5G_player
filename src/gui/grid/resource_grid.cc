@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 #include <vector>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <algorithm>
 #include <iostream>
@@ -327,6 +328,18 @@ void NRResourceGrid::DrawCCFilter() {
 }
 
 void NRResourceGrid::DrawGrid() {
+    /* Оффлайн-снимки: стартовый зум сетки из env (как SIM_SHOT_*). */
+    static bool grid_env_init = false;
+    if (!grid_env_init) {
+        grid_env_init = true;
+        if (const char *z = getenv("SIM_GRID_ZOOM")) {
+            float v = atof(z);
+            if (v > 0.0f) {
+                zoom_level = target_zoom_level =
+                    std::clamp(v, min_zoom, max_zoom);
+            }
+        }
+    }
     NRResourceGrid::Update();
     ImGui::BeginChild("SplitTabContent", ImVec2(0, 0), true);
     

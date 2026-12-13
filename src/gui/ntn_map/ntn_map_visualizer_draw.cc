@@ -1119,6 +1119,8 @@ void NTN_MapVisualizer::render() {
     zoom_level_ += (target_zoom_-zoom_level_)*0.15;
     pan_offset_.x += (target_pan_.x-pan_offset_.x)*0.15;
     pan_offset_.y += (target_pan_.y-pan_offset_.y)*0.15;
+    if (globe_spin_deg_s_ != 0.0 && map_mode_ == MapMode::GLOBE_3D)
+        target_globe_rot_y_ += globe_spin_deg_s_ * ImGui::GetIO().DeltaTime;
     globe_rotation_x_ += (target_globe_rot_x_-globe_rotation_x_)*0.1;
     globe_rotation_y_ += (target_globe_rot_y_-globe_rotation_y_)*0.1;
     globe_zoom_ += (target_globe_zoom_-globe_zoom_)*0.1;
