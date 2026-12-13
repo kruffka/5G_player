@@ -16,9 +16,14 @@ This software includes open-nFAPI, Copyright (c) 2017 Cisco Systems, Inc. and
 contributors, distributed under the Apache License, Version 2.0
 (LICENSES/Apache-2.0.txt; see also nfapi/open-nFAPI/LICENSE.md).
 
-This software includes SIMDe, Copyright (c) 2017-2020 Evan Nemerson,
-distributed under the MIT License. The license text is included in the header
-of every source file under third-party/simde/.
+This software includes SIMDe, Copyright (c) 2017-2020 Evan Nemerson and
+contributors, distributed under the MIT License (LICENSES/MIT.txt). Some SIMDe
+files are dedicated to the public domain under CC0-1.0; the header of each
+file states the applicable terms.
+
+This software includes CRC and LDPC code from Intel Corporation, Copyright
+(c) 2009-2018, distributed under the BSD 3-Clause License
+(LICENSES/BSD-3-Clause.txt), in stack/phy_nr/PHY/CODING/.
 
 This software includes header files from libzmq, Copyright (c) 2007-2016
 Contributors as noted in the AUTHORS file of libzmq, distributed under the

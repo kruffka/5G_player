@@ -10,15 +10,17 @@
 |---|---|---|---|
 | OpenAirInterface5G (OAI) | `stack/`, `src/core/`, `nfapi/oai_integration/`, `nfapi/tests/` | OAI Public License 1.1 | OpenAirInterface Software Alliance |
 | open-nFAPI | `nfapi/open-nFAPI/` | Apache License 2.0 | Cisco Systems, Inc. (2017), участники OAI |
-| SIMDe | `third-party/simde/` | MIT | Evan Nemerson (2017–2020) |
+| SIMDe | `third-party/simde/` | MIT, часть файлов CC0-1.0 | Evan Nemerson и участники (2017–2020) |
+| Intel CRC/LDPC | `stack/phy_nr/PHY/CODING/` | BSD-3-Clause | Intel Corporation (2009–2018) |
 | libzmq, заголовочные файлы | `third-party/zmq/` | LGPL-3.0-or-later + libzmq linking exception | участники libzmq (2007–2016) |
+| Текстуры Земли | `assets/earth*.jpg` | открытые изображения, public domain (NASA и аналогичные источники) | источники не сохранены |
 
 ## OpenAirInterface5G
 
 OAI используется как основа протокольного стека: PHY NR (`stack/phy_nr`),
 MAC NR (`stack/mac_nr`), RLC NR (`stack/rlc_nr`), RRC (`stack/rrc_nr`),
 конфигурация в `src/core/` и nFAPI-интеграция (`nfapi/oai_integration`,
-`nfapi/tests`). Исходные заголовки OAI в этих файлах сохранены без изменений.
+`nfapi/tests`). Заголовки OAI сохранены в тех файлах, где они были в исходном снимке; перечень изменений ниже.
 
 Источник — открытый репозиторий <https://gitlab.eurecom.fr/oai/openairinterface5g>.
 Снимок кода взят в 2025 году, до перехода OAI на лицензию CSSL, поэтому
@@ -59,9 +61,17 @@ git log --stat -- stack/ src/core/ nfapi/
 
 ## SIMDe
 
-`third-party/simde/` — библиотека переносимых SIMD-интринсиков, MIT License.
-Текст лицензии включён в заголовок каждого исходного файла (SPDX-License-Identifier:
-MIT), отдельная копия не требуется.
+`third-party/simde/` — библиотека переносимых SIMD-интринсиков. Большинство файлов
+распространяются по MIT License (текст в [`LICENSES/MIT.txt`](LICENSES/MIT.txt)
+и в заголовке каждого файла, SPDX-License-Identifier: MIT); часть файлов
+посвящена общественному достоянию по CC0-1.0 (см. заголовки файлов).
+
+## Intel CRC/LDPC
+
+`stack/phy_nr/PHY/CODING/crc.h`, `crcext.h`, `types.h` и код LDPC в
+`nrLDPC_coding_t2/` — BSD 3-Clause License, Copyright (c) 2009–2018 Intel
+Corporation. Полный текст — [`LICENSES/BSD-3-Clause.txt`](LICENSES/BSD-3-Clause.txt);
+исходные заголовки файлов сохранены.
 
 ## libzmq
 
@@ -70,3 +80,10 @@ libzmq, LGPL-3.0-or-later с исключением, разрешающим ли
 любыми лицензиями. Тексты лицензий — [`LICENSES/LGPL-3.0.txt`](LICENSES/LGPL-3.0.txt)
 и [`LICENSES/GPL-3.0.txt`](LICENSES/GPL-3.0.txt) (LGPL ссылается на условия GPL v3);
 условия исключения — в шапке `third-party/zmq/zmq.h`.
+
+## Текстуры Земли
+
+`assets/earth.jpg`, `assets/earth_day.jpg` и `assets/earth_night.jpg` — открытые
+изображения Земли из интернета (NASA Blue Marble и аналогичные public-domain
+материалы). Исходные URL не сохранились; файлы используются как текстуры карты
+в GUI.
