@@ -346,12 +346,3 @@ Full texts are in [`LICENSES/`](LICENSES/).
 
 The Earth textures in `assets/` are open imagery from NASA and similar
 public-domain sources.
-
-## Citation
-
-- F. Kaltenberger et al. OpenAirInterface: Democratizing innovation in the 5G
-  Era. Computer Networks, 176 (2020) 107284.
-  [doi:10.1016/j.comnet.2020.107284](https://doi.org/10.1016/j.comnet.2020.107284)
-- N. Nikaein et al. OpenAirInterface: A Flexible Platform for 5G Research.
-  ACM SIGCOMM Computer Communication Review, 44(5) (2014) 33–38.
-  [doi:10.1145/2677046.2677053](https://doi.org/10.1145/2677046.2677053)
